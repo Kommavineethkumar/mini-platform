@@ -227,7 +227,13 @@ pub fn permissions_added(prev: &Value, next: &Value) -> Vec<Value> {
             let change = match old.iter().find(|(o, _, _)| *o == id) {
                 None => "new",
                 Some((_, prev_c, _)) => {
-                    if constraints.iter().all(|(k, v)| constraint_within(prev_c.get(k), v)) {
+                    // `actions.invoke`'s `actions` narrows: absent is every action, so it is compared on its own terms.
+                    let scoped = id == "actions.invoke";
+                    let scope_within = !scoped
+                        || mini_contract::invoke_scope::within(prev_c.get(mini_contract::invoke_scope::KEY), constraints.get(mini_contract::invoke_scope::KEY));
+                    if scope_within
+                        && constraints.iter().filter(|(k, _)| !scoped || k.as_str() != mini_contract::invoke_scope::KEY).all(|(k, v)| constraint_within(prev_c.get(k), v))
+                    {
                         return None;
                     }
                     "wider"
@@ -1883,6 +1889,25 @@ mod tests {
         assert_eq!(permissions_added(&v1, &rw)[0]["id"], "host.fs");
         let ro = json!({ "capabilities": [{"id": "host.fs", "roots": ["${workspace}"], "mode": "r"}] });
         assert!(permissions_added(&v1, &ro).is_empty());
+    }
+
+    #[test]
+    fn a_narrowed_actions_invoke_is_wider_only_when_it_reaches_further() {
+        let caps = |c: Value| json!({ "capabilities": [c] });
+        let open = caps(json!({"id": "actions.invoke"}));
+        let kept = caps(json!({"id": "actions.invoke", "actions": ["*.kept.list.v1", "*.kept.about.v1"]}));
+        let list = caps(json!({"id": "actions.invoke", "actions": ["*.kept.list.v1"]}));
+        let more = caps(json!({"id": "actions.invoke", "actions": ["*.kept.list.v1", "board.task.create.v1"]}));
+        let none = json!({ "capabilities": [] });
+        // New: asked like any new capability, and the review names the actions.
+        let a = permissions_added(&none, &kept);
+        assert_eq!(a[0]["change"], "new");
+        assert_eq!(a[0]["label"], "Can use only these actions of other apps: *.kept.list.v1, *.kept.about.v1");
+        assert!(permissions_added(&open, &kept).is_empty(), "narrowing an open grant needs no review");
+        assert!(permissions_added(&kept, &list).is_empty(), "fewer actions are not more");
+        assert_eq!(permissions_added(&kept, &more)[0]["change"], "wider");
+        assert_eq!(permissions_added(&kept, &open)[0]["change"], "wider", "dropping the list reaches every action");
+        assert_eq!(permissions_added(&open, &caps(json!({"id": "actions.invoke", "as": "agent"})))[0]["change"], "wider");
     }
 
     #[test]

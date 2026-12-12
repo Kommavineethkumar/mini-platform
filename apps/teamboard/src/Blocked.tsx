@@ -43,12 +43,15 @@ export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onCon
 
 /** "Blocked by": the tasks this one waits on, with a way to add and remove them. Changes are saved at once, like comments. */
 export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask }: {
-  task: Task; tasks: Task[]; api: BoardApi; canEdit: boolean; onChanged: (t: Task) => void;
+  task: Task; tasks: Task[]; api: Pick<BoardApi, "addDependency" | "removeDependency">; canEdit: boolean; onChanged: (t: Task) => void;
   /** Opens a blocker. Offered only for one on this board the reader can see (the portal lists no other). */
   onOpenTask?: (id: string) => void;
 }) {
   const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
+  const queryRevision = useRef(0);
+  const shownQuery = queryRevision.current;
+  const changeQuery = (next: string) => { queryRevision.current++; setQuery(next); };
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,12 +59,24 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   const open = openBlockers(task);
   const matches = useMemo(() => blockerCandidates(tasks, task, query).slice(0, 6), [tasks, task, query]);
   const full = blockers.length >= MAX_DEPENDENCIES;
+  const latestTask = useRef(task);
+  latestTask.current = task;
+  const showConfirmation = (reply: Task) => {
+    const current = latestTask.current;
+    // The reply contains the whole task, not just its blockers. A newer board refresh wins.
+    if (reply.id === current.id && reply.updatedAt >= current.updatedAt) onChanged(reply);
+  };
 
   const add = async (other: Task) => {
-    if (pending.current) return;
+    if (pending.current || queryRevision.current !== shownQuery) return;
     pending.current = true;
     setBusy(true); setError(null);
-    try { const t = await api.addDependency(task.id, other.id); if (t) onChanged(t); setQuery(""); }
+    const reviewedSearch = queryRevision.current;
+    try {
+      const t = await api.addDependency(task.id, other.id);
+      if (t) showConfirmation(t);
+      if (queryRevision.current === reviewedSearch) changeQuery("");
+    }
     catch (e) { setError(explain(e)); }
     finally { pending.current = false; setBusy(false); }
   };
@@ -69,7 +84,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
     if (pending.current) return;
     pending.current = true;
     setBusy(true); setError(null);
-    try { const t = await api.removeDependency(task.id, b.id); if (t) onChanged(t); }
+    try { const t = await api.removeDependency(task.id, b.id); if (t) showConfirmation(t); }
     catch (e) { setError(explain(e)); }
     finally { pending.current = false; setBusy(false); }
   };
@@ -96,7 +111,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           <span class="tb-ctl dep-find">
             <Icon name="search" size={13} />
             <input class="inp sm" type="search" aria-label="Find a task that blocks this one" placeholder="Add a blocker: search tasks" value={query} maxLength={80}
-              onInput={(e) => setQuery((e.target as HTMLInputElement).value)} />
+              onInput={(e) => changeQuery(e.currentTarget.value)} />
           </span>
           {query.trim() && (
             matches.length > 0

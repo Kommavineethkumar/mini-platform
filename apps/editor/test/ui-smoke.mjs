@@ -1,7 +1,7 @@
 // Run from the app directory with pnpm test:browser (set CHROME_PATH if needed).
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { capRoute, fakeFsWatch, fakeKv, fulfillJson } from "./fake-host.mjs";
+import { capRoute, editorStorageOp, fakeFsWatch, fakeKv, fulfillJson } from "./fake-host.mjs";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 try {
@@ -22,9 +22,9 @@ try {
   await page.route("http://127.0.0.1:9999/**", async (route) => {
     const { capability, op } = capRoute(route.request().url());
     if (capability === "storage.kv") {
-      // the editor keeps its session through the guarded ops only; any other storage.kv op is a regression
-      if (!["getGuarded", "setGuarded", "deleteGuarded"].includes(op)) { unexpectedStorageOps.push(op); return fulfillJson(route, { status: 400, body: { error: { code: "invalid_input", message: `unexpected storage op ${op}` } } }); }
-      return fulfillJson(route, kv.call(op, route.request().postDataJSON()));
+      const args = route.request().postDataJSON();
+      if (!editorStorageOp(op, args)) { unexpectedStorageOps.push(op); return fulfillJson(route, { status: 400, body: { error: { code: "invalid_input", message: `unexpected storage op ${op}` } } }); }
+      return fulfillJson(route, kv.call(op, args));
     }
     if (capability === "host.fs" && fakeFsWatch(op)) return fulfillJson(route, fakeFsWatch(op));
     if (capability !== "host.fs" || !["list", "stat", "read", "create", "write"].includes(op)) throw new Error(`fake host: no route for ${capability}/${op}`);
@@ -73,6 +73,8 @@ try {
   await frame.getByRole("button", { name: "Create", exact: true }).click();
   await frame.getByText(/already exists/).waitFor();
   assert.equal(files["a.txt"], "hello!", "create must not overwrite an existing file");
+  // A failed creation keeps the dialog open and the reviewed name editable.
+  assert.equal(await frame.getByLabel("File name").inputValue(), "a.txt");
   await frame.getByRole("button", { name: "Cancel", exact: true }).click();
   await frame.getByRole("complementary", { name: "File explorer" }).getByRole("button", { name: "New file", exact: true }).click();
   await frame.getByLabel("File name").fill("new.txt");
@@ -85,7 +87,8 @@ try {
   await frame.getByRole("button", { name: "Create", exact: true }).click();
   await frame.getByText(/unknown operation/).waitFor();
   assert.equal(files["old-host.txt"], undefined, "older hosts must fail closed");
-  await frame.getByRole("button", { name: "Cancel", exact: true }).click();
+  await frame.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  oldHost = false;
   await frame.getByRole("button", { name: /Quick open/ }).first().click();
   await frame.getByRole("combobox", { name: "Go to file" }).fill("b.txt");
   await frame.getByRole("option", { name: "b.txt" }).waitFor();
@@ -96,11 +99,34 @@ try {
   assert.equal(await frame.locator(".cm-content").innerText(), "world");
   await page.setViewportSize({ width: 450, height: 700 });
   await frame.getByRole("button", { name: "Show files" }).click();
+  const sessionSaved = page.waitForResponse((response) =>
+    response.url().endsWith("/storage.kv/setGuarded") &&
+    response.request().postDataJSON().value?.active === "a.txt");
   await frame.getByRole("treeitem", { name: "a.txt" }).click();
   await frame.getByRole("tab", { name: "a.txt" }).waitFor();
+  // Exercise actual SDK persistence, destructive frame replacement, and recovery without the original file.
+  const draftSaved = page.waitForResponse((response) =>
+    response.url().endsWith("/storage.kv/compareExchange") &&
+    response.request().postDataJSON().replacement?.value?.text === "hello!?");
+  await frame.locator(".cm-content").press("End");
+  await frame.locator(".cm-content").press("?");
+  const [sessionReply, draftReply] = await Promise.all([sessionSaved, draftSaved]);
+  assert.equal(sessionReply.ok(), true);
+  assert.equal((await draftReply.json()).swapped, true);
+  assert.equal(kv.store.get("mini.editor.open.v1:test")?.active, "a.txt");
+  delete files["a.txt"];
+  await page.reload();
+  await frame.getByText(/Recovered your draft/).waitFor();
+  assert.equal(await frame.locator(".cm-content").textContent(), "hello!?");
+  await frame.getByRole("button", { name: "Save a copy", exact: true }).click();
+  await frame.getByLabel("File name").fill("recovered.txt");
+  await frame.getByRole("button", { name: "Create copy" }).click();
+  await frame.getByRole("dialog").waitFor({ state: "detached" });
+  assert.equal(files["recovered.txt"], "hello!?");
+  assert.equal(files["a.txt"], undefined, "recovery must not recreate the original file");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpectedStorageOps, [], "unexpected storage operation");
-  console.log("Editor mock-host UI smoke: passed (load recovery, save failure/success, create collision, quick open, dark, compact)");
+  console.log("Editor mock-host UI smoke: passed (load recovery, save failure/success, create collision, quick open, dark, compact, draft recovery)");
 } finally {
   await browser.close();
 }

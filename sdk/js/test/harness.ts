@@ -35,12 +35,12 @@ export function makeShell(opts: { autoInit?: boolean; init?: Record<string, unkn
 }
 
 export type Call = { method: string; url: string; headers: Record<string, string>; body: any };
-export function makeFetch(handler: (c: Call) => Response | Promise<Response> | { status?: number; json?: unknown }) {
+export function makeFetch(handler: (c: Call, init: RequestInit) => Response | Promise<Response> | { status?: number; json?: unknown }) {
   const calls: Call[] = [];
   const fetch = async (url: string, init: RequestInit = {}) => {
     const call: Call = { method: String(init.method ?? "GET"), url, headers: (init.headers ?? {}) as Record<string, string>, body: init.body ? JSON.parse(String(init.body)) : undefined };
     calls.push(call);
-    const r = await handler(call);
+    const r = await handler(call, init);
     if (r instanceof Response) return r;
     return new Response(r.json === undefined ? null : JSON.stringify(r.json), { status: r.status ?? 200, headers: { "content-type": "application/json" } });
   };
@@ -214,34 +214,45 @@ export function fakeCollabRelay() {
 
 /** The portal's collab routes behind `host.request`. `up = false` answers 404 (routes missing / portal unreachable). */
 export function fakePortal() {
+  let generation = 0;
   const p = {
-    up: true, head: 0, clock: 1000, epoch: 1, entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
+    up: true, head: 0, clock: 1000, epoch: 1, roomGeneration: "initial", entries: {} as Record<string, any>, arrangement: {} as Record<string, any>,
     calls: [] as { method: string; path: string; body?: any }[],
     reject: null as null | ((op: any) => { code: string; current?: unknown } | null),
     /** A change made by somebody else, straight on the server. */
     set(id: string, value: unknown) { p.entries[id] = { value, seq: ++p.head, by: "usr_other", at: ++p.clock }; return p.entries[id]; },
     /** A backup of the room as it stands, and a cold restore of one (the clock keeps running, like a real one). */
-    backup: () => copy({ head: p.head, entries: p.entries, arrangement: p.arrangement }),
+    backup: () => copy({ head: p.head, roomGeneration: p.roomGeneration, entries: p.entries, arrangement: p.arrangement }),
     /** A cold restore also starts a new portal run: the host then hands rooms a new `restoreEpoch`. */
-    restore(b: { head: number; entries: Record<string, any>; arrangement: Record<string, any> }) { const c = copy(b); p.head = c.head; p.entries = c.entries; p.arrangement = c.arrangement; p.epoch++; },
+    restore(b: { head: number; roomGeneration?: string; entries: Record<string, any>; arrangement: Record<string, any> }) {
+      const c = copy(b);
+      p.head = c.head; p.roomGeneration = c.roomGeneration ?? "initial"; p.entries = c.entries; p.arrangement = c.arrangement; p.epoch++;
+    },
     /** The room is deleted (DELETE on the portal): its rows and tombstones go, the portal run (and so the epoch) stays. */
-    drop() { p.entries = {}; p.arrangement = {}; },
+    drop() { p.head = 0; p.roomGeneration = `room_${++generation}`; p.entries = {}; p.arrangement = {}; },
     opsPosted: () => p.calls.filter((c) => c.method === "POST" && c.path.includes("/ops")).flatMap((c) => c.body.ops as any[]),
     gets: () => p.calls.filter((c) => c.method === "GET").length,
     async request(method: string, path: string, body?: any): Promise<unknown> {
       p.calls.push({ method, path, body: copy(body) });
       if (!p.up) throw new MiniApiError("not_found", "No collab routes.", 404);
       // `restoreEpoch` is what the host adds to the portal's answer (crates/mini-host/src/api.rs `collab_forward`).
-      if (method === "GET") return { doc: { v: 1, room: "", head: p.head, entries: copy(p.entries), arrangement: copy(p.arrangement) }, head: p.head, restoreEpoch: p.epoch };
+      if (method === "GET") return { doc: { v: 1, room: "", head: p.head, entries: copy(p.entries), arrangement: copy(p.arrangement) }, head: p.head, roomGeneration: p.roomGeneration, restoreEpoch: p.epoch };
       if (path.includes("/presence")) return {};
-      const res: CollabSendResult = { head: p.head, applied: [], rejected: [] };
+      const res: CollabSendResult = { head: p.head, roomGeneration: p.roomGeneration, applied: [], rejected: [] };
       (body.ops as any[]).forEach((op, i) => {
+        if ((op.op === "restore" || "roomGeneration" in op) && op.roomGeneration !== p.roomGeneration) {
+          res.rejected.push({ i, code: p.reject?.(op)?.code ?? "room_changed" });
+          return;
+        }
+        const replay = op.op === "restore";
+        if (replay && (op.ifSeq == null || "base" in op)) { res.rejected.push({ i, code: "invalid" }); return; }
+        if (replay) op = { ...op, op: op.restoreOp };
         const rej = p.reject?.(op);
         if (rej) { res.rejected.push({ i, ...rej }); return; }
-        // `ifSeq` as the portal checks it: the live row's seq, 0 for none (a tombstone counts as none). An op with a
-        // `base` the portal would merge instead: this fake just takes it.
-        const cur = op.op === "arr" ? undefined : p.entries[op.id];
-        if (op.op !== "arr" && op.ifSeq !== undefined && !("base" in op) && op.ifSeq !== (cur && !cur.tomb ? cur.seq : 0)) { res.rejected.push({ i, code: "conflict", current: cur }); return; }
+        // A replay compares tombstones and arrangements too. Ordinary writes compare only live entries.
+        const cur = op.op === "arr" ? p.arrangement[op.key] : p.entries[op.id];
+        const seqAtRead = cur && (replay || !cur.tomb) ? cur.seq : 0;
+        if ((replay || op.op !== "arr") && op.ifSeq !== undefined && !("base" in op) && op.ifSeq !== seqAtRead) { res.rejected.push({ i, code: "conflict", current: cur }); return; }
         const seq = ++p.head, at = ++p.clock;
         if (op.op === "arr") p.arrangement[op.key] = op.value === null ? { tomb: true, seq, by: "usr_me", at } : { value: op.value, seq, by: "usr_me", at };
         else p.entries[op.id] = op.op === "set" ? { value: op.value, seq, by: "usr_me", at } : { tomb: true, seq, by: "usr_me", at };

@@ -174,17 +174,39 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   };
   // "Deny & steer" stops the run and sends a new direction, so it is offered only for the run this pane's session is on.
   const session = (c as Partial<Controller>).session;
+  const chat = c.state?.conv;
+  const scopeKey = () => {
+    const context = (c as Partial<Controller>).mini?.context;
+    return JSON.stringify([c.state?.conv?.id, context?.account, context?.org, context?.workspace, context?.project]);
+  };
+  const scope = scopeKey();
+  const sameChat = () => scopeKey() === scope && c.session === session;
+  const deciding = useRef(false);
+  const claim = () => {
+    if (deciding.current || !runId || !sameChat() || session?.snapshot.running !== true || session.snapshot.runId !== runId) return false;
+    // The same run can move on before this card redraws. Only act on the request this card showed.
+    const run = c.state.runs[runId];
+    if (run?.status !== "waiting") return false;
+    const waiting = run.steps.find((pending) => pending.status === "waiting");
+    if (!waiting || waiting.id !== step.id || waiting.request !== step.request || waiting.action !== step.action) return false;
+    deciding.current = true;
+    return true;
+  };
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
   const steer = async () => {
     const t = text.trim();
-    if (!t || !canSteer || said) return;
+    if (!t || !canSteer || !session || said || !claim()) return;
     setSteering(false);
     setSaid("Denied. Sending your direction instead…");
     // A run that waits on a request cannot be steered, and a message sent while it stops would stay queued:
     // stop it, wait until it has ended, then send the new direction as the next message.
-    session!.stop();
+    session.stop();
     try {
-      await session!.idle();
+      await session.idle();
+      if (!sameChat() || session.snapshot.running) {
+        setSaid("The original run was stopped. Your direction was not sent. Send it from the original chat.");
+        return;
+      }
       const ok = await c.send(`Instead, do: ${t}`, { literal: true });
       setSaid(ok ? "Denied. Your direction was sent." : "The run was stopped, but your direction could not be sent. Send it from the composer.");
     } catch {
@@ -195,12 +217,17 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   // stops; allowing stays with the shell's review.
   const canBlock = canSteer && !!step.action && typeof (c as Partial<Controller>).addPermissionRule === "function";
   const block = async () => {
-    if (!canBlock || said) return;
+    const actionPattern = step.action;
+    if (!canBlock || !session || !actionPattern || said || !claim()) return;
     setSaid("Blocked in this chat. Stopping the run…");
     try {
-      session!.stop();
-      await session!.idle();
-      await c.addPermissionRule({ actionPattern: step.action!, decision: "deny", scope: c.state.conv?.bot ? "bot" : "chat", note: "Blocked from the request card" });
+      session.stop();
+      await session.idle();
+      if (!sameChat() || session.snapshot.running) {
+        setSaid("The original run was stopped. No permission rule was saved.");
+        return;
+      }
+      await c.addPermissionRule({ actionPattern, decision: "deny", scope: chat?.bot ? "bot" : "chat", note: "Blocked from the request card" });
       setSaid(`Blocked: the agent will not ${what} in this chat. Remove the rule under Inspector › Context.`);
     } catch (e) {
       setSaid(`The run was stopped, but the rule could not be saved: ${e instanceof Error ? e.message : String(e)}`);

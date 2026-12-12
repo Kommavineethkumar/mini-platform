@@ -111,3 +111,125 @@ it("keeps the draft when Keep editing retires the old Discard", async () => {
   expect(close).toHaveBeenCalledTimes(1);
   expect(put).not.toHaveBeenCalled();
 });
+
+it("locks the reviewed settings and target while the save is pending, then allows corrections after a refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const put = vi.fn<BoardApi["putConfig"]>(async () => ({}))
+    .mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+  const { close } = mount(data({ ...board, exactReviewVersion: 1 }), put);
+  await check();
+  await submit();
+  await check();
+  expect(expectControl().checked).toBe(true);
+  const frozen = expectControl().closest("fieldset");
+  expect(frozen?.disabled).toBe(true);
+  expect(root.querySelector('[aria-label="Column 1 name"]')?.closest("fieldset")).toBe(frozen);
+  expect(put.mock.calls[0]?.[1]).toMatchObject({ reviewWorkflow: { requireExactReview: true } });
+
+  await act(async () => refuse(new Error("The board changed")));
+  expect(frozen?.disabled).toBe(false);
+  expect(close).not.toHaveBeenCalled();
+  expect(expectControl().checked).toBe(true);
+  expect(root.textContent).toContain("The board changed");
+  await submit();
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("does not save an organisation-wide edit after changing the target to this project", async () => {
+  const source = data({ ...board, sources: { fields: "org" } });
+  const { put, close } = mount({ ...source, can: { ...source.can, levels: { org: true, workspace: true, project: true } } });
+  const level = [...root.querySelectorAll("select")].find(el => Array.from(el.options).some(option => option.value === "org"));
+  const column = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]');
+  if (!level || !column) throw new Error("Missing Board settings controls");
+  expect(level.value).toBe("org");
+  await act(() => { column.value = "Project review"; column.dispatchEvent(new Event("input", { bubbles: true })); });
+  const stale = save();
+  if (!stale || stale.disabled) throw new Error("Missing enabled Save");
+  await act(async () => {
+    level.value = "project";
+    level.dispatchEvent(new Event("change", { bubbles: true }));
+    stale.click();
+  });
+  expect(put).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  await submit();
+  expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), expect.objectContaining({
+    columns: expect.arrayContaining([expect.objectContaining({ id: "review", name: "Project review" })]),
+  }));
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("does not save a draft to a scope removed by a permission refresh", async () => {
+  const source = data({ ...board, sources: { fields: "org" } });
+  const { put, close, update } = mount({ ...source, can: { ...source.can, levels: { org: true, workspace: true, project: true } } });
+  const column = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]');
+  if (!column) throw new Error("Missing editable column");
+  await act(() => { column.value = "Draft review column"; column.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(save()?.disabled).toBe(false);
+  await act(() => update(source));
+  await act(() => save()?.click());
+  expect(put).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(save()?.disabled).toBe(true);
+  const scope = [...root.querySelectorAll("select")].find(el => [...el.options].some(option => option.value === "project"));
+  if (!scope) throw new Error("Missing settings target");
+  expect(scope.value).toBe("");
+  expect(column.value).toBe("Draft review column");
+  await act(() => { scope.value = "project"; scope.dispatchEvent(new Event("change", { bubbles: true })); });
+  await submit();
+  expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), expect.objectContaining({
+    columns: expect.arrayContaining([expect.objectContaining({ id: "review", name: "Draft review column" })]),
+  }));
+});
+
+it("keeps fields added by a teammate while an admin is changing only a column", async () => {
+  const { put, update } = mount(data(board));
+  const rename = [...root.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "Review");
+  if (!rename) throw new Error("Missing review column name");
+  await act(() => { rename.value = "Ready to review"; rename.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => update(data({ ...board, fields: [{ id: "priority", name: "Priority", type: "text" }], cardFields: ["priority"] })));
+  await submit();
+  expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project" }), {
+    onboarded: true, columns: [{ id: "review", name: "Ready to review" }, { id: "done", name: "Done" }],
+  });
+});
+
+it("does not overwrite newer shared columns that changed while the local draft was open", async () => {
+  const { put, update } = mount(data(board));
+  const rename = [...root.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "Review");
+  if (!rename) throw new Error("Missing review column name");
+  await act(() => { rename.value = "My review label"; rename.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => update(data({ ...board, columns: [{ id: "review", name: "Team review label" }, { id: "done", name: "Done" }] })));
+  await submit();
+  expect(put).not.toHaveBeenCalled();
+  expect(rename.value).toBe("My review label");
+  expect(root.textContent).toContain("Columns changed since you opened settings.");
+});
+
+it("does not reinstate the old reviewer when saving an unrelated column label", async () => {
+  const { put, update } = mount(data(board));
+  const column = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]');
+  if (!column) throw new Error("Missing editable review column");
+  await act(() => {
+    column.value = "Ready to review";
+    column.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => update(data({ ...board, reviewWorkflow: { ...board.reviewWorkflow, reviewerId: "bea", revision: "rw2" } })));
+  await submit();
+  expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project" }), {
+    onboarded: true, columns: [{ id: "review", name: "Ready to review" }, { id: "done", name: "Done" }],
+  });
+});
+
+it("keeps a workflow draft without overwriting a teammate's newly assigned reviewer", async () => {
+  const supported: BoardData["board"] = { ...board, exactReviewVersion: 1 };
+  const { put, close, update } = mount(data(supported));
+  await check();
+  await act(() => update(data({ ...supported, reviewWorkflow: { ...board.reviewWorkflow, reviewerId: "bea", revision: "rw2" } })));
+  await submit();
+  expect(put).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(expectControl().checked).toBe(true);
+  expect(root.textContent).toContain("The review workflow changed since you opened settings.");
+});

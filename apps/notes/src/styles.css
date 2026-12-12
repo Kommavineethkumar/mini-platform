@@ -34,7 +34,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes .item .top { display: flex; align-items: center; gap: var(--sp-15); }
 .notes .item .title { flex: 1; min-width: 0; font-weight: 550; font-size: var(--fs-body); letter-spacing: -0.008em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.notes .item .pin { display: inline-flex; color: var(--muted); flex: none; }
+.notes .item .pin, .notes .item .kind { display: inline-flex; color: var(--muted); flex: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .notes .item .when { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .notes .item .sub { font-size: var(--fs-sm); line-height: 1.35; color: var(--muted); margin-top: var(--sp-05); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -66,6 +66,9 @@ body { overflow: hidden; background: var(--ground); }
 .notes .hist-toggle { gap: 5px; margin-right: var(--sp-05); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
 .notes.compact .hist-toggle { width: 28px; min-width: 28px; padding: 0; justify-content: center; }
 .notes.compact .hist-label { display: none; }
+.notes .bar .kind-toggle { gap: 5px; height: var(--hit); min-height: var(--hit); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
+.notes.compact .kind-toggle { width: 28px; min-width: 28px; padding: 0; justify-content: center; }
+.notes.compact .kind-label { display: none; }
 .notes .hist-toggle.on { background: var(--sel); color: var(--ink); box-shadow: none; }
 .notes .history { flex: none; padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--wash); }
 .notes .history-load { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
@@ -93,7 +96,7 @@ body { overflow: hidden; background: var(--ground); }
 @media (pointer: coarse) {
   .notes button { min-height: 44px; min-width: 44px; }
   .notes.compact .editor-actions button { min-width: 44px; min-height: 44px; }
-  .notes.compact .hist-toggle { width: 44px; }
+  .notes.compact .hist-toggle, .notes.compact .kind-toggle { width: 44px; }
 }
 
 /* ---- Notes 2.0: tag pills, Trash, Write / Split / Preview, rendered Markdown, backlinks */
@@ -103,6 +106,9 @@ body { overflow: hidden; background: var(--ground); }
 .notes .trash-title { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 
 .notes .bar .mini-seg { flex: none; margin-right: var(--sp-1); }
+/* At phone width the bar holds Back, the three modes and five actions on one row only without the wide left pad. */
+.notes.compact .bar { padding-left: var(--sp-1); padding-right: var(--sp-1); }
+.notes.compact .bar .mini-seg { margin-right: 0; }
 .notes .panes { flex: 1; min-height: 0; min-width: 0; display: flex; }
 .notes .panes textarea.body { min-width: 0; }
 .notes .panes.mode-split textarea.body { border-right: 1px solid var(--hair); }
@@ -140,6 +146,14 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md-wiki { text-decoration: underline; text-underline-offset: 2px; }
 .notes .md-wiki.missing { color: var(--muted); text-decoration-style: dashed; }
 .notes .md-tag { background: var(--agent-wash); color: var(--ink2); border-radius: var(--r-pill); padding: 0 7px; font-size: 12.5px; }
+/* Stain (Labs, round seventy-eight): a value the Agent wrote here from a web page. A quiet dotted underline, never a fill;
+   its tooltip says where it came from. Forced colours keep the underline in the text's own colour. */
+.notes .md .md-stain { background: none; color: inherit; text-decoration: underline dotted var(--warn); text-decoration-thickness: var(--bw-md); text-underline-offset: var(--sp-05); cursor: help; }
+@media (forced-colors: active) { .notes .md .md-stain { text-decoration-color: CanvasText; } }
+/* Round eighty: a mark outside a link is a button that opens what Stain kept, focused on its value. It reads as the text. */
+.notes .md button.md-stain { display: inline; margin: 0; padding: 0; border: 0; font: inherit; line-height: inherit; letter-spacing: inherit; white-space: inherit; text-align: inherit; vertical-align: baseline; user-select: text; cursor: pointer; }
+.notes .md button.md-stain:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.notes .stain-here { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-3); font-size: var(--fs-meta); color: var(--muted); }
 
 .notes .backlinks { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); max-height: 72px; overflow: auto; }
 .notes .backlinks-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--faint); margin-right: var(--sp-1); }
@@ -153,6 +167,21 @@ body { overflow: hidden; background: var(--ground); }
 .notes .conflict-theirs { margin: 0; padding: var(--sp-1) var(--sp-2); border-left: 3px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); white-space: pre-wrap; max-height: 5.5em; overflow: auto; }
 .notes .conflict-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .notes .conflict .btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Replay (Agent labs): a take-back drawn over the open note (RewindLookPanel.tsx). Lines that would go are struck, lines
+   that would come back are marked; read only. */
+.notes .rewind-look { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.notes .rewind-look-head { display: flex; align-items: center; gap: var(--sp-15); justify-content: space-between; }
+.notes .rewind-look-title { font-weight: var(--fw-semibold); font-size: var(--fs-body); min-width: 0; }
+.notes .rewind-look-help { font-size: var(--fs-sm); color: var(--muted); }
+.notes .rewind-look-rows { display: flex; flex-direction: column; font-family: var(--mono, monospace); font-size: var(--fs-sm); max-height: 16em; overflow: auto; border-radius: var(--r-sm); }
+.notes .rewind-look-rows:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.notes .rewind-look-row { display: flex; gap: var(--sp-1); padding: 0 var(--sp-1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes .rewind-look-gone { background: var(--danger-wash); text-decoration: line-through; text-decoration-color: var(--danger-ink); }
+.notes .rewind-look-back { background: var(--ok-wash); color: var(--ok-ink); }
+.notes .rewind-look-tag { font-family: var(--font); font-size: var(--fs-meta); flex: none; }
+.notes .rewind-look-text { min-width: 0; }
+.notes .rewind-look-fold { padding: 0 var(--sp-1); color: var(--muted); font-family: var(--font); font-size: var(--fs-meta); }
 
 /* The project brief (Prompt 31) */
 .notes .brief { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); overflow: auto; min-height: 0; }

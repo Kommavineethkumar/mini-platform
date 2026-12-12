@@ -1,8 +1,8 @@
 # Kit parts
 
-Eleven composed parts in `ui/kit/src/parts`, exported from `ui/kit/src/index.ts`. Each part has its CSS next to it
-(`parts/<name>.css`) and a test (`parts/<name>.test.tsx`). All of them are shown, with their main variants and states,
-in the kit gallery (`ui/shell/lab/kit/main.tsx`, sections `parts-*`).
+Twelve composed parts in `ui/kit/src/parts`, exported from `ui/kit/src/index.ts`. Each part has its CSS next to it
+(`parts/<name>.css`) and a test (`parts/<name>.test.tsx`). All of them except Disclosure (not in the gallery yet) are
+shown, with their main variants and states, in the kit gallery (`ui/shell/lab/kit/main.tsx`, sections `parts-*`).
 
 Shared rules for every part:
 
@@ -60,6 +60,22 @@ exported by `statePanel.tsx` and shared with `StatePanel`.
 `size` (`sm` · `md`), `icon`, `lead`. `ChipGroup`: `children`, `label` or `labelledBy`, `id`.
 
 **When to use.** Hand-rolled tag/pill spans. Not for buttons (chips are not interactive) or filter toggles.
+
+## Disclosure
+
+**Purpose.** One row that shows or hides the content under it ("More options"), so advanced controls stay out of the
+way until asked for.
+
+**Props.** `title`, `sub` (one muted line under the title), `defaultOpen` (default `false`), `open` (controlled),
+`onToggle(open)`, `id` (the button is `<id>-btn`, the body `<id>-body`), `class`, `children`.
+
+**Variants.** Uncontrolled (`defaultOpen`) or controlled (`open` + `onToggle`). The header is a `<button>` with
+`aria-expanded` / `aria-controls`; the body is a labelled region that is `hidden` while closed (out of the tab order
+and find-in-page) but stays mounted, so fields keep their values. The chevron turns when open, without a transition
+under Reduce Motion.
+
+**When to use.** Advanced or rarely needed controls in a form or settings pane. Not for a failure's technical details
+(FailureCard has its own) or the "Why?" of a BecauseLine.
 
 ## LinkButton / ButtonLink
 

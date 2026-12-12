@@ -5,6 +5,7 @@ import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 import { readStepOutput } from "../src/core/output-spill";
 import { createGoal } from "../src/core/goal";
 import { admitTriggerIdempotency, checkTriggerIdempotency, claimTriggerIdempotency } from "../src/core/bot-engine";
+import { RunSlots } from "../src/core/control";
 import { AgentSession, runTurn } from "../src/core/loop";
 import { discardInterruptedRun, findInterruptedRuns, lastAlive, resumeRun } from "../src/core/resume";
 import { AgentStore, K, MemoryKv, runSummary } from "../src/core/store";
@@ -95,6 +96,51 @@ describe("resuming interrupted runs", () => {
     expect(p.requests).toHaveLength(2);
     expect(JSON.stringify(p.requests[1].messages)).toContain("Next question");
     expect(session.snapshot.running).toBe(false);
+  });
+
+  it("leaves the interrupted run untouched when Stop wins before its granted slot is used", async () => {
+    const { p, runId, before, store } = await interrupted("intent");
+    const saved = await store.getRun(runId);
+    const tools = vi.spyOn(p, "listTools");
+    const slots = new RunSlots(() => 1);
+    const session = new AgentSession(p, () => opts(), before.conversationId, undefined, slots);
+
+    const resuming = session.resumeInterrupted(runId);
+    session.stop();
+    await resuming;
+    expect(tools).not.toHaveBeenCalled();
+    expect(p.invocations).toEqual([]);
+    expect(await store.getRun(runId)).toEqual(saved);
+    expect(session.snapshot.running).toBe(false);
+    expect(slots.running).toBe(0);
+  });
+
+  it("keeps the interrupted checkpoint when Stop arrives during resume preparation", async () => {
+    const { p, runId, before, store } = await interrupted("intent", "local");
+    const saved = await store.getRun(runId);
+    const originalChat = await store.getConversation(before.conversationId);
+    const entered = deferred(), release = deferred();
+    const readTools = p.listTools.bind(p);
+    vi.spyOn(p, "listTools").mockImplementationOnce(async () => { entered.resolve(); await release.promise; return readTools(); });
+    const claim = vi.spyOn(p.store, "compareExchange");
+    const slots = new RunSlots(() => 1);
+    const session = new AgentSession(p, () => opts(), before.conversationId, undefined, slots);
+
+    const resuming = session.resumeInterrupted(runId);
+    await entered.promise;
+    expect(slots.running).toBe(1);
+    session.stop();
+    release.resolve();
+    const completion = await Promise.allSettled([resuming]);
+    expect(claim.mock.calls.filter(([key]) => key === K.run(runId))).toEqual([]);
+    expect(await store.getRun(runId)).toEqual(saved);
+    expect(await store.getConversation(before.conversationId)).toEqual(originalChat);
+    expect(completion[0]?.status).toBe("fulfilled");
+    expect(p.requests).toEqual([]);
+    expect(p.invocations).toEqual([]);
+    expect(session.snapshot.error).toBeUndefined();
+    expect(session.snapshot.running).toBe(false);
+    expect(slots.running).toBe(0);
   });
 
   it("runs an undispatched intent through the permission gate", async () => {
@@ -545,6 +591,23 @@ describe("resuming interrupted runs", () => {
     expect(found.map((entry) => entry.id)).toEqual([runId]);
     expect((await store.getConversation(run!.conversationId))?.lastStatus).toBe("interrupted");
     expect((await store.listRuns()).find((summary) => summary.id === runId)?.status).toBe("interrupted");
+  });
+
+  it("still recovers a readable interrupted run when another candidate cannot be read", async () => {
+    const { p, runId, before, store } = await interrupted("intent");
+    const active: Run = { ...before, status: "running" };
+    if (!active.resume) throw new Error("Missing fixture checkpoint");
+    await p.store.set(K.run(runId), active);
+    await p.store.set(K.runIndex, [{ ...runSummary(active), id: "unreadable" }, runSummary(active)]);
+    const get = p.store.get.bind(p.store);
+    vi.spyOn(p.store, "get").mockImplementation(async (key) => {
+      if (key === K.run("unreadable")) throw new Error("This record is temporarily unreadable");
+      return get(key);
+    });
+    const found = await findInterruptedRuns(store, active.resume.heartbeatAt + 30_001);
+    expect(found.map((r) => r.id)).toEqual([runId]);
+    expect((await store.getRun(runId))?.status).toBe("interrupted");
+    expect(p.invocations).toEqual([]);
   });
 
   it("recovers a resume claim that crashed before its index was updated", async () => {

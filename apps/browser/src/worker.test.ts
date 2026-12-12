@@ -98,6 +98,24 @@ describe("browser.snooze.wake.v1", () => {
     ],
   });
 
+  it.each([0, 499, 500])("wakes a large batch without exceeding the host limit with %i existing rows", async count => {
+    const state = base(1);
+    const example = state.tabs[1];
+    if (!example) throw new Error("Missing snoozed fixture");
+    state.tabs = Array.from({ length: 2000 }, (_, i) => ({ ...example, id: `s${i}` }));
+    state.activeId = null;
+    const held = Array.from({ length: count }, (_, i) => ({
+      id: i === 0 ? "s1999" : `existing${i}`, kind: "tab", title: "Held", snoozedUntil: 1,
+    }));
+    const c = wctx({ [KV.tabs]: state }, held);
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 2000 });
+    const entries = c.calls.find(x => x.cap === "shell.sidebar" && x.op === "upsert")?.args.entries;
+    const ids = entries.map((e: { id: string }) => e.id);
+    expect(new Set([...held.map(e => e.id), ...ids]).size).toBe(500);
+    if (count) expect(ids).toContain("s1999");
+    expect((c.kv.get(KV.tabs) as TabsState).tabs.every(t => !t.snoozedUntil)).toBe(true);
+  });
+
   it("brings due tabs back with no Browser view open: tab list, sidebar entry and a toast", async () => {
     const c = wctx({ [KV.tabs]: base(Date.now() - 1000, Date.now() + 3_600_000) }, [{ id: "s", kind: "tab", title: "Slow read", icon: "data:image/png;base64,REAL", snoozedUntil: 1 }]);
     const out = await worker["browser.snooze.wake.v1"]({}, c);
@@ -136,6 +154,26 @@ describe("browser.snooze.wake.v1", () => {
     const idle = wctx({ [KV.tabs]: base(Date.now() + 9e6) });
     expect(await worker["browser.snooze.wake.v1"]({}, idle)).toEqual({ woken: 0 });
     expect(idle.calls.filter((x) => x.cap !== "storage.kv")).toEqual([]);
+  });
+
+  it("keeps the wake schedule when a tab is snoozed during schedule cleanup", async () => {
+    const c = wctx({ [KV.tabs]: base(null) });
+    const cap = c.cap;
+    let scheduled = true;
+    const until = Date.now() + 3_600_000;
+    c.cap = async (capability, op, args) => {
+      if (capability === "schedule" && op === "remove") {
+        const concurrentSnooze = base(until);
+        c.kv.set(KV.tabs, concurrentSnooze);
+        scheduled = false;
+      }
+      if (capability === "schedule" && op === "set") scheduled = true;
+      return cap(capability, op, args);
+    };
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0 });
+    expect((c.kv.get(KV.tabs) as TabsState).tabs.find(t => t.id === "s")?.snoozedUntil).toBe(until);
+    expect(scheduled).toBe(true);
+    expect(c.calls.at(-1)).toMatchObject({ cap: "schedule", op: "set", args: { id: "snooze.wake", action: "browser.snooze.wake.v1" } });
   });
 
   it("never touches private tabs (their list is not the worker's to read)", async () => {

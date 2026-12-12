@@ -46,6 +46,27 @@ describe("the Appearance panel", () => {
 });
 
 describe("a column edge", () => {
+  it("restores the saved width when the pointer cancels a resize", async () => {
+    const width = LOOK_COLUMNS.list.default;
+    await act(() => { render(<ColumnResizer mini={mini} col="list" />, root); });
+    const edge = root.querySelector(".ag-resizer") as HTMLElement;
+    const pointer = (type: string, clientX: number) => act(() => {
+      edge.dispatchEvent(new PointerEvent(type, { clientX, pointerId: 1, button: 0, bubbles: true }));
+    });
+    await pointer("pointerdown", 100);
+    await pointer("pointermove", 132);
+    expect(html.style.getPropertyValue("--ag-list-w")).toBe(`${width + 32}px`);
+    await pointer("pointercancel", 132);
+    expect(saved).toEqual([]);
+    expect(html.style.getPropertyValue("--ag-list-w")).toBe(`${width}px`);
+    expect(edge.classList.contains("dragging")).toBe(false);
+
+    await pointer("pointerdown", 100);
+    await pointer("pointermove", 132);
+    await pointer("pointerup", 132);
+    expect(saved).toEqual([{ lookListWidth: width + 32 }]);
+  });
+
   it("steps with the arrow keys, stops at its range, and resets on a double-click", async () => {
     await act(() => { render(<ColumnResizer mini={mini} col="list" />, root); });
     const edge = root.querySelector(".ag-resizer") as HTMLElement;

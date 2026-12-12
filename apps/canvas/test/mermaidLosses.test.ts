@@ -6,7 +6,7 @@ import { graphToBoard, type BoardTarget } from "../src/graphBoard";
 import { mindmapLossWords, mindmapLosses, parseFlowchart, parseMindmap, serializeFlowchart, serializeMindmap } from "../src/graph/mermaid";
 import { GRAPH_COLORS, NODE_SHAPES, walkTree, type Graph, type NodeShape, type TreeNode } from "../src/graph/types";
 import { boardMermaid, copyWords } from "../src/mermaidBoard";
-import { buildTree, transact, type BoxShape, type Doc, type ShapeId } from "../src/model";
+import { buildTree, transact, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 
 const tree = (label: string, children: TreeNode[] = [], rest: Partial<TreeNode> = {}): TreeNode => ({ id: label, label, children, ...rest });
 const mind = (src: string): TreeNode => { const r = parseMindmap(src); if (!r.ok) throw new Error(r.error); return r.value; };
@@ -100,6 +100,24 @@ describe("what a mind map's text still loses, counted", () => {
     const text = serializeMindmap(rich);
     expect(text).toBe("mindmap\n  Root\n    A\n      A1\n    B\n    [\"C\"]\n    :::ok\n");
   });
+});
+
+it("reports newer visible shapes omitted from a shared Mermaid diagram, only within the copied scope", () => {
+  const frame = "peer:1" as ShapeId, known = "peer:2" as ShapeId, newer = "peer:3" as ShapeId;
+  const outside = "peer:4" as ShapeId, hidden = "peer:5" as ShapeId;
+  const geometry = { x: 0, y: 0, w: 100, h: 60, rot: 0, fill: "accent", stroke: "accent" };
+  const root = { id: "root", pos: "V" }, inFrame = { id: frame, pos: "V" };
+  const doc: Doc = new Map<ShapeId, Shape>([
+    [frame, { kind: "frame", parent: root, ...geometry } as Shape],
+    [known, { kind: "rect", parent: inFrame, text: "Review", ...geometry } as Shape],
+    [newer, { kind: "future-sparkle", parent: inFrame, ...geometry } as unknown as Shape],
+    [outside, { kind: "future-sparkle", parent: root, ...geometry } as unknown as Shape],
+    [hidden, { kind: "future-data", parent: inFrame } as unknown as Shape],
+  ]);
+  const tree = buildTree(doc);
+  expect(copyWords(boardMermaid(doc, tree, [frame]))).toBe("Copied 1 shape as Mermaid. 1 shape was left out: 1 newer shape this Canvas can't copy.");
+  expect(copyWords(boardMermaid(doc, tree, []))).toBe("Copied 1 shape as Mermaid. 2 shapes were left out: 2 newer shapes this Canvas can't copy.");
+  expect(copyWords(boardMermaid(doc, tree, [known]))).toBe("Copied 1 shape as Mermaid.");
 });
 
 describe("a folded branch in Copy as Mermaid", () => {

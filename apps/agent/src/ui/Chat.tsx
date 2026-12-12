@@ -42,6 +42,7 @@ import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl }
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
 import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
+import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
 
 // The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
 const BotCreateSheet = lazyModule(() => import("./bots/Create").then((m) => m.BotCreateSheet));
@@ -263,14 +264,36 @@ function useStickToBottom(dep: unknown) {
     el.current = node;
     if (!node) return;
     pinned.current = true;
+    let raf = 0;
+    const pinNow = () => {
+      raf = 0;
+      if (pinned.current) node.scrollTop = node.scrollHeight;
+    };
+    const schedulePin = () => {
+      if (!pinned.current || raf) return;
+      if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(pinNow);
+      else pinNow();
+    };
     const on = () => (pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80);
     node.addEventListener("scroll", on, { passive: true });
-    // The streaming reply grows frame by frame between `dep` changes (see `useFlowedText`), so follow the thread's own growth too.
-    const follow = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { if (pinned.current) node.scrollTop = node.scrollHeight; });
-    follow?.observe(node, { childList: true, subtree: true, characterData: true });
+    // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
+    const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedulePin);
+    const observed = new Set<Element>();
+    const syncObserved = () => {
+      if (!ro) return;
+      const kids = new Set<Element>(Array.from(node.children));
+      for (const prev of observed) if (!kids.has(prev)) { ro.unobserve(prev); observed.delete(prev); }
+      for (const c of kids) if (!observed.has(c)) { ro.observe(c); observed.add(c); }
+    };
+    syncObserved();
+    // Without resize notifications, text inside an existing reply can still grow the thread.
+    const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { syncObserved(); schedulePin(); });
+    mo?.observe(node, { childList: true, subtree: !ro, characterData: !ro });
     detach.current = () => {
+      if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
       node.removeEventListener("scroll", on);
-      follow?.disconnect();
+      ro?.disconnect();
+      mo?.disconnect();
     };
   }, []);
   useEffect(() => {
@@ -318,6 +341,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
           <>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => pinChat(c, cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => { onClose(); c.startRename(cv.id); }}><span class="l"><Icon name="edit" size={13} />Rename</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={done(() => openNotesFromChat(c, cv))}><span class="l"><Icon name="note" size={13} />{NOTES_FROM_CHAT_LABEL}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => c.archive(cv.id, !cv.archived))}><span class="l"><Icon name="box" size={13} />{cv.archived ? "Unarchive" : "Archive"}</span></button>
@@ -570,13 +594,13 @@ function heroStarters(s: UiState): HeroStarter[] {
   const ids = [...new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")))];
   const has = (re: RegExp) => ids.some((id) => re.test(id));
   const out: HeroStarter[] = [];
-  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", prompt: "Summarize what's in my notes" });
-  if (has(/^notes\.create$/)) out.push({ slug: "quick-note", prompt: "Make a note: " });
-  if (has(/^browser\./)) out.push({ slug: "summarize-page", prompt: "Summarize the page I'm viewing in Browser" });
-  if (has(/^terminal\./)) out.push({ slug: "explain-error", prompt: "Explain the last terminal error and suggest a fix" });
-  if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", prompt: "Review open tasks and suggest priorities" });
-  out.push({ slug: "workspace-brief", prompt: "Give me a brief of this workspace and open apps" });
-  out.push({ slug: "draft-plan", prompt: "Draft a step-by-step plan for " });
+  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
+  if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
+  if (has(/^browser\./)) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
+  if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
+  if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
+  out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
+  out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
   return out;
 }
 
@@ -925,11 +949,11 @@ export function Chat({ c }: { c: Controller }) {
                     {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
                     <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
-                      onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
-                      onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
+                      onApprovePlan: (r, mode) => r.plan ? c.approvePlan(conv.id, r.plan, mode).catch(e => { fail(e); return false; }) : false,
+                      onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => void c.applyReviewFix(prompt).catch(fail),
                     } : {})}
-                    {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /> } : {})} />
+                    {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" notes={{ id: conv.id, title: conv.title }} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
                   </div>
                 ) : (

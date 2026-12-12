@@ -86,9 +86,9 @@ impl Chromium {
             // `watch` notices: exposed only to the page agent's isolated worlds, never to page script.
             c.send("Runtime.addBinding", json!({ "name": auto.watch_bind, "executionContextName": WORLD_NAME }), s),
         );
-        self.media_setup(b,session).await;
         let hook = permission_hook_js(&auto.bind, &auto.done);
         let _ = tokio::join!(
+            self.media_setup(b, session),
             c.send("Page.addScriptToEvaluateOnNewDocument", json!({ "source": hook, "runImmediately": true }), s),
             // Experimental, per target, and only effective after `Network.enable`.
             c.send("Network.setCookieControls", json!({ "enableThirdPartyCookieRestriction": self.block_third_party(store) }), s),
@@ -99,16 +99,30 @@ impl Chromium {
     /// `setStorePolicy`: remember it and apply it to every open page of the store. Pages may need a reload
     /// before already-loaded content behaves differently (Chrome's own note on `Network.setCookieControls`).
     pub async fn set_store_policy(self: &Arc<Self>, store: Store, block: bool) {
-        self.policy.lock().unwrap().insert(store, block);
+        let changed = {
+            let mut policy = self.policy.lock().unwrap();
+            policy.insert(store, block) != Some(block)
+        };
+        if !changed {
+            return;
+        }
         let tabs: Vec<Tab> = self.tabs.lock().unwrap().values().filter(|t| t.store == store).cloned().collect();
+        if tabs.is_empty() {
+            return;
+        }
+        let mut futs = Vec::new();
         for t in tabs {
             let Some(b) = self.browser_for(&t.pack, t.store) else { continue };
             let mut sessions = vec![t.session.clone()];
             sessions.extend(t.auto.children().into_iter().map(|(s, _)| s));
             for s in sessions {
-                let _ = b.cdp.send("Network.setCookieControls", json!({ "enableThirdPartyCookieRestriction": block }), Some(&s)).await;
+                let b = b.clone();
+                futs.push(async move {
+                    let _ = b.cdp.send("Network.setCookieControls", json!({ "enableThirdPartyCookieRestriction": block }), Some(&s)).await;
+                });
             }
         }
+        futures_util::future::join_all(futs).await;
     }
 
     /// `setBlocked` (BRW-20): from now on this page's requests to `hosts` (and hosts under them) fail as blocked by

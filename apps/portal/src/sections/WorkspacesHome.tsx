@@ -8,7 +8,7 @@ import { withdrawWorkspaceAccess } from "../myRequests";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { Workspace } from "../types";
-import { approverWords, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption } from "../workspaceAccess";
+import { approverWords, checkWorkspaceRequest, pendingWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption } from "../workspaceAccess";
 import { Workspaces } from "./Workspaces";
 
 /** One workspace as the member's list shows it. Counts are `undefined` when the server would not say. */
@@ -108,6 +108,7 @@ function MemberWorkspaces() {
   }, [asks.data]);
   const pending = useRef(new Set<string>());
   const confirmedPending = useRef(new Set<string>());
+  const withdrawalChecks = useRef(new Map<string, { requestId: string; approved?: boolean }>());
   const unconfirmed = useRef(new Set<string>());
   const [unconfirmedIds, setUnconfirmedIds] = useState<string[]>([]);
   const markUnconfirmed = (id: string, waiting: boolean) => {
@@ -126,7 +127,7 @@ function MemberWorkspaces() {
     if (active.current) setBusyIds([...pending.current]);
   };
   const request = async (o: AccessOption) => {
-    if (unconfirmed.current.has(o.workspaceId) || confirmedPending.current.has(o.workspaceId) || !hold(o.workspaceId)) return;
+    if (withdrawalChecks.current.has(o.workspaceId) || unconfirmed.current.has(o.workspaceId) || confirmedPending.current.has(o.workspaceId) || !hold(o.workspaceId)) return;
     try {
       const r = await requestWorkspaceAccess(s.account, o.workspaceId);
       if (!active.current) return;
@@ -168,22 +169,50 @@ function MemberWorkspaces() {
       release(o.workspaceId);
     }
   };
+  const clearPending = (id: string) => {
+    confirmedPending.current.delete(id);
+    setSent((m) => { const { [id]: _gone, ...rest } = m; return rest; });
+    setWithdrawn((w) => new Set(w).add(id));
+  };
+  const checkWithdrawal = async (o: AccessOption) => {
+    const saved = withdrawalChecks.current.get(o.workspaceId);
+    if (!saved || saved.approved || !hold(o.workspaceId)) return;
+    try {
+      const status = await checkWorkspaceRequest(s.account, org, bare(o.workspaceId), saved.requestId);
+      if (!active.current) return;
+      if (status === "withdrawn" || status === "denied") {
+        withdrawalChecks.current.delete(o.workspaceId);
+        clearPending(o.workspaceId);
+        toast(status === "withdrawn" ? "Portal confirmed this request was withdrawn." : "This workspace request was denied.");
+        void asks.reload();
+      } else if (status === "approved") {
+        withdrawalChecks.current.set(o.workspaceId, { ...saved, approved: true });
+        toast("This workspace request was approved.");
+        void asks.reload();
+        void res.reload();
+      } else {
+        toast(status === "pending" ? "Portal still lists this request as pending. The withdrawal is not confirmed."
+          : "Portal did not return this exact request. The withdrawal is not confirmed.");
+      }
+    } catch (error) {
+      if (active.current) toast(toPortalError(error).message, "error");
+    } finally { release(o.workspaceId); }
+  };
   const withdraw = async (o: AccessOption, requestId: string) => {
-    if (!hold(o.workspaceId)) return;
+    if (withdrawalChecks.current.has(o.workspaceId) || !hold(o.workspaceId)) return;
     try {
       const ok = await confirmDialog({ title: `Withdraw your request to join ${o.name}?`, body: "It leaves the admins' queue. You can ask again later.",
         confirmLabel: "Withdraw request", danger: false, signal: dialogs.current?.signal });
       if (!ok || !active.current) return;
       await withdrawWorkspaceAccess(s.account, bare(o.workspaceId), requestId);
       if (!active.current) return;
-      confirmedPending.current.delete(o.workspaceId);
-      setSent((m) => { const { [o.workspaceId]: _gone, ...rest } = m; return rest; });
-      setWithdrawn((w) => new Set(w).add(o.workspaceId));
+      clearPending(o.workspaceId);
       toast("Request withdrawn", "ok");
       asks.reload();
     } catch (error) {
       if (!active.current) return;
       const e = toPortalError(error);
+      if (!e.status || e.status === 408 || e.status >= 500) withdrawalChecks.current.set(o.workspaceId, { requestId });
       toast(e.message, "error");
       // Already decided (409): the outcome stands, so show it rather than the stale pending row.
       if (e.status === 409) { asks.reload(); res.reload(); }
@@ -204,12 +233,15 @@ function MemberWorkspaces() {
     const st = askState(o, sent, withdrawn);
     const busy = busyIds.includes(o.workspaceId);
     const requestId = st.asked ? st.requestId : undefined;
+    const withdrawal = withdrawalChecks.current.get(o.workspaceId);
     const checking = unconfirmedIds.includes(o.workspaceId);
-    const words = checking ? "Request status not confirmed." : st.asked ? pendingWords(st.approvers) : approverWords(o.approvers);
+    const words = withdrawal ? (withdrawal.approved ? "This request was approved." : "Withdrawal not confirmed.") : checking ? "Request status not confirmed." : st.asked ? pendingWords(st.approvers) : approverWords(o.approvers);
     return {
       sub: [facts, words].filter(Boolean).join(" · "),
-      trail: <Chip tone={checking || st.asked ? "warn" : "neutral"}>{checking ? "Unconfirmed" : st.asked ? "Pending" : "Needs access"}</Chip>,
-      actions: checking
+      trail: <Chip tone={withdrawal?.approved ? "neutral" : withdrawal || checking || st.asked ? "warn" : "neutral"}>{withdrawal ? (withdrawal.approved ? "Approved" : "Unconfirmed") : checking ? "Unconfirmed" : st.asked ? "Pending" : "Needs access"}</Chip>,
+      actions: withdrawal ? (withdrawal.approved ? undefined
+        : <LinkButton label={`Check withdrawal for ${o.name}`} disabled={busy} busy={busy} onClick={() => void checkWithdrawal(o)}>Check withdrawal</LinkButton>)
+        : checking
         ? <LinkButton label={`Check request status for ${o.name}`} disabled={busy} busy={busy} onClick={() => void checkRequest(o)}>Check request status</LinkButton>
         : !st.asked
         ? <LinkButton label={`Request access to ${o.name}`} disabled={busy} busy={busy} onClick={() => void request(o)}>Request access</LinkButton>

@@ -391,16 +391,23 @@ export const RECALL_WHEN_CHIPS: readonly { id: RecallWhenChip; label: string }[]
  * The chips picked, and (round ten) how sure the person is of each: a clue named in `sure` filters (a layout that misses it
  * leaves the list), every other picked clue is a maybe and only changes the order. Keys are `clueKey` values.
  */
-export interface RecallClues { apps: readonly string[]; when?: RecallWhenChip; room?: string; sure?: readonly string[] }
+export interface RecallClues { apps: readonly string[]; when?: RecallWhenChip; room?: string; workspace?: RecallWorkspaceClue; sure?: readonly string[] }
+/**
+ * The workspace a layout stood in, as a clue (SRC-20, "Search this workspace"): its id (an empty id is the default
+ * workspace, never "every workspace") and the name the form shows. Like the others, a maybe only ranks; marked sure it
+ * leaves out layouts recorded in any other workspace, so the clue form reads one workspace only until it is loosened.
+ */
+export interface RecallWorkspaceClue { id: string; name: string }
 export const noClues: RecallClues = { apps: [] };
 
 /** How sure the person is of one clue. */
 export type ClueLevel = "sure" | "maybe";
-/** The key a clue's level is kept under: `app:<id>`, `when` or `room`. */
+/** The key a clue's level is kept under: `app:<id>`, `when`, `room` or `workspace`. */
 export const clueKey = {
   app: (id: string) => `app:${id}`,
   when: "when",
   room: "room",
+  workspace: "workspace",
 } as const;
 /** How sure the person is of the clue under `key` (maybe unless marked sure). */
 export const clueLevel = (c: RecallClues, key: string): ClueLevel => (c.sure?.includes(key) ? "sure" : "maybe");
@@ -414,7 +421,7 @@ export function setClueLevel(c: RecallClues, key: string, level: ClueLevel): Rec
 /** Drop levels kept for clues no longer picked (a chip that was unpicked forgets that it was sure). */
 export function pruneClueLevels(c: RecallClues): RecallClues {
   if (!c.sure?.length) return c;
-  const live = new Set([...c.apps.map(clueKey.app), ...(c.when ? [clueKey.when] : []), ...(c.room ? [clueKey.room] : [])]);
+  const live = new Set(pickedClueKeys(c));
   const sure = c.sure.filter((k) => live.has(k));
   if (sure.length === c.sure.length) return c;
   const { sure: _s, ...base } = c;
@@ -447,16 +454,22 @@ export function whenFit(e: RecallEntry, c: RecallWhenChip, now: number): number 
   return gap <= DAY ? 0.5 : 0;
 }
 
-/** The apps (id and current name) and rooms seen in the record, most recently seen first: the chips the form offers. */
-export function recallChoices(r: RecallRecord, appName: (appId: string, recorded: string) => string = (_a, x) => x): { apps: { id: string; name: string }[]; rooms: string[] } {
+/**
+ * The apps (id and current name), rooms and named workspaces seen in the record, most recently seen first: the chips the
+ * form offers. A workspace is offered only under a name it was recorded with (its newest), so an unnamed one has no chip.
+ */
+export function recallChoices(r: RecallRecord, appName: (appId: string, recorded: string) => string = (_a, x) => x): { apps: { id: string; name: string }[]; rooms: string[]; workspaces: RecallWorkspaceClue[] } {
   const apps = new Map<string, string>();
   const rooms = new Set<string>();
+  const workspaces = new Map<string, string>();
   for (let k = r.entries.length - 1; k >= 0; k--) {
     const e = r.entries[k]!;
     for (const v of [...e.panes, ...(e.dock ? [e.dock] : [])]) if (!apps.has(v.appId)) apps.set(v.appId, appName(v.appId, v.app) || v.appId);
     if (e.room) rooms.add(e.room);
+    const ws = e.workspaceName?.trim();
+    if (ws && !workspaces.has(e.workspace)) workspaces.set(e.workspace, ws);
   }
-  return { apps: [...apps].map(([id, name]) => ({ id, name })), rooms: [...rooms] };
+  return { apps: [...apps].map(([id, name]) => ({ id, name })), rooms: [...rooms], workspaces: [...workspaces].map(([id, name]) => ({ id, name })) };
 }
 
 /** Start the form from what was typed: time words set "when", app and room names set those chips. */
@@ -524,6 +537,8 @@ export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: 
   const maybeApps = clues.apps.filter((a) => clueLevel(clues, clueKey.app(a)) === "maybe");
   const whenSure = !!clues.when && clueLevel(clues, clueKey.when) === "sure";
   const roomSure = !!clues.room && clueLevel(clues, clueKey.room) === "sure";
+  const ws = clues.workspace;
+  const wsSure = !!ws && clueLevel(clues, clueKey.workspace) === "sure";
   const best = new Map<string, RankedRecall>();
   for (let k = r.entries.length - 1; k >= 0; k--) {
     const e = r.entries[k]!;
@@ -558,6 +573,14 @@ export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: 
       else if (f) maybeFits.push(`room ${clues.room}`);
       else maybeMisses.push(e.room ? `room ${e.room}, not ${clues.room}` : "no room");
     }
+    if (ws) {
+      const f = e.workspace === ws.id ? 1 : 0;
+      if (wsSure && !f) continue;
+      sum += f; weight += 1;
+      if (wsSure) sure.push(workspacePhrase(ws.name));
+      else if (f) maybeFits.push(workspacePhrase(ws.name));
+      else maybeMisses.push(`${workspacePhrase(e.workspaceName?.trim() || "another workspace")}, not ${ws.name}`);
+    }
     const raw = weight ? sum / weight : 1;
     const marks = o.notIt?.[e.sig]?.n ?? 0;
     const fit = raw * NOT_IT_FACTOR ** marks;
@@ -576,15 +599,19 @@ export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: 
 // Loosen “yesterday”?". Loosening turns a sure clue into a maybe, or drops a maybe clue. Only on the person's press, and
 // one more press puts it back. Layouts hidden by "Not it" stay hidden for this search either way.
 
-/** The clues picked, in the form's order: apps, then when, then the room. */
+/** The clues picked, in the form's order: apps, then when, then the room, then the workspace. */
 export function pickedClueKeys(c: RecallClues): string[] {
-  return [...c.apps.map(clueKey.app), ...(c.when ? [clueKey.when] : []), ...(c.room ? [clueKey.room] : [])];
+  return [...c.apps.map(clueKey.app), ...(c.when ? [clueKey.when] : []), ...(c.room ? [clueKey.room] : []), ...(c.workspace ? [clueKey.workspace] : [])];
 }
 
-/** How a loosening line names a clue: the app's name, "yesterday", "room Write". */
+/** How a result's line names a workspace clue: "in Design". */
+export const workspacePhrase = (name: string): string => `in ${name}`;
+
+/** How a loosening line names a clue: the app's name, "yesterday", "room Write", "workspace Design". */
 export function clueName(c: RecallClues, key: string, appName: (appId: string) => string = (id) => id): string {
   if (key === clueKey.when) return c.when ? WHEN_WORD[c.when] : "";
   if (key === clueKey.room) return c.room ? `room ${c.room}` : "";
+  if (key === clueKey.workspace) return c.workspace ? `workspace ${c.workspace.name}` : "";
   return appName(key.slice("app:".length));
 }
 
@@ -593,6 +620,7 @@ export function loosenClue(c: RecallClues, key: string): RecallClues {
   if (clueLevel(c, key) === "sure") return setClueLevel(c, key, "maybe");
   if (key === clueKey.when) { const { when: _w, ...rest } = c; return pruneClueLevels(rest); }
   if (key === clueKey.room) { const { room: _r, ...rest } = c; return pruneClueLevels(rest); }
+  if (key === clueKey.workspace) { const { workspace: _ws, ...rest } = c; return pruneClueLevels(rest); }
   const id = key.slice("app:".length);
   return pruneClueLevels({ ...c, apps: c.apps.filter((a) => a !== id) });
 }
@@ -605,6 +633,7 @@ function onlyClue(c: RecallClues, key: string): RecallClues {
   const sure = clueLevel(c, key) === "sure" ? { sure: [key] } : {};
   if (key === clueKey.when) return { apps: [], ...(c.when ? { when: c.when } : {}), ...sure };
   if (key === clueKey.room) return { apps: [], ...(c.room ? { room: c.room } : {}), ...sure };
+  if (key === clueKey.workspace) return { apps: [], ...(c.workspace ? { workspace: c.workspace } : {}), ...sure };
   return { apps: [key.slice("app:".length)], ...sure };
 }
 

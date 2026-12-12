@@ -8,18 +8,21 @@ const tabs = signal<any>({ tabs: [], groups: [] });
 const activeTab = signal<any>(undefined);
 const audible = signal<ReadonlySet<string>>(new Set());
 const muteStatus = signal<Record<string, { muted: boolean; state: "pending" | "failed"; error?: string }>>({});
-const owners = signal<Record<string, unknown>>({});
+const owners = signal<Record<string, { instance: string; at: number }>>({});
+const handleSidebarCommand = vi.fn(async () => {});
 const setTabMuted = vi.fn(async () => {});
 const retryTabMute = vi.fn(async () => {});
 const activate = vi.fn(async () => {});
+const closeTabWithUndo = vi.fn(async () => {});
 const askingLines = signal<Record<string, string>>({});
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
 vi.mock("../pages", () => ({ audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
-vi.mock("../sidebar", () => ({ handleSidebarCommand: vi.fn(async () => {}) }));
+vi.mock("../sidebar", () => ({ handleSidebarCommand }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
 vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn() }));
 vi.mock("../askPulse", () => ({ askingLines }));
+vi.mock("../closeUndo", () => ({ closeTabWithUndo }));
 const { TabStrip } = await import("./TabStrip");
 
 let root: HTMLDivElement;
@@ -32,7 +35,7 @@ const show = async () => { await act(async () => render(h(TabStrip, {}), root));
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
   tabs.value = { tabs: [], groups: [] }; audible.value = new Set(); muteStatus.value = {}; askingLines.value = {}; activeTab.value = undefined;
-  setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear();
+  owners.value = {}; handleSidebarCommand.mockClear(); setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear();
 });
 afterEach(() => { render(null, root); root.remove(); });
 
@@ -67,6 +70,56 @@ describe("TabStrip keyboard activation", () => {
     expect(activate).toHaveBeenCalledTimes(1);
     expect(activate).toHaveBeenCalledWith("a");
     expect(document.activeElement).toBe(el);
+  });
+});
+
+describe("TabStrip options", () => {
+  it.each([
+    { key: "F10", shiftKey: true },
+    { key: "ContextMenu", shiftKey: false },
+  ])("opens a focused background tab's options with $key without switching tabs", async ({ key, shiftKey }) => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    const target = chip("b");
+    const menu = () => document.querySelector('[aria-label="Tab options"]');
+    const send = async (el: HTMLElement, extra: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true, ...extra });
+      await act(() => { el.dispatchEvent(event); });
+      return event;
+    };
+    const close = target.querySelector<HTMLButtonElement>('[aria-label="Close B"]');
+    if (!close) throw new Error("Missing nested Close tab button");
+    close.focus();
+    expect((await send(close)).defaultPrevented).toBe(false);
+    expect(menu()).toBeNull();
+    target.focus();
+    expect((await send(target, { isComposing: true })).defaultPrevented).toBe(false);
+    expect(menu()).toBeNull();
+    expect((await send(target)).defaultPrevented).toBe(true);
+    const opened = menu();
+    expect(opened?.textContent).toContain("Close tab");
+    expect((await send(target, { repeat: true })).defaultPrevented).toBe(true);
+    expect(menu()).toBe(opened);
+    expect(activate).not.toHaveBeenCalled();
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it("retires a menu when its tab moves to another Browser pane", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    await act(() => { chip("b").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const menu = () => document.querySelector('[aria-label="Tab options"]');
+    const options = menu();
+    if (!options) throw new Error("Missing tab options");
+    const close = [...options.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim() === "Close tab");
+    if (!close) throw new Error("Missing Close tab action");
+    await act(() => { owners.value = { b: { instance: "other-pane", at: Date.now() } }; close.click(); });
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
+    expect(menu()).toBeNull();
+    await act(() => { owners.value = {}; });
+    expect(menu()).toBeNull();
   });
 });
 
@@ -188,4 +241,41 @@ describe("TabStrip sleeping tabs (BRW-29)", () => {
     expect(chip("b").title).toContain("asleep");
     expect(chip("a").querySelector("[data-asleep]")).toBeNull();
   });
+});
+
+it("keeps private page names and hosts out of the tab strip's close controls", async () => {
+  closeTabWithUndo.mockClear();
+  tabs.value = { tabs: [
+    tab("secret", { private: true, url: "https://fixture-secret.example/visit", title: "Private fixture visit" }),
+    tab("untitled", { private: true, url: "https://fixture-untitled.example/visit", title: "" }),
+    tab("regular", { title: "Regular fixture" }),
+  ], groups: [] };
+  await show();
+  expect(root.innerHTML).not.toContain("Private fixture visit");
+  expect(root.innerHTML).not.toContain("fixture-secret.example");
+  expect(root.innerHTML).not.toContain("fixture-untitled.example");
+  expect(root.querySelector('button[aria-label="Close Regular fixture"]')).not.toBeNull();
+  const privateClose = root.querySelector<HTMLButtonElement>('[data-tab-id="secret"] button[aria-label="Close private tab"]');
+  if (!privateClose) throw new Error("Expected an accessibly named private close button");
+  await act(() => { privateClose.click(); });
+  expect(closeTabWithUndo).toHaveBeenCalledExactlyOnceWith("secret");
+});
+
+it.each(["click", "Enter"] as const)("does not activate a background tab via %s after another pane takes it", async how => {
+  tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+  activeTab.value = tabs.value.tabs[0];
+  await show();
+  const old = chip("b");
+  const activateChip = (el: HTMLElement) => {
+    if (how === "click") el.click();
+    else el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  };
+  await act(() => {
+    owners.value = { b: { instance: "other-pane", at: Date.now() } };
+    activateChip(old);
+  });
+  expect(activate).not.toHaveBeenCalled();
+  await act(() => { owners.value = {}; });
+  await act(() => activateChip(chip("b")));
+  expect(activate).toHaveBeenCalledExactlyOnceWith("b");
 });

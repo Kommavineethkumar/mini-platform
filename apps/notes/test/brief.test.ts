@@ -34,6 +34,15 @@ describe("sections", () => {
     expect(splitSections(joinSections(parts))).toEqual(parts);
   });
 
+  it("keeps heading-shaped lines inside fenced examples in their original brief section", () => {
+    const bashExample = ["````bash", "# Keep the local cache", "```", "## Still inside the longer fence", "````"].join("\n");
+    const markdownExample = ["~~~markdown", "## Example heading", "~~~"].join("\n");
+    const body = [bashExample, markdownExample].join("\n\n");
+    const parts = splitSections(["# Goal", body, "# Risks", "None."].join("\n").replace(/\n/g, "\r\n"));
+    expect(parts).toEqual([{ heading: "Goal", body }, { heading: "Risks", body: "None." }]);
+    expect(splitSections(joinSections(parts))).toEqual(parts);
+  });
+
   it("rejects entries that are not sections", () => {
     expect(validSection("s1", { id: "s1", heading: "H", body: "b" })).toBeNull();
     expect(validSection("s1", { id: "s2", heading: "H", body: "b" })).not.toBeNull();

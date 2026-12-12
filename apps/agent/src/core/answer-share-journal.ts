@@ -46,8 +46,18 @@ export function answerShareJournal(portal: AnswerSharePortal, kv: KvStore, revie
       if (!runId || !content.trim() || !title.trim() || !(await stillEligible())) return stale();
       const key = marker(target, runId);
       const entry: Entry = { attempt: newAnswerShareAttempt(target, content) };
-      if (!(await kv.compareExchange(key, undefined, entry))) return unconfirmed();
-      if (!(await verify().catch(() => false)) || !current()) {
+      let reserved: boolean;
+      try { reserved = await kv.compareExchange(key, undefined, entry); }
+      catch (error) {
+        // The local write may have landed before its reply was lost. Only this
+        // review's newly generated reservation can authorize the pending send.
+        const saved = await kv.get<Entry>(key).catch(() => undefined);
+        if (!saved?.attempt || saved.receipt || !sameTarget(saved.attempt, target) ||
+            saved.attempt.key !== entry.attempt.key || saved.attempt.contentSha256 !== entry.attempt.contentSha256) throw error;
+        reserved = true;
+      }
+      if (!reserved) return unconfirmed();
+      if (!current() || !(await verify().catch(() => false)) || !current()) {
         await kv.compareExchange(key, entry, undefined);
         return stale();
       }
@@ -63,7 +73,12 @@ export function answerShareJournal(portal: AnswerSharePortal, kv: KvStore, revie
       const entry = await kv.get<Entry>(key);
       if (!current()) return stale();
       if (!entry) return { state: "not-started" };
-      if (!sameTarget(entry.attempt, target) || !(await stillEligible())) return stale();
+      if (!sameTarget(entry.attempt, target)) return stale();
+      const support = await answerShareSupport(portal, target);
+      if (!current()) return stale();
+      if (support.state === "unconfirmed") return unconfirmed();
+      // Recovery only reads this saved attempt. Labels can change, but account, project and author cannot.
+      if (support.state !== "supported" || !sameTarget(entry.attempt, support.target)) return stale();
       try { return await settle(key, entry, await readAnswerShareReceipt(portal, entry.attempt)); }
       catch { return current() ? unconfirmed() : stale(); }
     },

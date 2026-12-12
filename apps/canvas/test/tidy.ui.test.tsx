@@ -210,6 +210,18 @@ describe("align and distribute", () => {
     expect(button("Distribute horizontally").disabled).toBe(false);
   });
 
+  it("names the arrangement controls and exposes the same shortcuts available from the canvas", async () => {
+    await press([50, 50]);
+    await press([250, 60], { shiftKey: true });
+    await press([520, 320], { shiftKey: true });
+    const controls = el.querySelector('[role="group"][aria-label="Arrange selected shapes"]');
+
+    expect(controls).not.toBeNull();
+    expect(controls?.querySelectorAll("button")).toHaveLength(8);
+    expect(button("Align left").getAttribute("aria-keyshortcuts")).toBe("Alt+A");
+    expect(button("Distribute vertically").getAttribute("aria-keyshortcuts")).toBe("Alt+Shift+V");
+  });
+
   it("aligns the selection in one step that Undo takes back and Redo replays", async () => {
     await press([50, 50]);
     await press([250, 60], { shiftKey: true });

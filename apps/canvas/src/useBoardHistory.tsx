@@ -7,7 +7,7 @@
 // breaks when two record at once: both moments name the same base, and the second usually finds nothing left to add.
 // The recorder also thins the room after it writes. Someone with view-only access records nothing and can play back.
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { IconButton, useCollabRoom } from "@mini/kit";
 import type { CollabOp, CollabRoom, MiniCollab } from "@mini/sdk";
 import { COLLAB_LIMITS } from "@mini/types";
@@ -178,6 +178,13 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   };
 
   const board = host.room;
+  const boardGeneration = useRef(0);
+  const reviewedGeneration = boardGeneration.current;
+  useLayoutEffect(() => board?.subscribe("replaced", () => {
+    // Replacement can keep the same room handle and identical shape IDs.
+    boardGeneration.current++;
+    setOpen(false);
+  }), [board]);
   useEffect(() => {
     pending.current = { dirtySince: null, lastChange: 0, names: new Set() };
     if (!board) return;
@@ -218,7 +225,7 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (!loaded || !room || !board) return;
     const watch = () => {
       const h = live.current, p = pending.current;
-      if (h.readOnly || room.readOnly || h.room !== board) return;
+      if (p.dirtySince === null || h.readOnly || room.readOnly || h.room !== board) return;
       const t = readTimeline(room.entries()), head = t.moments[t.moments.length - 1], now = Date.now();
       const self = board.scope.self?.id ?? "";
       const lead = leads(self, h.peers.filter((x) => !VIEW_ONLY.has(x.role)).map((x) => x.id));
@@ -238,15 +245,36 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
   }), []);
 
   const restore = async (id: MomentId) => {
+    const current = () => !!board && live.current.room === board && !live.current.readOnly &&
+      !board.readOnly && !!room && !room.readOnly && boardGeneration.current === reviewedGeneration;
+    if (!room || !current()) return;
     const h = live.current;
-    if (!room || h.readOnly) return;
     const target = readTimeline(room.entries()).docAt(id);
     if (!target) { h.toast("That moment is no longer in the history."); return; }
-    // The board as it is now goes into the history first, so a restore never loses what it replaces.
+    // The board as it is now goes into history first. Don't restore over edits that arrive while saving that moment.
+    const before = h.doc();
     try { await record(room, "before-restore"); }
-    catch (e) { h.toast(`Nothing was restored: the board as it is now could not be kept first (${explain(e)}).`); return; }
-    const ops = restoreOps(h.doc(), target);
+    catch (e) {
+      if (current()) h.toast(`Nothing was restored: the board as it is now could not be kept first (${explain(e)}).`);
+      return;
+    }
+    if (!current()) return;
+    const now = h.doc();
+    if (restoreOps(before, now).length) {
+      h.toast("Nothing was restored: the board changed while saving its current state. Review it before restoring again.");
+      return;
+    }
+    const ops = restoreOps(now, target);
     if (!ops.length) { setOpen(false); return; }
+    // The SDK can return from a queued write before Portal has accepted it. Confirm the entire recoverable snapshot,
+    // including any parts it depends on, before replacing the live board.
+    const confirmed = readTimeline(room.entries().filter(entry => !entry.pending && entry.seq > 0));
+    const head = confirmed.moments[confirmed.moments.length - 1];
+    const recovery = head && confirmed.docAt(head.id);
+    if (!recovery || restoreOps(recovery, now).length) {
+      h.toast("Nothing was restored: Mini could not confirm a backup of the current board. Check Board history before trying again.");
+      return;
+    }
     if (!h.commit(ops, true)) { h.toast("The board could not be restored."); return; }
     h.setSelection([]);
     setOpen(false);

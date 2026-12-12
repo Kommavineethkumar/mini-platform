@@ -99,6 +99,7 @@ describe("following a passage through edits", () => {
     expect(swapLanding("Top\nPlan\nold first", { at: 5, inserted: "old" }, "new")).toEqual({ draft: "Top\nPlan\nnew first", at: 9 });
     expect(swapLanding("Plan\nedited", { at: 5, inserted: "old" }, "new")).toBeNull();
     expect(swapLanding("old old", { at: 99, inserted: "old" }, "new")).toBeNull();
+    expect(swapLanding("Plan\nold reminder\nold first", { at: 5, inserted: "old" }, "new")).toBeNull();
   });
 });
 

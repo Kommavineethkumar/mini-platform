@@ -9,7 +9,8 @@ export const PROGRESS_STEP = 0.05;
 /** True when `next` is far enough from what is shown (`prev`) to be worth a write. */
 export function progressWorthWriting(prev: number | undefined, next: number): boolean {
   if (prev === undefined) return true;
-  if (next >= 1) return prev < 1;
+  if (prev >= 1) return false; // A late progress tick cannot undo completion before the next load resets it.
+  if (next >= 1) return true;
   return Math.abs(next - prev) >= PROGRESS_STEP;
 }
 

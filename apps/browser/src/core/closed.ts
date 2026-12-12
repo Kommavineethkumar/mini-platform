@@ -6,6 +6,8 @@
 // Kin (labs.kin, ROOMS-SPEC 3.8): the record also keeps the tab's own id and the ids of the tab or row it was opened from, so a
 // pulled thread in the sidebar can bring back a relative that was closed (`takeClosed`, "Reopen") with the same id: the tabs
 // opened from it, and the room that remembers it, find it on the thread again. Ids only.
+import { isTabHome } from "./tabs";
+import type { Tab } from "./types";
 import { isOpenedBy, type OpenedBy } from "./kinOpened";
 
 export const CLOSED_CAP = 20;
@@ -14,6 +16,7 @@ export interface ClosedTab {
   url: string; title: string;
   group?: { id: string; name: string; color: string } | null;
   pinned?: boolean;
+  home?: Tab["home"];
   scroll?: { x: number; y: number };
   /** The project profile the tab was in (`project-<key>`): it comes back there, never in another profile. */
   profile?: string;
@@ -29,7 +32,7 @@ export interface ClosedTab {
 
 interface Closing {
   url: string; title: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string; openedAt?: number;
-  id?: string; parentId?: string | null; openedBy?: OpenedBy;
+  home?: Tab["home"]; id?: string; parentId?: string | null; openedBy?: OpenedBy;
 }
 
 const validOpened = (t: unknown, closedAt: number): t is number => typeof t === "number" && Number.isFinite(t) && t > 0 && t <= closedAt;
@@ -45,7 +48,7 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
   return {
     url: t.url, title: t.title.slice(0, 200), closedAt: now,
     ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
-    ...(t.pinned ? { pinned: true } : {}),
+    ...(t.pinned ? { pinned: true, ...(isTabHome(t.home) ? { home: t.home } : {}) } : {}),
     ...(t.profile ? { profile: t.profile } : {}),
     ...(validOpened(t.openedAt, now) ? { openedAt: t.openedAt } : {}),
     ...(scroll && (scroll.x || scroll.y) ? { scroll: { x: Math.round(scroll.x), y: Math.round(scroll.y) } } : {}),
@@ -55,9 +58,10 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
   };
 }
 
-/** Newest first; the oldest fall off past `CLOSED_CAP`. Closing the same address twice in a row keeps one entry. */
+/** Newest first; the oldest fall off past `CLOSED_CAP`. Deduplicate consecutive closes only for the same tab (including legacy unidentified tabs), address and profile. */
 export function pushClosed(list: readonly ClosedTab[], e: ClosedTab): ClosedTab[] {
-  const rest = list[0]?.url === e.url ? list.slice(1) : list;
+  const previous = list[0];
+  const rest = previous?.url === e.url && previous.profile === e.profile && previous.tabId === e.tabId ? list.slice(1) : list;
   return [e, ...rest].slice(0, CLOSED_CAP);
 }
 
@@ -101,7 +105,7 @@ export function readClosed(raw: unknown): ClosedTab[] {
     if (!r || typeof r.url !== "string" || !/^(https?:|mini:)/i.test(r.url)) continue;
     const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4" } : undefined;
     const sc = r.scroll && Number.isFinite(r.scroll.x) && Number.isFinite(r.scroll.y) ? { x: r.scroll.x, y: r.scroll.y } : undefined;
-    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
+    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true, ...(isTabHome(r.home) ? { home: r.home } : {}) } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
       ...(isTabId(r.tabId) ? { tabId: r.tabId } : {}), ...(isTabId(r.parentId) && r.parentId !== r.tabId ? { parentId: r.parentId } : {}),
       ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}) });
   }
@@ -121,11 +125,12 @@ function hash(s: string): string {
   return h.toString(36);
 }
 
-/** One sidebar id per record, in the list's order: `closed:<closedAt>:<hash of the address>`, unique within the list. */
+/** One sidebar ID per record, stable even when another profile closes the same URL in the same instant. */
 export function closedIds(list: readonly ClosedTab[]): string[] {
   const seen = new Set<string>();
   return list.map((e) => {
-    const base = `${CLOSED_ID}${Math.max(0, Math.round(e.closedAt)).toString(36)}:${hash(e.url)}`;
+    const identity = e.tabId || e.profile ? JSON.stringify([e.url, e.profile ?? "", e.tabId ?? ""]) : e.url;
+    const base = `${CLOSED_ID}${Math.max(0, Math.round(e.closedAt)).toString(36)}:${hash(identity)}`;
     let id = base;
     for (let n = 2; seen.has(id); n++) id = `${base}:${n}`;
     seen.add(id);

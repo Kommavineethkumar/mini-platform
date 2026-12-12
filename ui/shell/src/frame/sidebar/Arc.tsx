@@ -101,8 +101,16 @@ function ArcSection({ id, title, count, nodes, onMenu }: { id: string; title: st
 }
 
 /** Pinned entries for the favourites grid (the Sidebar adds the apps after them). */
-export function usePins() {
-  return buildArc(entries.value, now.value, appName).pins;
+export function usePins(): SbEntry[] {
+  const list = entries.value;
+  const t = now.value;
+  const out: SbEntry[] = [];
+  for (const e of list) {
+    if (e.pinned && (e.kind === "tab" || e.kind === "item") && !((e.snoozedUntil ?? 0) > t)) {
+      out.push(e);
+    }
+  }
+  return out;
 }
 
 /** Pins as places: show the pinned tab, then load the page it was pinned on in it (the Browser's `home` action). */

@@ -131,6 +131,24 @@ it("does not save a bookmark while its name is still being composed", async () =
   expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "旅行", folder: null });
 });
 
+it("uses the committed bookmark name if composition ends before the final input event", async () => {
+  const onSave = vi.fn();
+  await act(async () => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose: vi.fn() }), root); });
+  const field = must(root.querySelector<HTMLInputElement>("input"), "bookmark name");
+  const save = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"), "Save");
+  await act(async () => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    field.value = "りょこう";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    field.value = "旅行";
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    save.click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "旅行", folder: null });
+});
+
 it("does not save from a retired bookmark dialog after Cancel", async () => {
   const onSave = vi.fn(), onClose = vi.fn();
   await act(() => render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose }), root));

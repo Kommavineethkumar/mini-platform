@@ -157,7 +157,7 @@ export function SidebarWidgets() {
   };
   return (
     <div class="sb-widgets" role="region" aria-label="Widgets" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
-      {list.length > 0 && <div class="sw-head"><span class="t">Widgets</span><button type="button" class="sb-ib" aria-label="Add a widget" title="Add a widget" onClick={() => openCore("widgets")}><Icon name="plus" size={14} /></button></div>}
+      {list.length > 0 && <div class="sw-head"><span class="t">Widgets</span></div>}
       {list.length > 0 && <div class="sw-list">{list.map((w, i) => <Card key={w.id} w={w} index={i} count={list.length} />)}</div>}
       {drop && <div class="sw-drop" role="status">{drop === "ok" ? "Drop to add it to the sidebar" : drop === "full" ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : "Not available in the sidebar"}</div>}
       <button type="button" class="sw-add" onClick={() => openCore("widgets")} disabled={false} title={full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined}>

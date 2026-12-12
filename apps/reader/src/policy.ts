@@ -8,7 +8,9 @@ const blockedParts = new Set([".ssh", ".gnupg", ".aws", ".kube", "keychains", ".
 export function normalizePath(input: unknown, workspace = WORKSPACE): string {
   if (typeof input !== "string") throw new Error('"path" must be a string');
   if (input.includes("\0")) throw new Error("This path contains an invalid NUL byte.");
-  let path = input.trim().replace(/\\/g, "/");
+  // A supplied path can be an exact filename. Trimming must not silently open another document.
+  if (input !== input.trim()) throw new Error("This PDF path starts or ends with whitespace. Choose the file with Open file… instead.");
+  let path = input.replace(/\\/g, "/");
   const root = workspace.replace(/\\/g, "/").replace(/\/$/, "");
   if (path === root) path = "";
   else if (path.startsWith(`${root}/`)) path = path.slice(root.length + 1);
@@ -57,7 +59,8 @@ export const PDF_MIME = "application/pdf";
 export function openTarget(raw: unknown): { path: string; page?: number } {
   const o = (raw && typeof raw === "object" ? raw : {}) as { path?: unknown; page?: unknown; data?: unknown };
   const d = (o.data && typeof o.data === "object" ? o.data : {}) as { path?: unknown; page?: unknown };
-  const path = typeof o.path === "string" ? o.path : typeof d.path === "string" ? d.path : "";
-  const page = typeof o.page === "number" ? o.page : typeof d.page === "number" ? d.page : undefined;
-  return { path, ...(page !== undefined ? { page } : {}) };
+  const { path, page } = typeof o.path === "string" ? o : d;
+  if (typeof path !== "string") return { path: "" };
+  // An invalid page is no destination: open normally, and never mix one document's path with another's page.
+  return { path, ...(typeof page === "number" && Number.isSafeInteger(page) && page > 0 ? { page } : {}) };
 }

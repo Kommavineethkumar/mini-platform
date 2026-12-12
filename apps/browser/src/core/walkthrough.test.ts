@@ -196,11 +196,17 @@ describe("stepTab (BRW-26): each shared page in its own tab", () => {
     expect(stepTab("https://docs.example/a#install", { tab: "w", pages: new Map() }, open)).toBe("w");
   });
   it("goes back to the tab opened for a page, even when another is in front", () => {
-    expect(stepTab("https://docs.example/a", { tab: "w2", pages: new Map([["https://docs.example/a", "w"]]) }, open)).toBe("w");
+    expect(stepTab("https://docs.example/a", { tab: "w2", pages: new Map([["https://docs.example/a", { id: "w", url: "https://docs.example/a" }]]) }, open)).toBe("w");
+  });
+  it("still reuses a verified landing after a redirect, but not when the follower moves on", () => {
+    const url = "https://docs.example/a";
+    const nav = { tab: "w2", pages: new Map([[url, { id: "w", url: "https://docs.example/canonical" }]]) };
+    expect(stepTab(url, nav, [{ id: "w", url: "https://docs.example/canonical#notes" }])).toBe("w");
+    expect(stepTab(url, nav, [{ id: "w", url: "https://docs.example/personal" }])).toBeNull();
   });
   it("opens a new tab for a new page, or when the page's tab was closed", () => {
     expect(stepTab("https://docs.example/c", { tab: "w", pages: new Map() }, open)).toBeNull();
-    expect(stepTab("https://docs.example/d", { tab: "w", pages: new Map([["https://docs.example/d", "gone"]]) }, open)).toBeNull();
+    expect(stepTab("https://docs.example/d", { tab: "w", pages: new Map([["https://docs.example/d", { id: "gone", url: "https://docs.example/d" }]]) }, open)).toBeNull();
     expect(stepTab("https://docs.example/a", { tab: null, pages: new Map() }, [])).toBeNull();
   });
 });

@@ -34,7 +34,8 @@ function ScopedMyRequests() {
     return { access, devices };
   }, [s.account, org], false, ["members"]);
   const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
-  const accessWaiting = (asked.data?.access?.mine ?? []).filter((r) => r.status === "pending").length;
+  const accessWaiting = (asked.data?.access?.mine ?? []).filter(r =>
+    r.status === "pending" && !requestReceiptState(withdrawalChecks[workspaceCheckKey(r.workspaceId, r.id)])).length;
   const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length + accessWaiting;
   const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
     ...fromAccess([...(d.access?.mine ?? []), ...(d.access?.recentWithdrawals ?? [])], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
@@ -45,7 +46,7 @@ function ScopedMyRequests() {
 
   return (
     <Page>
-      <PageHead title="My requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
+      <PageHead title="Requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
       <MyAiSpend org={org} />
       {tab === "all" ? (
@@ -140,16 +141,22 @@ function SubmissionWithdraw({ account, id, name, onChanged }: { account: string;
 function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal, onChanged }: { rows: MyRequest[]; account: string; org: string; withdrawalChecks: Record<string, string>; rememberWithdrawal: (key: string, notice: string) => void; onChanged: () => Promise<void> }) {
   const [open, setOpen] = useState<string | null>(null);
   const chosen = rows.find((r) => r.key === open);
-  const checkKey = chosen?.withdraw?.kind === "workspace" ? JSON.stringify([chosen.withdraw.workspaceId, chosen.withdraw.id]) : "";
+  const checkKey = chosen?.withdraw?.kind === "workspace" ? workspaceCheckKey(chosen.withdraw.workspaceId, chosen.withdraw.id) : "";
   return (<>
     <ul class="portal-list gap" role="list" aria-label="My requests">
-      {rows.map((r) => (
+      {rows.map((r) => {
+        const w = r.withdraw;
+        const receipt = r.state === "pending" && w?.kind === "workspace"
+          ? requestReceiptState(withdrawalChecks[workspaceCheckKey(w.workspaceId, w.id)]) : undefined;
+        const state = receipt ?? r.state;
+        return (
         <li key={r.key}>
           <ListRow icon={KIND_ICON[r.kind]} title={r.title} sub={[KIND_LABEL[r.kind], r.askedAt ? ago(r.askedAt) : ""].filter(Boolean).join(" · ")}
-            trail={<Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>}
+            trail={<Pill kind={STATE_TONE[state]} dot>{STATE_LABEL[state]}</Pill>}
             selected={r.key === open} onClick={() => setOpen(r.key === open ? null : r.key)} />
         </li>
-      ))}
+        );
+      })}
     </ul>
     {chosen && <RequestDetail key={JSON.stringify([chosen.key, chosen.state, chosen.title, chosen.withdraw])} r={chosen} account={account} org={org} uncertain={withdrawalChecks[checkKey] ?? ""} setUncertain={notice => rememberWithdrawal(checkKey, notice)} onChanged={async () => { setOpen(null); await onChanged(); }} />}
   </>);
@@ -157,9 +164,25 @@ function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal,
 
 const WAITING_FOR_WITHDRAWAL = "Waiting for Portal to confirm the withdrawal.";
 const WITHDRAWAL_CONFIRMED = "Portal confirmed this request was withdrawn.";
+const REQUEST_APPROVED = "This workspace request was approved.";
+const REQUEST_DENIED = "This workspace request was denied.";
+
+const workspaceCheckKey = (workspace: string, id: string) => JSON.stringify([bare(workspace), id]);
+function requestReceiptState(notice: string | undefined) {
+  if (notice === WITHDRAWAL_CONFIRMED) return "withdrawn";
+  if (notice === REQUEST_APPROVED) return "approved";
+  if (notice === REQUEST_DENIED) return "denied";
+}
 
 function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: { r: MyRequest; account: string; org: string; uncertain: string; setUncertain: (notice: string) => void; onChanged: () => Promise<void> }) {
   const [checking, setChecking] = useState(false);
+  const terminal = !!requestReceiptState(uncertain);
+  const terminalReceipt = useRef(terminal);
+  const confirmStatus = (notice: string) => {
+    terminalReceipt.current = true;
+    setUncertain(notice);
+  };
+  const canCheck = !!uncertain && uncertain !== WAITING_FOR_WITHDRAWAL && !terminal;
   const facts: [string, ComponentChildren][] = [["Asked", fmtDate(r.askedAt) || "—"]];
   if (!uncertain && r.decider) facts.push([r.state === "pending" ? "Decider" : "Decided by", r.decider]);
   facts.push([uncertain ? "Before withdrawal" : "Status", <Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>]);
@@ -184,7 +207,7 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
         setUncertain("Portal did not confirm the withdrawal.");
         return;
       }
-      setUncertain(WITHDRAWAL_CONFIRMED);
+      confirmStatus(WITHDRAWAL_CONFIRMED);
       if (!scope.signal.aborted) {
         toast("Request withdrawn", "ok");
         await onChanged();
@@ -192,7 +215,7 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
     } finally { review.current = null; }
   });
   const check = async () => {
-    if (review.current || (uncertain === WAITING_FOR_WITHDRAWAL || uncertain === WITHDRAWAL_CONFIRMED) || w?.kind !== "workspace") return;
+    if (review.current || terminalReceipt.current || !canCheck || w?.kind !== "workspace") return;
     const scope = new AbortController();
     review.current = scope;
     setChecking(true);
@@ -200,9 +223,9 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
       const status = await checkWorkspaceRequest(account, org, bare(w.workspaceId), w.id);
       if (scope.signal.aborted) return;
       switch (status) {
-        case "approved": setUncertain("This workspace request was approved."); break;
-        case "denied": setUncertain("This workspace request was denied."); break;
-        case "withdrawn": setUncertain(WITHDRAWAL_CONFIRMED); break;
+        case "approved": confirmStatus(REQUEST_APPROVED); break;
+        case "denied": confirmStatus(REQUEST_DENIED); break;
+        case "withdrawn": confirmStatus(WITHDRAWAL_CONFIRMED); break;
         default: setUncertain(status ? "Portal has not confirmed this withdrawal." : "Portal did not return this request. Withdrawal is still unconfirmed.");
       }
     } catch {
@@ -214,7 +237,7 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
   };
   return (
     <Section title={r.title} right={withdraw && !uncertain ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>
-      {uncertain && <Banner tone="warn">{uncertain} {uncertain !== WAITING_FOR_WITHDRAWAL && uncertain !== WITHDRAWAL_CONFIRMED && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}</Banner>}
+      {uncertain && <Banner tone="warn">{uncertain} {canCheck && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}</Banner>}
       <KV keyWidth={96} rows={facts} />
       {!uncertain && r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
       {!uncertain && <FollowUp r={r} />}

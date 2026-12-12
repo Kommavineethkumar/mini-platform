@@ -122,7 +122,7 @@ it("does not publish an organization skill from its canceled editor", async () =
   expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-skill", body: "Use only the approved changelog." });
 });
 
-it("does not record an access removal after canceling the member decision", async () => {
+it("records an access removal only with the finished reason and never after Cancel", async () => {
   const member = { userId: "member-a", name: "Fixture member", email: "member@example.test", role: "member" };
   const review = { id: "review-a", title: "Fixture access review", status: "open", scopeKind: "org", createdAt: 1, items: [member] };
   fx.request.mockImplementation(async (_account, method, path) => {
@@ -144,9 +144,45 @@ it("does not record an access removal after canceling the member decision", asyn
   await act(async () => { const old = need(button("Record removal"), "record"); need(button("Cancel"), "cancel").click(); old.click(); });
   expect(posts()).toEqual([]);
   await openDecision();
-  await act(async () => { const record = need(button("Record removal"), "record"); record.click(); record.click(); });
+  const record = need(button("Record removal"), "record");
+  const reason = need(root.querySelector("textarea"), "reason");
+  await act(async () => {
+    reason.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    reason.value = "Partial reason";
+    reason.dispatchEvent(new Event("input", { bubbles: true }));
+    record.click();
+  });
+  expect(posts()).toEqual([]);
+  await act(async () => {
+    reason.value = "Final reviewed reason";
+    reason.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    record.click();
+    record.click();
+  });
   expect(posts()).toEqual([["reader-account", "POST", "/access-reviews/review-a/items/member-a/decide",
-    { decision: "remove", note: "Fixture moved to another team" }]]);
+    { decision: "remove", note: "Final reviewed reason" }]]);
+});
+
+it.each(["review", "organisation"] as const)("does not open an access review for a different %s", async mismatch => {
+  const review = { id: "review-a", orgId: "org", title: "Selected access review", status: "open", scopeKind: "org", createdAt: 1,
+    items: [{ userId: "member-a", name: "Expected teammate", decision: "remove", note: "Moved teams" }] };
+  const different = { ...review, id: mismatch === "review" ? "review-b" : review.id, orgId: mismatch === "organisation" ? "other" : review.orgId,
+    title: "Other access review", items: [{ ...review.items[0], name: "Unrelated teammate" }] };
+  let exact = false;
+  fx.request.mockImplementation(async (_account, _method, path) =>
+    path === "/access-reviews/review-a" ? (exact ? review : different) : { reviews: [review] });
+  await act(() => render(h(AccessReviews, { org: "org" }), root));
+  const row = () => [...root.querySelectorAll("button")].find(b => b.textContent?.includes(review.title));
+  await vi.waitFor(() => expect(row()).toBeDefined());
+  await act(() => row()?.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not return this access review."));
+  expect(root.textContent).not.toContain("Unrelated teammate");
+  expect(button("Close review")).toBeUndefined();
+  expect(fx.request.mock.calls.some(([, method]) => method === "POST")).toBe(false);
+
+  exact = true;
+  await click("Try again");
+  await vi.waitFor(() => expect(button("Close review")?.disabled).toBe(false));
 });
 
 it("does not finalize an access review when its sheet is dismissed before confirmation", async () => {

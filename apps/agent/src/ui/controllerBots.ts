@@ -19,7 +19,7 @@ import {
 import { errMessage } from "../core/session";
 import type { TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
-import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
+import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
 import { freshRefusalText } from "./bots/pastChatWords";
 import { HANDOFF_SOURCE } from "./bots/startedWork";
@@ -337,7 +337,9 @@ export class BotActions {
       if (Object.keys(h.state.botStarted).length) h.set({ botStarted: {} });
       return;
     }
-    const listed = (await h.store.listRuns().catch((): RunSummary[] => [])).filter((r) => !r.dryRun && r.triggerSource?.startsWith(HANDOFF_SOURCE));
+    const indexed = await h.store.listRuns().catch(() => undefined);
+    if (!indexed) return; // A failed poll is not evidence that the work ended.
+    const listed = indexed.filter((r) => !r.dryRun && r.triggerSource?.startsWith(HANDOFF_SOURCE));
     const read = await Promise.all(listed.map(async (r): Promise<[string, StartedRun]> => {
       const going = r.status === "running" || r.status === "waiting";
       const whole = going ? await h.store.getRun(r.id).catch(() => undefined) : undefined;
@@ -835,9 +837,10 @@ export class BotActions {
    * only what it can prove (revoked before a run, or settled to the dead letter it was held as); an unknown outcome
    * needs the person's `decision`: `ran` keeps it as fired, `rerun` gives it back so a repeat of the event may run.
    */
-  async recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun"): Promise<IdempotencyRecovery> {
+  async recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun", reviewed?: string): Promise<IdempotencyRecovery> {
+    if (decision && !reviewed) throw new Error("Check the exact firing before deciding its outcome.");
     try {
-      return await recoverTriggerIdempotency(this.h.kv, convId, key, Date.now(), decision ? { decision } : {});
+      return await recoverTriggerIdempotency(this.h.kv, convId, key, Date.now(), decision ? { decision, reviewed } : {});
     } finally {
       // A key settled to its held dead letter (or a decision that fenced one) changes what the queue shows.
       await this.loadDeadLetters(this.deadLetterScope);

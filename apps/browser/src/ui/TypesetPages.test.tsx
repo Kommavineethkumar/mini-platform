@@ -199,6 +199,30 @@ describe("pages", () => {
     expect(label()).toBe(`Page 1 of ${n}`);
   });
 
+  it("leaves the page in place while its jump field is composing a number", async () => {
+    await show();
+    const n = pageCountNow();
+    const box = must(root.querySelector<HTMLInputElement>(".ts-jump"), "jump box");
+    const enter = (isComposing = false) => new KeyboardEvent("keydown", { key: "Enter", isComposing, bubbles: true, cancelable: true });
+    await act(async () => {
+      box.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      box.value = "5";
+      box.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    });
+    const candidate = enter(true);
+    await act(async () => { box.dispatchEvent(candidate); });
+    expect(label()).toBe(`Page 1 of ${n}`);
+    expect(candidate.defaultPrevented).toBe(false);
+    expect(box.value).toBe("5");
+
+    await act(async () => {
+      box.value = "6";
+      box.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      box.dispatchEvent(enter());
+    });
+    expect(label()).toBe(`Page 6 of ${n}`);
+  });
+
   it("turns with the arrows under the page and jumps to a page typed in", async () => {
     await show();
     const n = pageCountNow();
@@ -347,6 +371,18 @@ describe("find in page", () => {
     expect(r).toEqual({ found: false, count: 0 });
   });
 
+  it("recounts the same query when article text is replaced at the same address", async () => {
+    await show();
+    const find = must(readerFinder.value, "finder");
+    let r!: ReturnType<typeof find>;
+    await act(() => { r = find("marker25", false); });
+    expect(r).toMatchObject({ found: true, count: 1 });
+    const blocks = article.blocks.map((b) => ({ ...b, text: b.text.replace("marker25", "revised") }));
+    await show({ article: { ...article, blocks } });
+    await act(() => { r = find("marker25", false); });
+    expect(r).toEqual({ found: false, count: 0 });
+  });
+
   it("steps through matches from where the reader is, and lands in the spread that holds each", async () => {
     await show({}, 1400);
     const find = must(readerFinder.value, "finder");
@@ -383,4 +419,31 @@ describe("Reader settings", () => {
     await act(async () => { render(h(ReaderControls, { prefs: DEFAULT_READER, typeset: false, onChange: () => {}, onAsk: () => {} }), root); });
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Pages")).toBe(false);
   });
+});
+
+it("scrolling the Highlights rail does not turn the underlying article page", async () => {
+  await show({ gathered: true });
+  await act(async () => { button("Show highlights").click(); });
+  const rail = must(root.querySelector(".hl-rail"), "highlights rail");
+  const wheel = async (target: Element) => {
+    await act(async () => { target.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 80 })); });
+    await settle();
+  };
+  expect(Math.abs(shownAt())).toBe(0);
+  await wheel(rail);
+  expect(Math.abs(shownAt())).toBe(0);
+  await wheel(must(root.querySelector(".ts-in p"), "article paragraph"));
+  expect(shownAt()).toBe(1);
+});
+
+it.each([
+  { mode: 1, amount: 3 },
+  { mode: 2, amount: 1 },
+])("turns a page on ordinary wheel movement reported in unit $mode", async ({ mode, amount }) => {
+  await show();
+  const n = pageCountNow();
+  expect(label()).toBe(`Page 1 of ${n}`);
+  const paragraph = must(root.querySelector(".ts-in p"), "article paragraph");
+  await act(async () => { paragraph.dispatchEvent(new WheelEvent("wheel", { deltaMode: mode, deltaY: amount, bubbles: true })); });
+  expect(label()).toBe(`Page 2 of ${n}`);
 });

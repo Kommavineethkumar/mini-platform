@@ -21,7 +21,7 @@ export function AppSettings() {
       <PageHead title="App settings" sub="Settings that apps ask your organisation to decide. Set a default for everyone, then override it for a workspace or a single project." />
       <Async res={res} rows={4}
         isEmpty={(apps) => apps.length === 0}
-        empty={<Empty icon="puzzle" title="No app has settings yet" sub="Apps list the settings they let an organisation choose in their manifest (orgSettings). Install one from the catalog and it shows up here." />}>
+        empty={<Empty icon="puzzle" title="No app has settings yet" sub="Some apps have settings an organisation can choose. Install one from the catalog and it shows up here." />}>
         {(apps) => {
           const current = apps.find((a) => a.appId === appId) ?? apps[0]!;
           return (
@@ -61,8 +61,9 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
   const projects = ws?.projects ?? [];
   useEffect(() => { if (level === "project" && !projects.some((p) => bare(p.id) === projectId)) setProjectId(bare(projects[0]?.id ?? "")); }, [level, wsId]);
 
-  const ready = level === "org" || (level === "workspace" && !!wsId) || (level === "project" && !!wsId && !!projectId);
-  const scopeName = level === "org" ? s.org.name : level === "workspace" ? ws?.name : projects.find((p) => bare(p.id) === projectId)?.name;
+  const project = projects.find(p => bare(p.id) === projectId);
+  const ready = level === "org" || !!(ws && (level === "workspace" || project));
+  const scopeName = level === "org" ? s.org.name : level === "workspace" ? ws?.name : project?.name;
   const targetId = level === "org" ? org : level === "workspace" ? wsId : projectId;
 
   return (
@@ -78,15 +79,17 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
       </div>
       {level !== "org" && (
         <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-          <Select<string> label="Workspace" value={wsId} onChange={(v) => { setWsId(v); setProjectId(""); }} width={240}
-            options={s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))} />
+          <Select<string> label="Workspace" value={ws ? wsId : ""} onChange={(v) => { setWsId(v); setProjectId(""); }} width={240}
+            options={[...(!ws ? [{ value: "", label: "Choose a workspace…" }] : []), ...s.org.workspaces.map(w => ({ value: bare(w.id), label: w.name }))]} />
           {level === "project" && (
-            projects.length ? <Select<string> label="Project" value={projectId} onChange={setProjectId} width={240} options={projects.map((p) => ({ value: bare(p.id), label: p.name }))} />
+            projects.length ? <Select<string> label="Project" value={project ? projectId : ""} onChange={setProjectId} width={240}
+              options={[...(!project ? [{ value: "", label: "Choose a project…" }] : []), ...projects.map(p => ({ value: bare(p.id), label: p.name }))]} />
               : <div class="muted" style={{ alignSelf: "end", fontSize: 12.5, paddingBottom: "var(--sp-2)" }}>This workspace has no projects yet.</div>
           )}
         </div>
       )}
-      {!ready ? <Note>Choose a project to see its settings.</Note> : (
+      {!ready ? <Note>{!ws ? "Choose a workspace to see its settings."
+        : projectId ? "That project is no longer available. Choose a project to see its settings." : "Choose a project to see its settings."}</Note> : (
         // keyed by scope, so a scope never shows another scope's values while it loads
         <ScopedConfig key={JSON.stringify([s.account, org, app.appId, level, targetId, level === "project" ? wsId : null])} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
       )}
@@ -98,7 +101,14 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
   const s = useSession();
   const org = bare(s.org.id);
   const scope = level === "org" ? {} : level === "workspace" ? { workspace: wsId } : { workspace: wsId, project: projectId };
-  const res = useResource(() => api.appConfig(org, app.appId, scope), [org, app.appId, level, wsId, projectId]);
+  const res = useResource(async () => {
+    const config = await api.appConfig(org, app.appId, scope);
+    if (config?.appId !== app.appId || bare(config.orgId) !== org || config.level !== level ||
+      bare(config.workspaceId) !== (scope.workspace ?? "") || bare(config.projectId) !== (scope.project ?? "")) {
+      throw new Error("Portal did not return settings for this app and scope.");
+    }
+    return config;
+  }, [org, app.appId, level, wsId, projectId]);
   const active = useRef(false);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const refresh = async () => {
@@ -106,7 +116,7 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
     await res.reload();
     if (active.current) onChanged();
   };
-  return <Async res={res} rows={5}>{(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh} />}</Async>;
+  return <Async res={res.error ? { ...res, data: undefined, loadedAt: undefined } : res} rows={5}>{(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh} />}</Async>;
 }
 
 // ---------------------------------------------------------------- the form
@@ -261,12 +271,12 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <div style={{ fontSize: 12.5 }}>{summarize(def, value)}</div>
-      {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show}>Advanced: edit JSON</Button></div>}
+      {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show} title="Edit this setting as JSON">Advanced: edit as code</Button></div>}
       {open && (
         <>
           <TextArea ariaLabel={`${def.title} JSON`} mono rows={10} value={text} disabled={disabled} onInput={(v) => { if (!disabled) { setText(v); setProblem(null); } }} />
           {problem && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{problem}</div>}
-          <div style={{ display: "flex", gap: "var(--sp-15)" }}><Button size="sm" kind="primary" disabled={disabled} onClick={apply}>Use this JSON</Button><Button size="sm" disabled={disabled} onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-15)" }}><Button size="sm" kind="primary" disabled={disabled} onClick={apply} title="Use this JSON">Use this code</Button><Button size="sm" disabled={disabled} onClick={() => setOpen(false)}>Cancel</Button></div>
         </>
       )}
     </div>

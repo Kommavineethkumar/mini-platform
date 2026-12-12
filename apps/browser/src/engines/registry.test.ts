@@ -31,6 +31,18 @@ it("does not overwrite a newer progress event with a delayed engine list", async
   expect(R.engines.value[0]?.download?.received).toBe(90);
 });
 
+it("does not replace a confirmed engine failure with an older ready snapshot", async () => {
+  let respond!: (value: unknown) => void;
+  hostGet.mockImplementationOnce(() => new Promise(resolve => { respond = resolve; }));
+  const old = R.loadEngines();
+  hostGet.mockResolvedValueOnce({ engines: [{ id: "chromium", downloaded: false, download: { phase: "error", error: "Install failed" } }] });
+  await R.loadEngines();
+  expect(R.engines.value[0]?.download?.phase).toBe("error");
+  respond({ engines: [{ id: "chromium", downloaded: true, download: { phase: "ready" } }] });
+  await old;
+  expect(R.engines.value[0]).toMatchObject({ downloaded: false, download: { phase: "error", error: "Install failed" } });
+});
+
 it("does not claim a site rule was saved when storage refuses, and allows a retry", async () => {
   savedRules = { "other.example": "system" };
   await R.loadRules();

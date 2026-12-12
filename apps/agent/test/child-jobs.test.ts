@@ -18,6 +18,22 @@ function jobs(depth = 0, root = Math.random().toString()) {
   return { p, run, save, jobs: new ChildJobs(p, run, root, depth, save) };
 }
 
+/** The child wrote and emitted its terminal trace; a later lookup of just that record is unavailable. */
+function hideTerminalChildTrace(p: FakePlatform, status: "done" | "stopped") {
+  let trace: string | undefined;
+  const emit = p.emit.bind(p);
+  p.emit = ev => {
+    if (ev.type === "run" && ev.run.parentRunId && ev.run.status === status) trace = `run:${ev.run.id}`;
+    emit(ev);
+  };
+  const read = p.store.get.bind(p.store);
+  p.store.get = async <T,>(key: string): Promise<T | undefined> => {
+    if (key === trace) throw new Error("Fixture terminal trace unavailable");
+    return read<T>(key);
+  };
+  return () => trace;
+}
+
 describe("linked child controls", () => {
   it("stops one sibling independently and propagates parent abort", async () => {
     const store = new MemoryKv(); const ac = new AbortController();
@@ -55,6 +71,32 @@ describe("async mailbox", () => {
     const notices = await h.jobs.notices(); expect(notices).toHaveLength(1); expect(notices[0]).toContain("<subagent_report>"); expect(notices[0].length).toBeLessThan(12500);
     await h.jobs.acknowledge(notices.map((content) => ({ role: "user", content })));
     expect(await h.jobs.notices()).toEqual([]); expect(h.run.childJobs?.[0].delivered).toBe(true);
+  });
+  it.each(["temporary", "persistent"] as const)("keeps sibling work visible when one saved report has a %s read failure", async outage => {
+    const h = jobs();
+    const first = h.jobs.start(async () => report("Original completed child report"));
+    const sibling = h.jobs.start(async () => report("Sibling completed child report"));
+    await h.jobs.wait();
+    const read = h.p.store.get.bind(h.p.store);
+    let firstReads = 0;
+    h.p.store.get = async <T,>(key: string): Promise<T | undefined> => {
+      if (key === `child-result:${first}` && (++firstReads === 1 || outage === "persistent")) throw new Error("Fixture report storage unavailable");
+      return read<T>(key);
+    };
+    const notices = await h.jobs.notices();
+    expect(notices).toHaveLength(2);
+    expect(firstReads).toBe(2);
+    expect(notices[0]).toContain(`[async-child:${first}]`);
+    expect(notices[0]).toContain(outage === "temporary" ? "Original completed child report"
+      : "Its saved report could not be read. Check the child’s run before repeating its work.");
+    expect(notices[0]).not.toContain("It ended without a report");
+    expect(notices[1]).toContain(`[async-child:${sibling}]`);
+    expect(notices[1]).toContain("Sibling completed child report");
+    expect(h.jobs.list().map(job => job.state)).toEqual(["done", "done"]);
+    expect(await read(`child-result:${first}`)).toContain("Original completed child report");
+    await h.jobs.acknowledge(notices.map(content => ({ role: "user", content })));
+    expect(await h.jobs.notices()).toEqual([]);
+    expect(firstReads).toBe(2);
   });
   it("enforces four concurrent jobs across one root and releases slots", async () => {
     const root = Math.random().toString(); const a = jobs(0, root); const b = jobs(1, root); const gate = deferred<ContentBlock>();
@@ -191,10 +233,17 @@ describe("worktree children", () => {
   });
 });
 
-it("parent progresses during an async child and processes its report before done", async () => {
+it.each(["normal", "one unavailable read", "terminal trace unavailable"] as const)("parent progresses during an async child and processes its report before done: %s", async outage => {
   const childGate = deferred<import("../src/core/types").ModelChunk[]>();
   const parentProgress = deferred<void>();
   const p = Object.assign(new FakePlatform(), { asyncChildren: true });
+  let reportReads = 0;
+  const read = p.store.get.bind(p.store);
+  p.store.get = async <T,>(key: string): Promise<T | undefined> => {
+    if (key.startsWith("child-result:") && ++reportReads === 1 && outage === "one unavailable read") throw new Error("Fixture cannot read the child result yet");
+    return read<T>(key);
+  };
+  const unavailableTrace = outage === "terminal trace unavailable" ? hideTerminalChildTrace(p, "done") : undefined;
   let parentCalls = 0;
   p.complete = async function* (req) {
     this.requests.push(req);
@@ -213,6 +262,8 @@ it("parent progresses during an async child and processes its report before done
   childGate.resolve([text("child report"), done()]); const result = await running;
   expect(result.run.status).toBe("done"); expect(result.run.childJobs).toHaveLength(1); expect(result.run.childJobs?.[0]).toMatchObject({ state: "done", delivered: true });
   expect(result.text).toContain("parent progress");
+  expect(reportReads).toBe(outage === "one unavailable read" ? 2 : 1);
+  if (unavailableTrace) expect(unavailableTrace()).toBe(`run:${result.run.childJobs?.[0]?.runId}`);
 });
 
 it("does not offer delegation past depth two", async () => {
@@ -237,8 +288,9 @@ it("rejects async mode explicitly in the worker runtime", async () => {
   expect(p.requests).toHaveLength(2);
 });
 
-it("cancels a live async child and records its stopped state before parent done", async () => {
+it.each(["normal", "terminal trace unavailable"] as const)("cancels a live async child and records its stopped state before parent done: %s", async outage => {
   const p = Object.assign(new FakePlatform(), { asyncChildren: true });
+  const unavailableTrace = outage === "terminal trace unavailable" ? hideTerminalChildTrace(p, "stopped") : undefined;
   let parentCalls = 0;
   p.complete = async function* (req, signal?: AbortSignal) {
     this.requests.push(req);
@@ -256,6 +308,7 @@ it("cancels a live async child and records its stopped state before parent done"
   const result = await runTurn(p, { text: "parent task", options: opts() });
   expect(result.run.status).toBe("done"); expect(result.run.childJobs?.[0].state).toBe("stopped");
   expect(result.run.childJobs?.[0].delivered).toBe(true);
+  if (unavailableTrace) expect(unavailableTrace()).toBe(`run:${result.run.childJobs?.[0]?.runId}`);
 });
 
 it("cancels outstanding children when the run's limit expires", async () => {

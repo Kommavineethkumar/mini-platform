@@ -143,7 +143,8 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     await tick();
     expect(sdk.order).toEqual([`kv.set ${spotKey("n_2")}`, "update n_2"]);
     expect(sdk.kv.get(spotKey("n_2"))).toMatchObject({ after: "body", sel: 0 });
-    const unpin = host.querySelector('button[aria-label="Unpin note"]') as HTMLButtonElement;
+    const unpin = host.querySelector<HTMLButtonElement>('button[aria-label="Unpin note"]');
+    if (!unpin) throw new Error("Missing Unpin note button");
     await act(() => unpin.click());
     await tick();
     expect(sdk.order).toEqual([`kv.set ${spotKey("n_2")}`, "update n_2", "update n_2"]);
@@ -154,8 +155,9 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     await command("activate", { id: "n_2" });
     let finish!: () => void;
     const wait = new Promise<void>(resolve => { finish = resolve; });
+    const pin = host.querySelector<HTMLButtonElement>('button[aria-label="Pin note"]');
+    if (!pin) throw new Error("Missing Pin note button");
     sdk.holdSpot = wait;
-    const pin = host.querySelector('button[aria-label="Pin note"]') as HTMLButtonElement;
     try {
       await act(() => pin.click());
       await vi.waitFor(() => expect(sdk.order).toContain(`kv.set ${spotKey("n_2")}`));

@@ -1,4 +1,4 @@
-import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilities, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
@@ -103,7 +103,16 @@ export interface InvokeOptions {
   /** The input carries text from these sites (TRUST-HOST.md Part 2): the host always asks, and offers only Allow once and Don't allow. */
   stain?: TrustStain;
 }
-export interface InvokeOrWaitOptions extends InvokeOptions { /** Give up waiting for a person's decision after this long (default 10 minutes). */ timeoutMs?: number; signal?: AbortSignal }
+export interface InvokeOrWaitOptions extends InvokeOptions {
+  /** Give up waiting for a person's decision after this long (default 10 minutes). */
+  timeoutMs?: number;
+  /** Stop waiting for a person's decision: the wait ends at once (not at the next long-poll) and the call throws `timeout`. */
+  signal?: AbortSignal;
+  /** Called once each time the call waits for a person's decision (a rule asks), with the request's id. */
+  onPending?: (request: string) => void;
+  /** Called when the person allowed it and the call is made again (after `onPending`). */
+  onAllowed?: () => void;
+}
 
 export interface ReadyOptions {
   /** How long to wait for the shell's `init` (default 4000 ms). */
@@ -468,14 +477,19 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (typeof root.setAttribute === "function") root.setAttribute("data-look", look.m.join(" "));
   }
 
-  /** Takes the `audience` message's payload. Returns false, and changes nothing, for anything that is not an object. */
+  /** Takes the `audience` message's payload. Returns false, and changes nothing, for anything that is not an object or unchanged. */
+  let lastAudienceWire = "";
   function setAudience(a: unknown): boolean {
     if (!isRecord(a)) return false;
-    audience = {
+    const next: AudienceContext = {
       locked: a.locked === true, presenting: a.presenting === true,
       widgetsWhenLocked: a.widgetsWhenLocked === "hide" || a.widgetsWhenLocked === "show" ? a.widgetsWhenLocked : "redact",
       policy: audiencePolicyOf(a.policy),
     };
+    const wire = JSON.stringify(next);
+    if (wire === lastAudienceWire) return false;
+    lastAudienceWire = wire;
+    audience = next;
     return true;
   }
 
@@ -559,8 +573,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       applyTheme(m.theme, s.material);
       emit("theme", m.theme);
     });
-    b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; emit("context", need().context); } });
-    b.on("visibility", (m) => { shown = !!m.visible; emit("visibility", shown); });
+    b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; kvApi.invalidate?.(); emit("context", need().context); } });
+    b.on("visibility", (m) => {
+      const next = !!m.visible;
+      if (next === shown) return;
+      shown = next;
+      if (shown) kvApi.invalidate?.();
+      emit("visibility", shown);
+    });
     b.on("sidebar", (m) => {
       if (typeof m.visible !== "boolean" || m.visible === sidebarVisible) return;
       sidebarVisible = m.visible;
@@ -585,10 +605,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (typeof m.token !== "string" || m.token.length < 8 || !client) return;
       client.setToken(m.token);
       need().token = m.token;
+      kvApi.invalidate?.();
       events?.reconnect();
       emit("token", { at: Date.now() });
     });
-    b.on("host.event", (m) => { muxEvents?.deliver(m.event); });
+    b.on("host.event", (m) => {
+      const ev = m.event as { type?: unknown; key?: unknown } | undefined;
+      if (ev?.type === "storage.changed") kvApi.invalidate?.(typeof ev.key === "string" ? ev.key : undefined);
+      muxEvents?.deliver(m.event);
+    });
     b.on("host.frame", (m) => { muxEvents?.deliverFrame(m.data); });
     b.on("events.status", (m) => { muxEvents?.setConnected(m.connected === true); });
   }
@@ -854,7 +879,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         // subscribes later is announced with `handoff.mode` (`announceMode`).
         init = await bridge.handshake(opts.timeoutMs ?? 4000, () => {
           advertised = applyListeners.size > 0;
-          return advertised ? { handoff: 1 } : {};
+          return advertised ? { handoff: 1, bundle: 1 } : { bundle: 1 };
         });
       }
       state = init;
@@ -931,16 +956,27 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const deadline = Date.now() + (opts.timeoutMs ?? 10 * 60_000);
     let context = opts.context;
     let res = await invoke(action, input, { task: opts.task, context, waitMs: opts.waitMs ?? 0, ...(opts.stain ? { stain: opts.stain } : {}) });
+    const cancelled = () => new MiniApiError("timeout", "Cancelled while waiting for a decision.");
+    let told = "";
     while (res.status === "pending") {
-      if (opts.signal?.aborted) throw new MiniApiError("timeout", "Cancelled while waiting for a decision.");
+      if (opts.signal?.aborted) throw cancelled();
+      if (told !== res.request) { told = res.request; opts.onPending?.(res.request); }
       const left = deadline - Date.now();
       if (left <= 0) throw new MiniApiError("timeout", "Timed out waiting for a person to decide on this request.");
-      const req = await http().request<{ status: RequestStatus; detail?: { context?: Context } }>("GET", `/api/v1/requests/${encodeURIComponent(res.request)}/wait?timeoutMs=${Math.min(left, 25_000)}`);
+      // The long-poll carries the caller's signal, so a Stop ends the wait now instead of at the poll's end (up to 25 s).
+      let req: { status: RequestStatus; detail?: { context?: Context } };
+      try {
+        req = await http().request<{ status: RequestStatus; detail?: { context?: Context } }>("GET", `/api/v1/requests/${encodeURIComponent(res.request)}/wait?timeoutMs=${Math.min(left, 25_000)}`, undefined, opts.signal ? { signal: opts.signal } : undefined);
+      } catch (e) {
+        if (opts.signal?.aborted) throw cancelled();
+        throw e;
+      }
       if (req.status === "pending") continue;
       if (req.status === "denied") return { status: "denied", error: { code: "request_denied", message: "The request was denied." }, invocation: res.invocation };
       if (req.status === "expired") return { status: "denied", error: { code: "request_expired", message: "The request expired before anyone decided." }, invocation: res.invocation };
       // The host records the resolved context on action approvals, including calls that omitted it.
       context = req.detail?.context ?? context;
+      opts.onAllowed?.();
       res = await invoke(action, input, { task: opts.task, context, waitMs: 0, ...(opts.stain ? { stain: opts.stain } : {}) });
     }
     return res;
@@ -1060,6 +1096,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return () => { stop(); off(); };
   }
 
+  const kvApi = makeKv({ ...callerBase });
   const mini = {
     ready,
     /** `true` once `ready()` has resolved. */
@@ -1091,6 +1128,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
      * `Blob` or bytes body is sent as it is (multipart uploads). Non-2xx answers throw `MiniApiError`. `path` starts with "/".
      */
     request: <T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit) => http().request<T>(method, path, body, init),
+    /** Current desktop backend support. Null for headless hosts and before a desktop attaches. */
+    desktopCapabilities: () => http().request<DesktopCapabilities | null>("GET", "/api/v1/desktop/capabilities"),
     /** Capability support on this host runtime (independent of this app's grants). */
     capabilities: async (): Promise<Record<string, CapabilityAvailability>> => {
       const status = await http().request<HostStatus>("GET", "/api/v1/status");
@@ -1161,7 +1200,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
      */
     actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
 
-    kv: makeKv({ ...callerBase }),
+    kv: kvApi,
     fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
     /** `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. */
     git: makeGit({ ...callerBase }),

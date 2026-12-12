@@ -82,6 +82,21 @@ it("focuses after attaching the stage from the launcher strip", () => {
   expect(focus).toHaveBeenCalledOnce();
 });
 
+it("routes focus only to the visible app without checkVisibility", () => {
+  const f = frame();
+  Object.defineProperty(f, "checkVisibility", { value: undefined });
+  const focus = vi.spyOn(f, "focus");
+  f.style.visibility = "hidden";
+  open();
+  expect(focus).not.toHaveBeenCalled();
+  f.style.visibility = "visible";
+  open();
+  expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+  shown = false;
+  open();
+  expect(focus).toHaveBeenCalledOnce();
+});
+
 it("keeps native page keyboard ownership", () => {
   frame().setAttribute("data-native", "1");
   const focus = vi.spyOn(frame(), "focus");

@@ -179,7 +179,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("everyone");
   const [kind, setKind] = useState<KindFilter>("all");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, paintOpenId] = useState<string | null>(null);
+  const openEpoch = useRef(0);
+  const setOpenId = useCallback((id: string | null) => { openEpoch.current++; paintOpenId(id); }, []);
+  useLayoutEffect(() => () => { openEpoch.current++; }, [api]);
   const presenceRoom = useBoardPresence(!personal, openId);
   const [adding, setAdding] = useState<string | null>(null);
   const quickAddFlight = useRef(false);
@@ -238,7 +241,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     && reviewedBefore.reviewed.workflow === completion.request.workflowRevision
     && reviewedBefore.reviewed.task !== completion.snapshot.completionProof ? reviewedBefore : undefined;
   const liveBoardApi = useRef<typeof api | null>(api);
-  const handoffRead = useRef<{ api: typeof api }>();
+  const handoffRead = useRef<{ api: typeof api; taskId: string; openEpoch: number }>();
   useLayoutEffect(() => {
     liveBoardApi.current = api;
     return () => { liveBoardApi.current = null; pendingReview.current = null; staleReviewedView.current = undefined; handoffRead.current = undefined; };
@@ -249,6 +252,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const checkScope = useRef(checkStore);
   const [savedChecks, setSavedChecks] = useState<{ store: typeof checkStore; entries: PendingCompletion[] } | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
+  const completionCheckFlight = useRef<{ store: NonNullable<typeof checkStore> }>();
   useEffect(() => {
     checkScope.current = checkStore;
     setChecking(null);
@@ -267,21 +271,32 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // the shell's "My tasks" sidebar lists organisation tasks; a personal board leaves it alone
   const sync = (force = false) => (personal ? Promise.resolve() : syncSidebar(api, ctx, force));
   const dragRef = useRef<string | null>(null);
+  const nextBoardRead = useRef(0);
+  const publishedBoardRead = useRef(0);
 
   const load = useCallback(async (silent = false) => {
+    if (liveBoardApi.current !== api) return;
     // a refresh never lands on top of a drag or a write in flight (the card would jump); it is remembered and done afterwards
     if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
+    const read = ++nextBoardRead.current;
+    const canPublish = () => liveBoardApi.current === api && read > publishedBoardRead.current;
     try {
-      // older portals have no milestones: the board still loads without them
-      const [d, ms] = await Promise.all([api.board(), api.milestones().catch(() => [] as Milestone[])]);
+      // Older Portals can still show the board. A failed read is not an empty milestone list:
+      // dropping the last confirmed rows would also close an open milestone editor and lose its draft.
+      const [d, ms] = await Promise.all([api.board(), api.milestones().catch(() => null)]);
+      if (!canPublish()) return;
       if (silent && (busy.current > 0 || dragRef.current)) { stale.current = true; return; }
+      publishedBoardRead.current = read;
       stale.current = false;
       setData(d);
-      setMilestones(ms);
+      if (ms !== null) setMilestones(ms);
       setSyncedAt(Date.now());
       setError(null);
     } catch (e) {
-      if (!silent) setError(explain(e));
+      if (!silent && canPublish()) {
+        publishedBoardRead.current = read;
+        setError(explain(e));
+      }
     }
   }, [api]);
   const flush = () => { if (stale.current && busy.current === 0 && !dragRef.current) void load(true); };
@@ -374,24 +389,41 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const chooseSort = (key: string) => { const s = nextSort(sort, key); setSort(s); savePrefs(view, s); };
 
-  // a task named in the view params (from My tasks) opens its sheet once the board is there
-  const wanted = useRef(taskParam(mini.view.params));
-  useEffect(() => {
-    const off = mini.on("command", (c) => {
-      const t = taskParam((c as { args?: unknown }).args);
-      if (t) { wanted.current = t; setWantTick((n) => n + 1); }
-    });
-    return off;
-  }, []);
-  // …and so is a task picked in the shell's sidebar
-  useEffect(() => onSidebarActivate((id) => { wanted.current = id; setWantTick((n) => n + 1); }), []);
+  // A task named in view params opens after its board loads.
+  const initialTask = taskParam(mini.view.params);
+  const wanted = useRef<{ id: string; sidebar: boolean; epoch: number } | undefined>(
+    initialTask ? { id: initialTask, sidebar: false, epoch: openEpoch.current } : undefined,
+  );
+  const queueOpen = (id: string, sidebar: boolean) => {
+    wanted.current = { id, sidebar, epoch: ++openEpoch.current };
+    setWantTick((n) => n + 1);
+  };
+  useEffect(() => mini.on("command", (c) => {
+    const t = taskParam((c as { args?: unknown }).args);
+    if (t) queueOpen(t, false);
+  }), []);
+  useEffect(() => onSidebarActivate(id => queueOpen(id, true)), []);
   useEffect(() => {
     if (!data || !wanted.current) return;
-    const id = wanted.current;
+    const { id, sidebar, epoch } = wanted.current;
     wanted.current = undefined;
-    if (data.tasks.some((t) => t.id === id)) setOpenId(id);
-    else mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
-  }, [data, wantTick]);
+    const current = () => openEpoch.current === epoch;
+    if (!current()) return;
+    if (data.tasks.some(t => t.id === id)) { setOpenId(id); return; }
+    const missing = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
+    if (!sidebar || personal) { missing(); return; }
+    // Sidebar entries span projects in this workspace. Only a still-assigned exact card can redirect the board.
+    void api.orgTasks({ assignee: "me" }).then(rows => {
+      if (!current()) return;
+      const task = rows.find(row => row.id === id && !row.done);
+      const workspace = bare(ctx.workspace), project = bare(task?.scope.project?.id);
+      if (!task || bare(task.scope.workspace.id) !== workspace || project === bare(ctx.project)) { missing(); return; }
+      mini.ui.openView({
+        view: "main", params: { task: id },
+        context: { account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) },
+      });
+    }).catch(() => { if (current()) missing(); });
+  }, [data, wantTick, api, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, setOpenId]);
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
   const viewTitle = VIEW_TITLES[view];
@@ -426,12 +458,20 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // search covers organisation and personal boards alike: title, notes, labels and the assignee's name
   const msSel = milestones.find((m) => m.id === msFilter);
   const effMs = msFilter === "none" || msSel ? msFilter : ""; // a milestone that was deleted stops filtering
+  const fieldMatched = useMemo(
+    () => applyFieldFilter(applyKind(applyFilter(tasks, filter, meId), kind), ffDef, fieldFilter?.value ?? "", people),
+    [tasks, filter, kind, meId, ffDef, fieldFilter?.value, people],
+  );
   const searched = useMemo(
-    () => applyMilestone(searchTasks(applyFieldFilter(applyKind(applyFilter(tasks, filter, meId), kind), ffDef, fieldFilter?.value ?? "", people), effectiveQuery), effMs),
-    [tasks, filter, kind, meId, ffDef, fieldFilter?.value, people, effectiveQuery, effMs],
+    () => applyMilestone(searchTasks(fieldMatched, effectiveQuery), effMs),
+    [fieldMatched, effectiveQuery, effMs],
   );
   const counts = useMemo(() => quickCounts(searched, today, doneColumn), [searched, today, doneColumn]);
   const shown = useMemo(() => applyQuick(searched, quick, today, doneColumn), [searched, quick, today, doneColumn]);
+  // A share preview should match the typed query, even while the visible board is waiting for search to settle.
+  const snapshotTasks = shareOpen && query !== effectiveQuery
+    ? applyQuick(applyMilestone(searchTasks(fieldMatched, query), effMs), quick, today, doneColumn)
+    : shown;
   const totalByColumn = useMemo(() => groupByColumn(columns, tasks), [columns, tasks]);
   const allAgents = useMemo(() => agentNames(tasks, defs), [tasks, defs]);
   const orderedMilestones = useMemo(() => orderMilestones(milestones), [milestones]);
@@ -459,6 +499,28 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const canConfigure = !!data && (can.columns || !!can.levels?.org || !!can.levels?.workspace || !!can.levels?.project);
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
 
+  const openMention = async (id: string, active: () => boolean): Promise<boolean | "routed"> => {
+    if (!active() || liveBoardApi.current !== api) return false;
+    if (tasks.some(task => task.id === id)) { setOpenId(id); return true; }
+    const ticket = ++openEpoch.current;
+    const { task } = await api.task(id);
+    if (!active() || liveBoardApi.current !== api || openEpoch.current !== ticket) return false;
+    const org = bare(ctx.org);
+    const taskOrg = (task as Task & { orgId?: string } | undefined)?.orgId;
+    if (!ctx.account || !org || task?.id !== id || taskOrg !== org || !task.workspaceId) {
+      throw new Error("Mini could not verify the board for this mention.");
+    }
+    const workspace = bare(task.workspaceId), project = bare(task.projectId);
+    if (!workspace) throw new Error("Mini could not verify the board for this mention.");
+    if (workspace === bare(ctx.workspace) && project === bare(ctx.project)) {
+      throw new Error("Refresh this board before opening the mentioned task.");
+    }
+    mini.ui.openView({ view: "main", params: { task: id }, context: {
+      account: ctx.account, org, workspace: `${ctx.account}/${workspace}`, ...(project ? { project } : {}),
+    } });
+    return "routed";
+  };
+
   const reloadMilestones = () => { api.milestones().then(setMilestones).catch(() => {}); };
   /** A timeline bar dragged to another day: the task's due date moves there. */
   const reschedule = async (t: Task, due: string) => {
@@ -477,20 +539,23 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const onRun = async (t: Task) => {
     const why = runBlockedReason(t, data?.board);
-    if (why) { setOpenId(t.id); mini.ui.toast(why); return; } // the sheet is where approval is asked for
+    if (why) { handoffRead.current = undefined; setOpenId(t.id); mini.ui.toast(why); return; } // the sheet is where approval is asked for
     const handoff = (card: Task) => {
       const ms = milestones.find((m) => m.id === card.milestoneId) ?? null;
       runWithAgent(card, data?.board, { milestone: ms, progress: ms ? (msProgress.get(ms.id) ?? milestoneProgress(ms, tasks, doneColumn)) : null });
     };
     if (personal) { handoff(t); return; }
-    if (!ctx.account || handoffRead.current) return;
-    const attempt = { api };
+    const navigation = openEpoch.current;
+    if (!ctx.account || (handoffRead.current?.api === api && handoffRead.current.taskId === t.id && handoffRead.current.openEpoch === navigation)) return;
+    // Repeated presses share one read, but a task selection or closing a sheet supersedes it.
+    const attempt = { api, taskId: t.id, openEpoch: navigation };
     handoffRead.current = attempt;
+    const currentHandoff = () => handoffRead.current === attempt && liveBoardApi.current === api && openEpoch.current === navigation;
     try {
       // Always read the card, including when it was unassigned on the rendered board.
       const [review, who] = await Promise.all([api.task(t.id), whoAmI(ctx.account)]);
       const fresh = review.task;
-      if (handoffRead.current !== attempt || liveBoardApi.current !== api) return;
+      if (!currentHandoff()) return;
       const blocked = sharedHandoffReason(t, fresh, who?.id);
       if (blocked) {
         if (fresh?.id === t.id && fresh.boardId === t.boardId && fresh.workspaceId === t.workspaceId && fresh.projectId === t.projectId) replaceTask(fresh);
@@ -516,7 +581,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       }
       handoff(fresh);
     } catch {
-      if (handoffRead.current === attempt && liveBoardApi.current === api) mini.ui.toastError("Could not verify the current task and assignee. Nothing was opened in Agent.");
+      if (currentHandoff()) mini.ui.toastError("Could not verify the current task and assignee. Nothing was opened in Agent.");
     } finally {
       if (handoffRead.current === attempt) handoffRead.current = undefined;
     }
@@ -564,12 +629,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
   };
   const actOnCompletion = async (entry: PendingCompletion, action: "check" | "forget") => {
-    if (!checkStore || checking || completing.current.has(entry.taskId) || !currentChecks(checkStore)) return;
+    if (!checkStore || completionCheckFlight.current?.store === checkStore || completing.current.has(entry.taskId) || !currentChecks(checkStore)) return;
+    const flight = { store: checkStore };
+    completionCheckFlight.current = flight;
     setChecking(entry.generation);
     try {
       if (action === "check") await readCompletion(checkStore, entry);
       else await forgetCheck(checkStore, entry);
-    } finally { if (currentChecks(checkStore)) setChecking(null); }
+    } finally {
+      if (completionCheckFlight.current === flight) {
+        completionCheckFlight.current = undefined;
+        if (currentChecks(checkStore)) setChecking(null);
+      }
+    }
   };
 
 
@@ -587,7 +659,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     try {
       const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
       if (!made || liveBoardApi.current !== api) return false;
-      setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
+      // A refresh may already show this card, including changes made after creation.
+      setData((d) => d && !d.tasks.some(task => task.id === made.id) ? { ...d, tasks: [...d.tasks, made] } : d);
       void sync(true);
       return true;
     } finally { quickAddFlight.current = false; }
@@ -896,7 +969,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ) : (
           <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
-        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
+        {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention}/></>}
         {!!pendingChecks.length && data && (
           <section aria-label="Pending completion checks" class="gate">
             <div class="cap">Pending completion checks</div>
@@ -1186,7 +1259,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {helpOpen && <ShortcutsDialog canWrite={can.write} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (
-        <ShareDialog api={api} board={data.board} shown={shown} total={tasks.length} view={view === "table" ? "table" : "board"} onClose={() => setShareOpen(false)}
+        <ShareDialog api={api} board={data.board} shown={snapshotTasks} total={tasks.length} view={view === "table" ? "table" : "board"} onClose={() => setShareOpen(false)}
           scope={{ workspaceId: data.board.workspaceId || bare(ctx.workspace), projectId: data.board.projectId || bare(ctx.project) || undefined }}
           filter={{ who: filter, query, quick, field: ffDef && fieldFilter?.value ? { name: ffDef.name, value: fieldChoices(ffDef, tasks, people).find((c) => c.value === fieldFilter.value)?.label ?? fieldFilter.value } : null }} />
       )}

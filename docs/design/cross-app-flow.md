@@ -27,6 +27,8 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Editor** (selected text): `params.draft = { text, title, sourceUrl }`.
 
+**Browser to Notes** ("Kept about this page"): `params = { url, title }`, nothing else. Notes reads them as untrusted text (`apps/notes/src/about/match.ts` `aboutSubject`): only the known fields, cut to size, and `url` must be http(s).
+
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.
 
 ## Private state
@@ -40,7 +42,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 | Exit (file:line) | What is sent | To whom | How a private tab is excluded | Test |
 |---|---|---|---|---|
-| `integrations.ts:14` `sharePageAction` (Ask Agent, Notes, Editor, Voice, Recipe: `:16`, `:26`, `:28`, `:29`) | URL, title, selection, page text | the chosen app, `ask.agent`, `create.note`, `dev.mini.editor`, Voice, Recipes | refuses before reading the page (`:14`), toast | `integrations.private.test.ts` |
+| `integrations.ts:14` `sharePageAction` (Ask Agent, Notes, Editor, Voice, Recipe: `:16`, `:26`, `:28`, `:29`) | URL, title, selection, page text (to Notes: `{capture: {url, title, selection \| text, textCut?, app, prefer}, kinFrom?, kinPage?}`, up to 20,000 characters of page text, shown in Notes' "Save to Notes" sheet and saved only when the person presses Save there) | the chosen app, `ask.agent`, Notes' `capture` view (`openView`), `dev.mini.editor`, Voice, Recipes | refuses before reading the page (`:14`), toast | `integrations.private.test.ts` |
 | `core/share.ts:6` `shareData` and `ui/Main.tsx:375-378` `sharePage` (`share.url`) | URL, title, 2000-char Reader excerpt | the app the person picks in the chooser | `shareData` returns null for a private tab (`:8`); `sharePage` toasts | `core/share.test.ts` |
 | `core/share.ts:41` `teammateShare` (menu item in `ui/Main.tsx`) | link and excerpt | a teammate, through the Portal | returns null for a private tab | `core/share.test.ts` |
 | `core/share.ts:19` `askParams` and `ui/Main.tsx:383-386` (Reader's ask) | Reader article (URL, title, text) | `dev.mini.agent` | returns null for a private tab; toast | `core/share.test.ts` |
@@ -51,6 +53,8 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | `worker.ts:25`, `:81`, `:94`, `:106` (widgets, snooze wake) | open-tabs list | the dashboard widgets | `!t.private` filters | `worker.test.ts`, `widgets.test.ts` |
 | `core/history.ts:15` `recordVisit` and `worker.ts:122` `browser.history.search.v1` | visited addresses | the host's history, other apps by the action | `opts.private` is never recorded | `core/history.test.ts` |
 | `walkthroughRoom.ts:91` `share` and `ui/Walkthrough.tsx:198` | step URL, title, highlight | the teammates in the room | the highlight is skipped for a private tab; the room opens steps in a non-private identity (`:56`) | `walkthroughRoom.test.ts`, `ui/Walkthrough.test.tsx` |
+| `keptAbout.ts` `openKeptAbout` ("Kept about this page" in the page menu and the "…" menu, `ui/PageActions.tsx`) | URL (no fragment; no query when it looks like it carries a secret) and title, as view params | `dev.mini.notes`, view `about` in the sidebar panel | refuses before the address or title is read, same toast; `keptAboutParams` returns null for a private tab | `keptAbout.private.test.ts` |
+| `worker.ts` `browser.kept.list.v1` and `browser.kept.about.v1` (`kept.items` v1, rows built in `core/kept.ts`) | stored bookmarks: title (else the host), the host as the Bookmarks page shows it, folder name, date added, and the address in `open.params.url`; with Labs' Gathered highlights on, highlighted pages: title, the first highlight's text (list) or each highlight's text (about), how many. Never history, open tabs, a reader's note beside a highlight or where a page came from | any app or agent that calls the action (Notes' shelf and "Kept about this"); highlight rows only to the person and Notes (`dev.mini.notes`), never to an agent run, a guest agent or another app | the worker never reads private tabs (`KV.private`); a bookmark saved from a private tab is marked `private` (`ui/Main.tsx` `saveBookmark`, `core/bookmarks.ts`) and left out; a private tab never keeps a highlight (`highlights.ts`); only plain http(s) addresses without user info leave, re-checked for `open` | `worker.kept.test.ts`, `core/kept.test.ts` |
 
 Any exit not in this table was not found by grep for `intents.send`, `openView(`, `setData(`, `writeText`, `ctx.cap(` and `kv.set`. Whoever adds an exit adds a row and a test.
 

@@ -43,14 +43,18 @@ export const hostRead = (path: string): ReadRange => async (offset, length) => {
 
 /** Slice-aligned reads with an LRU cache and in-flight de-duplication, over any `ReadRange`. */
 export function makeRangeSource(length: number, initial: Uint8Array, read: ReadRange, sliceBytes = SLICE_BYTES, cacheSlices = SLICE_CACHE): RangeSource {
-  const cache = new Map<number, Promise<Uint8Array>>();
+  const cache = new Map<number, Uint8Array>();
+  // The LRU only holds completed slices; evicting a pending read would start needless overlapping I/O.
+  const pending = new Map<number, Promise<Uint8Array>>();
   const slices = Math.ceil(length / sliceBytes);
   let reads = 0;
-  cache.set(0, Promise.resolve(initial));
+  cache.set(0, initial);
 
   const slice = (i: number): Promise<Uint8Array> => {
     const hit = cache.get(i);
-    if (hit) { cache.delete(i); cache.set(i, hit); return hit; } // most recently used last
+    if (hit) { cache.delete(i); cache.set(i, hit); return Promise.resolve(hit); } // most recently used last
+    const reading = pending.get(i);
+    if (reading) return reading;
     const offset = i * sliceBytes;
     const want = Math.min(sliceBytes, length - offset);
     const p = (async () => {
@@ -60,18 +64,18 @@ export function makeRangeSource(length: number, initial: Uint8Array, read: ReadR
         try {
           const bytes = await read(offset, want);
           if (bytes.length !== want) throw new Error(`short read at ${offset}: ${bytes.length} of ${want} bytes`);
+          cache.set(i, bytes);
+          while (cache.size > cacheSlices) {
+            const oldest = cache.keys().next().value;
+            if (oldest === undefined) break;
+            cache.delete(oldest);
+          }
           return bytes;
         } catch (e) { last = e; }
       }
       throw last;
-    })();
-    cache.set(i, p);
-    p.catch(() => { if (cache.get(i) === p) cache.delete(i); });
-    while (cache.size > cacheSlices) {
-      const oldest = cache.keys().next().value as number;
-      if (oldest === i) break;
-      cache.delete(oldest);
-    }
+    })().finally(() => { pending.delete(i); });
+    pending.set(i, p);
     return p;
   };
 
@@ -116,8 +120,13 @@ export async function openWorkspaceBytes(hostPath: string, size: number, read: R
   let first: Uint8Array;
   try { first = await read(0, SLICE_BYTES); }
   catch (e) {
-    if (size > MAX_PDF_BYTES) throw tooBig(); // an old host refuses the read itself
-    if ((e as { code?: string })?.code === "not_found") throw e;
+    const failure = e as { code?: string; message?: string } | null;
+    if (size > MAX_PDF_BYTES) {
+      // Size alone does not explain a failed ranged read. Only the old host's explicit limit calls for the size hint.
+      if ((!failure?.code || failure.code === "invalid_input") && /larger than (?:the )?10 MB\b/i.test(failure?.message ?? "")) throw tooBig();
+      throw e;
+    }
+    if (failure?.code === "not_found") throw e;
     return whole();
   }
   if (first.length > SLICE_BYTES) {

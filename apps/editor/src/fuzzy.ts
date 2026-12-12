@@ -7,6 +7,16 @@ const SEP = new Set(["/", "-", "_", ".", " "]);
 function matchIn(query: string, text: string, offset: number): { score: number; positions: number[] } | null {
   const q = query.toLowerCase();
   const t = text.toLowerCase();
+  // Backward matching gives each query character its latest viable spot. A word-start bonus must not skip past it.
+  const latest = new Array<number>(q.length);
+  let end = t.length - 1;
+  for (let qi = q.length - 1; qi >= 0; qi--) {
+    if (end < 0) return null;
+    const found = t.lastIndexOf(q[qi]!, end);
+    if (found < 0) return null;
+    latest[qi] = found;
+    end = found - 1;
+  }
   const positions: number[] = [];
   let score = 0, ti = 0, prev = -2;
   for (let qi = 0; qi < q.length; qi++) {
@@ -16,7 +26,7 @@ function matchIn(query: string, text: string, offset: number): { score: number; 
     const first = t.indexOf(c, ti);
     if (first < 0) return null;
     found = first;
-    for (let k = first; k < Math.min(t.length, first + 12); k++) {
+    for (let k = first; k <= Math.min(latest[qi]!, first + 11); k++) {
       if (t[k] === c && (k === 0 || SEP.has(text[k - 1]!) || (text[k] === text[k]!.toUpperCase() && text[k] !== text[k]!.toLowerCase()))) { found = k; break; }
     }
     positions.push(found + offset);

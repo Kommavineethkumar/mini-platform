@@ -328,6 +328,18 @@ describe("collecting the stream", () => {
     await expect(readReply(broken)).rejects.toThrow("capability_not_declared");
   });
 
+  it("does not offer to insert a clipped diagram even when an oversized stream chunk starts with usable Mermaid", async () => {
+    const heard: string[] = [];
+    const oversized = `${FLOW}\n${" ".repeat(MAX_SOURCE)}\n  b --> missing`;
+    const reply = await readReply(stream([
+      { type: "text", text: oversized }, { type: "done", stopReason: "end_turn" },
+    ]), text => heard.push(text));
+
+    expect(reply.text).toHaveLength(MAX_SOURCE);
+    expect(heard.every(text => text.length <= MAX_SOURCE)).toBe(true);
+    expect(onReply(startAsk("A shared plan"), reply)).toMatchObject({ step: "failed", error: TOO_LONG });
+  });
+
   it("stops growing past the parsers' limit", async () => {
     const big = "x".repeat(MAX_SOURCE);
     const reply = await readReply(stream([{ type: "text", text: big }, { type: "text", text: big }, { type: "text", text: "more" }, { type: "done", stopReason: "end_turn" }]));

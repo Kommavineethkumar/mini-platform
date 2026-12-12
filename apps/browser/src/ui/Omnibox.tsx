@@ -1,10 +1,10 @@
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { historyFor } from "../core/identity";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chip, Icon, Kbd, ListRow } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, securityOf } from "../core/url";
-import { addressSuggestions, enterPick, resolveCommit } from "../core/omnibox";
+import { addressSuggestions, enterPick, isCurrentTabPick, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
 import { bookmarks, history, settings, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
@@ -40,22 +40,24 @@ interface OmniboxProps {
   /** Labs, Engine as a lens: the ring for this tab's engine (only while the switch is on and the tab shows a web page). */ lens?: LensView; onLens?(el: HTMLElement): void;
   /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
   onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
+  /** Labs, X-ray: the shield opens its quick view (ui/CutQuick.tsx); without this it opens site information. */ onCuts?(el: HTMLElement): void;
 }
 
 export function Omnibox(props: OmniboxProps) {
   return <TabOmnibox key={props.tab?.id ?? null} {...props} />;
 }
 
-function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: OmniboxProps) {
+function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, onAsk, onSwitch, onSite, onCuts }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<"initial" | "edited" | "dismissed">("initial");
-  const [sel, renderSelection] = useState(0);
+  const [paintedIndex, renderSelection] = useState(0);
   const selection = useRef(0);
   const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const moved = useRef(false);
+  const reviewedRow = useRef<Suggestion>();
   const suggestionsDismissed = useRef(false);
   const dismissSuggestions = () => {
     suggestionsDismissed.current = true;
@@ -98,9 +100,19 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const searchingTabs = focused && draft === "edited" && TAB_SEARCH_PREFIX.test(typed);
   const noMatches = searchingTabs && query === typed && !rows.length;
   const open = rows.length > 0;
+  const selectedIndex = (list: readonly Suggestion[]) => {
+    const picked = reviewedRow.current;
+    return moved.current ? list.findIndex(row => picked && row.kind === picked.kind && row.url === picked.url && row.tabId === picked.tabId) : selection.current;
+  };
+  const sel = moved.current ? selectedIndex(rows) : paintedIndex;
+  const reviewRow = (index: number) => {
+    reviewedRow.current = rows[index];
+    moved.current = true;
+    setSel(index);
+  };
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
   useOcclusion(open || noMatches, "omnibox");
-  useEffect(() => { setSel(query.trim() ? 0 : -1); moved.current = false; }, [rows.length, text, query]);
+  useEffect(() => { setSel(query.trim() ? 0 : -1); moved.current = false; }, [text, query]);
   // Labs, Look again: each page row shown gets one local read of what Mini kept for it (never a request to the site).
   useEffect(() => { if (focused) resetBarChanges(); }, [focused]);
   useEffect(() => { lookUpBarChanges(rows.filter((r) => r.kind !== "tab" && r.kind !== "search" && rowMayCarry(r.kind)).map((r) => r.url), tab); }, [rows, tab?.id, tab?.profile, tab?.private, tab?.agent]);
@@ -108,6 +120,13 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   // Focus swaps the short display text for the full address. A select() made inside the focus handler runs against the old, shorter
   // value and collapses to the caret once the new one renders, so typing would append to the URL. Select again after that render.
   const selectAfterFocus = useRef(false);
+  // A redirect can change the same tab's address after focus, but it has no claim on text the person started typing.
+  const initialAddress = blank ? "" : url;
+  useLayoutEffect(() => {
+    if (!focused || draft !== "initial" || composingText || text === initialAddress) return;
+    selectAfterFocus.current = document.activeElement === input.current;
+    setText(initialAddress);
+  }, [focused, draft, composingText, text, initialAddress]);
   const blurTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
     const region = box.current;
@@ -158,6 +177,8 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
     const active = document.activeElement;
     if (composing.current || !el || committed.current || !(active instanceof HTMLElement) || !box.current?.contains(active)) return;
     if (!r && TAB_SEARCH_PREFIX.test(value)) return;
+    // A tab can close, navigate or change scope before the next paint. Keep the draft for another pick.
+    if (r?.kind === "tab" && !isCurrentTabPick(r, tab, tabs.peek().tabs)) return;
     committed.current = true;
     const raw = value.trim();
     active.blur();
@@ -171,13 +192,15 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
 
   const onKey = (e: KeyboardEvent) => {
     if (composing.current || e.isComposing || e.keyCode === 229) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (Math.max(0, selection.current) - 1 + rows.length) % rows.length : 0); }
-    else if (e.key === "Tab" && open && draft === "edited" && !suggestionsDismissed.current && !e.shiftKey) {
+    if (e.key === "ArrowDown") { e.preventDefault(); reviewRow(rows.length ? (selectedIndex(rows) + 1) % rows.length : 0); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); reviewRow(rows.length ? (Math.max(0, selectedIndex(rows)) - 1 + rows.length) % rows.length : 0); }
+    else if (e.key === "Tab" && open && draft === "edited" && !suggestionsDismissed.current && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const el = input.current;
       const value = el?.value ?? text;
       const now = rowsNow(value);
-      const c = completion(value, (value === query ? now[selection.current] : undefined) ?? now[0]);
+      const index = selectedIndex(now);
+      if (value === query && moved.current && index < 0) return;
+      const c = completion(value, (value === query ? now[index] : undefined) ?? now[0]);
       if (c && el) {
         e.preventDefault();
         el.value = c; // Enter can read this completion before Preact paints again.
@@ -187,7 +210,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
       e.preventDefault();
       const value = input.current?.value ?? text;
       const liveRows = rowsNow(value);
-      const pick = enterPick(value, liveRows, selection.current, moved.current && shownFor === value, settings.value.searchEngine);
+      const movedThisQuery = moved.current && shownFor === value;
+      const index = selectedIndex(liveRows);
+      if (movedThisQuery && index < 0) return;
+      const pick = enterPick(value, liveRows, index, movedThisQuery, settings.value.searchEngine);
       commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       e.preventDefault();
@@ -235,7 +261,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
         {tab && !focused && <TaskMarks tabId={tab.id} tab={tab} onOpen={onSite} />}
         {/* Labs, X-ray: how many sites are cut on this page's site, as a mark that opens site information. */}
-        {tab && !focused && <CutMark tab={tab} onOpen={onSite} />}
+        {tab && !focused && <CutMark tab={tab} onOpen={onCuts ?? onSite} />}
         {/* Labs, X-ray: the outlines are kept on in this tab, as a mark that opens site information. */}
         {tab && !focused && <KeptMark tab={tab} onOpen={onSite} />}
         {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />
@@ -250,7 +276,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
           if (!e.repeat) { input.current?.focus(); dismissSuggestions(); }
         }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
-            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
+            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
               lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label}

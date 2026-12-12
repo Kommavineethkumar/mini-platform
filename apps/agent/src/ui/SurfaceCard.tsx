@@ -2,7 +2,7 @@
 // while it is the last thing in the chat, read-only with what the person did from then on (ui/surfaceModel.ts).
 import { Surface, createSurfaceStore, type ActionMessage, type SurfaceStore } from "@mini/genui";
 import { Button } from "@mini/kit";
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { pressedLabel, type SurfaceShown } from "../core/surface";
 import type { Run, Step } from "../core/types";
 import { Dot } from "./AskCard";
@@ -22,6 +22,7 @@ function storeOf(shown: SurfaceShown): SurfaceStore {
 export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Controller }) {
   const s = useCtl(c);
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({});
+  const sending = useRef(false);
   const shown = step.surface;
   const inChat = !!s.conv?.items.some((it) => it.kind === "run" && it.runId === run.id);
   const runs = inChat && s.conv ? s.conv.items.flatMap((it) => (it.kind === "run" && s.runs[it.runId] ? [s.runs[it.runId]] : [])) : [run];
@@ -44,10 +45,12 @@ export function SurfaceCard({ step, run, c }: { step: Step; run: Run; c: Control
       c.surfaceWaits.settle(shown.surfaceId, { status: "acted", name, context, dataModel, sourceComponentId });
       return;
     }
-    if (mode !== "open" || state.busy) return;
+    if (mode !== "open" || sending.current) return;
+    sending.current = true;
     setState({ busy: true });
     const label = pressedLabel(shown, dataModel, sourceComponentId);
     const sent = await c.surfaceActed(run.id, step.id, { name, context, ...(label ? { label } : {}) }, dataModel);
+    sending.current = false;
     setState(sent ? {} : { error: "That was not sent. Try again, or write it in the message box." });
   };
   const note = surfaceNote(step, mode);

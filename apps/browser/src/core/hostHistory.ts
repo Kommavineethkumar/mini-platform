@@ -3,7 +3,7 @@
 // records there (private tabs never) and shows the host's list, with an agent marker and the run's name, next to its own
 // older list. Pure functions; the calls are in state.ts.
 import type { HistoryEntry } from "./types";
-import { urlKey } from "./url";
+import { historyUrlKey } from "./history";
 
 /** A row of `GET /api/v1/history`. */
 export interface HostHistoryRow { id: string; url: string; title: string; visitedAt: number; actor?: { kind?: string; run?: string | null; app?: string | null; runName?: string | null; profile?: string | null } }
@@ -28,12 +28,12 @@ export function toHostBody(v: { url: string; title?: string; at: number; by: "yo
   };
 }
 
-// `urlKey` per entry: a merge runs on every visit while the History page is open, and all but the new entry were keyed before.
+// `historyUrlKey` per entry: a merge runs on every visit while the History page is open, and all but the new entry were keyed before.
 const keys = new WeakMap<HistoryEntry, { url: string; key: string }>();
 function keyOf(e: HistoryEntry): string {
   const k = keys.get(e);
   if (k && k.url === e.url) return k.key;
-  const key = urlKey(e.url);
+  const key = historyUrlKey(e.url);
   keys.set(e, { url: e.url, key });
   return key;
 }

@@ -10,6 +10,7 @@ import { baselineSince } from "./core/lookAgainPlace";
 import { changeNotes, hasKeptReading, lookAgainOn, lookingAgain, neverHosts, nextRead, openChanges, snapshots, type LookingAgain, type ReadResult } from "./lookAgain";
 import { showMarks } from "./lookAgainMarks";
 import { tabs } from "./state";
+import { mini } from "./mini";
 
 let seq = 0;
 const tabOf = (tabId: string) => tabs.peek().tabs.find((t) => t.id === tabId);
@@ -30,7 +31,12 @@ export async function lookAgain(tabId: string, reload: (tabId: string) => Promis
   const tab = tabOf(tabId);
   const url = tab ? normalisePageUrl(tab.url) : null;
   if (!tab || !url || !hasKeptReading(tab)) return false;
+  const { account, workspace, project } = mini.context ?? {};
   const before = await snapshots().read(url, tab.profile).catch(() => undefined);
+  const current = tabOf(tabId);
+  // This press was for the original page and workspace. Do not fall back to reloading a replacement.
+  if (!current || current.private || current.agent || current.profile !== tab.profile || normalisePageUrl(current.url) !== url
+    || mini.context?.account !== account || mini.context?.workspace !== workspace || mini.context?.project !== project) return true;
   const since = before ? (before.pending && before.prev ? before.prev.seen : before.latest.seen) : Date.now();
   const s = ++seq;
   lookingAgain.value = { tabId, url, since, state: "reading", seq: s };
@@ -69,7 +75,12 @@ export async function openAtChange(tabId: string, target: string, go: () => Prom
   const tab = tabOf(tabId);
   const url = normalisePageUrl(target);
   if (!tab || !url || !mayKeep({ ...tab, url }, lookAgainOn.peek(), neverHosts.peek())) { await go(); return; }
+  const { account, workspace, project } = mini.context ?? {};
   const before = await snapshots().read(url, tab.profile).catch(() => undefined);
+  const current = tabOf(tabId);
+  // The address-bar selection belonged to the original page and workspace, even if there is nothing to compare.
+  if (!current || current.url !== tab.url || current.private || current.agent || current.profile !== tab.profile
+    || mini.context?.account !== account || mini.context?.workspace !== workspace || mini.context?.project !== project) return;
   if (!before) { await go(); return; }
   const since = baselineSince(before);
   const s = ++seq;

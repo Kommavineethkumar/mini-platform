@@ -9,6 +9,7 @@ import "./ui/panel.css";
 import { render } from "preact";
 import { Chat } from "./ui/Chat";
 import { hasLaunch, parseLaunch } from "./core/launch";
+import { keptMemoryParam } from "./core/kept";
 import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
@@ -17,6 +18,7 @@ import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
+import { watchGravity } from "./ui/gravity";
 import { watchLook } from "./ui/look";
 
 const root = document.getElementById("app")!;
@@ -35,6 +37,8 @@ async function boot() {
   // Copy as call (labs): the shell says whether to show a tool step's `mini call` line. Listen before anything awaits, so its
   // word right after `init` is not missed.
   watchCopyCall(mini);
+  // Gravity (labs): the shell says whether the lab is on; with it on, the sidebar tells it where pinned chats' spots are.
+  watchGravity(mini);
   // The look (settings `look*`): on the root before any view draws, and followed from then on.
   watchLook(mini, init.settings);
   const view = init.view?.id ?? viewParam ?? "main";
@@ -151,6 +155,9 @@ async function boot() {
   if (view !== "panel") void c.applyAgentsParams(init.view?.params);
   // Opened to manage a bot (Stream's companions): its Bot Studio, over its chat.
   if (params.studio === true && params.conversationId && c.state.conv?.id === params.conversationId && c.state.conv.bot) c.openBotStudio(params.conversationId);
+  // Opened from a memory row on Notes' shelf (`kept.items`, view param `memory`): the Memory sheet, at that note.
+  const keptNote = keptMemoryParam(init.view?.params);
+  if (keptNote) void c.openMemory(keptNote);
   c.watchHandoffs();
   publishSidebar(mini, c);
   // Top-bar action "New chat" (AK17).

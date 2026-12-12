@@ -57,6 +57,30 @@ describe("reliable completion", () => {
     expect(f.sched.size).toBe(1);
     expect((await f.call("focus.session.alarm.v1", { startedAt: "old" })).fired).toBe(false);
   });
+  it("ignores an alarm already queued before pausing and resuming the same block", async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T10:00:00Z"));
+    try {
+      const f = fake();
+      await f.call("focus.session.start.v1", { minutes: 25 });
+      const initialAlarm = f.sched.get("focus.session.end");
+      if (!initialAlarm) throw new Error("No alarm scheduled on start");
+      const queued = initialAlarm.input as Record<string, unknown>;
+      vi.advanceTimersByTime(5 * 60000);
+      await f.call("focus.session.pause.v1");
+      vi.advanceTimersByTime(10 * 60000);
+      await f.call("focus.session.resume.v1");
+      const resumedAlarm = f.sched.get("focus.session.end");
+      if (!resumedAlarm) throw new Error("No alarm scheduled on resume");
+      const resumedInput = resumedAlarm.input as Record<string, unknown>;
+      expect(resumedInput.startedAt).toBe(queued.startedAt);
+      expect(resumedInput.endsAt).not.toBe(queued.endsAt);
+      vi.advanceTimersByTime(10 * 60000);
+      expect(await f.call("focus.session.alarm.v1", queued)).toEqual({ fired: false, completed: false });
+      expect(f.sched.get("focus.session.end")).toBe(resumedAlarm);
+      vi.advanceTimersByTime(10 * 60000);
+      expect((await f.call("focus.session.alarm.v1", resumedInput)).completed).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
   it("still works without the schedule capability", async () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T10:00:00Z"));
     try {

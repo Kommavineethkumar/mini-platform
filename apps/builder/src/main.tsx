@@ -63,7 +63,8 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
 async function boot() {
   const inside = await connect();
   const store = new Store(inside ? (mini.kv as unknown as KvLike) : null);
-  const [draft, actions] = await Promise.all([openInitialDraft(inside, store), fetchInstalledActions(inside)]);
+  const actionsPromise = fetchInstalledActions(inside);
+  const draft = await openInitialDraft(inside, store);
   let themeNow: "light" | "dark" = inside && mini.theme === "dark" ? "dark" : document.documentElement.classList.contains("dark") ? "dark" : "light";
   const listeners: Array<(t: "light" | "dark") => void> = [];
   if (inside) mini.on("theme", (t) => { themeNow = t === "dark" ? "dark" : "light"; listeners.forEach((f) => f(themeNow)); });
@@ -79,7 +80,7 @@ async function boot() {
   })));
   const host: Host = {
     store,
-    actions,
+    actionsPromise,
     fs: inside ? mini.fs : null,
     fsState: inside ? probe() : Promise.resolve<FsState>("standalone"),
     theme: () => themeNow,

@@ -7,13 +7,13 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount } from "./portal";
 import { Offboarding } from "./sections/Offboarding";
 
-const world = vi.hoisted(() => ({ calls: [] as string[], peopleFails: false }));
+const world = vi.hoisted(() => ({ calls: [] as string[], offboardWrites: [] as unknown[], peopleFails: false }));
 const member = (userId: string, name: string, extra: Record<string, unknown> = {}) => ({ userId, name, email: `${userId}@x.test`, role: "member", status: "active", ...extra });
 vi.mock("./session", () => ({ useSession: () => ({
   account: "acct", me: { user: { id: "lena" } }, org: { id: "org", name: "Halcyon" }, role: "admin", people: [], reloadPeople: async () => {},
   nameOf: (id: string) => ({ priya: "Priya Nair", lena: "Lena Brandt" })[id] ?? id,
 }) }));
-vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), mini: { portal: { request: async (_a: string, method: string, path: string) => {
+vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), mini: { portal: { request: async (_a: string, method: string, path: string, body?: unknown) => {
   world.calls.push(`${method} ${path.split("?")[0]}`);
   const p = path.split("?")[0];
   if (p === "/orgs/org/members") return { members: [member("lena", "Lena Brandt", { role: "owner" }), member("ines", "Ines Ferreira", { managerUserId: "priya" }), member("priya", "Priya Nair")] };
@@ -23,12 +23,15 @@ vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), m
   }
   if (p === "/orgs/org/devices") return { devices: [{ id: "d1", userId: "ines", name: "Mac", os: "macOS", miniVersion: "1", status: "approved" }] };
   if (p === "/orgs/org/listings") return { listings: [] };
-  if (method === "POST") return { member: member("ines", "Ines Ferreira", { status: "removed" }) };
+  if (method === "POST") {
+    world.offboardWrites.push(body);
+    return { member: member("ines", "Ines Ferreira", { status: "removed" }) };
+  }
   return {};
 } } } }));
 
 const root = document.body.appendChild(document.createElement("div"));
-afterEach(() => { render(null, root); world.calls.length = 0; world.peopleFails = false; });
+afterEach(() => { render(null, root); world.calls.length = 0; world.offboardWrites.length = 0; world.peopleFails = false; });
 const button = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement;
 const preview = () => document.body.querySelector('section[aria-label="What moves"]')?.textContent ?? "";
 
@@ -80,4 +83,68 @@ it("says a source could not be read rather than showing a count", async () => {
   await vi.waitFor(() => expect(preview()).toContain("1 device"));
   expect(preview()).toContain("Workspaces");
   expect(preview()).toContain("Could not be read.");
+});
+
+it("does not send an offboarding confirmation through a replacement Portal account", async () => {
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("1 device"));
+  const when = document.body.querySelector("select");
+  if (!when) throw new Error("Missing time picker");
+  await act(async () => { when.value = "now"; when.dispatchEvent(new Event("change")); });
+  await act(async () => { button("Offboard now").click(); });
+  const confirm = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(b => b.textContent === "Offboard now");
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  await act(async () => { setAccount("different-account"); confirm()?.click(); });
+  expect(world.calls.filter(c => c.startsWith("POST "))).toEqual([]);
+  expect(root.textContent).not.toContain("Done. Ines Ferreira");
+});
+
+it("reviews and submits the latest recipient and deadline changed before repaint", async () => {
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("1 device"));
+  const [when, recipient] = document.body.querySelectorAll<HTMLSelectElement>("select");
+  if (!when || !recipient) throw new Error("Missing offboarding choices");
+  const startReview = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Schedule offboarding");
+  if (!startReview) throw new Error("Missing offboarding review button");
+  await act(async () => {
+    recipient.value = "priya"; recipient.dispatchEvent(new Event("change", { bubbles: true }));
+    when.value = "now"; when.dispatchEvent(new Event("change", { bubbles: true }));
+    startReview.click();
+  });
+  const review = () => [...document.body.querySelectorAll('[role="dialog"]')].find(d => d.textContent?.startsWith("Offboard Ines Ferreira?"));
+  await vi.waitFor(() => expect(review()?.textContent).toContain("Ines Ferreira loses access now, and their work moves to Priya Nair."));
+  expect(world.offboardWrites).toEqual([]);
+  const confirm = [...(review()?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Offboard now");
+  if (!confirm) throw new Error("Missing reviewed offboarding confirmation");
+  await act(async () => {
+    recipient.value = "lena"; recipient.dispatchEvent(new Event("change", { bubbles: true }));
+    confirm.click();
+  });
+  await vi.waitFor(() => expect(world.offboardWrites).toEqual([{ transferTo: "priya", at: undefined }]));
+});
+
+it("rechecks an incomplete offboarding preview without losing the choices or sending changes", async () => {
+  world.peopleFails = true;
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("Could not be read."));
+  const [when, recipient] = document.body.querySelectorAll<HTMLSelectElement>("select");
+  if (!when || !recipient) throw new Error("Missing offboarding choices");
+  await act(() => {
+    recipient.value = "priya";
+    recipient.dispatchEvent(new Event("change", { bubbles: true }));
+    when.value = "now";
+    when.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  world.peopleFails = false;
+  const retry = button("Retry preview");
+  expect(retry).toBeTruthy();
+  await act(() => retry.click());
+  await vi.waitFor(() => expect(preview()).toContain("1 workspace"));
+  expect(preview()).not.toContain("Could not be read.");
+  expect(recipient.value).toBe("priya");
+  expect(when.value).toBe("now");
+  expect(world.calls.filter(c => c === "GET /orgs/org/people")).toHaveLength(2);
+  expect(world.calls.every(c => c.startsWith("GET "))).toBe(true);
+  expect(world.offboardWrites).toEqual([]);
 });

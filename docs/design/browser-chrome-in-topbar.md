@@ -201,3 +201,11 @@ DOM event, or external browser run is not evidence for this native journey.
 To check the fixture itself, not Mini, run
 `CHROME=/path/to/chrome node tools/e2e/native-address-focus-fixture.e2e.mjs`.
 If Playwright Chromium is already installed, you can omit `CHROME`.
+
+## 10. The address field inside the card (2026-12-13, decision D83)
+
+- **At rest** the field is plain text on the strip: the host, a 1 px rule, then the page's title in muted ink (the title is cut first, and only shown from 220 px). There is no fill on hover: the pointer becomes a text cursor and the title goes to full ink. It gains a fill only while open; keyboard focus shows an outline.
+- **Lock:** shown only as a not-secure warning. Secure pages, built-in pages and blank tabs show no lock; a blank tab keeps its search mark and a private tab its eye mark.
+- **Icons:** Back, Forward, Reload or Stop, page items, More and the band's own buttons draw at 18 px in a 28 px hit area. Every icon rests in `--card-ink-muted` and goes to `--card-ink` on hover or while it is the active one. Disabled controls use the shared opacity.
+- **Contract:** `toolbar.state` may carry `title` (page title, up to 200 characters) and `color` (the page's own colour: hex or `rgb()`/`hsl()`, up to 64 characters; anything else is dropped). The Browser sends `title`; `color` is filled in the next step.
+- **Unchanged:** every geometry rule in § 4a and § 4b (drag room, collapse widths, island clearance) still holds.

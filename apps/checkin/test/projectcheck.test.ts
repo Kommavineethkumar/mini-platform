@@ -466,6 +466,31 @@ describe("reconnect", () => {
     expect(fx.f.posts).toBe(1);
   });
 
+  it("does not publish or undo a pause made while approval checks the audience", async () => {
+    const now = { t: iso("2026-11-22T10:00:00Z") };
+    const fx = await scheduled(now);
+    const at = nextWindow(fx.check.schedule, now.t);
+    now.t = at + 1_000;
+    const { run } = await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: at });
+    if (!run) throw new Error("Expected a scheduled run before approval");
+    expect(run.status).toBe("awaiting_approval");
+    const request = fx.env.client.request;
+    let arrived!: () => void, resume!: () => void;
+    const reading = new Promise<void>(r => { arrived = r; });
+    const held = new Promise<void>(r => { resume = r; });
+    fx.env.client.request = async (...args) => {
+      if (args[1] === "projects/prj_1/check-digests/audience") { arrived(); await held; }
+      return request(...args);
+    };
+    const approval = approveRun(fx.env, { checkId: fx.check.id, period: run.period, reviewedScopeHash: run.scopeHash }, { kind: "user" });
+    await reading;
+    try { await setPaused(fx.env, fx.check.id, true); } finally { resume(); }
+    await expect(approval).rejects.toMatchObject({ code: "approval_stale" });
+    expect(await loadCheck(fx.env, fx.check.id)).toMatchObject({ status: "paused", pausedReason: "owner" });
+    expect(fx.f.posts).toBe(0);
+    expect(fx.f.hostEntries.get(`pc.${fx.check.id}`)).toMatchObject({ enabled: false });
+  });
+
   it("fewer readers is still within the approval", async () => {
     const now = { t: iso("2026-11-10T00:00:00Z") };
     const fx = await approvedFirst(now);

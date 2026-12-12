@@ -14,33 +14,38 @@ const TONE_WASH: Record<Tone, string> = { ok: "var(--ok-wash)", warn: "var(--war
 const NARROW = 640;
 
 /** Milestones of every project row shown, a few requests at a time. */
-async function loadMilestones(rows: ProjectRow[]): Promise<Map<string, Milestone[]>> {
+async function loadMilestones(rows: ProjectRow[]) {
   const ids = rows.filter((r) => r.kind === "project" && r.projectId).map((r) => r.projectId!);
   const out = new Map<string, Milestone[]>();
   let missing = 0;
+  let incomplete = false;
   for (let i = 0; i < ids.length; i += 6) {
     await Promise.all(ids.slice(i, i + 6).map(async (id) => {
-      try { out.set(id, await api.milestones(id)); } catch (e) { if (api.isMissingRoute(e)) missing++; }
+      try { out.set(id, await api.milestones(id)); } catch (e) { incomplete = true; if (api.isMissingRoute(e)) missing++; }
     }));
     if (missing && i === 0 && out.size === 0) break; // an older portal: no milestones anywhere
   }
-  return out;
+  return { milestones: out, incomplete };
 }
 
 export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: string; onOpen: (key: string, tab?: "overview" | "milestones") => void }) {
   const idsKey = rows.filter((r) => r.kind === "project").map((r) => r.key).join("|");
   const res = useResource(() => loadMilestones(rows), [idsKey], false, ["tasks", "tree"]);
-  const map = useMemo(() => buildRoadmap(rows, res.data ?? new Map(), today), [rows, res.data, today]);
+  const map = useMemo(() => buildRoadmap(rows, res.data?.milestones ?? new Map(), today), [rows, res.data, today]);
   const [ref, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
 
   return (
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
       <Legend />
+      {(res.data?.incomplete || res.error) && <Note icon="warn">
+        Could not load every project’s milestones. The roadmap may be incomplete.{" "}
+        <Button size="sm" disabled={res.loading} onClick={res.reload}>Retry milestones</Button>
+      </Note>}
       {res.data === undefined && !res.error ? <LoadingRows rows={4} />
-        : map.lanes.length === 0 ? <Note icon="cal">No project here has a target date or a dated milestone yet. Set one under Details › Edit project or Milestones.</Note>
+        : map.lanes.length === 0 ? (res.data?.incomplete || res.error ? null : <Note icon="cal">No project here has a target date or a dated milestone yet. Set one under Details › Edit project or Milestones.</Note>)
         : narrow ? <Agenda map={map} today={today} onOpen={onOpen} /> : <Timeline map={map} today={today} onOpen={onOpen} />}
-      {map.unplaced.length > 0 && (
+      {res.data && !res.data.incomplete && !res.error && map.unplaced.length > 0 && (
         <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", flexWrap: "wrap", alignItems: "center" }}>
           <span>Not on the roadmap yet:</span>
           {map.unplaced.map((r) => <Button key={r.key} size="sm" kind="ghost" onClick={() => onOpen(r.key)}>{r.name}</Button>)}

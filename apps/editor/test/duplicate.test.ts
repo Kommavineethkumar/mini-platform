@@ -145,3 +145,26 @@ describe("deleting the copy after Undo", () => {
     expect(await dup.discard({ params: a?.params ?? null })).toEqual({ deleted: false, reason: "It is no longer in your workspace folder." });
   });
 });
+
+it("does not remove the same Editor copy twice when two discard requests overlap", async () => {
+  const { dup, deps, files } = setup();
+  const copy = await dup.duplicate({ params: null });
+  const params = copy?.params ?? null;
+  const originalRead = deps.read;
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  const read = vi.fn(async (path: string) => {
+    const text = await originalRead(path);
+    await gate;
+    return text;
+  });
+  deps.read = read;
+  const first = dup.discard({ params });
+  const second = dup.discard({ params });
+  finish();
+  const results = await Promise.all([first, second]);
+  expect(results.map(result => result.deleted)).toEqual([true, false]);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(deps.remove).toHaveBeenCalledTimes(1);
+  expect(files.get("src/notes.md")).toBe("# Notes\n");
+});

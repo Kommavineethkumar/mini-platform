@@ -142,6 +142,26 @@ describe("One surface on the Team board", () => {
     expect(host.querySelector(`[data-task="${made.id}"]`)).not.toBeNull();
   });
 
+  it("keeps the first note in its confirmation when two surface takes arrive together", async () => {
+    await open();
+    await state({ on: true, objects: [] });
+    const take = need(sdk.handlers.get("surface.take"), "surface.take handler");
+    let first: unknown, second: unknown;
+    await act(() => {
+      void Promise.resolve(take({ id: "obj_one01", text: "First note" })).then(answer => { first = answer; });
+      void Promise.resolve(take({ id: "obj_two02", text: "Second note" })).then(answer => { second = answer; });
+    });
+    await tick();
+    expect(document.body.textContent).toContain("First note");
+    expect(document.body.textContent).not.toContain("Second note");
+    expect(second).toEqual({ refused: "The board is already asking about another note. Try again in a moment." });
+
+    await act(() => need(button(/^Put on board$/), "Put on board").click());
+    await tick();
+    expect(saved().tasks.map(t => t.title)).toEqual(["Plan", "First note"]);
+    expect(first).toMatchObject({ place: { scope: KEY, where: "Personal board" } });
+  });
+
   it("'Not now' puts nothing on the board and says why", async () => {
     await open();
     await state({ on: true, objects: [] });
@@ -199,6 +219,30 @@ describe("One surface on the Team board", () => {
     expect(planCard()?.querySelector(".t-title")?.textContent).toBe("Plan, v2");
     expect(sent("surface.seen")).toContainEqual({ id: "obj_abcd1", rev: 2 });
     expect(sent("surface.edit")).toEqual([]);
+  });
+
+  it("does not overwrite a linked note with stale card text when following a revision fails", async () => {
+    await open();
+    await state(linked("Plan\nfirst line"));
+    const set = need(sdk.mini.kv.set.getMockImplementation(), "fixture storage");
+    sdk.mini.kv.set.mockImplementation(async (key, value, ws) => {
+      if (key === KEY) throw new Error("Fixture storage refused the card update");
+      return set(key, value, ws);
+    });
+    const remote = "Plan from Notes\nnewer shared text";
+    try {
+      await state(linked(remote, 2, 1));
+      expect(saved().tasks[0]).toMatchObject({ title: "Plan", notes: "first line" });
+      expect(sent("surface.seen")).toEqual([]);
+      expect(sent("surface.edit")).toEqual([]);
+    } finally {
+      sdk.mini.kv.set.mockImplementation(set);
+    }
+    // The shell may deliver its still-unacknowledged revision again once the card can be written.
+    await state(linked(remote, 2, 1));
+    expect(sent("surface.edit")).toEqual([]);
+    expect(saved().tasks[0]).toMatchObject({ title: "Plan from Notes", notes: "newer shared text" });
+    expect(sent("surface.seen")).toEqual([{ id: "obj_abcd1", rev: 2 }]);
   });
 
   it("sends its own edit back once the sheet is saved, never while it is open", async () => {

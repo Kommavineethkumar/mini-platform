@@ -365,6 +365,25 @@ describe("Thumbnails", () => {
     expect(stops()).toEqual(["4"]);
   });
 
+  it("returns the tab stop to the selected page when focus leaves without choosing another page", async () => {
+    const { doc } = fakeDoc(Array(6).fill(LETTER));
+    await show({ doc, current: 2 });
+    const focusedStop = () => host.querySelector<HTMLElement>("[role=option][tabindex='0']")?.dataset.page;
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    try {
+      await act(() => item(2).focus());
+      await act(() => { item(2).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+      expect(document.activeElement).toBe(item(3));
+      expect(focusedStop()).toBe("3");
+      await act(() => elsewhere.focus());
+      expect(document.activeElement).toBe(elsewhere);
+      expect(focusedStop()).toBe("2");
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
   it("handles its keys itself, so the page shortcuts on window never see them, but lets Escape through", async () => {
     const { doc } = fakeDoc(Array(5).fill(LETTER));
     await show({ doc, current: 3 });
@@ -405,13 +424,14 @@ describe("Thumbnails", () => {
   });
 
   /** Presses each of the list's keys on item 3 with `init` added and says whether any was handled. */
-  const pressAllWith = async (init: KeyboardEventInit) => {
+  const pressAllWith = async (init: KeyboardEventInit, legacyIme = false) => {
     const { doc } = fakeDoc(Array(5).fill(LETTER));
     await show({ doc, current: 3 });
     item(3).focus();
     const prevented: string[] = [];
     for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "Enter", " "]) {
       const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      if (legacyIme) Object.defineProperty(e, "keyCode", { value: 229 });
       await act(() => { item(3).dispatchEvent(e); });
       if (e.defaultPrevented) prevented.push(key);
     }
@@ -423,6 +443,8 @@ describe("Thumbnails", () => {
   it("leaves its keys alone with Meta held", () => pressAllWith({ metaKey: true }));
   it("leaves its keys alone with Alt held", () => pressAllWith({ altKey: true }));
   it("leaves its keys alone while an input method is composing", () => pressAllWith({ isComposing: true }));
+
+  it("leaves legacy IME keys alone even without the composing flag", () => pressAllWith({}, true));
 
   it("without IntersectionObserver draws nothing but still lists, labels and picks every page", async () => {
     vi.stubGlobal("IntersectionObserver", undefined);
@@ -448,7 +470,7 @@ describe("Thumbnails", () => {
     }
   });
 
-  it("puts the tab stop back on the current page for a new document, but not for a rotation", async () => {
+  it("returns the tab stop and active list focus to the current page for a new document, not a rotation", async () => {
     const a = fakeDoc(Array(6).fill(LETTER)), b = fakeDoc(Array(6).fill(LETTER));
     const stops = () => [...host.querySelectorAll("[role=option][tabindex='0']")].map((e) => (e as HTMLElement).dataset.page);
     await show({ doc: a.doc, current: 3, gen: 1 });
@@ -458,8 +480,12 @@ describe("Thumbnails", () => {
     await show({ doc: a.doc, current: 3, gen: 1, rotation: 90 });
     await flush();
     expect(stops()).toEqual(["5"]);
+    expect(document.activeElement).toBe(item(5));
     await show({ doc: b.doc, current: 3, gen: 2, rotation: 90 });
     await flush();
     expect(stops()).toEqual(["3"]);
+    expect(document.activeElement).toBe(item(3));
+    await act(() => { item(3).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(onPick).toHaveBeenLastCalledWith(3);
   });
 });

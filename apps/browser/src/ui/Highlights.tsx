@@ -7,7 +7,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Field, IconButton, Segmented } from "@mini/kit";
 import {
-  HIGHLIGHT_COLORS, LIMITS, ago, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
+  HIGHLIGHT_COLORS, LIMITS, NOTES_TAG, ago, inReadingOrder, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
   type Echo, type HighlightColor, type HighlightPart, type PageSource,
 } from "../core/highlights";
 import type { Block } from "../core/reader";
@@ -121,12 +121,44 @@ export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarg
 
 export interface RailItem { id: string; color: HighlightColor; parts: HighlightPart[]; found: boolean; note?: string }
 
-async function send(intent: "share.text" | "create.note", data: { text: string; title?: string } & Record<string, unknown>) {
+async function send(intent: "share.text", data: { text: string; title?: string } & Record<string, unknown>) {
   try {
     const r = await mini.intents.send({ intent, data });
     // "none" (no app handles it, e.g. Notes is not installed) and "denied" are refusals too; "cancelled" is the person's own choice.
     if (!r.ok && (r.status === "error" || r.status === "none" || r.status === "denied")) quietToast(r.error?.message ?? "No app is available for this right now.");
   } catch (e) { quietToast((e as Error).message); }
+}
+
+/**
+ * "Save to Notes" for highlights: Notes' capture sheet opens with them (the same sheet as "Save page to Notes"), already as
+ * quotes with the thoughts between them, and nothing is saved until the person presses Save there. A page's highlights name
+ * the page (its address and title, the citation) and, while the tab in front still shows it, the tab (`kinFrom`, `kinPage`,
+ * core/kinCited.ts); many pages' highlights name neither. A private page's are never handed over.
+ */
+export function highlightsToNotes(input: { title: string; markdown: string; url?: string; private?: boolean; kin?: { kinFrom?: string; kinPage?: string } }): boolean {
+  if (input.private) { quietToast("Private pages are not shared with other apps."); return false; }
+  if (!input.markdown.trim()) return false;
+  const capture = { ...(input.url ? { url: input.url } : {}), title: input.title, selection: input.markdown, quoted: true, kind: "clip", app: "Browser", prefer: "clip" };
+  try {
+    mini.ui.openView({ app: NOTES_APP, view: "capture", slot: "pane", params: { capture, ...(input.kin?.kinFrom ? { kinFrom: input.kin.kinFrom } : {}), ...(input.kin?.kinFrom && input.kin.kinPage ? { kinPage: input.kin.kinPage } : {}) } });
+    return true;
+  } catch (e) { quietToast((e as Error).message); return false; }
+}
+const NOTES_APP = "dev.mini.notes";
+/** The most text Notes' capture sheet keeps as a selection (apps/notes/src/capture/capture.ts MAX_SELECTION). */
+export const NOTES_SHEET_MAX = 20_000;
+
+/** A page's highlights as Markdown for the sheet, in reading order, whole highlights only up to what it takes. Pure. */
+export function fitForSheet(items: readonly (Pick<RailItem, "parts" | "note" | "color">)[], max = NOTES_SHEET_MAX - NOTES_TAG.length - 2): { markdown: string; count: number; cut: number } {
+  const out: string[] = [];
+  let len = 0, cut = 0;
+  for (const h of inReadingOrder(items)) {
+    const md = highlightMarkdown(h, { marks: true });
+    if (len + md.length + (out.length ? 2 : 0) > max) { cut++; continue; }
+    len += md.length + (out.length ? 2 : 0);
+    out.push(md);
+  }
+  return { markdown: out.join("\n\n"), count: out.length, cut };
 }
 
 /** The most the Agent is handed at once, in characters (its own limit for one attachment is a little higher). */
@@ -339,26 +371,18 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const elsewhere = Object.keys(store).some((k) => k !== here);
   const copy = async (text: string, what: string) => { quietToast((await copyText(text)) ? `${what} copied` : "Couldn't copy. Select the text and copy it instead."); };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
-  const [sendingNote, setSendingNote] = useState(false);
-  const noteFlight = useRef(false);
   const visible = useRef(true);
   useLayoutEffect(() => () => { visible.current = false; }, []);
-  const sendNotes = async (submit: () => Promise<void>) => {
-    if (!visible.current || noteFlight.current || page.private || workspace !== mini.context?.workspace) return;
-    noteFlight.current = true;
-    setSendingNote(true);
-    try { await submit(); }
-    finally {
-      noteFlight.current = false;
-      if (visible.current) setSendingNote(false);
-    }
-  };
   // Kin: a note of this page's highlights cites the tab in front (`kinFrom`) and its page (`kinPage`), the same fields "Save
   // page to Notes" sends, only while that tab still shows this page; nothing is added to the stored highlights.
-  const toNotes = () => send("create.note", {
-    title: `Highlights: ${page.title}`, text: forNotes(gatheredMarkdown(items, { marks: true })), url: page.url, sourceTitle: page.title, app: "Browser",
-    ...citedHighlightsOf(tab?.url ? { ...tab, url: tab.url } : undefined, page.url, page.private),
-  });
+  const toNotes = (these: readonly RailItem[]) => {
+    if (!visible.current || workspace !== mini.context?.workspace) return;
+    const fit = fitForSheet(these);
+    if (highlightsToNotes({
+      title: page.title, markdown: forNotes(fit.markdown), url: page.url, private: page.private,
+      kin: citedHighlightsOf(tab?.url ? { ...tab, url: tab.url } : undefined, page.url, page.private),
+    }) && fit.cut) quietToast(`Notes got ${fit.count} highlights. ${fit.cut} more didn't fit.`);
+  };
   const fail = (e: unknown) => quietToast((e as Error).message);
   const saveNote = async (review: typeof editing, text: string) => {
     if (!review || activeEdit.current !== review || !visible.current || workspace !== mini.context?.workspace) return false;
@@ -402,6 +426,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       quietToast(`The agent got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
   };
   const shownCount = shown.reduce((n, p) => n + p.items.length, 0);
+  /** Many pages' highlights as one note through the sheet, whole highlights up to what the sheet takes (`NOTES_SHEET_MAX`). */
+  const readingToNotes = () => {
+    if (!visible.current || workspace !== mini.context?.workspace) return;
+    const r = readingMarkdown(shown, NOTES_SHEET_MAX - NOTES_TAG.length - 2, { marks: true });
+    if (highlightsToNotes({ title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", markdown: forNotes(r.text), private: page.private }) && r.cut)
+      quietToast(`Notes got ${r.count} highlights. ${r.cut} more didn't fit. Search to narrow them down.`);
+  };
   return (
     <aside class="hl-rail" aria-label={view === "page" ? "Highlights on this page" : "Highlights from your reading"}>
       <div class="hl-head">
@@ -409,13 +440,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         {view === "page" && items.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about your highlights" onClick={askPage} />
           <IconButton icon="copy" size={14} label="Copy all highlights" onClick={() => void copy(gatheredMarkdown(items), "Highlights")} />
-          <IconButton icon="note" size={14} label="Send all highlights to Notes" disabled={sendingNote} onClick={() => void sendNotes(toNotes)} />
+          <IconButton icon="note" size={14} label="Send all highlights to Notes" onClick={() => toNotes(items)} />
         </span>}
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
           <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
           {/* No Kin link here: these are many pages' highlights, and no one tab shows them. */}
-          <IconButton icon="note" size={14} label="Send these highlights to Notes" disabled={sendingNote} onClick={() => void sendNotes(() => send("create.note", { title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", text: forNotes(readingMarkdown(shown, Infinity, { marks: true }).text), app: "Browser" }))} />
+          <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={readingToNotes} />
         </span>}
       </div>
       {(elsewhere || view === "all") && <div class="hl-views">
@@ -441,6 +472,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
               {editing?.id !== h.id && <div class="hl-acts">
                 <IconButton icon="edit" size={13} label={h.note ? "Edit thought" : "Add a thought"} onClick={() => setEditing(h.id)} />
                 <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
+                <IconButton icon="note" size={13} label="Save to Notes" onClick={() => toNotes([h])} />
                 <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />
                 <IconButton icon="trash" size={13} label="Remove" onClick={() => void forgetHighlight(page, h.id).catch(fail)} />
               </div>}

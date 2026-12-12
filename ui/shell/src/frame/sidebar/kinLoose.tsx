@@ -5,7 +5,8 @@
 // only), with a toast that offers Undo for ten seconds. "Not now" hides that offer for this session, with a toast that offers
 // Undo for ten seconds too (`notNowLoose`, `undoNotNowLoose`): Undo takes back that Not now only, and the toast names no tab
 // or thread. Nothing goes to the Browser and nothing is stored. The palette offers the same sets too, one row each in the
-// tray's order, in any layout (`looseOffersNow`, `looseOfferLabels`, frame/roomsCommands.ts `kinLoosePaletteCommands`).
+// tray's order, in any layout (`looseOffersNow`, `looseOfferLabels`, frame/roomsCommands.ts `kinLoosePaletteCommands`), and
+// the Rooms hallway draws those same sets as these lines (Rooms.tsx).
 // With Kin off: nothing.
 import { signal } from "@preact/signals";
 import { Icon } from "@mini/kit";
@@ -87,16 +88,23 @@ export function undoNotNowLoose(id: string, label: string): void {
 /** The thread to pull for an offer: the anchor's (a stack's anchor is a live loose tab). */
 const pullKey = (t: LooseThread) => keyOf(t.anchor);
 
-export function KinLooseOffers({ loose, canShow = true }: { loose: readonly SbEntry[]; canShow?: boolean }) {
+/**
+ * The offer lines. The loose tray passes its loose tabs; the Rooms hallway (Rooms.tsx), which has no tray, passes the sets the
+ * palette offers (`threads`, frame/roomsCommands.ts `kinLooseTargets`) and its own bar (`home`), so its lines are the
+ * palette's rows, in the tray's order, and a Not now in one hides it in all.
+ */
+export function KinLooseOffers({ loose, threads: given, canShow = true, home = ".sb-loose button" }: {
+  loose: readonly SbEntry[]; threads?: readonly LooseThread[]; canShow?: boolean; home?: string;
+}) {
   if (!labKin.value) return null;
   const hidden = looseNotNow.value;
-  const threads = looseThreads(loose, kinGraph(entries.value, rooms.value)).filter((t) => !hidden.has(t.id));
+  const threads = (given ?? looseThreads(loose, kinGraph(entries.value, rooms.value))).filter((t) => !hidden.has(t.id));
   if (!threads.length) return null;
-  /** The offer goes once pressed: the keyboard moves to the next offer (after Not now) or to the loose tray's bar. */
+  /** The offer goes once pressed: the keyboard moves to the next offer (after Not now) or to the bar above (`home`). */
   const focusAfter = (from: EventTarget | null, nextOffer: boolean) => {
     const box = (from as HTMLElement | null)?.closest(".kin-loose")?.parentElement ?? null;
     requestAnimationFrame(() => {
-      const next = (nextOffer ? box?.querySelector<HTMLElement>(".kin-loose .kin-loose-stack") : null) ?? box?.querySelector<HTMLElement>(".sb-loose button");
+      const next = (nextOffer ? box?.querySelector<HTMLElement>(".kin-loose .kin-loose-stack") : null) ?? box?.querySelector<HTMLElement>(home);
       next?.focus();
     });
   };

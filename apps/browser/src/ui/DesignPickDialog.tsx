@@ -52,7 +52,8 @@ function DraftDialog(props: { tabId: string }) {
   useOcclusion(true, "design-pick");
   const draft = designDraft.value;
   const [busy, setBusy] = useState(false);
-  const [asked, setAsked] = useState(false);
+  const [discardReviewed, setDiscardReviewed] = useState<typeof draft>(null);
+  const asked = draft !== null && discardReviewed === draft;
   const body = useRef<HTMLDivElement>(null);
   const parts = draft?.parts ?? [];
   const count = parts.length;
@@ -73,12 +74,12 @@ function DraftDialog(props: { tabId: string }) {
 
   // Notes are the person's writing: closing with any written asks once before throwing them away.
   const cancel = () => {
-    if (busy) return;
-    if (written && !asked) { setAsked(true); return; }
+    if (busy || designDraft.peek() !== draft) return;
+    if (written && !asked) { setDiscardReviewed(draft); return; }
     discardDesignDraft();
   };
   const send = async () => {
-    if (busy) return;
+    if (busy || designDraft.peek() !== draft) return;
     setBusy(true);
     try {
       const outcome = await sendDesignDraft();
@@ -92,7 +93,7 @@ function DraftDialog(props: { tabId: string }) {
     }
   };
   const another = async () => {
-    if (busy) return;
+    if (busy || designDraft.peek() !== draft || count >= DESIGN_LIMITS.parts) return;
     tellPointOutcome(await pointOutElement(props.tabId).catch((): PointOutcome => "unavailable"));
   };
   const onKey = (e: KeyboardEvent) => {
@@ -113,7 +114,7 @@ function DraftDialog(props: { tabId: string }) {
       <div ref={body} onKeyDown={onKey} style={{ display: "grid", gap: "var(--sp-3)" }}>
         <ul style={{ margin: 0, padding: 0, display: "grid", gap: "var(--sp-3)" }}>
           {parts.map((p) => (
-            <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { setAsked(false); noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)} />
+            <PartRow key={p.id} part={p} busy={busy} dropped={ask.dropped.includes(p.n)} onNote={(note) => { setDiscardReviewed(null); noteDesignPart(p.id, note); }} onRemove={() => removeDesignPart(p.id)} />
           ))}
         </ul>
         {asked && written && <p role="status" style={{ margin: 0 }}>Your notes will be discarded. Choose Discard notes to close, or keep writing.</p>}

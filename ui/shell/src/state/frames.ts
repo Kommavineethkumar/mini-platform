@@ -2,11 +2,13 @@
 // (CONTRACT § 5, "Frame lifecycle"). The policy is pure (frameLru.ts); this file holds the signals and wires them
 // to the store. The DOM side (placing frames over their slots) is frame/layer/.
 import { batch, computed, effect, signal } from "@preact/signals";
-import { api } from "../api/client";
-import { frameById, post } from "../frame/bridge";
+import type { Context } from "@mini/types";
+import { api, type ShellApp } from "../api/client";
+import { callFrame, frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
-import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
-import { appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, windowMode } from "./store";
+import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
+import { activeContext, appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, toast, windowMode } from "./store";
+import { sameContext } from "./contextSwitch";
 import { postDesktop } from "./occlusion";
 import { bandDock, bandDockItem, type BandDock } from "./bandDock";
 
@@ -20,7 +22,7 @@ export const keepAliveLimit = signal(DEFAULT_KEEP_ALIVE);
 export const visibleFrames = signal<ReadonlySet<string>>(new Set());
 
 export type MountKind = "layout" | "parked" | "transient";
-export interface Mounted { item: ViewItem; kind: MountKind }
+export interface Mounted { item: ViewItem; kind: MountKind; app?: ShellApp; context?: Context }
 
 // Items built here are kept, so an unchanged frame keeps its item object: the docked view's for as long as the same view
 // is docked (resizing or folding the strip is not a new item), a hidden frame's for as long as its entry lives.
@@ -39,13 +41,13 @@ function transientItem(h: (typeof hiddenFrames.value)[number]): ViewItem {
   return item;
 }
 
-/** The same frames in the same order, each with the same item and kind. */
+/** The same frames in the same order, each with the same item, kind, app, and context. */
 function sameMounted(a: ReadonlyMap<string, Mounted>, b: ReadonlyMap<string, Mounted>): boolean {
   if (a.size !== b.size) return false;
   const before = a.entries();
   for (const [id, m] of b) {
     const [was, p] = before.next().value ?? [];
-    if (was !== id || p?.item !== m.item || p?.kind !== m.kind) return false;
+    if (was !== id || p?.item !== m.item || p?.kind !== m.kind || p?.app !== m.app || p?.context !== m.context) return false;
   }
   return true;
 }
@@ -61,7 +63,7 @@ export const mountedFrames = computed<ReadonlyMap<string, Mounted>>(() => {
   for (const i of layout.value.items) if (i.appId !== CORE) out.set(i.id, { item: i, kind: "layout" });
   const top = windowMode.kind === "main" ? bandDock.value : null;
   if (top) { const item = dockedItem(top); out.set(item.id, { item, kind: "layout" }); }
-  for (const p of parked.value) if (!out.has(p.item.id)) out.set(p.item.id, { item: p.item, kind: "parked" });
+  for (const p of parked.value) if (!out.has(p.item.id)) out.set(p.item.id, { item: p.item, kind: "parked", app: p.app, context: p.context });
   for (const h of hiddenFrames.value) if (!out.has(h.id)) out.set(h.id, { item: transientItem(h), kind: "transient" });
   if (sameMounted(lastMounted, out)) return lastMounted;
   lastMounted = out;
@@ -72,13 +74,23 @@ export const mountedFrames = computed<ReadonlyMap<string, Mounted>>(() => {
 const lastTitles = new Map<string, { title: string; subtitle?: string }>();
 export function rememberTitle(id: string, t: { title: string; subtitle?: string }) { lastTitles.set(id, t); }
 
-const isKeepAlive = (item: ViewItem) => appById.value.get(item.appId)?.manifest.views.find((v) => v.id === item.viewId)?.keepAlive === true;
+const isKeepAlive = (item: ViewItem, app?: ShellApp) =>
+  (app ?? appById.value.get(item.appId))?.manifest.views.find((v) => v.id === item.viewId)?.keepAlive === true;
 
 /** Views the person closed (⌘W, Close view, Close and stop): their frames go at once. */
 const closing = new Set<string>();
 const closingApps = new Set<string>();
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+// Only the Editor participates in the pilot. Keep failed checkpoints reusable. Retry after
+// the view returns to the layout, never in a loop while the host store is unavailable.
+const retained = new Set<string>();
+const checks = new Map<string, symbol>();
+function forgetCheck(id: string) {
+  retained.delete(id);
+  if (!checks.delete(id)) return;
+  const d = new Set(discarding.peek()); d.delete(id); discarding.value = d;
+}
 function discard(ids: readonly string[]) {
   if (!ids.length) return;
   const next = new Set(discarding.value);
@@ -86,6 +98,27 @@ function discard(ids: readonly string[]) {
     if (next.has(id)) continue;
     next.add(id);
     const ctx = frameById(id);
+    if (ctx?.ready && ctx.appId === "dev.mini.editor") {
+      const ticket = Symbol();
+      checks.set(id, ticket);
+      void callFrame(ctx, "view.checkpoint.v1", {}, 2500).catch(() => ({ error: { code: "unavailable" } })).then((reply) => {
+        if (checks.get(id) !== ticket) return;
+        if (!parked.peek().some((p) => p.item.id === id) || frameById(id) !== ctx) { forgetCheck(id); return; }
+        const decision = checkpointDecision(reply);
+        if (decision === "keep") {
+          retained.add(id);
+          checks.delete(id);
+          const d = new Set(discarding.peek()); d.delete(id); discarding.value = d;
+          toast("Editor is still open. Reopen it and save your changes before closing Mini.", { ttl: 10000 });
+          return;
+        }
+        post(ctx, { type: "lifecycle", state: "discarding" });
+        if (decision === "legacy") {
+          timers.set(id, setTimeout(() => { if (checks.get(id) === ticket) drop(id); }, DISCARD_GRACE_MS));
+        } else drop(id);
+      });
+      continue;
+    }
     // Give the app a moment to save; a frame that never said hello has nothing to save.
     if (ctx?.ready) post(ctx, { type: "lifecycle", state: "discarding" });
     timers.set(id, setTimeout(() => drop(id), ctx?.ready ? DISCARD_GRACE_MS : 0));
@@ -93,7 +126,7 @@ function discard(ids: readonly string[]) {
   discarding.value = next;
 }
 function drop(id: string) {
-  timers.delete(id);
+  timers.delete(id); checks.delete(id); retained.delete(id);
   batch(() => {
     parked.value = parked.value.filter((p) => p.item.id !== id);
     const d = new Set(discarding.value); d.delete(id); discarding.value = d;
@@ -102,7 +135,11 @@ function drop(id: string) {
 }
 
 function enforce() {
-  discard(planDiscard(parked.value, keepAliveLimit.value, isKeepAlive, discarding.value));
+  const parkedNow = parked.value;
+  const ids = new Set(parkedNow.map((p) => p.item.id));
+  for (const id of [...retained, ...checks.keys()]) if (!ids.has(id)) forgetCheck(id);
+  const byId = new Map(parkedNow.map((p) => [p.item.id, p.app]));
+  discard(planDiscard(parkedNow, keepAliveLimit.value, (item) => isKeepAlive(item, byId.get(item.id)), new Set([...discarding.value, ...retained])));
 }
 
 /** Note that a frame was on screen (LRU order). */
@@ -132,10 +169,16 @@ export function startFrameLifecycle() {
   hooks.reuseFrame = (appId, viewId) => reusable(parked.value, appId, viewId, discarding.value);
 
   let prev: readonly ViewItem[] = layout.peek().items;
+  let prevApps: ReadonlyMap<string, ShellApp> = appById.peek();
+  let prevContext: Context | undefined = activeContext.peek();
   effect(() => {
     const next = layout.value.items;
     const left = removedItems(prev, next, CORE);
+    const leftApps = prevApps;
+    const leftContext = prevContext;
     prev = next;
+    prevApps = appById.peek();
+    prevContext = activeContext.peek();
     const inLayout = new Set(next.map((i) => i.id));
     const cur = parked.peek();
     const closedNow = new Set(closing);
@@ -143,7 +186,7 @@ export function startFrameLifecycle() {
     closing.clear(); closingApps.clear();
     if (!left.length && !cur.some((p) => inLayout.has(p.item.id) || closedNow.has(p.item.id))) return;
     batch(() => {
-      parked.value = park(cur, left, inLayout, closedNow, Date.now());
+      parked.value = park(cur, left, inLayout, closedNow, Date.now(), (it) => ({ app: leftApps.get(it.appId), context: leftContext }));
       // A view that came back gets its live title again (the store dropped it when the view left).
       const back = cur.filter((p) => inLayout.has(p.item.id) && lastTitles.has(p.item.id) && !titles.peek()[p.item.id]);
       if (back.length) titles.value = { ...titles.peek(), ...Object.fromEntries(back.map((p) => [p.item.id, lastTitles.get(p.item.id)!])) };
@@ -151,10 +194,12 @@ export function startFrameLifecycle() {
     for (const id of closedNow) lastTitles.delete(id);
     enforce();
   });
-  // Apps that went away (uninstalled, disabled) take their parked frames with them.
+  // Apps that went away (uninstalled, disabled) in their own workspace take their parked frames with them.
+  // Frames parked from *other* workspaces stay warm across workspace switches (zero reload / zero flicker).
   effect(() => {
     const apps = appById.value;
-    const gone = parked.peek().filter((p) => !apps.get(p.item.appId)?.enabled);
+    const ctx = activeContext.peek();
+    const gone = parked.peek().filter((p) => (!p.context || sameContext(p.context, ctx)) && !apps.get(p.item.appId)?.enabled);
     if (gone.length) parked.value = parked.peek().filter((p) => !gone.includes(p));
   });
   effect(() => { keepAliveLimit.value; enforce(); });

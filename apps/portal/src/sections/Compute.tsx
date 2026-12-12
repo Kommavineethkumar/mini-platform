@@ -27,8 +27,8 @@ function ScopedCompute({ account, person, workspace, org, owner, teamName }: { a
   const active = useRef(false);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const isCurrent = () => active.current && mini.context?.workspace === workspace;
-  const pools = useResource(() => api.computePools(account, org), []);
-  const jobs = useResource(() => api.computeJobs(account, org), []);
+  const pools = useResource(() => api.computePools(account, org), [], false, ["policy"]);
+  const jobs = useResource(() => api.computeJobs(account, org), [], false, ["policy"]);
   const refreshJobs = () => { if (isCurrent()) void jobs.reload(); };
   useEffect(() => {
     let inactive = false;
@@ -54,7 +54,7 @@ function ScopedCompute({ account, person, workspace, org, owner, teamName }: { a
     <Page>
       <PageHead title="Shared compute" sub="Capacity another team runs for you, or that you run for others. Each job gets only its own input." />
       <Note icon="lock">
-        Pools take structured data jobs and the mock provider only. They never take remote shells, private repositories, private memories, credentials or personal hosts, and a job that cannot run here waits. It is never moved to another host.
+        Shared compute takes number summaries and test prompts only. It never takes remote shells, private repositories, private memories, credentials or personal hosts, and a job that cannot run here waits. It is never moved to another host.
       </Note>
       <div style={{ display:"flex", alignItems:"center", gap:"var(--sp-2)" }}>
         <Button size="sm" disabled={jobs.loading} onClick={refreshJobs}>Refresh job status</Button>
@@ -254,7 +254,7 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
     await run({ done: "Job cancelled" }, () => api.cancelComputeJob(account, org, j.id), onChange);
   };
   return (
-    <Section title={pool.name} sub={`run by ${pool.owner}`} right={<Pill kind={draining ? "warn" : "ok"} dot>{draining ? "Draining: no new jobs" : "Open"}</Pill>}>
+    <Section title={pool.name} sub={`run by ${pool.owner}`} right={<Pill kind={draining ? "warn" : "ok"} dot>{draining ? "Finishing up: no new jobs" : "Open"}</Pill>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
         <div data-testid="share" style={{ fontSize: "var(--fs-body)" }}>
           <b>Your team's share:</b> {shareLine(pool.share)}
@@ -273,7 +273,7 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
               <Select label="Summary" value={draft.op} onChange={(v) => setDraft({ ...draft, op: v as SummarizeOp })} options={SUMMARIZE_OPS.map((o) => ({ value: o, label: o }))} />
             </>
           ) : (
-            <TextArea label="Prompt for the mock provider" rows={3} value={draft.prompt} onInput={(v) => setDraft({ ...draft, prompt: v })} />
+            <TextArea label="Test prompt" hint="A stand-in model answers, not a real one. Use it to check that jobs run." rows={3} value={draft.prompt} onInput={(v) => setDraft({ ...draft, prompt: v })} />
           )}
           {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
           {receiptNote && <p role="status">{receiptNote}</p>}
@@ -291,7 +291,7 @@ function GrantedCard({ account, person, workspace, isCurrent, pool, org, jobs, j
             </div>
           )}
           <div><Button kind="primary" disabled={busy || draining || (numeric && (pending.loading || Boolean(pending.data) || Boolean(pending.error)))}
-            onClick={submit}>{draining ? "Pool is draining" : numeric && legacy ? "Submit without receipt" : "Submit job"}</Button></div>
+            onClick={submit}>{draining ? "Not taking new jobs" : numeric && legacy ? "Submit without receipt" : "Submit job"}</Button></div>
         </Card>
         {jobStatus !== "unconfirmed" && <JobTable jobs={jobs} stale={jobStatus === "last-confirmed"} onCancel={cancel} />}
       </div>
@@ -337,12 +337,12 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
   };
   return (
     <Section title={pool.name} sub="you run this pool" right={
-      <Button disabled={busy} onClick={() => wrap(() => run({ done: draining ? "Pool open" : "Pool draining" }, () => api.setComputePoolStatus(account, pool.id, draining ? "open" : "draining"), onChange))}>{draining ? "Open the pool" : "Drain the pool"}</Button>
+      <Button disabled={busy} onClick={() => wrap(() => run({ done: draining ? "Taking new jobs again" : "No new jobs are taken" }, () => api.setComputePoolStatus(account, pool.id, draining ? "open" : "draining"), onChange))}>{draining ? "Take new jobs again" : "Stop taking new jobs"}</Button>
     }>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <div style={{ fontSize: "var(--fs-body)" }}>
           Queue: <b>{pool.queued}</b> of {pool.maxQueue} · {plural(unallocated(pool), "place")} not yet promised to a team
-          {draining && <> · <Pill kind="warn" dot>Draining: no new jobs, what is queued is still served</Pill></>}
+          {draining && <> · <Pill kind="warn" dot>Finishing up: no new jobs, waiting jobs still run</Pill></>}
         </div>
         <Note icon="eye">You see counts for each team, never a team's inputs or results.</Note>
         <Table rows={pool.teams} columns={[
@@ -354,7 +354,7 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
         ]} />
         <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <b style={{ fontSize: "var(--fs-body)" }}>Give a team a share</b>
-          <Field label="Team (organisation slug)" value={g.team} onInput={(v) => setG({ ...g, team: v })} />
+          <Field label="Team" hint="The organisation's name in links (its slug)." value={g.team} onInput={(v) => setG({ ...g, team: v })} />
           <div style={{ display: "flex", gap: "var(--sp-25)" }}>
             <Field label="Running at once" value={g.maxConcurrent} onInput={(v) => setG({ ...g, maxConcurrent: v })} />
             <Field label="Waiting at most" value={g.maxQueued} onInput={(v) => setG({ ...g, maxQueued: v })} />
@@ -390,11 +390,25 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
 function NewPool({ account, org, onChange }: { account: string; org: string; onChange: () => Promise<void> }) {
   const [busy, wrap] = useBusy();
   const [name, setName] = useState("");
+  const currentName = useRef("");
+  const creating = useRef(false);
+  const editName = (next: string) => { currentName.current = next; setName(next); };
+  const create = async () => {
+    const name = currentName.current;
+    if (creating.current || !name.trim()) return;
+    creating.current = true;
+    try {
+      await wrap(() => run({ done: "Pool created" }, async () => {
+        await api.createComputePool(account, org, { name });
+        editName("");
+      }, onChange));
+    } finally { creating.current = false; }
+  };
   return (
     <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <b style={{ fontSize: "var(--fs-body)" }}>Start a pool</b>
-      <Field label="Pool name" value={name} onInput={setName} />
-      <div><Button disabled={busy || !name.trim()} onClick={() => wrap(() => run({ done: "Pool created" }, async () => { await api.createComputePool(account, org, { name }); setName(""); }, onChange))}>Create pool</Button></div>
+      <Field label="Pool name" value={name} disabled={busy} onInput={next => { if (!creating.current) editName(next); }} />
+      <div><Button disabled={busy || !name.trim()} onClick={create}>Create pool</Button></div>
     </Card>
   );
 }

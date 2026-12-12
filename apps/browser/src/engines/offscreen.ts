@@ -78,6 +78,10 @@ export interface Surface {
   wvId: string;
   tabId: string;
   canvas: HTMLCanvasElement | null;
+  ctx?: CanvasRenderingContext2D | null;
+  cssW?: number;
+  cssH?: number;
+  cssCursor?: string;
   /** The page's viewport in CSS pixels, from the frames (pixels / scale). */
   viewport: { width: number; height: number };
   scale: number;
@@ -153,10 +157,11 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
     if (c && img) {
       // The backing store is in device pixels, the CSS size follows the box, so a 2x display stays sharp.
       if (c.width !== f.width || c.height !== f.height) { c.width = f.width; c.height = f.height; }
-      c.style.width = `${s.viewport.width}px`;
-      c.style.height = `${s.viewport.height}px`;
-      c.style.cursor = s.cursor;
-      c.getContext("2d")?.drawImage(img as CanvasImageSource, 0, 0);
+      if (s.cssW !== s.viewport.width) { s.cssW = s.viewport.width; c.style.width = `${s.viewport.width}px`; }
+      if (s.cssH !== s.viewport.height) { s.cssH = s.viewport.height; c.style.height = `${s.viewport.height}px`; }
+      if (s.cssCursor !== s.cursor) { s.cssCursor = s.cursor; c.style.cursor = s.cursor; }
+      s.ctx ??= c.getContext("2d", { alpha: false }) ?? c.getContext("2d");
+      s.ctx?.drawImage(img as CanvasImageSource, 0, 0);
     }
   } finally { (img as ImageBitmap | null)?.close?.(); }
   s.listeners.forEach((l) => l());
@@ -177,6 +182,10 @@ export function attachCanvas(wvId: string, canvas: HTMLCanvasElement | null) {
   if (!s) return;
   if (s.canvas && s.canvas !== canvas) { s.canvas.width = 0; s.canvas.height = 0; }
   s.canvas = canvas;
+  s.ctx = null;
+  s.cssW = undefined;
+  s.cssH = undefined;
+  s.cssCursor = undefined;
   // A canvas mounted after the frame arrived (switching back to the tab): paint what the host sent last.
   if (canvas && s.latest) {
     const latest = s.latest;
@@ -188,7 +197,7 @@ export function setCursor(wvId: string, raw: unknown) {
   const s = surfaces.get(wvId);
   if (!s) return;
   s.cursor = cursorName(raw);
-  if (s.canvas) s.canvas.style.cursor = s.cursor;
+  if (s.canvas && s.cssCursor !== s.cursor) { s.cssCursor = s.cursor; s.canvas.style.cursor = s.cursor; }
 }
 
 let stopFrames: (() => void) | null = null;
@@ -220,6 +229,8 @@ const MOMENTUM_STALE_MS = 64;
 interface TouchPoint { identifier?: number; clientX: number; clientY: number }
 interface TouchLikeEvent extends Event { touches?: ArrayLike<TouchPoint>; changedTouches?: ArrayLike<TouchPoint> }
 
+let clipboardRequest = 0;
+
 /**
  * Pointer, touch and wheel on the canvas, keys, soft-keyboard `beforeinput`, IME and paste on a hidden textarea next to it.
  * Click or tap puts the keyboard on the textarea; a key the Browser keeps for itself (⌘T, ⌘L …) is not forwarded and keeps
@@ -227,10 +238,20 @@ interface TouchLikeEvent extends Event { touches?: ArrayLike<TouchPoint>; change
  */
 export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaElement, interactive = true): InputBinding {
   const viewportOf = () => (s.viewport.width ? s.viewport : { width: canvas.clientWidth || 1, height: canvas.clientHeight || 1 });
-  const pointAt = (clientX: number, clientY: number) => toPage(clientX, clientY, canvas.getBoundingClientRect(), viewportOf());
+  let cachedRect: DOMRect | null = null;
+  let cachedAt = 0;
+  const rectOf = () => {
+    const now = performance.now();
+    // Reuse rect within a frame (~16ms) during high-frequency mousemove/wheel/momentum bursts; avoids sync reflow thrashing.
+    if (cachedRect && now - cachedAt < 16) return cachedRect;
+    cachedRect = canvas.getBoundingClientRect();
+    cachedAt = now;
+    return cachedRect;
+  };
+  const pointAt = (clientX: number, clientY: number) => toPage(clientX, clientY, rectOf(), viewportOf());
   const point = (e: MouseEvent) => pointAt(e.clientX, e.clientY);
   const scaleDelta = (dx: number, dy: number) => {
-    const r = canvas.getBoundingClientRect();
+    const r = rectOf();
     const vp = viewportOf();
     return { deltaX: dx * (r.width ? vp.width / r.width : 1), deltaY: dy * (r.height ? vp.height / r.height : 1) };
   };
@@ -242,7 +263,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
   const focus = () => { if (!interactive) return; try { ta.focus({ preventScroll: true }); } catch { ta.focus(); } };
   const moveTaAt = (clientX: number, clientY: number) => {
     // The IME's candidate window opens where the textarea is: put it where the person clicked or tapped.
-    const r = canvas.getBoundingClientRect();
+    const r = rectOf();
     ta.style.left = `${Math.max(0, Math.min(r.width - 2, clientX - r.left))}px`;
     ta.style.top = `${Math.max(0, Math.min(r.height - 2, clientY - r.top))}px`;
   };
@@ -379,20 +400,43 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
 
   const clipboard = async (action: "copy" | "cut") => {
     if (!interactive) return;
-    try { const result = await wv.edit(s.wvId, action); if (typeof result.text === "string") await copyText(result.text); } catch { /* engine does not expose editing */ }
+    const request = ++clipboardRequest;
+    // A newer explicit copy or cut supersedes a delayed copy. A cut may already have removed text, so keep its result.
+    const current = () => action === "cut" || request === clipboardRequest;
+    try {
+      const result = await wv.edit(s.wvId, action);
+      if (typeof result.text === "string" && current()) await copyText(result.text, current);
+    } catch { /* engine does not expose editing */ }
   };
   const copy = (e: ClipboardEvent) => { e.preventDefault(); void clipboard("copy"); };
   const cut = (e: ClipboardEvent) => { e.preventDefault(); void clipboard("cut"); };
   const wantsPaste = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && (e.code === "KeyV" || e.key.toLowerCase() === "v");
   const editing = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && ["KeyC", "KeyX"].includes(e.code || `Key${e.key.toUpperCase()}`);
-  const skip = (e: KeyboardEvent) => composing || e.isComposing || e.keyCode === 229 || e.key === "Unidentified" || isAppShortcut(e) || wantsPaste(e);
+  const compositionKey = (e: KeyboardEvent) => composing || e.isComposing || e.keyCode === 229 || e.key === "Unidentified";
+  const skip = (e: KeyboardEvent) => isAppShortcut(e) || wantsPaste(e);
+  const altGraphKeys = new Set<string>();
   const keydown = (e: KeyboardEvent) => {
+    if (compositionKey(e)) return;
+    const physical = e.code || e.key;
+    if (!e.metaKey && e.getModifierState("AltGraph") && [...e.key].length === 1) {
+      // AltGr can arrive as Ctrl+Alt; send the resulting character, not a Browser shortcut or a clipboard command.
+      altGraphKeys.add(physical);
+      e.preventDefault(); e.stopPropagation();
+      send({ type: "text", text: e.key }, true);
+      return;
+    }
+    altGraphKeys.delete(physical);
     if (skip(e)) return;
     e.preventDefault(); e.stopPropagation();
     if (editing(e)) { void clipboard(e.code === "KeyX" || e.key.toLowerCase() === "x" ? "cut" : "copy"); return; }
     send(keyEvent("down", e), true);
   };
-  const keyup = (e: KeyboardEvent) => { if (skip(e) || editing(e)) return; e.preventDefault(); e.stopPropagation(); send(keyEvent("up", e)); };
+  const keyup = (e: KeyboardEvent) => {
+    if (altGraphKeys.delete(e.code || e.key)) { e.preventDefault(); e.stopPropagation(); return; }
+    if (compositionKey(e) || skip(e) || editing(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    send(keyEvent("up", e));
+  };
   const paste = (e: ClipboardEvent) => {
     e.preventDefault();
     const text = e.clipboardData?.getData("text/plain");

@@ -14,7 +14,12 @@ const RECENT_MS = 15_000;
 /** A step older than this is no longer what the agent is doing: it is deciding what comes next. */
 const QUIET_MS = 6_000;
 
-const stop = (id: string) => { void stopAgent(id); mini.ui.toast("Agent stopped. The tab is yours now."); };
+const stop = (id: string) => {
+  void stopAgent(id).then(
+    () => mini.ui.toast("The tab is yours now."),
+    () => mini.ui.toastError("Browser couldn’t confirm Stop. Check who controls the tab before continuing."),
+  );
+};
 
 /**
  * Keeps what changes with time alone true without a new step: every `ms` while the frame is on screen, re-render if
@@ -83,11 +88,16 @@ export function ControlBar({ tab }: { tab: Tab }) {
 
 /** One of the person's own tabs while the agent works in it (they said yes for this run): a way to take that back. */
 export function PersonalTabBar({ tab }: { tab: Tab }) {
-  void grants.value;
   const step = agentSteps.value[tab.id];
+  if (tab.agent || !step) return null;
+  return <ActivePersonalTabBar tab={tab} step={step} />;
+}
+
+function ActivePersonalTabBar({ tab, step }: { tab: Tab; step: { text: string; at: number } }) {
+  void grants.value;
   const working = () => { const s = agentSteps.value[tab.id]; return !tab.agent && !!s && Date.now() - s.at <= RECENT_MS && accessGranted(); };
   useTimely(() => String(working()), 3000);
-  if (!step || !working()) return null;
+  if (!working()) return null;
   return (
     <div class="agent-bar" data-mini-region="agent-bar" data-mini-region-label="Agent controls" data-state="driving" role="region" aria-label="Agent controls">
       <span class="ab-mark" aria-hidden="true"><span class="ab-pulse" /><Icon name="agent" size={13} /></span>

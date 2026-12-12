@@ -467,7 +467,8 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
         } else {
           const marker = await receipts.read();
           if (!current()) return;
-          setPending(marker); setCheckUnknown(false); setCanDismiss(!!marker);
+          // The local marker can disappear in another window while the original decision is still in flight.
+          setPending(marker); setCheckUnknown(!marker); setCanDismiss(!!marker);
           setError("Portal has not recorded a decision for this rehearsal yet. The original request might still arrive.");
         }
       } catch (e) {

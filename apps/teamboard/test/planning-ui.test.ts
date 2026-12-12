@@ -29,9 +29,14 @@ const sdk = vi.hoisted(() => {
         must(handlers.get(type), "handlers.get(type)").add(cb);
         return () => must(handlers.get(type), "handlers.get(type)").delete(cb);
       },
-      sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
+      sidebar: { on: (type: string, cb: (e: { id: string }) => void) => {
+        const set = handlers.get(`sidebar.${type}`) ?? new Set();
+        set.add(cb); handlers.set(`sidebar.${type}`, set);
+        return () => set.delete(cb);
+      }, set: vi.fn(async () => {}) },
       // This fake shell always shows the frame, so the SDK's parked-frame gate is a plain interval here.
       activeInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
+      onActive: () => () => {}, visible: true,
       portal: { request: vi.fn() },
     },
   };
@@ -428,6 +433,52 @@ describe("blockers in the task sheet", () => {
     expect(must(sent("POST", /^tasks\/a4\/dependencies$/)[0], "sent(\"POST\", /^tasks\\/a4\\/dependencies$/").body).toEqual({ dependsOnTaskId: "a2" });
     expect(must(panel.querySelector(".dep-list"), "panel.querySelector(\".dep-list\")").textContent).toContain("Ship build");
     expect(must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')").textContent).toContain("Blocked by"); // the card is flagged at once
+  });
+
+  it("keeps a new blocker search typed while the previous blocker is saving", async () => {
+    let confirm!: () => void;
+    const reply = new Promise<void>(resolve => { confirm = resolve; });
+    const request = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "POST" && path === "tasks/a4/dependencies" && body.dependsOnTaskId === "a2") await reply;
+      return request(account, method, path, body);
+    });
+    await mount();
+    await click(host.querySelector('[data-task="a4"]'));
+    const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
+    const search = must(panel.querySelector<HTMLInputElement>('input[type="search"]'));
+    await type(search, "ship");
+    await click(panel.querySelector(".dep-opt"));
+    expect(sent("POST", /^tasks\/a4\/dependencies$/)).toHaveLength(1);
+    await type(search, "write docs");
+    await act(async () => confirm());
+    await flush();
+    expect(search.value).toBe("write docs");
+    expect(panel.querySelector(".dep-list")?.textContent).toContain("Ship build");
+    expect(panel.querySelector(".dep-opt")?.textContent).toBe("Write docs");
+    await click(panel.querySelector(".dep-opt"));
+    expect(sent("POST", /^tasks\/a4\/dependencies$/).map(entry => entry.body.dependsOnTaskId)).toEqual(["a2", "a1"]);
+    expect(search.value).toBe("");
+  });
+
+  it("does not add a blocker from the previous search before the results repaint", async () => {
+    await mount();
+    await openTask("a4");
+    const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
+    const search = must(panel.querySelector<HTMLInputElement>('input[type="search"]'));
+    await type(search, "ship");
+    const stale = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
+    expect(stale.textContent).toBe("Ship build");
+    await act(async () => {
+      search.value = "write docs";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      stale.click();
+    });
+    expect(sent("POST", /^tasks\/a4\/dependencies$/)).toEqual([]);
+    const current = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
+    expect(current.textContent).toBe("Write docs");
+    await click(current);
+    expect(sent("POST", /^tasks\/a4\/dependencies$/).map(entry => entry.body.dependsOnTaskId)).toEqual(["a1"]);
   });
 
   it("does not overlap adding and removing task blockers", async () => {
@@ -942,4 +993,107 @@ it("P110 does not fall back to an ordinary Agent prompt when an older Portal lac
   await click(must(host.querySelector('[data-task="old-review"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run")));
   await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal."));
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+});
+
+it.each(["open", "newer selection", "wrong workspace"] as const)("routes a Shell sidebar assignment by exact task scope (%s)", async outcome => {
+  const target = { ...mk("target", "Write docs", "todo", 0, {
+    workspaceId: outcome === "wrong workspace" ? "other" : "ws_1", projectId: "prj_other", assignee: "user:u1",
+  }), done: false, columnName: "To do", scope: {
+    workspace: { id: outcome === "wrong workspace" ? "other" : "ws_1", name: "Engineering" },
+    project: { id: "prj_other", name: "Delivery" },
+  } };
+  const request = must(sdk.mini.portal.request.getMockImplementation());
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const read = vi.fn();
+  try {
+    await mount();
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "GET" && path === "orgs/org_1/tasks?assignee=me") {
+        read();
+        await pending;
+        return { tasks: [target] };
+      }
+      return request(account, method, path, body);
+    });
+    const activate = must(sdk.handlers.get("sidebar.activate")?.values().next().value);
+    await act(() => activate({ id: "target" }));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    if (outcome === "newer selection") await openTask("a1");
+    await act(async () => { release(); await pending; });
+    await flush();
+    if (outcome === "open") {
+      expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({
+        view: "main", context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_other" }, params: { task: "target" },
+      });
+      expect(sheet()).toBeNull();
+    } else {
+      expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+      if (outcome === "newer selection") expect((must(sheet()).querySelector('[aria-label="Task title"]') as HTMLInputElement).value).toBe("Write docs");
+    }
+  } finally { release(); }
+});
+
+it("does not open a delayed Agent handoff after the user opens another task", async () => {
+  const source = mk("source", "Plan release", "todo", 8, { assignee: "user:u1" });
+  const next = mk("next", "Review notes", "todo", 9);
+  tasks.push(source, next);
+  const request = must(sdk.mini.portal.request.getMockImplementation());
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path === "tasks/source") await held;
+    return request(account, method, path, body);
+  });
+  try {
+    await mount();
+    const run = must(host.querySelector('[data-task="source"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run"));
+    await click(run);
+    expect(sent("GET", /^tasks\/source$/)).toHaveLength(1);
+    await click(must(host.querySelector<HTMLButtonElement>('[data-task="next"]')));
+    await vi.waitFor(() => expect(sheet()?.getAttribute("aria-label")).toBe("Task: Review notes"));
+    await act(async () => { release(); await held; });
+    await flush();
+    expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(sheet()?.getAttribute("aria-label")).toBe("Task: Review notes"));
+    const close = must([...must(sheet()).querySelectorAll("button")].find(button => button.textContent?.trim() === "Close"));
+    await click(close);
+    await click(run);
+    await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalledOnce());
+    expect(sdk.mini.ui.openView).toHaveBeenCalledWith(expect.objectContaining({
+      view: "assigned-task-plan", params: { assignment: expect.objectContaining({ taskId: "source" }) },
+    }));
+  } finally { release(); }
+});
+
+it("keeps one latest card when Board refresh sees a task before its Quick Add reply", async () => {
+  const portal = must(sdk.mini.portal.request.getMockImplementation());
+  let finish = () => {};
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "POST" && /\/tasks$/.test(path)) {
+      const original = mk("quick-added", body.title, body.column, 50);
+      tasks.push({ ...original, title: "The teammate renamed this new task", updatedAt: 10 });
+      await pending;
+      return { task: original };
+    }
+    return portal(account, method, path, body);
+  });
+  const added = () => [...host.querySelectorAll('[data-task="quick-added"]')];
+  try {
+    await mount();
+    await click(byLabel("Add a task to To do", host));
+    const title = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'));
+    await type(title, "First saved title");
+    await key("Enter", title);
+    expect(sent("POST", /\/tasks$/)).toHaveLength(1);
+    await click(byLabel("Refresh board", host));
+    await vi.waitFor(() => expect(added()).toHaveLength(1));
+    expect(added()[0]?.textContent).toContain("The teammate renamed this new task");
+    await act(async () => { finish(); await pending; });
+    await flush();
+    expect(added()).toHaveLength(1);
+    expect(added()[0]?.textContent).toContain("The teammate renamed this new task");
+    expect(sent("POST", /\/tasks$/)).toHaveLength(1);
+  } finally { finish(); }
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
+import { redactWidgetOutput } from "@mini/types/redaction";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "./worker";
@@ -75,7 +76,13 @@ describe("recentPagesWidget", () => {
     expect(d.items.map((i: any) => i.title)).toEqual(["C", "A again", "B"]);
     expect(d.items[0]).toMatchObject({ icon: "agent", tint: "agent", time: 4, private: true, open: { params: { url: "https://c.example/" } } });
     expect(d.footer.text).toBe("1 bookmark");
-    expect(d.glance.text).toBe("C");
+    expect(d.glance.text).toBe("3 recent pages");
+  });
+  it("does not count a bookmark made in a private tab", () => {
+    const bm = { folders: [], items: [{ id: "1", url: "https://a.example/", title: "A", folder: null, addedAt: 1 }, { id: "2", url: "https://p.example/", title: "P", folder: null, addedAt: 2, private: true }] } as BookmarksState;
+    const d = asRec(recentPagesWidget([h("https://a.example/", 1)], bm, NOW));
+    expect(d.footer.text).toBe("1 bookmark");
+    expect(JSON.stringify(d)).not.toMatch(/p\.example/);
   });
   it("truncates and survives hostile entries", () => {
     const hist = Array.from({ length: 50 }, (_, i) => h(`https://s.example/p${i}`, i, { title: i === 49 ? "t".repeat(400) : `P${i}` }));
@@ -139,4 +146,26 @@ describe("the manifest's widgets", () => {
     const views = new Set(m.views.map((v: any) => v.id));
     for (const w of m.widgets) for (const i of [...w.preview.items, w.preview.footer]) expect(views.has(i.open.view)).toBe(true);
   });
+});
+
+it("carries the originating Browser profile on a recent page open, including explicitly personal", () => {
+  const history: HistoryEntry[] = [
+    { url: "https://fixture.example/personal", title: "Personal", visitedAt: 1, by: "you" },
+    { url: "https://fixture.example/project", title: "Project", visitedAt: 2, by: "you", profile: "project-fixture" },
+  ];
+  const widget = asRec(recentPagesWidget(history, null, NOW));
+  expect(widget.items.map((item: { open: unknown }) => item.open)).toEqual([
+    { app: "dev.mini.browser", view: "main", params: { url: history[1]?.url, historyProfile: "project-fixture" } },
+    { app: "dev.mini.browser", view: "main", params: { url: history[0]?.url, historyProfile: null } },
+  ]);
+});
+
+it("does not reveal the latest page title in the widget's glance during Presenting", () => {
+  const title = "Private fixture title";
+  const data = recentPagesWidget([{ url: "https://fixture.example/", title, visitedAt: 1, by: "you" }], null, NOW);
+  const preview = redactWidgetOutput(data, "private", { surface: "island", presenting: true });
+  const personal = redactWidgetOutput(data, "private");
+  expect(preview).toMatchObject({ level: "glance", interactive: false, glance: { text: "1 recent page", icon: "history" } });
+  expect(JSON.stringify(preview)).not.toContain(title);
+  expect(personal.data?.items).toEqual([expect.objectContaining({ title })]);
 });

@@ -6,19 +6,26 @@ import { inOrganisation } from "./core";
 import type { Ctx } from "./core";
 import { Board } from "./Board";
 
-function lazyView<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
   let cached: ComponentType<P> | null = null;
   let pending: Promise<ComponentType<P>> | null = null;
   return function LazyView(props: P) {
+    const [attempt, retry] = useState(0);
+    const [failed, setFailed] = useState(false);
     const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
     useEffect(() => {
       if (cached) { setComp(() => cached); return; }
       let live = true;
       pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
-      pending.then((c) => { if (live) setComp(() => c); }, () => {});
+      pending.then((c) => { if (live) setComp(() => c); }, () => { if (live) setFailed(true); });
       return () => { live = false; };
-    }, []);
-    return Comp ? <Comp {...props} /> : null;
+    }, [attempt]);
+    if (Comp) return <Comp {...props} />;
+    if (!failed) return null;
+    return <div class="tb mini-root center compact">
+      <p role="alert">Could not open this Team Board view.</p>
+      <Button onClick={() => { setFailed(false); retry(n => n + 1); }}>Retry</Button>
+    </div>;
   };
 }
 

@@ -13,12 +13,12 @@ export type HarnessKind = "builtin" | "claude" | "codex" | "pi" | "acp" | "exter
 
 /** What each kind of harness is, in one line (docs/AGENT_HARNESSES.md). */
 export const HARNESS_LINES: Record<HarnessKind, string> = {
-  builtin: "Mini's own loop, using your providers. Its plan card and every approval are Mini's own.",
+  builtin: "Mini's built-in loop, using your providers. Its plan card and every approval are Mini's own.",
   claude: "Claude Code runs the turn. It asks before each of its tool calls, and Mini shows the request.",
   codex: "Codex runs the turn. It asks only when it wants to go beyond its read-only sandbox.",
   pi: "Pi runs without tools: it answers and plans in words but cannot act, so there is nothing to approve.",
   acp: "An agent that speaks ACP. Its plan and permission requests appear in Mini's own cards.",
-  external: "An agent on this Mac that Mini starts and drives. Its steps and requests show in the chat.",
+  external: "An agent on this computer that Mini starts and drives. Its steps and requests show in the chat.",
 };
 
 /** The runtimes Mini knows how to start (the presets of the Register agent provider dialog). */
@@ -46,7 +46,7 @@ export function protocolOf(command: string, args: readonly string[]): "claude" |
 
 /**
  * What kind of harness a registration is. The host does not say how a registration is started, so it is known only for one
- * that came from an agent detected on this Mac; any other reads as an external agent, which is always true.
+ * that came from an agent detected on this computer; any other reads as an external agent, which is always true.
  */
 export function harnessKind(row: AcpRegistration & { detectedId?: string | null }, detected?: DetectedView): HarnessKind {
   const a = detected?.agents.find((x) => x.registration?.id === row.id || (!!row.detectedId && x.id === row.detectedId));

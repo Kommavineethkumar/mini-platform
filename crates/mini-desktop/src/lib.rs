@@ -47,6 +47,10 @@ pub mod window_state;
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod native;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod platform;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub mod capabilities;
 #[cfg(target_os = "macos")]
 mod auto_mac;
 #[cfg(target_os = "macos")]

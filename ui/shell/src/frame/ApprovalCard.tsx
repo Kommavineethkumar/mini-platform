@@ -115,6 +115,12 @@ export interface StainKeptLink {
 }
 
 /**
+ * Round eighty-two (Labs Stain): a marked value → the Agent's one line of where else its run put it
+ * (state/stainCopies.ts `readStainCopies`). Words only.
+ */
+export type StainCopyLines = ReadonlyMap<string, string>;
+
+/**
  * "Send to my address instead": one button for one own address, or a button that opens a short list of up to three. Pressing
  * an address in the list puts the focus back on the button that opened it before the list goes, so it never falls out of the
  * card; Escape in the open list closes the list only (it is the top Escape layer while open), never the dialog under it.
@@ -178,9 +184,15 @@ type SwapFocus = "undo" | { swapBack: true } | { refused: string };
  * With `kept` (the review dialog, Labs Stain on) and at least one "Marked:" line, a quiet "See what Stain kept" under the
  * lines opens the same sheet as Settings › Labs › Stain, over the card. It decides nothing and closes nothing; forgetting
  * there changes none of these lines, which say what was marked when the request was raised.
+ *
+ * With `copies` (the review dialog, Labs Stain on, a send of one of Mini's own Agent's runs; round eighty-two), under a
+ * marked value the Agent's one line of where else the run put it ("Also in this run: Notes (Create note), another send that
+ * waits (Send mail)."), muted and read-only: no button, and the choices don't depend on it.
  */
-function StainValues({ card, swap, kept }: { card: ApprovalCard; swap?: StainSwapControls; kept?: StainKeptLink }) {
+function StainValues({ card, swap, kept, copies }: { card: ApprovalCard; swap?: StainSwapControls; kept?: StainKeptLink; copies?: StainCopyLines }) {
   const rows = stainValueRows(card.stain, swap?.swapped ?? [], swap?.own ?? [], !!swap?.canSwap);
+  // The marked rows come first, one for each listed value, in the host's order.
+  const marked = card.stain?.values ?? [];
   const list = useRef<HTMLUListElement>(null);
   const [said, setSaid] = useState("");
   const [focusTo, setFocusTo] = useState<SwapFocus | undefined>();
@@ -224,6 +236,7 @@ function StainValues({ card, swap, kept }: { card: ApprovalCard; swap?: StainSwa
       return ok;
     },
   };
+  const also = rows.map((row, i) => (row.kind === "marked" && copies ? copies.get(marked[i]?.value ?? "") : undefined));
   const lastSwap = rows.map((r) => r.kind).lastIndexOf("swapped");
   const swaps = rows.filter((r) => r.kind === "swapped").length;
   const undoName = n > 1 ? `Undo all ${n} swaps on this send` : `Undo swap: put ${one?.from ?? "the address"} back on this send`;
@@ -233,6 +246,7 @@ function StainValues({ card, swap, kept }: { card: ApprovalCard; swap?: StainSwa
         {rows.map((row, i) => (
           <li key={i} class={row.kind === "swapped" ? "ac-swapped" : undefined} data-from={row.kind === "marked" ? row.value : undefined}>
             <span>{row.text}</span>
+            {also[i] && <span class="ac-stain-copies">{also[i]}</span>}
             {c && row.kind === "marked" && row.value && row.swapTo.length > 0 && <SwapChoice from={row.value} swapTo={row.swapTo} c={c} />}
             {c?.canSwap && i === lastSwap && (
               <Button size="sm" kind="ghost" class="ac-unswap" disabled={c.busy} label={undoName} onClick={() => void c.onUndo()}>{swaps > 1 ? "Undo swaps" : "Undo swap"}</Button>
@@ -251,8 +265,9 @@ function StainValues({ card, swap, kept }: { card: ApprovalCard; swap?: StainSwa
  * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
  * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left. `swap`: "Send to my
  * address instead" under the marked values (`StainValues`). `kept`: "See what Stain kept" under them (Labs Stain on).
+ * `copies`: where else the run put each marked value, one read-only line each (Labs Stain on, round eighty-two).
  */
-export function ApprovalCardBody({ card, extra, refusal, swap, kept }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls; kept?: StainKeptLink }) {
+export function ApprovalCardBody({ card, extra, refusal, swap, kept, copies }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls; kept?: StainKeptLink; copies?: StainCopyLines }) {
   const who = guestBadge(card) ?? card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
@@ -280,7 +295,7 @@ export function ApprovalCardBody({ card, extra, refusal, swap, kept }: { card: A
         ? (
           <Fragment key={f}>
             <div class="ac-note warn ac-stain" role="note"><span class="ac-stain-mark" aria-hidden="true" /><span>{note}</span></div>
-            <StainValues card={card} swap={swap} kept={kept} />
+            <StainValues card={card} swap={swap} kept={kept} copies={copies} />
           </Fragment>
         )
         : <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}

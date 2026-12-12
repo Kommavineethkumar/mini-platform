@@ -55,6 +55,8 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
   const boxRef = useRef<DOMRect | null>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const live = useRef<Gesture | null>(null);
+  const latestEntries = useRef(entries);
+  latestEntries.current = entries;
   const today = startOfDay(now);
 
   // Open on the working day: an hour above now when today is showing, otherwise the morning.
@@ -130,7 +132,13 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
         const to = g.live ? Math.max(g.to, g.from + STEP) : from + 60;
         onCreate({ start: atMinute(g.day, from), end: atMinute(g.day, Math.min(to, DAY_MINUTES)) });
       } else if (!g.live) onOpen(g.id);
-      else if (g.value.start !== g.base.start || g.value.end !== g.base.end) onChange(g.id, g.value);
+      else if (g.value.start !== g.base.start || g.value.end !== g.base.end) {
+        // A collaborator may change the time or remove edit access while the pointer is held.
+        const current = latestEntries.current.find(entry => entry.id === g.id);
+        if (current && !current.readOnly && current.value.start === g.base.start && current.value.end === g.base.end) {
+          onChange(g.id, g.value);
+        }
+      }
     };
     const up = (e: PointerEvent) => { if (live.current?.pointerId === e.pointerId) finish(true); };
     const cancel = (e: PointerEvent) => { if (live.current?.pointerId === e.pointerId) finish(false); };

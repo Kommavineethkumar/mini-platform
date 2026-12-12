@@ -102,7 +102,7 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
       <MenuItem icon="sidebar" check={strip} sub={strip ? "Choose again to open the workspace" : "Opening an app attaches the workspace"} onClick={() => { onClose(); if (strip) attachStage(); else enterStrip(); }}>Sidebar only (Launcher strip)</MenuItem>
       <MenuItem icon="window" check={filled} sub={filled ? "Choose again to leave" : "The sidebar fills the window"} onClick={() => { onClose(); if (filled) exitSkin(); else enterSkin({ kind: "sidebar" }); }}>Fill window</MenuItem>
       <MenuSep />
-      <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "general"); }}>Sidebar settings…</MenuItem>
+      <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "appearance", { row: "sidebar-layout" }); }}>Sidebar settings…</MenuItem>
       <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); }}>Close window</MenuItem>
     </Popover>
   );
@@ -235,14 +235,17 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       || toolbarStates.value[view.id]?.items.some((item) => item.id === "menu:newTab"));
   const [workspaceApp, setWorkspaceApp] = useState<string>();
   const tabScope = canFocusTabs && workspaceApp !== appId ? appId : undefined;
-  const [searchOpen, setSearchOpen] = useState(false);
+  // Keep a draft across title and icon updates, but never hide the tab selected by a shortcut.
+  const [searchOrigin, setSearchOrigin] = useState<{ pane?: string; tab?: string }>();
+  const activeTab = () => entries.value.find(e => e.appId === BROWSER_APP && e.kind === "tab" && e.selected)?.id;
+  const searchOpen = !!searchOrigin && tabScope === BROWSER_APP && searchOrigin.pane === view?.id && searchOrigin.tab === activeTab();
   const searchButton = useRef<HTMLButtonElement>(null);
   const closeSearch = () => {
-    setSearchOpen(false);
+    setSearchOrigin(undefined);
     searchButton.current?.focus();
   };
-  const tabSearch = tabScope === BROWSER_APP ? { open: searchOpen, show: () => setSearchOpen(true), close: closeSearch } : undefined;
-  useLayoutEffect(() => { if (tabScope !== BROWSER_APP) setSearchOpen(false); }, [tabScope]);
+  const tabSearch = tabScope === BROWSER_APP ? { open: searchOpen, show: () => setSearchOrigin({ pane: view?.id, tab: activeTab() }), close: closeSearch } : undefined;
+  useLayoutEffect(() => { if (searchOrigin && !searchOpen) setSearchOrigin(undefined); }, [searchOrigin, searchOpen]);
   useLayoutEffect(() => {
     if (!tabScope || sheet || peek) return;
     sidebarTabsFor.value = tabScope;
@@ -294,8 +297,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const apps_ = offeredHere(scopedApps, (a) => a.id, (id) => needsComputer(scopedApps.find((a) => a.id === id)?.manifest), phoneMode.value);
   const grid = sidebarApps(apps_, stored, Math.max(0, appSlots.value - pins.length));
   const row = sidebarApps(apps_, stored, 7);
-  const railRoom = Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34)));
-  const rail_ = sidebarApps(apps_, stored, railRoom);
+  const railRoom = rail ? Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34))) : 6;
+  const rail_ = rail ? sidebarApps(apps_, stored, railRoom) : { shown: [] as typeof apps_, hidden: [] as typeof apps_ };
   const favApps = grid.shown;
   const allBtn = (hidden: number) => (
     <>
@@ -309,11 +312,11 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const onStage = (ev: MouseEvent) => {
     if (!(ev.target instanceof Element)) return;
     if (strip && ev.target.closest(".sb-r, .app-btn")) attachStage();
-    if (tabSearch?.open && !ev.ctrlKey && !ev.metaKey && ev.target.closest(".sb-item:is([data-entry], [data-closed]) > .sb-r")) setSearchOpen(false);
+    if (tabSearch?.open && !ev.ctrlKey && !ev.metaKey && ev.target.closest(".sb-item:is([data-entry], [data-closed]) > .sb-r")) setSearchOrigin(undefined);
   };
 
   // Two-finger horizontal swipe (trackpad wheel) and touch swipe switch workspaces like Arc spaces/profiles.
-  const swipe = useRef<{ dx: number; at: number; locked: boolean; touchX: number; touchY: number; touchId: number | null }>({ dx: 0, at: 0, locked: false, touchX: 0, touchY: 0, touchId: null });
+  const swipe = useRef<{ dx: number; at: number; locked: boolean; scrollBlocked: boolean | null; target: EventTarget | null; touchX: number; touchY: number; touchId: number | null }>({ dx: 0, at: 0, locked: false, scrollBlocked: null, target: null, touchX: 0, touchY: 0, touchId: null });
   const hasHorizontalScroll = (target: EventTarget | null) => {
     for (let el = target instanceof Element ? target : null; el && el !== root.current; el = el.parentElement) {
       if (el.scrollWidth > el.clientWidth + 2 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) return true;
@@ -322,17 +325,25 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   };
   const onWheel = (ev: WheelEvent) => {
     if (ev.ctrlKey || Math.abs(ev.deltaX) <= Math.abs(ev.deltaY)) return;
-    if (hasHorizontalScroll(ev.target)) return;
     const now = Date.now();
     const s = swipe.current;
-    // Consume horizontal motion from the start so the browser cannot take it as history navigation.
-    ev.preventDefault();
-    if (now - s.at > 180) {
+    // Fast-path during momentum decay after a switch: skip DOM scrollWidth/getComputedStyle checks completely
+    // and keep the gesture locked through inertial tail events so a single swipe never double-switches or flickers.
+    if (s.locked && now - s.at <= 240) {
+      s.at = now;
+      ev.preventDefault();
+      return;
+    }
+    if (now - s.at > 240 || s.target !== ev.target) {
       s.locked = false;
       s.dx = 0;
+      s.target = ev.target;
+      s.scrollBlocked = hasHorizontalScroll(ev.target);
     }
+    if (s.scrollBlocked) return;
+    // Consume horizontal motion from the start so the browser cannot take it as history navigation.
+    ev.preventDefault();
     s.at = now;
-    if (s.locked) return;
     const scale = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? (root.current?.clientWidth || 252) : 1;
     s.dx += ev.deltaX * scale;
     if (Math.abs(s.dx) >= 48) {
@@ -482,9 +493,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <Icon name={scoped ? "window" : "layers"} size={12} /><span class="t">{scoped ? "App only" : "All apps"}</span><span class="alt">{scoped ? "Show all" : "App only"}</span>
         </button>
       )}
-      <CairnChip rail={rail} />
-      <RehearseChip rail={rail} />
-      <CueSheetChip rail={rail} />
+      {/* Status chips share one row, so a few of them read as one line of status rather than a stack. */}
+      <div class="sb-chips">
+        <CairnChip rail={rail} />
+        <RehearseChip rail={rail} />
+        <CueSheetChip rail={rail} />
+      </div>
       {!rail && lay !== "tape" && <TimeRibbon />}
       <SidebarStatus rail={rail} />
       <div class="sb-foot" data-mini-region="shell.sidebar.footer" data-mini-region-label="Sidebar footer">

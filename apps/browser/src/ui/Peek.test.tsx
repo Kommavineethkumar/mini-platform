@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { activeTab, boot, flushTabs, history, tabs } from "../state";
+import { activeTab, boot, dispatch, flushTabs, history, tabs } from "../state";
 import { buildEntries } from "../core/sidebar";
 import { pages, visible } from "../pages";
 import { wv, type WebviewEvent } from "../webview";
@@ -75,6 +75,25 @@ it("keeps the same live page on promotion and returns to the source for a split"
   expect(current().peek).toBeUndefined();
 });
 
+it("keeps the preview when its source closes before a stale split click", async () => {
+  const split = vi.spyOn(actions, "splitTab").mockResolvedValue();
+  await peekLink(source, url);
+  const preview = current();
+  const root = document.createElement("div");
+  try {
+    act(() => render(h(PeekBar, { tab: preview }), root));
+    const button = root.querySelector<HTMLButtonElement>('[aria-label="Open preview in split pane"]');
+    if (!button) throw new Error("Missing Split button");
+    await act(async () => {
+      const closed = dispatch({ type: "close", id: source });
+      button.click();
+      await closed;
+    });
+    expect(current()).toMatchObject({ id: preview.id, peek: true });
+    expect(split).not.toHaveBeenCalled();
+  } finally { act(() => render(null, root)); }
+});
+
 it("previews a starter on Shift-click and leaves ordinary clicks alone", async () => {
   const root = document.createElement("div");
   history.value = [];
@@ -104,4 +123,29 @@ it("replaces nested previews, keeps private identity and releases on tab switch"
   await actions.activate(source);
   expect(current().id).toBe(source);
   expect(tabs.peek().tabs.some(t => t.peek)).toBe(false);
+});
+
+it("does not close a replacement Peek when an earlier preview's Close button is pressed", async () => {
+  await peekLink(source, url);
+  const first = current();
+  const root = document.createElement("div");
+  try {
+    act(() => render(h(PeekBar, { tab: first }), root));
+    const close = root.querySelector<HTMLButtonElement>('[aria-label="Close preview (Esc)"]');
+    if (!close) throw new Error("Missing Close preview button");
+    let replacementId = "";
+    await act(async () => {
+      const open = peekLink(first.id, "https://fixture.example/second");
+      replacementId = current().id;
+      close.click();
+      await open;
+    });
+    expect(replacementId).not.toBe(first.id);
+    expect(current()).toMatchObject({ id: replacementId, peek: true, url: "https://fixture.example/second" });
+    act(() => render(h(PeekBar, { tab: current() }), root));
+    const currentClose = root.querySelector<HTMLButtonElement>('[aria-label="Close preview (Esc)"]');
+    if (!currentClose) throw new Error("Missing replacement Close preview button");
+    await act(async () => { currentClose.click(); });
+    expect(current().id).toBe(source);
+  } finally { act(() => render(null, root)); }
 });

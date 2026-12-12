@@ -93,13 +93,15 @@ it("names a lone view once, in the band, and gives the band its controls", () =>
   // sit on the right, after the band's drag space.
   expect(crumb.querySelector("button")).toBeNull();
   const actions = root.querySelector<HTMLElement>(".topband .tb-view")!;
-  expect(root.querySelectorAll('.topband [aria-label="Pop out"], .topband [aria-label="View options"]')).toHaveLength(2);
-  expect(actions.querySelector('[aria-label="Pop out"]')).not.toBeNull();
+  // Simple first: the band shows View options alone; Pop out lives in that menu as Open in new window.
+  expect(root.querySelectorAll('.topband [aria-label="Pop out"]')).toHaveLength(0);
+  expect(root.querySelectorAll('.topband [aria-label="View options"]')).toHaveLength(1);
   expect(root.querySelector(".topband .window-drag-space")!.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   act(() => actions.querySelector<HTMLButtonElement>('[aria-label="View options"]')!.click());
   const menu = document.querySelector('[role="menu"][aria-label="View options"]')!;
   expect(menu.textContent).toContain("Open beside");
   expect(menu.textContent).toContain("Close view");
+  expect(menu.textContent).toContain("Open in new window");
 });
 
 it("keeps a lone view movable: its band breadcrumb is the drag handle its missing pane header was", () => {

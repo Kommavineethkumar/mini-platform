@@ -62,7 +62,7 @@ const PARTS: Record<BasicComponent, (part: Part) => ComponentChildren> = {
   ),
   List: ({ p }) => (
     <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
-      {list(p.items).map((item) => <li>{isObject(item) ? <ListRow wrap title={text(item.title)} sub={text(item.sub) || undefined} meta={text(item.meta) || undefined} /> : <ListRow wrap title={text(item)} />}</li>)}
+      {list(p.items).map((item, idx) => <li key={idx}>{isObject(item) ? <ListRow wrap title={text(item.title)} sub={text(item.sub) || undefined} meta={text(item.meta) || undefined} /> : <ListRow wrap title={text(item)} />}</li>)}
     </ul>
   ),
   Button: ({ p, fire }) => <Button kind={(p.kind === "default" ? "" : p.kind ?? "") as Parameters<typeof Button>[0]["kind"]} disabled={p.disabled === true} onClick={fire}>{text(p.label)}</Button>,
@@ -87,7 +87,7 @@ const PARTS: Record<BasicComponent, (part: Part) => ComponentChildren> = {
  */
 export function Surface({ store, surfaceId, onAction }: SurfaceProps) {
   const [, redraw] = useState(0);
-  useEffect(() => store.subscribe(() => redraw((n) => n + 1)), [store]);
+  useEffect(() => store.subscribe(() => redraw((n) => n + 1), surfaceId), [store, surfaceId]);
   const surface = store.get(surfaceId);
   if (!surface?.components.has("root")) return null;
   const { components, dataModel } = surface;
@@ -101,7 +101,7 @@ export function Surface({ store, surfaceId, onAction }: SurfaceProps) {
     for (const [name, value] of Object.entries(def)) p[name] = resolve(value, dataModel);
     return part({
       def, p,
-      draw: (ids) => (Array.isArray(ids) ? ids : [ids]).map((child) => (typeof child === "string" ? node(child, depth + 1) : null)),
+      draw: (ids) => (Array.isArray(ids) ? ids : [ids]).map((child) => (typeof child === "string" ? <div key={child} style={{ display: "contents" }}>{node(child, depth + 1)}</div> : null)),
       write: (value) => {
         if (isBinding(def.value)) store.setData(surfaceId, def.value["@path"], value);
       },

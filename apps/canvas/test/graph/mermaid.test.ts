@@ -76,6 +76,13 @@ describe("flowchart nodes", () => {
     expect(node(g, "C")).toEqual({ id: "C", label: "Plain", shape: "rect" });
   });
 
+  it("keeps tab-separated words readable when teammates share Mermaid labels", () => {
+    const flowchart = parseFlowchart('flowchart TD\n  a["Review\tOwner"] -->|Next\tstep| b[Done]');
+    const map = parseMindmap('mindmap\n  root["Review\tOwner"]\n    child["Next\tstep"]');
+    expect(flowchart).toMatchObject({ ok: true, value: { nodes: [{ label: "Review Owner" }, { label: "Done" }], edges: [{ label: "Next step" }] } });
+    expect(map).toMatchObject({ ok: true, value: { label: "Review Owner", children: [{ label: "Next step" }] } });
+  });
+
   it("reads quoted labels, line breaks, entity codes and markdown strings", () => {
     const g = flow('graph TD\nA["has (brackets) ] and; semicolons"]\nB[one<br>two<br/>three<BR />four]\nC["#quot;hi#quot; #35;1 &amp; #9731;"]\nD["`**bold** text`"]\nE[  padded  ]');
     expect(must(node(g, "A")).label).toBe("has (brackets) ] and; semicolons");

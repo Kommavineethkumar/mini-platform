@@ -45,7 +45,8 @@ export interface Sent {
 }
 
 /** Where a board's sends are kept: one key per board (the room's scope) and person, in this workspace's `storage.kv`. */
-export const sentKey = (board: string, person: string) => `canvas-annotate-sent:v1:${JSON.stringify([board, person])}`;
+export const sentKey = (board: string, person: string, copyRoom?: string) =>
+  `canvas-annotate-sent:v1:${JSON.stringify(copyRoom ? [board, person, copyRoom] : [board, person])}`;
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const STATES: readonly SentState[] = ["finding", "working", "waiting", "answered", "stopped", "unknown"];
@@ -220,8 +221,11 @@ export class AgentReplies {
       if (this.deps.now() > s.sentAt + FIND_MS) { this.patch(id, { state: "unknown" }); return; }
       await this.deps.sleep(FIND_EVERY_MS);
       if (this.closed) return;
+      const runs = await call(RUNS_LIST, { limit: 20 }).catch(() => null);
+      if (this.closed || !this.get(id)) return;
+      // Match and claim together: another pin may have claimed a run while this list was in flight.
       const claimed = new Set(this.list.flatMap((x) => (x.runId ? [x.runId] : [])));
-      runId = findRun(await call(RUNS_LIST, { limit: 20 }).catch(() => null), s, claimed) ?? undefined;
+      runId = findRun(runs, s, claimed) ?? undefined;
       if (runId) this.patch(id, { runId, state: "working" });
     }
     while (!this.closed) {

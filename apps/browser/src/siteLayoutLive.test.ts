@@ -100,3 +100,18 @@ describe("edit sessions", () => {
     expect(h.evals).toEqual([]);
   });
 });
+
+it("removes the sheet when a site reverts while the earlier apply is still answering", async () => {
+  let acknowledge!: (v: { key: string; applied: boolean }) => void;
+  const applying = new Promise<{ key: string; applied: boolean }>(resolve => { acknowledge = resolve; });
+  h.answer = script => script.includes('C=""') ? { key: "example.com", applied: false } : applying;
+  setSites({ "example.com": { "auto:main": { gap: 4 } } });
+  const put = live.applyToPage("t1");
+  await vi.waitFor(() => expect(h.evals).toHaveLength(1));
+  setSites({});
+  const revert = live.applyToPage("t1");
+  acknowledge({ key: "example.com", applied: true });
+  await Promise.all([put, revert]);
+  expect(h.evals.map(e => e.script)).toHaveLength(2);
+  expect(h.evals.at(-1)?.script).toContain('C=""');
+});

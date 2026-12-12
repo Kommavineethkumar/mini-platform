@@ -308,9 +308,14 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
             {page.drafts.map(d => <li class="portal-row" key={d.requestId}>
               <span>{d.recipient} · {fmtTime(d.savedAt)}</span>{" "}
               <Button disabled={busy || !!pending || !!pendingSend} label={`Open draft for ${d.recipient}`} onClick={() => void act(async () => {
+                setOpened(undefined);
                 setSendPreview(undefined);
                 const v = await api.openPartnerWork(account, org, d.requestId);
-                if (alive.current && v.requestId === d.requestId && v.state === "privateDraft") setOpened(v);
+                if (!alive.current) return;
+                if (v?.requestId !== d.requestId || v.state !== "privateDraft" || v.candidate?.recipient?.address !== d.recipient) {
+                  throw new Error("Portal did not return the selected partner draft.");
+                }
+                setOpened(v);
               })}>Open draft</Button>
             </li>)}
           </ul>
@@ -395,7 +400,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
             </li>)}
           </ul>
           {counterAttempt && <Button disabled={busy} onClick={() => void act(() => checkCounterDecision(counterAttempt))}>Check counteroffer decision</Button>}
-          {withdrawalAttempt && <Button disabled={busy} onClick={() => void act(() => checkWithdrawal(withdrawalAttempt))}>Check withdrawal receipt</Button>}
+          {withdrawalAttempt && <Button disabled={busy} onClick={() => void act(() => checkWithdrawal(withdrawalAttempt))}>Check that the withdrawal was saved</Button>}
           <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => refreshHistory())}>Latest proposals</Button>{" "}
           {history?.next && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => refreshHistory(history.next ?? undefined))}>Older proposals</Button>}
         </Section>}

@@ -96,6 +96,18 @@ export class ExecutionCheckpoint {
     this.timer = undefined;
   }
 
+  /** Even a crash before the first report is ambiguous: the provider may already have acted. */
+  async dispatchProvider(id: string, provider?: string, model?: string): Promise<void> {
+    const point = this.run.resume;
+    if (!point) return;
+    point.heartbeatAt = Date.now();
+    point.providerAttempt = { id, provider, model, state: "dispatched", dispatchedAt: point.heartbeatAt };
+    // A previous reply (e.g. before a steer) cannot answer the new request.
+    delete point.turn;
+    await this.save();
+    await this.assertOwned();
+  }
+
   async boundary(turn?: ResumePoint["turn"], pendingTools?: ResumeTool[]): Promise<void> {
     const point = this.run.resume;
     if (!point) return;
@@ -106,6 +118,7 @@ export class ExecutionCheckpoint {
     point.goalUsage = this.conv.goal ? { ...this.conv.goal.usage } : undefined;
     point.guardState = this.guardState();
     point.heartbeatAt = Date.now();
+    delete point.providerAttempt;
     point.turn = turn;
     point.pendingTools = pendingTools;
     point.pendingTool = pendingTools?.[0];
@@ -323,6 +336,8 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
     if (!chat.lastRunId || candidates.has(chat.lastRunId)) continue;
     const status = chat.lastStatus;
     if (status === "running" || status === "waiting" || status === "interrupted") {
+      // An unfinished deletion stays visible for retry. Respect the same tombstone filter as listRuns.
+      if (await store.isDeleted(chat.id)) continue;
       candidates.set(chat.lastRunId, { id: chat.lastRunId, conversationId: chat.id, status });
     }
   }
@@ -330,37 +345,72 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
     const chat = chats.get(summary.conversationId);
     const unfinishedChat = chat?.lastRunId === summary.id && (chat.lastStatus === "running" || chat.lastStatus === "waiting" || chat.lastStatus === "interrupted");
     if (summary.status !== "running" && summary.status !== "waiting" && summary.status !== "interrupted" && !unfinishedChat) continue;
-    const run = await store.getRun(summary.id);
-    if (!run?.resume || run.conversationId !== summary.conversationId) continue;
-    if (run.status === "interrupted") {
-      const conv = await store.getConversation(run.conversationId);
-      if (summary.status !== run.status || (conv?.lastRunId === run.id && (conv.lastStatus !== run.status || conv.executionOwner?.generation !== run.resume.generation))) {
-        await publishStatus(store, run);
-        interrupted.push(run);
+    try {
+      const run = await store.getRun(summary.id);
+      if (!run?.resume || run.conversationId !== summary.conversationId) continue;
+      if (run.status === "interrupted") {
+        const conv = await store.getConversation(run.conversationId);
+        if (summary.status !== run.status || (conv?.lastRunId === run.id && (conv.lastStatus !== run.status || conv.executionOwner?.generation !== run.resume.generation))) {
+          await publishStatus(store, run);
+          interrupted.push(run);
+        }
+        continue;
       }
-      continue;
+      if (run.status !== "running" && run.status !== "waiting") {
+        await store.refreshRunIndex(run.id);
+        await store.modifyConversation(run.conversationId, (conv) => {
+          if (conv.lastRunId !== run.id || (conv.lastStatus !== "running" && conv.lastStatus !== "waiting" && conv.lastStatus !== "interrupted")) return false;
+          conv.lastStatus = run.status;
+          conv.doneAt = run.endedAt;
+          if (run.endedAt) conv.updatedAt = Math.max(conv.updatedAt, run.endedAt);
+        });
+        interrupted.push(run);
+        continue;
+      }
+      if (summary.status !== run.status) await store.refreshRunIndex(run.id);
+      if (now - run.resume.heartbeatAt <= OWNER_TIMEOUT_MS) continue;
+      // The run ended when its owner was last seen, not when the loss was noticed: the silence after it is not run time.
+      const next: Run = { ...run, status: "interrupted", reason: "interrupted", endedAt: lastAlive(run), resume: { ...run.resume, generation: run.resume.generation + 1 } };
+      if (!await cas(K.run(run.id), run, next)) continue;
+      await publishStatus(store, next);
+      interrupted.push(next);
+    } catch {
+      // A chat read or repair can fail independently. Leave it for a later scan, not the other chats.
     }
-    if (run.status !== "running" && run.status !== "waiting") {
-      await store.refreshRunIndex(run.id);
-      await store.modifyConversation(run.conversationId, (conv) => {
-        if (conv.lastRunId !== run.id || (conv.lastStatus !== "running" && conv.lastStatus !== "waiting" && conv.lastStatus !== "interrupted")) return false;
-        conv.lastStatus = run.status;
-        conv.doneAt = run.endedAt;
-        if (run.endedAt) conv.updatedAt = Math.max(conv.updatedAt, run.endedAt);
-      });
-      interrupted.push(run);
-      continue;
-    }
-    if (summary.status !== run.status) await store.refreshRunIndex(run.id);
-    if (now - run.resume.heartbeatAt <= OWNER_TIMEOUT_MS) continue;
-    // The run ended when its owner was last seen, not when the loss was noticed: the silence after it is not run time.
-    // Its steps keep their state: resuming reads a step still waiting on a request, and discarding says how each was left.
-    const next: Run = { ...run, status: "interrupted", reason: "interrupted", endedAt: lastAlive(run), resume: { ...run.resume, generation: run.resume.generation + 1 } };
-    if (!await cas(K.run(run.id), run, next)) continue;
-    await publishStatus(store, next);
-    interrupted.push(next);
   }
   return interrupted;
+}
+
+/**
+ * The host cannot query an external agent for a definitive outcome. Ask before claiming, so an
+ * unanswered question leaves the exact interrupted record available for inspection or discard.
+ * Older checkpoints have no attempt ID but may have saved model or agent steps past the boundary.
+ */
+async function reconcileProvider(p: AgentPlatform, run: Run & { resume: ResumePoint }, signal?: AbortSignal) {
+  const point = run.resume;
+  const observed = run.steps.slice(point.stepIndex).filter(s => s.kind === "model" || s.kind === "agent");
+  // An older local agent could already be running before it saved its first report.
+  if (!point.providerAttempt && !observed.length && !(run.provider?.startsWith("acp_") && !point.turn)) return run;
+  const reports = observed.filter(s => s.kind === "agent");
+  const last = reports.at(-1);
+  const detail = last ? ` The last external action was reported as ${last.status}. Review its details in the run.` : "";
+  const prompt = `The provider turn stopped before Mini saved a complete reply. Its outcome is unknown.${detail} Check for changes outside Mini. Retrying could repeat work. If it already ran, keep this run interrupted and discard it after review.`;
+  if (!p.ask || signal?.aborted) throw new ResumeDecisionRequired(prompt);
+  const answer = await p.ask(run.id, {
+    prompt, allowText: false,
+    choices: [{ id: "hold", label: "Keep interrupted" }, { id: "retry", label: "I checked. Retry this turn" }],
+  }, () => {}, signal);
+  if (answer.status !== "answered" || answer.choiceId !== "retry" || signal?.aborted) throw new ResumeDecisionRequired(prompt);
+
+  // Preserve the observed work, without treating an incomplete stream as a model answer.
+  const steps = [...run.steps.slice(0, point.stepIndex), ...observed];
+  const segments = run.segments.slice(0, point.segmentIndex);
+  for (const step of reports) segments.push({ type: "step", stepId: step.id });
+  segments.push({ type: "notice", kind: "info", text: "The earlier provider turn had an unknown outcome. You reviewed it and chose to retry." });
+  const resume = { ...point, stepIndex: steps.length, segmentIndex: segments.length };
+  delete resume.providerAttempt;
+  delete resume.turn;
+  return { ...run, steps, segments, resume };
 }
 
 /** Claim the interrupted generation and continue the original run with its original limits. */
@@ -370,16 +420,25 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   if (!cas) throw new Error("Atomic storage is required to resume a run safely.");
   const run = await store.getRun(runId);
   if (!run?.resume || run.status !== "interrupted") throw new Error("This run is not available to resume.");
+  // The portal may already have granted a different attempt ownership. The ordinary Resume
+  // path has no task renewal loop, even when this device still owns the local chat.
+  if (run.work || run.resume.options?.work) throw new Error("Return to the task to check its claim and start it again after reviewing any changes.");
   const conv = await store.getConversation(run.conversationId);
   if (!conv || conv.lastRunId !== runId) throw new Error("This chat has changed since the interruption; the run cannot replace its newer history.");
   if (conv.bot && await p.store.get(K.lock(conv.id))) throw new Error("Recover the bot's existing claim and any pending approvals before resuming this run.");
+  const stoppedBeforeClaim = (): TurnResult => ({ run, conversation: conv, text: "" });
   const actions = await p.listTools();
+  if (input.signal?.aborted) return stoppedBeforeClaim();
   if (!p.ask && (run.resume.pendingTools ?? []).some((tool) => !tool.result && tool.state === "dispatched" && !readOnly(tool, actions))) {
     throw new Error("This host cannot ask what to do with the interrupted action.");
   }
   const options: RunOptions = { ...run.resume.options, ...input.options, mode: run.mode, research: run.research, maxSteps: run.maxSteps };
   await verifiedResumeSkills(p, run, chatScope(conv, options));
-  const next: Run = { ...run, status: "running", reason: undefined, endedAt: undefined, resume: { ...run.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now(), ownerView: input.options?.ownerView } };
+  if (input.signal?.aborted) return stoppedBeforeClaim();
+  const reviewed = await reconcileProvider(p, { ...run, resume: run.resume }, input.signal);
+  // Stop during read-only preparation must not consume the recoverable checkpoint.
+  if (input.signal?.aborted) return stoppedBeforeClaim();
+  const next: Run = { ...reviewed, status: "running", reason: undefined, endedAt: undefined, resume: { ...reviewed.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now(), ownerView: input.options?.ownerView } };
   if (!await cas(K.run(runId), run, next)) throw new Error("Another owner already took this run.");
   try {
     await publishStatus(store, next);
@@ -413,7 +472,9 @@ export async function discardInterruptedRun(store: AgentStore, runId: string): P
     .filter((tool) => tool.state === "dispatched" && !tool.result).map((tool) => tool.toolUseId));
   const steps = run.steps.map((step): Run["steps"][number] => {
     if (step.status !== "running" && step.status !== "waiting") return step;
-    const error = step.status === "waiting" && step.request
+    const error = step.kind === "agent" || (step.kind === "model" && run.resume?.providerAttempt)
+      ? "Discarded while the provider's outcome was unknown. Check for external changes."
+      : step.status === "waiting" && step.request
       ? "Discarded while waiting for approval. Check the original approval separately."
       : step.toolUseId && unknown.has(step.toolUseId)
         ? "Discarded after dispatch. The outcome is unknown; check whether the action ran."

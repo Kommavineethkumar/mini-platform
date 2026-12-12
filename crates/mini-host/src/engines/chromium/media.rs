@@ -21,20 +21,22 @@ use tokio::sync::mpsc;
 
 const HOOK: &str = r#"(()=>{
  if(window.__miniAudio)return;
- let muted=INITIAL, last=null;
+ let muted=INITIAL, last=null, timer=0;
  const media=new Set(), saved=new WeakMap(), graphs=new Map();
  const prop=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'muted');
- const track=e=>{if(!media.has(e)){media.add(e);saved.set(e,prop.get.call(e));}if(muted)prop.set.call(e,true);};
+ const arm=()=>{if(!timer)timer=setInterval(report,200);};
+ const disarm=()=>{if(timer){clearInterval(timer);timer=0;}};
+ const track=e=>{if(!media.has(e)){media.add(e);saved.set(e,prop.get.call(e));}if(muted)prop.set.call(e,true);if(!e.paused&&!e.ended)arm();};
  Object.defineProperty(HTMLMediaElement.prototype,'muted',{...prop,
    get(){return prop.get.call(this)},set(v){saved.set(this,!!v);media.add(this);prop.set.call(this,muted||!!v)}});
  const play=HTMLMediaElement.prototype.play;
- HTMLMediaElement.prototype.play=function(...args){track(this);return play.apply(this,args)};
+ HTMLMediaElement.prototype.play=function(...args){track(this);arm();return play.apply(this,args)};
  const connect=AudioNode.prototype.connect, disconnect=AudioNode.prototype.disconnect;
  const graph=ctx=>{
    if(graphs.has(ctx))return graphs.get(ctx);
    const gain=ctx.createGain(), meter=ctx.createAnalyser();meter.fftSize=256;gain.gain.value=muted?0:1;
    connect.call(gain,meter);connect.call(meter,ctx.destination);
-   const g={gain,meter,samples:new Float32Array(256)};graphs.set(ctx,g);return g;
+   const g={gain,meter,samples:new Float32Array(256)};graphs.set(ctx,g);arm();return g;
  };
  AudioNode.prototype.connect=function(dest,...args){
    const original=dest;
@@ -45,19 +47,20 @@ const HOOK: &str = r#"(()=>{
    if(args[0]===this.context.destination && graphs.has(this.context))args[0]=graphs.get(this.context).gain;
    return disconnect.apply(this,args);
  };
- const scan=root=>{root.querySelectorAll('audio,video').forEach(track);root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)scan(e.shadowRoot)});};
+ const scan=(root,deep)=>{if(root.querySelectorAll)root.querySelectorAll('audio,video').forEach(track);if(root.shadowRoot)scan(root.shadowRoot,true);if(deep&&root.querySelectorAll)root.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)scan(e.shadowRoot,true)});};
  const report=()=>{
-   let audible=false;
-   for(const e of media){if(!e.isConnected && e.paused){media.delete(e);continue;}if(!e.paused&&!e.ended&&!e.muted&&e.volume>0&&e.readyState>=2&&(e instanceof HTMLAudioElement||e.webkitAudioDecodedByteCount>0||e.audioTracks?.length>0))audible=true;}
-   for(const [ctx,g] of graphs){if(ctx.state==='closed'){graphs.delete(ctx);continue;}if(ctx.state==='running'){g.meter.getFloatTimeDomainData(g.samples);audible ||= g.samples.some(v=>Math.abs(v)>0.0001);}}
+   let audible=false, active=false;
+   for(const e of media){if(!e.isConnected && e.paused){media.delete(e);continue;}if(!e.paused&&!e.ended){active=true;if(!e.muted&&e.volume>0&&e.readyState>=2&&(e instanceof HTMLAudioElement||e.webkitAudioDecodedByteCount>0||e.audioTracks?.length>0))audible=true;}}
+   for(const [ctx,g] of graphs){if(ctx.state==='closed'){graphs.delete(ctx);continue;}active=true;if(ctx.state==='running'){g.meter.getFloatTimeDomainData(g.samples);audible ||= g.samples.some(v=>Math.abs(v)>0.0001);}}
+   if(!active)disarm();
    audible=audible&&!muted;
    if(audible!==last){last=audible;try{window[BIND](JSON.stringify({audible}))}catch{}}
  };
- window.__miniAudio={set(value){muted=!!value;scan(document);for(const e of media)prop.set.call(e,muted||saved.get(e)||false);for(const g of graphs.values())g.gain.gain.value=muted?0:1;report();}};
- document.addEventListener('play',e=>{if(e.target instanceof HTMLMediaElement){track(e.target);report()}},true);
- for(const event of ['pause','ended','volumechange','playing'])document.addEventListener(event,report,true);
- new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1){if(n.matches('audio,video'))track(n);scan(n);}}).observe(document,{childList:true,subtree:true});
- scan(document);setInterval(report,200);report();
+ window.__miniAudio={set(value){muted=!!value;scan(document,true);for(const e of media)prop.set.call(e,muted||saved.get(e)||false);for(const g of graphs.values())g.gain.gain.value=muted?0:1;report();}};
+ document.addEventListener('play',e=>{if(e.target instanceof HTMLMediaElement){track(e.target);arm();report()}},true);
+ for(const event of ['pause','ended','volumechange','playing'])document.addEventListener(event,e=>{if(event==='playing'&&e.target instanceof HTMLMediaElement){track(e.target);arm();}report();},true);
+ new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1){if(n instanceof HTMLMediaElement)track(n);else if(n.childElementCount>0)n.querySelectorAll('audio,video').forEach(track);if(n.shadowRoot)scan(n.shadowRoot,true);}}).observe(document,{childList:true,subtree:true});
+ scan(document,true);report();
 })()"#;
 
 

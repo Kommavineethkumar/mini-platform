@@ -25,6 +25,15 @@ describe("the rectangle a spot keeps", () => {
     expect(r).toEqual({ page: 3, x: 0.05, y: 0.25, w: 0.6667, h: 0.05, rot: 90 });
   });
 
+  it("does not save a stale selection when only the gap between selected lines is visible", () => {
+    const left = { left: 200, top: 300, width: 50, height: 20 };
+    const right = { left: 550, top: 300, width: 50, height: 20 };
+    const gap = { left: 300, top: 280, width: 200, height: 100 };
+    expect(rectOnPage([left, right], PAGE, 1, 0, gap)).toBeNull();
+    const seeingRight = { ...gap, left: 500 };
+    expect(rectOnPage([left, right], PAGE, 1, 0, seeingRight)).toEqual(rectOnPage([left, right], PAGE, 1, 0));
+  });
+
   it("clips lines to the page, and keeps nothing when no line is on it, it is a stray click, or it is scrolled out of view", () => {
     // A line running off the page's right edge is cut at the edge; one on the next page is left out.
     expect(rectOnPage([{ left: 600, top: 300, width: 400, height: 20 }, { left: 120, top: 1100, width: 50, height: 20 }], PAGE, 1, 0))

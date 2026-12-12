@@ -26,6 +26,8 @@ mod collaboration_tests;
 #[cfg(test)]
 mod perf_bench;
 #[cfg(test)]
+mod scale_bench;
+#[cfg(test)]
 mod stream_load;
 
 pub mod appconfig;
@@ -53,6 +55,7 @@ pub mod release_decision_http;
 pub mod relay;
 mod invite_page;
 pub mod review_page;
+pub mod scale;
 pub mod scan;
 pub mod seed;
 pub mod service;

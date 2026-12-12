@@ -108,6 +108,12 @@ describe("bridge message validation", () => {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }
   });
+  it("openView ifOpen and closeView", () => {
+    expect(ok({ mini: 1, type: "openView", app: "dev.mini.notes", view: "about", ifOpen: true })).toMatchObject({ view: "about", ifOpen: true });
+    expect(ok({ mini: 1, type: "openView", view: "m", ifOpen: false })).not.toHaveProperty("ifOpen");
+    expect(ok({ mini: 1, type: "openView", view: "m", ifOpen: "yes" })).toBeNull();
+    expect(ok({ mini: 1, type: "closeView", view: "other", app: "dev.mini.agent" })).toEqual({ type: "closeView" });
+  });
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });
     expect(ok({ mini: 1, type: "toast", text: "Couldn't copy", tone: "error" })).toEqual({ type: "toast", text: "Couldn't copy", tone: "error" });
@@ -302,6 +308,26 @@ describe("kin.open (a press on a Kin line in the Browser's Highlights rail)", ()
     expect(m({ tabId: "t1", ref: ["k3"] })).toBeNull();
     expect(m({ tabId: "t\n1", ref: "k3" })).toBeNull();
     expect(m({ tabId: "t1", ref: "k\u007f3" })).toBeNull();
+  });
+});
+
+describe("stain.show (a press on a Stain mark in a Notes or Editor Preview)", () => {
+  const m = (rest: Record<string, unknown>) => ok({ mini: 1, type: "stain.show", ...rest });
+  it("takes a value and a site, and nothing else", () => {
+    expect(m({ value: "tips@news.example", origin: "news.example" })).toEqual({ type: "stain.show", value: "tips@news.example", origin: "news.example" });
+    expect(m({ value: "€22", origin: "shop.example", label: "x", id: "e1" })).toEqual({ type: "stain.show", value: "€22", origin: "shop.example" });
+    expect(m({ value: "v".repeat(200), origin: "a.example" })).toEqual({ type: "stain.show", value: "v".repeat(200), origin: "a.example" });
+  });
+  it("refuses a missing, empty, long or control-character value, and a site that is not a lower-case host", () => {
+    expect(m({ origin: "a.example" })).toBeNull();
+    expect(m({ value: "x@a.example" })).toBeNull();
+    expect(m({ value: "", origin: "a.example" })).toBeNull();
+    expect(m({ value: "v".repeat(201), origin: "a.example" })).toBeNull();
+    expect(m({ value: "a\nb", origin: "a.example" })).toBeNull();
+    expect(m({ value: 22, origin: "a.example" })).toBeNull();
+    expect(m({ value: "x", origin: "A.example" })).toBeNull();
+    expect(m({ value: "x", origin: "https://a.example/" })).toBeNull();
+    expect(m({ value: "x", origin: "" })).toBeNull();
   });
 });
 

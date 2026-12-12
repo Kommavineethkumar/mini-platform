@@ -10,6 +10,8 @@ import { columns } from "./layout";
 import { lockedNow } from "./audience";
 import { FRAME_FIELD } from "./frameOptions";
 import { packFrame } from "./themePack";
+import { cardInk, hostedColor } from "./cardInk";
+import { BROWSER_APP } from "./intentTile";
 import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sidebarMode, sidebarShown, failToast, toast, winW } from "./store";
 
 /** What each view's app published, by view (item) id. */
@@ -68,6 +70,11 @@ export const bandView = computed<BandView | null>(() => {
   return { itemId: id, appId: item.appId, state: states[id]!, tier, solo: cols.length === 1, tabChip: needsTabChip(item.appId) };
 });
 
+/** The page's own colour while a Browser is the hosted view (a string, so progress and title changes do not re-run what reads it). */
+const pageColor = computed(() => hostedColor(bandView.value, BROWSER_APP));
+/** The card strip's colour and ink from it, validated (cardInk.ts), else null. TopBand writes it to the shell root. */
+export const pageCardInk = computed(() => cardInk(pageColor.value));
+
 /**
  * Which panes' toolbars are drawn, by the field the frame reads from. `pane`: every pane with a toolbar. `focused`: the focused pane,
  * else the last owner, else the first with a toolbar. `none`: no pane. `classic`: the band's one owner (`bandOwner`).
@@ -114,8 +121,18 @@ export const hostedBands = computed<ReadonlyMap<string, BandView>>(() => {
   return out;
 });
 
+const placedCache = new WeakMap<readonly ToolbarItem[], { stored: unknown; result: ReturnType<typeof placeItems> }>();
+
 /** Where each of a view's items sits (band, menu, hidden), from what the app published and what the person chose. */
-export const placedFor = (view: BandView) => placeItems(view.state.items, storedItems.value[toolbarSettingKey(view.appId)]);
+export const placedFor = (view: BandView) => {
+  const items = view.state.items;
+  const stored = storedItems.value[toolbarSettingKey(view.appId)];
+  const cached = placedCache.get(items);
+  if (cached && cached.stored === stored) return cached.result;
+  const result = placeItems(items, stored);
+  placedCache.set(items, { stored, result });
+  return result;
+};
 
 /** True while the band carries a toolbar and the window leaves no room for the pane-count buttons that cannot do anything (one pane only). */
 export const bandHidesLayouts = computed(() => !!bandView.value && maxPanes.value === 1);
@@ -200,7 +217,13 @@ export function wireToolbar(): void {
     addressPalette.value = s[ADDRESS_PALETTE_KEY] !== false;
   };
   void load();
-  eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => typeof k === "string" && (k.startsWith(TOOLBAR_ITEMS_PREFIX) || k === TOOLBAR_MULTIPANE_KEY || k === ADDRESS_PALETTE_KEY))) {
+      void load();
+    }
+  });
 }
 
 // ---------------------------------------------------------------- presses

@@ -7,9 +7,9 @@
 // press cut and still holds here. With `widen`, that row also has Cut everywhere, which cuts the same sites on every site on
 // a second press (ui/XrayCutDone.tsx); its Undo puts them back to this site only. Nothing is cut until the press, and
 // nothing touches the Agent.
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { wv } from "../webview";
+import { wv, type NetworkEntry } from "../webview";
 import { stepUndoable, type CutStep } from "../core/xrayCutDone";
 import { XrayCutDone, type WidenCutting } from "./XrayCutDone";
 import { LOG_READ, layerAllCut, layerCutButton, layerCutSites, layerCutTitle, layerFigures, layersLine, layersOf, type Layer, type Layers } from "../core/xrayLayers";
@@ -32,16 +32,22 @@ const nameStyle = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" };
 const listStyle = { listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" };
 
 /** `top` and `since` come from the same `origins` read the panel shows, so both count the same page. `onRead` hears the
- *  layers as read (null until then, or when the log can't be read), so the panel's report says what this shows. */
-export function XrayLayers({ wvId, top, since, cutting, onRead }: { wvId: string; top: string | null; since: number; cutting?: LayerCutting; onRead?: (l: Layers | null) => void }) {
+ *  layers as read (null until then, or when the log can't be read), so the panel's report says what this shows, and the
+ *  entries of that one read, so the panel can note the load to show what a later cut changed (core/xrayBefore.ts). */
+interface XrayLayersProps { wvId: string; top: string | null; since: number; cutting?: LayerCutting; onRead?: (l: Layers | null, read?: { entries: readonly NetworkEntry[]; since: number }) => void }
+
+export function XrayLayers(props: XrayLayersProps) {
+  return <PageLayers key={JSON.stringify([props.wvId, props.top, props.since])} {...props} />;
+}
+
+function PageLayers({ wvId, top, since, cutting, onRead }: XrayLayersProps) {
   const [l, setL] = useState<Layers | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     let live = true;
-    setL(null);
     onRead?.(null);
     Promise.resolve()
       .then(() => wv.network(wvId, { limit: LOG_READ }))
-      .then((r) => { if (!live) return; const read = layersOf(r.entries ?? [], top, since); setL(read); onRead?.(read); }, () => { if (live) { setL(null); onRead?.(null); } });
+      .then((r) => { if (!live) return; const entries = r.entries ?? []; const read = layersOf(entries, top, since); setL(read); onRead?.(read, { entries, since }); }, () => { if (live) { setL(null); onRead?.(null); } });
     return () => { live = false; };
   }, [wvId, top, since]);
   if (!l) return null;

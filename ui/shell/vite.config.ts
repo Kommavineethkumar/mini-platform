@@ -119,7 +119,7 @@ function sharedKitCss(): Plugin {
 export default defineConfig({
   base: "/",
   plugins: [sharedFonts, sharedKitCss(), bootPacks(), preact()],
-  build: { outDir: "dist", emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 400 },
+  build: { outDir: "dist", emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 400 },
   server: { proxy: PROXY },
   test: {
     environment: "node",

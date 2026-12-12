@@ -60,6 +60,59 @@ it("a press from the band does what the same button in the pane does", async () 
   expect(tabs.value.tabs.some((t) => t.private)).toBe(true);
 });
 
+it.each(["untouched", "edited", "other pane"])("checks an %s background blank before Cmd+T", async kind => {
+  const { activate, openTab } = await import("../tabActions");
+  const { owners } = await import("../pages");
+  const before = owners.peek();
+  await call("toolbar.hosted", { on: true, tabs: false });
+  try {
+    await act(async () => { await openTab("https://fixture.example/page"); });
+    const page = must(tabs.value.activeId);
+    await call("browser.tab.new.v1", {});
+    const blank = must(tabs.value.activeId);
+    const ids = tabs.value.tabs.map(t => t.id);
+    if (kind === "edited") await call("toolbar.item", { id: "addressEdited", tabId: blank });
+    await act(async () => { await activate(page); });
+    if (kind === "other pane") owners.value = { ...before, [blank]: { instance: "other", at: Date.now() } };
+    posted.length = 0;
+    await call("browser.tab.new.v1", {});
+    if (kind === "untouched") {
+      expect(tabs.value.activeId).toBe(blank);
+      expect(tabs.value.tabs.map(t => t.id)).toEqual(ids);
+    } else {
+      expect(tabs.value.activeId).not.toBe(blank);
+      expect(tabs.value.tabs).toHaveLength(ids.length + 1);
+    }
+    expect(posted).toContainEqual({ type: "toolbar.omnibox", op: "focus" });
+  } finally { owners.value = before; await call("toolbar.hosted", { on: false, tabs: false }); }
+});
+
+it.each(["closing", "owned by another pane"])("skips an active blank that is %s on Cmd+T", async kind => {
+  const { openTab } = await import("../tabActions");
+  const { owners } = await import("../pages");
+  const before = owners.peek();
+  await call("toolbar.hosted", { on: true, tabs: false });
+  try {
+    await act(async () => { await openTab("https://fixture.example/page"); });
+    const page = must(tabs.value.activeId);
+    await call("browser.tab.new.v1", {});
+    const blank = must(tabs.value.activeId);
+    posted.length = 0;
+    const key = (key: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey: true, cancelable: true }));
+    await act(async () => {
+      if (kind === "closing") key("w");
+      else owners.value = { ...before, [blank]: { instance: "other", at: Date.now() } };
+      key("t");
+    });
+    if (kind === "closing") await vi.waitFor(() => expect(tabs.value.tabs.some(t => t.id === blank)).toBe(false));
+    else expect(tabs.value.tabs.some(t => t.id === blank)).toBe(true);
+    expect(tabs.value.tabs.some(t => t.id === page)).toBe(true);
+    expect(tabs.value.activeId).not.toBe(blank);
+    expect(tabs.value.tabs.find(t => t.id === tabs.value.activeId)?.url).toBe("mini://newtab");
+    expect(posted).toContainEqual({ type: "toolbar.omnibox", op: "focus" });
+  } finally { owners.value = before; await call("toolbar.hosted", { on: false, tabs: false }); }
+});
+
 it("reuses the active untouched new tab on repeated Cmd+T without reusing private tabs", async () => {
   await call("toolbar.hosted", { on: true, tabs: false });
   try {
@@ -163,6 +216,27 @@ it("offers profile-local recent pages, tabs and bookmarks before typing on an ex
   }
 });
 
+it.each(["unchanged", "navigated", "different profile", "private", "snoozed"])("checks a picked tab at palette commit (%s)", async change => {
+  const { openTab } = await import("../tabActions");
+  await act(async () => {
+    await openTab("https://palette-target.example/");
+    await openTab("https://palette-start.example/");
+  });
+  const start = tabs.peek();
+  const text = "@tabs palette-target";
+  const row = must((await call("toolbar.suggest", { text })).rows[0]);
+  expect(row.kind).toBe("tab");
+  const patch = change === "navigated" ? { url: "https://elsewhere.example/" }
+    : change === "different profile" ? { profile: "other" }
+    : change === "private" ? { private: true }
+    : change === "snoozed" ? { snoozedUntil: Date.now() + 60_000 } : {};
+  try {
+    act(() => { tabs.value = { ...start, tabs: start.tabs.map(t => t.id === row.tabId ? { ...t, ...patch } : t) }; });
+    await call("toolbar.commit", { text, row, tabId: start.activeId });
+    expect(tabs.peek().activeId).toBe(change === "unchanged" ? row.tabId : start.activeId);
+  } finally { act(() => { tabs.value = start; }); }
+});
+
 it("Return in the band's field opens what was typed in the current tab", async () => {
   await call("toolbar.commit", { text: "https://typed.example/", row: null, alt: false, meta: false });
   expect(tabs.value.tabs.some((t) => t.url.startsWith("https://typed.example"))).toBe(true);
@@ -251,6 +325,36 @@ it("closes Find when switching tabs and never carries the old search into the ne
   await act(async () => { finish({ count: 7, index: 1 }); });
   expect(root.querySelector(".find-count")).toBeNull();
   expect(findIn.mock.calls.map((args: unknown[]) => args.slice(0, 2))).toEqual([[original, "from the original tab"], [original, ""]]);
+});
+
+it("closes the old search when the same tab reloads at the same address", async () => {
+  const { pages } = await import("../pages");
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  const id = must(tabs.value.activeId);
+  const previousPages = pages.peek();
+  const loaded = { loading: false, loadCompletion: 6 };
+  await act(async () => { pages.value = { ...previousPages, [id]: loaded }; });
+  await call("toolbar.item", { id: "menu:find" });
+  findIn.mockClear();
+  let finish: (value: { count: number; index: number }) => void = () => {};
+  findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const field = must(root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]'));
+  try {
+    await act(async () => {
+      field.value = "old document";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(findIn).toHaveBeenCalledWith(id, "old document", false);
+    await act(async () => {
+      pages.value = { ...pages.peek(), [id]: { ...loaded, loadCompletion: 7 } };
+      finish({ count: 7, index: 1 });
+    });
+    expect(tabs.value.activeId).toBe(id);
+    expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
+    expect(root.textContent).not.toContain("1 of 7");
+    expect(findIn).toHaveBeenCalledTimes(1); // Clearing old UI need not run anything on the new page.
+  } finally { finish({ count: 0, index: 0 }); pages.value = previousPages; }
 });
 
 it("waits for Find composition and ignores a held Enter before running one fresh search", async () => {

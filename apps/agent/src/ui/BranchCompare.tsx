@@ -46,6 +46,7 @@ export function splitLine(d: Pick<Compare, "split">): string {
 
 export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Controller; conv: Conversation; choices: CompareChoice[]; initial?: string; onBack: () => void }) {
   const [key, setKey] = useState(initial ?? "");
+  const [attempt, setAttempt] = useState(0);
   const choice = choices.find((x) => x.key === key) ?? choices[0];
   const selected = choice?.key ?? "";
   const scope = JSON.stringify([conv.id, conv.activeBranchId, selected]);
@@ -59,7 +60,7 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
     const finish = (result: Compare | { error: string }) => { if (live) setRead({ scope, result }); };
     void c.loadBranchCompare(selected).then(finish, () => finish({ error: "Mini couldn’t read the comparison." }));
     return () => { live = false; };
-  }, [c, scope, selected]);
+  }, [c, scope, selected, attempt]);
   useEffect(() => {
     const on = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onBack(); } };
     document.addEventListener("keydown", on);
@@ -75,7 +76,7 @@ export function BranchCompare({ c, conv, choices, initial, onBack }: { c: Contro
       </div>
       {!choices.length ? <p class="muted">This chat has no other branch or fork to compare with.</p>
         : !data ? <p class="muted" role="status">Reading both threads…</p>
-        : "error" in data ? <p role="alert">{data.error}</p>
+        : "error" in data ? <><p role="alert">{data.error}</p><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></>
         : (
           <>
             <p class="muted ag-compare-split">{splitLine(data)}</p>

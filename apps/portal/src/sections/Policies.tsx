@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, Tabs, TextArea, Toggle } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Pill, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
-import { AREAS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
+import { AREAS, AREA_GROUPS, DEFAULT_RULE, FIELDS, enforcementNote, enforcerOf, RULE_DECISIONS, ROUTES, STAIN_SLA_MAX, STAIN_SLA_MIN, asStain, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, type FieldSpec, type PolicyArea, type PolicyRow, type RiskRule, type StainValue, type Values } from "../policy";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { PolicyImpact } from "./PolicyImpact";
@@ -21,16 +21,39 @@ export function Policies() {
   return (
     <Page>
       <PageHead title="Policies" sub="Apply to organisation workspaces on members' devices. A change stays a draft until you publish it." />
-      <Tabs value={area} onChange={setArea} items={AREAS.map((x) => ({ value: x.id, label: x.label }))} />
-      <div class="muted" style={{ fontSize: 12.5, marginTop: -8 }}>{a.blurb}</div>
-      {editable && area === "data" && <SnapshotStorage key={org} org={org} />}
-      {!editable && <Note icon="lock">Only owners and admins can edit policies. You are seeing what is in force.</Note>}
-      <Async res={res} rows={5}>
-        {(rows) => {
-          const mine = rows.filter((r) => r.area === area).map<PolicyRow & { id?: string }>((r) => ({ version: r.version, isDraft: r.isDraft, json: r.json, publishedAt: r.publishedAt, publishedBy: r.publishedBy }));
-          return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
-        }}
-      </Async>
+      {/* The areas are a list beside the editor (a labelled select in a narrow pane), never a second row of tabs under the page's own. */}
+      <div class="portal-policy">
+        <nav class="portal-policy-nav" aria-label="Policy areas">
+          {AREA_GROUPS.map((g) => (
+            <section key={g.id} aria-labelledby={`policy-group-${g.id}`}>
+              <div class="cap" id={`policy-group-${g.id}`}>{g.label}</div>
+              <ul class="portal-list">
+                {g.areas.map((x) => <li key={x.id}><button type="button" class="portal-policy-area" data-area={x.id} aria-current={x.id === area ? "page" : undefined} onClick={() => setArea(x.id)}>{x.label}</button></li>)}
+              </ul>
+            </section>
+          ))}
+        </nav>
+        <div class="portal-policy-main">
+          <label class="portal-policy-pick">
+            <span class="lbl">Policy area</span>
+            <select class="inp" value={area} onChange={(e) => setArea((e.target as HTMLSelectElement).value as PolicyArea)}>
+              {AREA_GROUPS.map((g) => <optgroup key={g.id} label={g.label}>{g.areas.map((x) => <option key={x.id} value={x.id} selected={x.id === area}>{x.label}</option>)}</optgroup>)}
+            </select>
+          </label>
+          <div>
+            <h2 class="portal-policy-title">{a.label}</h2>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{a.blurb}</div>
+          </div>
+          {editable && area === "data" && <SnapshotStorage key={org} org={org} />}
+          {!editable && <Note icon="lock">Only owners and admins can edit policies. You are seeing what is in force.</Note>}
+          <Async res={res} rows={5}>
+            {(rows) => {
+              const mine = rows.filter((r) => r.area === area).map<PolicyRow & { id?: string }>((r) => ({ version: r.version, isDraft: r.isDraft, json: r.json, publishedAt: r.publishedAt, publishedBy: r.publishedBy }));
+              return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
+            }}
+          </Async>
+        </div>
+      </div>
     </Page>
   );
 }
@@ -49,7 +72,10 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   const { published, draft } = splitPolicyRows(rows);
   const startJson = draft?.json ?? published?.json;
   const initial = useMemo(() => jsonToForm(area, startJson), [area, startJson]);
-  const [values, setValues] = useState<Values>(initial.values);
+  const [values, paintValues] = useState<Values>(initial.values);
+  const currentValues = useRef(values);
+  const savingDraft = useRef(false);
+  const setValues = (next: Values) => { currentValues.current = next; paintValues(next); };
   const [showErrors, setShowErrors] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [impact, setImpact] = useState(false);
@@ -62,7 +88,9 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
   const baseline = formToJson(area, initial.values, initial.extra);
   const dirty = JSON.stringify(current) !== JSON.stringify(baseline);
   const changes = diffPolicy(area, published?.json, current);
-  const set = (key: string, v: Values[string]) => setValues((x) => ({ ...x, [key]: v }));
+  const set = (key: string, v: Values[string]) => {
+    if (!savingDraft.current) setValues({ ...currentValues.current, [key]: v });
+  };
   const nextVersion = (published?.version ?? 0) + 1;
   // A saved draft that differs from what is in force can be rolled back to the published version in one step (PO6).
   const draftDiffers = !!published && !!draft && diffPolicy(area, published.json, draft.json).length > 0;
@@ -78,10 +106,17 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
     await wrap(() => run({ done: `Draft reset to published v${published.version}` }, () => api.saveDraftPolicy(org, area, published.json), async () => { setValues(jsonToForm(area, published.json).values); setShowErrors(false); await onChanged(); }));
   };
 
-  const saveDraft = async (): Promise<boolean> => {
+  const saveDraft = async () => {
+    if (savingDraft.current) return;
+    const latest = currentValues.current;
     setShowErrors(true);
-    if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return false; }
-    return run({ done: "Draft saved" }, () => api.saveDraftPolicy(org, area, current), onChanged);
+    if (Object.keys(validate(area, latest)).length) { toast("Fix the highlighted fields first.", "error"); return; }
+    const json = formToJson(area, latest, initial.extra);
+    if (JSON.stringify(json) === JSON.stringify(baseline)) return;
+    savingDraft.current = true;
+    try {
+      await wrap(() => run({ done: "Draft saved" }, () => api.saveDraftPolicy(org, area, json), onChanged));
+    } finally { savingDraft.current = false; }
   };
 
   return (
@@ -94,7 +129,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
         {editable && <>
           <Button disabled={busy || !dirty} onClick={() => { setValues(initial.values); setShowErrors(false); }} title="Undo edits you have not saved">Discard changes</Button>
           {(draftDiffers || (dirty && !!published)) && <Button icon="history" disabled={busy} onClick={restorePublished}>Restore published to draft</Button>}
-          <Button disabled={busy || !dirty} onClick={() => wrap(saveDraft)}>Save draft</Button>
+          <Button disabled={busy || !dirty} onClick={saveDraft}>Save draft</Button>
           {area === "agent" && <Button icon="eye" disabled={busy || dirty || !draft} onClick={() => setImpact(true)} title={dirty ? "Save the draft first" : !draft ? "Save a draft first" : "See what this draft would change for teams"}>Preview impact…</Button>}
           <Button kind="primary" disabled={busy || (!!published && changes.length === 0)} onClick={() => { setShowErrors(true); if (Object.keys(errors).length) { toast("Fix the highlighted fields first.", "error"); return; } setPublishing(true); }}>Publish…</Button>
         </>}
@@ -104,7 +139,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
       {readable && <PolicyReadsAs area={area} publishedJson={published?.json} published={!!published} values={values} orgName={s.org.name} />}
 
       <div style={{ display: "flex", flexDirection: "column" }}>
-        {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable} />)}
+        {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable || busy} />)}
       </div>
 
       {impact && draft && <PolicyImpact account={s.account} person={s.me.user.id} org={org} draftKey={JSON.stringify(draft.json)} onClose={() => setImpact(false)} onPublished={onChanged} />}
@@ -150,7 +185,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
         {changes.length ? <div class="mono" style={{ fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: 3, background: "var(--wash)", borderRadius: "var(--r-md)", padding: "9px var(--sp-3)" }}>{changes.map((c) => <div key={c}>{c}</div>)}</div> : <div class="muted" style={{ fontSize: 12.5 }}>No differences from the defaults.</div>}
       </div>
-      <TextArea label="Note for the audit log (optional)" rows={2} value={note} disabled={busy} onInput={(v) => { if (!publishing.current && !closed.current) { currentNote.current = v; paintNote(v); } }} placeholder="Why this changes" />
+      <TextArea label="Note for the activity log (optional)" rows={2} value={note} disabled={busy} onInput={(v) => { if (!publishing.current && !closed.current) { currentNote.current = v; paintNote(v); } }} placeholder="Why this changes" />
     </Dialog>
   );
 }

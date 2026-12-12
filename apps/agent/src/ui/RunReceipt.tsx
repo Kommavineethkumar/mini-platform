@@ -23,16 +23,18 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   const changed = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run");
   const other = (plan?.conflicts ?? []).length - changed.length;
   const reviewed = plan?.reviewedFiles ?? [];
-  const safeCount = steps.filter((x) => x.op !== "skip").length;
-  const doable = safeCount + (force ? reviewed.length : 0);
+  const safe = steps.filter((x) => x.op !== "skip");
+  const doable = safe.length + (force ? reviewed.length : 0);
   const run = async () => {
     const confirmed = overwrite.current ? reviewed : [];
-    if (!active() || !plan || locked || (!safeCount && !confirmed.length) || flight.current) return;
+    // A skipped entry can become readable or look unchanged later; that does not add it to this review.
+    const targets = [...safe, ...confirmed].map(({ path, action }) => ({ path, action }));
+    if (!active() || !plan || locked || !targets.length || flight.current) return;
     flight.current = true;
     setBusy(true);
     try {
-      const r = await c.restoreCheckpointFiles(cp.id, confirmed.length ? { reviewed: confirmed } : {});
-      setNote(r.errors.length ? `Put back ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.");
+      const r = await c.restoreCheckpointFiles(cp.id, { targets, ...(confirmed.length ? { reviewed: confirmed } : {}) });
+      setNote(undoNote(r));
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
     }
@@ -70,11 +72,11 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
 }
 
 /** The one-line outcome of an undo: what was put back and what was left alone because it changed since. */
-const undoNote = (r: RestoreFilesResult, noun: (m: number) => string = (m) => `file${m === 1 ? "" : "s"}`): string => {
-  const left = (r.conflicts ?? []).length;
+const undoNote = (r: RestoreFilesResult, alreadyLeft = 0, noun: (m: number) => string = (m) => `file${m === 1 ? "" : "s"}`): string => {
+  const left = alreadyLeft + (r.conflicts ?? []).length;
   const put = r.restored ? `Put back ${r.restored} ${noun(r.restored)}.` : "Nothing needed putting back.";
   const kept = left ? ` ${left} changed since and ${left === 1 ? "was" : "were"} left alone.` : "";
-  return r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept;
+  return [r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept, r.recordWarning].filter(Boolean).join(" ");
 };
 
 /**
@@ -185,12 +187,15 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
     if (!review || consent.current !== review || currentCheck.current?.review !== review ||
       !currentCheck.current.result || restoring.current || active.current.locked
       || active.current.id !== review.id || active.current.controller !== review.controller) return;
+    const checked = currentCheck.current.result;
+    // A file left out of the confirmation cannot be added by a later check.
+    const targets = (checked.steps ?? []).filter((step) => step.op !== "skip").map(({ path, action }) => ({ path, action }));
     consent.current = null;
     restoring.current = true;
     setBusy(true);
     try {
-      const r = await c.restoreCheckpointFiles(cp.id);
-      setNote(undoNote(r, words.noun));
+      const r = await c.restoreCheckpointFiles(cp.id, { targets });
+      setNote(undoNote(r, checked.conflicts?.length ?? 0, words.noun));
       if (r.restored && !r.errors.length) setUndone(true);
     } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
     restoring.current = false;

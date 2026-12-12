@@ -357,6 +357,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .mem-item { align-items: flex-start !important; }
 .mem-item.dormant, .mem-item.superseded { opacity: .7; }
 .mem-item.held { border-left: 3px solid var(--danger-ink); background: var(--danger-wash); }
+.mem-item.focus { box-shadow: inset 3px 0 0 var(--accent); }
 .mem-held-source { color: var(--danger-ink); }
 .mem-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
 .mem-acts { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 240px; }

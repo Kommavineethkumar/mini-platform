@@ -7,7 +7,7 @@
 // run that carries the same address they can ask for the same swap there with their own press (the host asks again there).
 //
 // It only says more. Nothing here washes a value, changes a call or loosens what the host asks; a copy is found by the value's
-// exact text (an address case-blind, an amount by what it says), in the steps the run itself recorded.
+// exact text (an address case-blind, an amount by what it says however it is written), in the steps the run itself recorded.
 //
 // A copy in a note can be swapped too (the design's "one wash cleans every copy"): after the person swapped the address on
 // this send, a note the run wrote it into offers "Swap in the note too", their own press, with Undo for 10 seconds. Here
@@ -24,7 +24,7 @@
 // `files.write.v1` guarded by the revision it read (`expectedRevision`), keeping no checkpoint (`checkpoint: false`).
 import { appLabel, holdsValue, writesIntoMini } from "./stain-carry";
 import { normalizeStain } from "./stain";
-import { stainItems, washKey } from "./stain-wash";
+import { sameMarkedValue, stainItems, washKey } from "./stain-wash";
 import type { Run, Step } from "./types";
 
 /** The most copies a value's row lists; the rest are counted. */
@@ -93,7 +93,7 @@ export function stainCopies(value: string, runs: readonly Pick<Run, "id" | "step
   for (const run of runs) {
     for (const s of run.steps ?? []) {
       if (s.id === here || s.kind !== "tool" || !s.action || s.simulated) continue;
-      if (s.status === "waiting" && s.request && s.stain && stainItems(s.stain).some((i) => washKey(i.value) === key)) {
+      if (s.status === "waiting" && s.request && s.stain && stainItems(s.stain).some((i) => sameMarkedValue(i.value, value))) {
         found.push({ runId: run.id, stepId: s.id, how: "waiting", app: appLabel(s.action), title: titleOf(s), at: s.startedAt });
       } else if (s.status === "ok" && writesIntoMini(s.action, s.input, s.risk, undefined) && inputHolds(s.input, value)) {
         found.push({ runId: run.id, stepId: s.id, how: "written", app: appLabel(s.action), title: titleOf(s), at: s.startedAt });
@@ -311,4 +311,58 @@ export function sweepSaid(to: string, sends: number, notes: number, left: number
     ? ` ${notListed === 1 ? "1 place not listed on this card was left as it is." : `${notListed} places not listed on this card were left as they are.`}`
     : "";
   return `Swapped for ${to} in ${where} too. ${asks}${rest}${unlisted}`;
+}
+
+// ---------------------------------------------------------------- the copies on Mini's own card in the shell (round eighty-two)
+
+/**
+ * The Agent's action Mini's own window asks, as the person, for one marked value on the card the host raised for a send of
+ * one of the Agent's runs: where else that run put it, as one short line (`copiesSaid`). Read-only, never offered to the model.
+ */
+export const STAIN_COPIES_ACTION = "agent.stain.copies.v1";
+
+/** What the shell asks about: the run that raised the request (the request's actor), the request, and one value on its card. */
+export interface CopiesAsk {
+  run: string;
+  request: string;
+  value: string;
+}
+
+/** A run or request id as the host and the Agent make them: letters, digits, `_` and `-`. */
+const ASK_ID = /^[A-Za-z0-9_-]{1,120}$/;
+
+/** The shell's ask, or undefined when it is not exactly `{ run, request, value }` with ids and a value of 1 to 200 characters. */
+export function copiesAskOf(input: unknown): CopiesAsk | undefined {
+  if (!isRecord(input) || Object.keys(input).some((k) => k !== "run" && k !== "request" && k !== "value")) return undefined;
+  const { run, request, value } = input;
+  if (typeof run !== "string" || !ASK_ID.test(run) || typeof request !== "string" || !ASK_ID.test(request)) return undefined;
+  if (typeof value !== "string" || !value.trim() || value.length > 200) return undefined;
+  return { run, request, value };
+}
+
+/**
+ * The copies of `value` for Mini's own card: the step of `run` that waits on the host's request `request` with a stain, and
+ * only when `value` is one of that step's marked values (so the card learns nothing of a value it does not show); then
+ * `stainCopies` over `tree`, the run with its lead and sub-agents. No copies otherwise.
+ */
+export function requestCopies(ask: CopiesAsk, run: Pick<Run, "id" | "steps"> | undefined, tree: readonly Pick<Run, "id" | "steps">[]): StainCopies {
+  const none = { copies: [], more: 0 };
+  const step = run?.steps?.find((s) => s.request === ask.request && s.status === "waiting" && s.kind === "tool");
+  const key = washKey(ask.value);
+  if (!step?.stain || !key || !stainItems(step.stain).some((i) => sameMarkedValue(i.value, ask.value))) return none;
+  return stainCopies(ask.value, tree, step.id);
+}
+
+/** One copy as Mini's card names it: the app and the step's title, or another send that waits. */
+const copyPlace = (c: StainCopy) => (c.how === "written" ? `${c.app} (${c.title})` : `another send that waits (${c.title})`);
+
+/**
+ * The one read-only line Mini's own card shows under a marked value: "Also in this run: Notes (Create note), another send
+ * that waits (Send mail), and 2 more." Empty when there are no copies.
+ */
+export function copiesSaid({ copies, more }: StainCopies): string {
+  if (!copies.length) return "";
+  const places = copies.slice(0, MAX_COPIES).map(copyPlace);
+  const left = more + Math.max(0, copies.length - MAX_COPIES);
+  return `Also in this run: ${places.join(", ")}${left ? `, and ${left} more` : ""}.`;
 }

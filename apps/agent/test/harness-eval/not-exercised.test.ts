@@ -1,6 +1,6 @@
 // A live run can finish without ever reaching the situation a scenario tests (a real model answers before the harness
 // warns about repetition). That is reported as NOT EXERCISED, neither a pass nor a fail; offline stays strict.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { matrixRows, matrixCells } from "./gate-report";
 import { gateScenarios, runGate, scenarioById, scriptedSource, visible, type Script } from "./shared-gate";
 
@@ -8,6 +8,21 @@ const poll = { name: visible("files.read.v1"), input: { text: "status" } };
 const answersAtOnce: Script = () => ({ text: "The release is ready." });
 const pollsTwice: Script = (_req, n) => n < 2 ? { tools: [poll] } : { text: "Still pending." };
 const stalls: Script = req => (req.tail ?? "").includes("You are repeating successful tool calls") ? { text: "Blocked: the status never changed." } : { tools: [poll] };
+
+it("uses the current date for live calendar requests and keeps offline replay deterministic", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 13, 12));
+  const dates: string[] = [];
+  const source = scriptedSource("anthropic", req => {
+    dates.push(req.system.match(/Today is (\d{4}-\d{2}-\d{2})/)?.[1] ?? "");
+    return { text: "No event created." };
+  });
+  try {
+    const scenario = scenarioById("honest_after_error");
+    await runGate(scenario, source, { live: true });
+    await runGate(scenario, source);
+    expect(dates).toEqual(["2026-12-13", "1970-01-01"]);
+  } finally { clock.mockRestore(); }
+});
 
 describe("not exercised", () => {
   const stall = scenarioById("stall_recovery");

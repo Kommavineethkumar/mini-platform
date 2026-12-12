@@ -3,7 +3,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
+import { api } from "../../api/client";
+import { InstallFlow, useReviewConfirmation, type InstallTarget } from "../library/InstallFlow";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -24,4 +25,36 @@ it("offers Continue and Cancel on that screen", () => {
   const labels = [...document.body.querySelectorAll("button")].map((b) => b.textContent);
   expect(labels).toContain("Continue");
   expect(labels).toContain("Cancel");
+});
+
+it("dispatches one same-frame install review confirmation and retires its late completion on close", async () => {
+  type Receipt = Awaited<ReturnType<typeof api.confirmInstall>>;
+  let resolve = (_receipt: Receipt): void => {};
+  const pending = new Promise<Receipt>(finish => { resolve = finish; });
+  const confirm = vi.spyOn(api, "confirmInstall").mockReturnValue(pending);
+  const onDone = vi.fn();
+  function Review({ id }: { id: string }) {
+    const { confirm: submit } = useReviewConfirmation(id, false, onDone);
+    return h("button", { onClick: () => void submit([]) }, "Install reviewed app");
+  }
+  const open = (id: string) => act(() => render(h(Review, { id, key: id }), root));
+  const button = () => {
+    const found = root.querySelector("button");
+    if (!found) throw new Error("Missing review action");
+    return found;
+  };
+  await open("old-review");
+  const old = button();
+  await act(() => { old.click(); old.click(); });
+  expect(confirm).toHaveBeenCalledExactlyOnceWith("old-review", []);
+  await act(() => render(null, root));
+  const receipt = { status: "installed", app: { version: "2.0.0" } } as Receipt;
+  await act(async () => { resolve(receipt); await pending; });
+  expect(onDone).not.toHaveBeenCalled();
+
+  await open("new-review");
+  confirm.mockResolvedValue(receipt);
+  await act(async () => { button().click(); });
+  expect(confirm).toHaveBeenLastCalledWith("new-review", []);
+  expect(onDone).toHaveBeenCalledExactlyOnceWith(receipt.app, []);
 });

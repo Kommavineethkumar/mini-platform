@@ -448,6 +448,11 @@ pub fn renew(tx: &mut dyn Tx, user: &User, id: &str, input: RenewIn) -> MiniResu
     let t = own_bot_task(tx, user, id)?;
     let host = valid_host(&input.host)?;
     let now = now_ms();
+    // v2 identities name one attempt. An expired attempt cannot revive itself,
+    // even if a replacement is still waiting to claim the task.
+    if host.starts_with("v2:") && t.work.as_ref().and_then(|w| w.claimed_at).unwrap_or(0) < now - RECLAIM_AFTER_MS {
+        return Err(conflict(&t, "This attempt expired. Claim the work again."));
+    }
     if !tx.task_work_renew(&t.id, host, now)? {
         return Err(conflict(&t, "This host no longer holds the work."));
     }
@@ -503,6 +508,14 @@ pub fn transition(tx: &mut dyn Tx, user: &User, id: &str, input: WorkIn) -> Mini
         return Err(conflict(&t, "The work moved meanwhile."));
     }
     let reclaim = matches!(input.from, Claimed | Running) && input.to == Claimed;
+    if matches!(input.from, Claimed | Running) && host.starts_with("v2:") {
+        if reclaim && cur.host.as_deref() == Some(host) {
+            return Err(conflict(&t, "A new claim needs a new attempt id."));
+        }
+        if !reclaim && cur.claimed_at.unwrap_or(0) < now - RECLAIM_AFTER_MS {
+            return Err(conflict(&t, "This attempt expired. Claim the work again."));
+        }
+    }
     if !reclaim && !allowed(input.from, input.to) {
         return Err(MiniError::invalid(format!("Work cannot go from {} to {}.", input.from, input.to)));
     }

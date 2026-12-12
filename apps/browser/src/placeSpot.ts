@@ -27,6 +27,9 @@ export interface PlaceSpotDeps {
 }
 
 const ORDINAL = ["second", "third", "fourth"];
+const spotFields: (keyof Spot)[] = ["x", "y", "sel", "pre", "near", "nearTop", "h", "pick", "at"];
+const sameSpot = (a: Spot | undefined, b: Spot | undefined) =>
+  a === b || (!!a && !!b && spotFields.every(key => a[key] === b[key]));
 
 /** After a place's page loads, tries at these moments (ms after the load) while the page may still be drawing its text. */
 export const RESTORE_TRIES_MS = [250, 900, 2400];
@@ -67,6 +70,8 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
       deps.toast(`Kept a ${ORDINAL[n] ?? "new"} place on ${placeName(after)}: ${morePlaceNames(after).get(placeId)}`);
       return true;
     }
+    // Another read may have finished first, or the person may have forgotten the old spot.
+    if (!sameSpot(t.home?.spot, now.home?.spot)) return false;
     await deps.dispatch({ type: "placeSpot", id: tabId, spot });
     if (!quiet) deps.toast(spot.sel ? `Mini will bring you back to this passage on ${placeName(now)}` : spot.pick ? `Mini will bring you back to this paragraph on ${placeName(now)}` : `Mini will bring you back here on ${placeName(now)}`);
     return true;

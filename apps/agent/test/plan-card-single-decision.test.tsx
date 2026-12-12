@@ -61,3 +61,36 @@ it("keeps composing revision feedback private and sends the latest finished fiel
     root.remove();
   }
 });
+
+it("does not send revision feedback from the form dismissed by Escape", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const revise = vi.fn();
+  try {
+    await act(() => render(<PlanCard plan={{ id: "plan_1", title: "Synthetic plan", summary: "", steps: [], status: "draft", createdAt: 1 }} onRevisePlan={revise} />, root));
+    const toggle = root.querySelector<HTMLButtonElement>(".plan-acts button");
+    if (!toggle) throw new Error("Expected the Revise button");
+    await act(() => toggle.click());
+    const field = root.querySelector<HTMLInputElement>(".plan-revise input");
+    const form = field?.form;
+    if (!field || !form) throw new Error("Expected the revision form");
+    await act(() => {
+      field.value = "Keep permissions unchanged";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(revise).not.toHaveBeenCalled();
+    expect(form.isConnected).toBe(false);
+    await act(() => toggle.click());
+    const reopened = root.querySelector<HTMLFormElement>(".plan-revise");
+    if (!reopened) throw new Error("Expected the reopened revision form");
+    await act(() => { reopened.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(revise.mock.calls).toEqual([["Keep permissions unchanged"]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

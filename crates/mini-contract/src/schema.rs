@@ -67,7 +67,8 @@ pub fn manifest_json_schema() -> Value {
                     "slots": { "type": "array", "items": { "enum": crate::surfaces::view_slots() } },
                     "default": { "enum": crate::surfaces::view_slots() },
                     "keepAlive": { "type": "boolean" },
-                    "outsideLinks": { "type": "boolean", "description": "A mini://open link clicked outside Mini may open this view. Off when absent." }
+                    "outsideLinks": { "type": "boolean", "description": "A mini://open link clicked outside Mini may open this view. Off when absent." },
+                    "unlisted": { "type": "boolean", "description": "Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through openView, intents and links. Off when absent." }
                 }
             } },
             "actions": { "type": "array", "items": {
@@ -92,6 +93,11 @@ pub fn manifest_json_schema() -> Value {
                         "type": "array", "minItems": 1, "maxItems": APPS_MAX, "uniqueItems": true,
                         "items": { "type": "string", "pattern": r"^[A-Za-z0-9._-]+$", "maxLength": BUNDLE_ID_MAX },
                         "description": "For host.desktop: the bundle ids of the programs the app may read and press in, like com.apple.Notes. Every program is named; there is no wildcard."
+                    },
+                    "actions": {
+                        "type": "array", "minItems": 1, "maxItems": crate::invoke_scope::MAX, "uniqueItems": true,
+                        "items": { "type": "string", "pattern": r"^(\*\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.v[0-9]+|[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+\.v[0-9]+)$", "maxLength": 120 },
+                        "description": "For actions.invoke: the only actions of other apps it may call, by id or by `*.` and the id's tail (*.kept.list.v1). Left out, it may call any."
                     }
                 },
                 "allOf": [{ "if": { "properties": { "id": { "const": "host.desktop" } }, "required": ["id"] }, "then": { "required": ["apps"] } }],

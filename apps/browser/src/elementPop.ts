@@ -17,7 +17,7 @@ import { tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
 import { openBrowserView } from "./mini";
 import { isWebUrl } from "./core/url";
-import { elementView, validSelector } from "./elementView";
+import { elementView, ID_PATH_STEP, MAX_SELECTOR, validSelector } from "./elementView";
 
 // The picker's own tests reach the shared pieces through this module.
 export { elementView, MAX_SELECTOR, validSelector } from "./elementView";
@@ -65,7 +65,9 @@ export const pickScript = (tip: string): string => `(function(){
     while (el && el.nodeType === 1 && el !== root) {
       if (el.id) {
         var byId = "#" + CSS.escape(el.id);
-        try { if (document.querySelectorAll(byId).length === 1) { parts.unshift(byId); break; } } catch (e) {}
+        if (byId.length <= ${MAX_SELECTOR} && ${ID_PATH_STEP}.test(byId)) {
+          try { if (document.querySelectorAll(byId).length === 1) { parts.unshift(byId); break; } } catch (e) {}
+        }
       }
       var tag = el.localName, n = 1, s = el;
       while ((s = s.previousElementSibling)) if (s.localName === tag) n++;
@@ -226,9 +228,10 @@ export async function pickElement(tabId: string, opts: { tip?: string; timeoutMs
       try { reply = parsePickReply(await evalIn(tabId, PICK_POLL_SCRIPT)); } catch { return { state: "cancelled" }; } // the page went away
       if (reply.state === "picking") continue;
       if (reply.state === "cancelled") return { state: "cancelled" };
-      // The address as it is now (the person may have moved within the site since the tab record was written).
-      const url = tabs.peek().tabs.find((t) => t.id === tabId)?.url ?? tab.url;
-      return { state: "picked", selector: reply.selector, url };
+      // The reply can arrive after the tab closed. Do not reopen the old address from a stale pick.
+      const current = tabs.peek().tabs.find((t) => t.id === tabId);
+      if (!current || current.private || current.agent || !isWebUrl(current.url)) return { state: "cancelled" };
+      return { state: "picked", selector: reply.selector, url: current.url };
     }
     await evalIn(tabId, PICK_CANCEL_SCRIPT).catch(() => {});
     return { state: "cancelled" };

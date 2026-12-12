@@ -11,7 +11,7 @@ import { labGravity } from "../../state/labs";
 import { tabsSortPref } from "../../state/gravity";
 import { Sidebar } from "../Sidebar";
 import { sidebarCommand } from "./commands";
-import { ThreadHeader, ThreadList } from "./Thread";
+import { ThreadHeader, ThreadList, tabTools } from "./Thread";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 
@@ -26,6 +26,7 @@ const two = [...one, { id: "terminal-view", appId: "terminal", viewId: "main", s
 
 let root: HTMLElement;
 beforeEach(() => {
+  tabTools.from = 0; // these tests are about the filter and sort themselves, on short lists
   root = document.createElement("div"); document.body.appendChild(root);
   apps.value = [
     { id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [], topbar: { actions: ACTIONS } } },
@@ -41,7 +42,7 @@ beforeEach(() => {
   lensByApp.value = {}; folded.value = new Set();
   now.value = at(15, 0);
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
+afterEach(() => { tabTools.from = 8; act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
 
 const radios = () => [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
 const radio = (label: string) => radios().find((r) => r.textContent?.startsWith(label));
@@ -91,17 +92,17 @@ it("has a lens control with Day selected for an app that publishes tabs, marked 
   act(() => render(h(Both, {}), root));
   const group = root.querySelector('[role="radiogroup"]');
   expect(group?.getAttribute("aria-label")).toBe("Sidebar view");
-  expect(radios().map((r) => r.textContent)).toEqual(["Day", "Stacks", "Tabs"]);
+  expect(radios().map((r) => r.textContent)).toEqual(["Day", "Groups", "Tabs"]);
   expect(radios().map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
   expect(radio("Day")?.getAttribute("aria-label")).toBe("Day, chosen for this app");
   expect(root.querySelector(".th-auto")).not.toBeNull();
   expect(root.querySelector(".th-day .th-now")).not.toBeNull();
 });
 
-it("switches to Stacks, keeps the choice for the app and moves with the arrow keys", () => {
+it("switches to Groups (the stacks lens), keeps the choice for the app and moves with the arrow keys", () => {
   act(() => render(h(Both, {}), root));
-  act(() => radio("Stacks")?.click());
-  expect(radio("Stacks")?.getAttribute("aria-checked")).toBe("true");
+  act(() => radio("Groups")?.click());
+  expect(radio("Groups")?.getAttribute("aria-checked")).toBe("true");
   expect(lensByApp.value).toEqual({ browser: "stacks" });
   expect(root.querySelector(".th-auto")).toBeNull();
   expect(root.querySelector(".th-day")).toBeNull();
@@ -236,6 +237,17 @@ it("sits under the search pill in the sidebar, which labels its list Thread", ()
   }
 });
 
+it("keeps a short Tabs list plain: the filter and sort show only once the list is long (Simple first)", () => {
+  tabTools.from = 8;
+  lensByApp.value = { browser: "tabs" };
+  act(() => render(h(Both, {}), root));
+  expect(root.querySelector('input[aria-label="Filter tabs"]')).toBeNull();
+  expect(root.querySelector('[aria-label="Sort tabs"]')).toBeNull();
+  sidebarEntries.value = [...sidebarEntries.value, ...["A", "B", "C", "D", "E"].map((t) => tab(t))];
+  act(() => render(h(Both, {}), root));
+  expect(root.querySelector('input[aria-label="Filter tabs"]')).not.toBeNull();
+});
+
 it("filters the Tabs lens by typing, keeping recency order and counting the matches", () => {
   lensByApp.value = { browser: "tabs" };
   act(() => render(h(Both, {}), root));
@@ -316,6 +328,20 @@ describe("the Tabs lens filter (TAB-14)", () => {
       expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Pull requests" }), "activate");
       expect(root.querySelector(".sb-filter input")).toBeNull();
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      act(() => trigger.click());
+      type("github");
+      act(() => { sidebarEntries.value = sidebarEntries.value.map(e => ({ ...e, title: e.id === "Docs" ? "Docs updated" : e.title })); });
+      expect(field().value).toBe("github");
+      act(() => { sidebarEntries.value = sidebarEntries.value.map(e => ({ ...e, state: { active: e.id === "Mail" } })); });
+      expect(root.querySelector(".sb-filter input")).toBeNull();
+      expect(shown()).toHaveLength(4);
+      expect(rowOf("Mail")?.classList.contains("sel")).toBe(true);
+      act(() => { sidebarEntries.value = sidebarEntries.value.map(e => e.id === "Docs" ? { ...e, title: "Mail archive" } : e); });
+      act(() => trigger.click());
+      type("mail");
+      expect(shown()).toEqual(["Mail", "Mail archive"]);
+      key(field(), "Enter");
+      expect(sidebarCommand).toHaveBeenLastCalledWith(expect.objectContaining({ id: "Mail" }), "activate");
       act(() => trigger.click());
       type("github");
       act(() => render(null, root));

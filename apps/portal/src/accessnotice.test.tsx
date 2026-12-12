@@ -8,6 +8,7 @@ import { AccessNotices, NoticeCard, NoticeRow } from "./sections/AccessNotices";
 import { lostMatching } from "./sections/Projects";
 import { ToastHost } from "./kitx";
 import { noticeHeadline, noticeRequested } from "./projectaccess";
+import { setAccount } from "./portal";
 import type { AccessNotice } from "./types";
 
 const state = vi.hoisted(() => ({ notices: [] as any[], calls: [] as string[] }));
@@ -111,3 +112,33 @@ it("filters lost rows by the project search", () => {
   expect(lostMatching(list, "").map((n) => n.scopeName)).toEqual(["Harbor", "Atlas"]);
   expect(lostMatching(list, " harb ").map((n) => n.scopeName)).toEqual(["Harbor"]);
 });
+
+it("sends only the first action when Request and Dismiss are clicked before the notice repaints", async () => {
+  state.notices = [notice("project")];
+  const changed = vi.fn();
+  await act(() => render(h(NoticeCard, { n: state.notices[0], onChanged: changed }), root));
+  const request = button("Request access again");
+  const dismiss = button("Dismiss");
+  if (!request || !dismiss) throw new Error("Missing access notice controls");
+  await act(async () => { request.click(); request.click(); dismiss.click(); });
+  expect(state.calls).toEqual(["request project p_harbor"]);
+  expect(changed).toHaveBeenCalledTimes(1);
+});
+
+it.each(["Request access again", "Dismiss", "Withdraw request"])(
+  "does not run the old %s action after switching Portal accounts", async label => {
+    const changed = vi.fn();
+    const n = notice("project", label === "Withdraw request" ? { request: { id: "old-request", status: "pending", createdAt: 1 } } : {});
+    setAccount("original-account");
+    try {
+      await act(() => render(h(NoticeCard, { n, onChanged: changed }), root));
+      const action = button(label);
+      if (!action) throw new Error("Missing original access notice action");
+      await act(async () => { setAccount("different-account"); action.click(); });
+      expect(state.calls).toEqual([]);
+      expect(changed).not.toHaveBeenCalled();
+    } finally {
+      setAccount("");
+    }
+  },
+);

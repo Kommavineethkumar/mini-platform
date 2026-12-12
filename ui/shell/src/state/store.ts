@@ -48,6 +48,7 @@ import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installRevi
 import { BROWSER_APP_ID, startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
+import { isTeamFrameReader } from "./teamFrameRoute";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
@@ -336,7 +337,7 @@ export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])))
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value
-    .filter((a) => a.enabled && a.manifest.views?.length && a.manifest.entry?.ui)
+    .filter((a) => a.enabled && a.manifest.views?.some(v => !isTeamFrameReader(a.id, v.id)) && a.manifest.entry?.ui)
     .sort((a, b) => {
       const ia = APP_ORDER.indexOf(a.id.split(".").pop()!), ib = APP_ORDER.indexOf(b.id.split(".").pop()!);
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.manifest.name.localeCompare(b.manifest.name);
@@ -803,9 +804,48 @@ async function openInContext(req: OpenRequest & { context: Context }): Promise<s
   return openView(rest);
 }
 
+// "Only if open" (`openView` with `ifOpen`, CONTRACT § 5): an app keeps a view it opened beside it current (the Browser's
+// "Kept about this" panel follows the tab) without opening it again or moving the focus. The view is handed its new params
+// only where it is still open; nothing opens when it is not. Another app's view still goes through the host (the
+// `shell.views` grant): the frame notes the request here first, and the host's `view.open` that follows takes it.
+const QUIET_FOR_MS = 10_000;
+let quietOpens: { appId: string; viewId: string; until: number }[] = [];
+
+/** The open item an "only if open" request for `appId`/`viewId` goes to: the side panel's first, else the first one. */
+export function openItemOf(l: ShellLayout, appId: string, viewId: string): ViewItem | undefined {
+  const all = l.items.filter((i) => i.appId === appId && i.viewId === viewId);
+  return all.find((i) => i.slot === "sidebar-panel") ?? all[0];
+}
+
+/** Note an "only if open" request a frame is about to send through the host (AppFrame). False when nothing is open to take it. */
+export function expectQuietOpen(appId: string, viewId: string, now = Date.now()): boolean {
+  if (!openItemOf(layout.peek(), appId, viewId)) return false;
+  quietOpens = [...quietOpens.filter((q) => q.until > now).slice(-15), { appId, viewId, until: now + QUIET_FOR_MS }];
+  return true;
+}
+
+/** Hand `params` to the open `appId`/`viewId`, without opening it or moving the focus. The item id, or null when none is open. */
+export function retargetOpenView(appId: string, viewId: string, params: unknown): string | null {
+  const it = openItemOf(layout.peek(), appId, viewId);
+  if (!it) return null;
+  commit({ ...layout.peek(), items: layout.peek().items.map((i) => (i === it ? { ...i, params } : i)) });
+  deliverParams(it.id, params);
+  return it.id;
+}
+
 /** Open a view of an installed app or a core page (appId "core"). Returns the item id, or null. */
 export function openView(req: OpenRequest): string | null {
-  if (windowClosing) return null;
+  if (windowClosing || isTeamFrameReader(req.appId, req.viewId)) return null;
+  if (quietOpens.length && req.appId !== CORE && !req.context) {
+    const now = Date.now();
+    quietOpens = quietOpens.filter((q) => q.until > now);
+    const at = quietOpens.findIndex((q) => q.appId === req.appId && (!req.viewId || q.viewId === req.viewId));
+    const q = quietOpens[at];
+    if (q) {
+      quietOpens = quietOpens.filter((_, i) => i !== at);
+      return req.params === undefined ? openItemOf(layout.peek(), q.appId, q.viewId)?.id ?? null : retargetOpenView(q.appId, q.viewId, req.params);
+    }
+  }
   if (req.context) {
     if (!sameContext(resolveContext(contexts.value, req.context), activeContext.peek())) {
       // Another workspace is the main window's to open (it switches there); a runtime window asks the host.
@@ -819,7 +859,7 @@ export function openView(req: OpenRequest): string | null {
   if (req.appId !== CORE) {
     const app = appById.value.get(req.appId);
     if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
-    const view = app.manifest.views.find((v) => v.id === viewId) ?? app.manifest.views[0];
+    const view = app.manifest.views.find((v) => v.id === viewId) ?? app.manifest.views.find(v => !isTeamFrameReader(app.id, v.id));
     if (!view) { toast(`${app.manifest.name} has nothing to show.`, { icon: "warn" }); return null; }
     viewId = view.id;
     // `window` (a pop-out) is always allowed when the view exists (CONTRACT § 2 slots).
@@ -831,6 +871,9 @@ export function openView(req: OpenRequest): string | null {
       const inSplit = layout.value.mode > 1 || req.placement === "beside" || (isRuntimeWindow && columns(layout.value).length > 0);
       slot = !req.slot && def === "full-page" && inSplit ? "pane" : def;
     }
+    // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
+    // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
+    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
   } else {
     viewId = viewId ?? "settings";
     slot = slot ?? "pane";
@@ -1154,9 +1197,11 @@ export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(la
  * any closed view (recents, frame keep-alive), and `focus` takes the focus.
  */
 export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [], focus?: string | null) {
+  const clean = prune(next, i => !isTeamFrameReader(i.appId, i.viewId));
+  const dropped = closed.filter(i => !isTeamFrameReader(i.appId, i.viewId));
   recordLayout();
-  if (closed.length) hooks.framesClosed([...closed]);
-  commit(next, [...closed], focus);
+  if (dropped.length) hooks.framesClosed(dropped);
+  commit(clean, dropped, clean !== next && focus && !findItem(clean, focus) ? undefined : focus);
 }
 /** A new view id for this window (a runtime window's ids name the window). */
 export function newItemId(): string { return isRuntimeWindow ? runtimeItemId() : newId(); }
@@ -1421,6 +1466,7 @@ export function tearOff(ids: readonly string[]): boolean {
  * once the window is up, so the view lives in one place. With `keep` (an app asked for slot `window`) nothing moves.
  */
 export function popOut(v: { appId: string; viewId: string; params?: unknown; newInstance?: boolean; instance?: string }, o: { keep?: boolean; onMissing?: () => void } = {}) {
+  if (isTeamFrameReader(v.appId, v.viewId)) return;
   const from = o.keep ? undefined : itemToMove(v);
   if (from) { tearOff([from.id]); return; }
   if (!paramsFit(v.params)) { toast("This view has too much open in it to move into a new window.", { icon: "warn" }); return; }
@@ -1442,7 +1488,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
 
 /** A runtime window opens another workspace's view through the host (the main window handles `view.open`). */
 function forwardOpen(req: OpenRequest) {
-  const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views[0]?.id);
+  const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views.find(v => !isTeamFrameReader(req.appId, v.id))?.id);
   if (!viewId) return;
   api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));
 }
@@ -1533,6 +1579,7 @@ let loadSeq = 0;
 let appsSeq = 0;
 let contextLoad: ReturnType<typeof loadActiveContext> | undefined;
 const available = (i: ViewItem) => {
+  if (isTeamFrameReader(i.appId, i.viewId)) return false;
   if (i.appId === CORE) return true;
   const app = appById.value.get(i.appId);
   return !!app && (app.enabled || !!blockedHostNotice(app));
@@ -1632,6 +1679,41 @@ async function readBootstrap(): Promise<(BootstrapPayload & { status: HostStatus
   return { ...b, status: st, contexts: tree };
 }
 
+interface WorkspaceSnapshot {
+  apps: ShellApp[];
+  layout: ShellLayout;
+  titles: Record<string, { title: string; subtitle?: string }>;
+  focusedId: string | null;
+  at: number;
+}
+const MAX_WORKSPACE_CACHE = 16;
+const workspaceCache = new Map<string, WorkspaceSnapshot>();
+const contextCacheKey = (c: Context | undefined): string =>
+  c ? `${c.account ?? ""}|${c.org ?? ""}|${c.workspace}|${c.project ?? ""}` : "";
+
+function rememberWorkspaceSnapshot(c: Context | undefined): void {
+  if (isRuntimeWindow) return;
+  const key = contextCacheKey(c);
+  if (!key) return;
+  if (workspaceCache.size >= MAX_WORKSPACE_CACHE && !workspaceCache.has(key)) {
+    const oldest = workspaceCache.keys().next().value;
+    if (oldest !== undefined) workspaceCache.delete(oldest);
+  }
+  workspaceCache.set(key, {
+    apps: apps.peek(),
+    layout: layout.peek(),
+    titles: { ...titles.peek() },
+    focusedId: focusedId.peek(),
+    at: Date.now(),
+  });
+}
+
+/** Clear cached workspace snapshots (called on apps/contexts changes or tests). */
+export function clearWorkspaceCache(c?: Context): void {
+  if (c) workspaceCache.delete(contextCacheKey(c));
+  else workspaceCache.clear();
+}
+
 export function loadContext(onlyIfChanged = false, reopen = true, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
   const pending = loadActiveContext(++loadSeq, onlyIfChanged, reopen, prefetchedTree, prefetched);
   contextLoad = pending;
@@ -1660,12 +1742,14 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
   if (my !== loadSeq) return;
   ++appsSeq;
   flushSave();
+  const prevActive = activeContext.peek();
+  if (prevActive && !sameContext(prevActive, tree.active)) rememberWorkspaceSnapshot(prevActive);
+  const cachedTarget = workspaceCache.get(contextCacheKey(tree.active));
   batch(() => {
     contexts.value = tree;
     sessions.value = sess;
     applyApps(appList);
     applyRequests(reqs);
-    titles.value = {};
     hiddenFrames.value = [];
     const rsid = layoutScope();
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
@@ -1684,7 +1768,7 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       // The first thing a new person sees is the Agent with its message box focused (it says itself when no model is set up yet);
       // the numbered choice stays for a host without the Agent, and for `?firstrun=1`.
       const first = agent ?? launchable.value[0];
-      const v = first?.manifest.views[0];
+      const v = first?.manifest.views.find(v => !isTeamFrameReader(first.id, v.id));
       // The panes block below records the first run as seen once this pane is in the layout.
       if (agent) {
         firstRunFocusAgent.value = true;
@@ -1707,11 +1791,21 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
         if (sum) noteRestore(sum.announcement);
       }
     }
+    // Preserve known pane titles for items in the target workspace instead of wiping titles to {} (prevents header flash).
+    const nextTitles: Record<string, { title: string; subtitle?: string }> = {};
+    if (cachedTarget) {
+      for (const it of l.items) {
+        const t = cachedTarget.titles[it.id];
+        if (t) nextTitles[it.id] = t;
+      }
+    }
+    titles.value = nextTitles;
     layout.value = l;
     layoutHistory.value = emptyHistory;
     focusedId.value = (isRuntimeWindow ? findItem(l, focusedId.peek())?.id : undefined) ?? columns(l)[0]?.id ?? null;
     recents.value = ls.get(recentsKey(), []);
   });
+  rememberWorkspaceSnapshot(tree.active);
   broadcast({ type: "context", context: tree.active }, (frame) => sameContext(frame.context, tree.active));
   return "loaded";
 }
@@ -1736,14 +1830,66 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
     let ok = false;
     let reached = false; // only a switch that asked the host to change is worth a measure; a no-op must not erase a slow one
     try {
-      const c = typeof target === "function" ? target(await api.contexts()) : target;
+      // Use the live in-memory contexts tree when already loaded (eliminates an extra GET /contexts RTT on every swipe/step).
+      const liveTree = contexts.peek();
+      const c = typeof target === "function" ? target(liveTree ?? await api.contexts()) : target;
       timer.phase("resolve");
       if (!c) return;
       flushSave();
+      const prevTree = contexts.peek();
+      const prevActive = prevTree?.active;
+      if (prevActive && sameContext(prevActive, c)) return;
       reached = true;
+      const prevSnap: WorkspaceSnapshot | null = prevActive ? {
+        apps: apps.peek(),
+        layout: layout.peek(),
+        titles: { ...titles.peek() },
+        focusedId: focusedId.peek(),
+        at: Date.now(),
+      } : null;
+      if (prevActive && prevSnap) rememberWorkspaceSnapshot(prevActive);
+      const cached = !isRuntimeWindow && prevTree ? workspaceCache.get(contextCacheKey(c)) : undefined;
+      if (cached && prevTree) {
+        // Optimistic zero-flicker swap: switch UI atomically on frame 0 while confirming with host; roll back cleanly if rejected.
+        const nextTree: ContextsTree = { ...prevTree, active: canonicalActive({ ...prevTree, active: c }) };
+        ++loadSeq;
+        ++appsSeq;
+        batch(() => {
+          contexts.value = nextTree;
+          applyApps(cached.apps);
+          hiddenFrames.value = [];
+          titles.value = { ...cached.titles };
+          layout.value = cached.layout;
+          layoutHistory.value = emptyHistory;
+          focusedId.value = cached.focusedId ?? columns(cached.layout)[0]?.id ?? null;
+          recents.value = ls.get(recentsKey(), []);
+        });
+        try {
+          await api.setActive(c);
+        } catch (e) {
+          if (prevSnap) {
+            batch(() => {
+              contexts.value = prevTree;
+              applyApps(prevSnap.apps);
+              titles.value = prevSnap.titles;
+              layout.value = prevSnap.layout;
+              focusedId.value = prevSnap.focusedId;
+              recents.value = ls.get(recentsKey(), []);
+            });
+          }
+          throw e;
+        }
+        timer.phase("activate");
+        broadcast({ type: "context", context: nextTree.active }, (frame) => sameContext(frame.context, nextTree.active));
+        timer.phase("refresh");
+        ok = true;
+        return;
+      }
       await api.setActive(c);
       timer.phase("activate");
-      await refreshContexts();
+      // Reuse the in-memory contexts tree with the newly activated context to skip a second GET /contexts RTT.
+      const nextTree = prevTree ? { ...prevTree, active: c } : undefined;
+      await loadContext(true, true, nextTree);
       timer.phase("refresh");
       ok = true;
     } catch (e) {
@@ -1846,6 +1992,7 @@ export function handleEvent(ev: MiniEvent) {
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
     case "apps.changed": {
+      clearWorkspaceCache(activeContext.peek());
       // Act on stop/disable/remove at once (the microphone is let go), not after the debounce below.
       const appId = s(ev.appId), change = s(ev.change);
       if (appId && change) hooks.appChanged(appId, change);
@@ -1897,7 +2044,7 @@ export function handleEvent(ev: MiniEvent) {
     case "view.open.here":
     case "view.open": {
       const appId = s(ev.appId);
-      if (!appId) break;
+      if (!appId || isTeamFrameReader(appId, s(ev.viewId) ?? (ev.type === "view.open" ? s(ev.view) : undefined))) break;
       const evRelay = s(ev.relaySession) ?? null;
       const myRelay = relaySessionId.value;
       if (myRelay === null) {
@@ -1955,9 +2102,9 @@ export function handleEvent(ev: MiniEvent) {
     case "install.review": if (reviews.add(ev, Date.now())) setTimeout(offerReviews, CLAIM_GRACE_MS + 60); break;
     case "schedule.fired": case "schedule.paused": scheduleTick.value++; break;
     case "running.changed": case "service.exited": runningTick.value++; break;
-    case "contexts.changed": later("contexts", refreshContexts); break;
+    case "contexts.changed": clearWorkspaceCache(); later("contexts", refreshContexts); break;
     // Events were dropped, or a backup replaced the data: refresh what the window shows, and tell live pages to reload.
-    case "events.lagged": case "data.restored": later("resync", resyncAll, 0); break;
+    case "events.lagged": case "data.restored": clearWorkspaceCache(); later("resync", resyncAll, 0); break;
     case "action.ui_invoke":
       // Every window's shell hears this; the action must run once (in the pop-out that shows the app, else the main window).
       if (shouldAnswerUi(s(ev.appId) ?? s(ev.app), desktopWindowId(), isRuntimeWindow)) hooks.uiInvoke(ev);
@@ -1965,7 +2112,7 @@ export function handleEvent(ev: MiniEvent) {
     case "catalog.changed": catalogVersion.value++; break;
     case "activity.appended": activityTick.value++; break;
     case "sessions.changed": later("sessions", refreshSessions, 150); break;
-    case "portal.status": later("portal", async () => { await refreshContexts(); status.value = await api.status(); }); break;
+    case "portal.status": clearWorkspaceCache(); later("portal", async () => { await refreshContexts(); status.value = await api.status(); }); break;
   }
 }
 
@@ -1993,6 +2140,7 @@ export function bumpLiveTicks() {
 
 /** After missed events (a lagging socket, a reconnect) or a restored backup: refresh the window's data and the live pages. */
 async function resyncAll() {
+  clearWorkspaceCache();
   async function refreshWorkspace() {
     if (await loadContext(true) === "unchanged") {
       await Promise.all([refreshApps(), refreshRequests(), refreshSessions()]);
@@ -2126,7 +2274,24 @@ export async function init() {
     },
   });
 
-  window.addEventListener("resize", () => { winW.value = window.innerWidth; winH.value = window.innerHeight; });
+  let resizeRaf = 0;
+  let resizeEndTimer: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener("resize", () => {
+    const shellEl = document.querySelector(".shell");
+    if (shellEl && !shellEl.classList.contains("win-resizing")) shellEl.classList.add("win-resizing");
+    clearTimeout(resizeEndTimer);
+    resizeEndTimer = setTimeout(() => { document.querySelector(".shell.win-resizing")?.classList.remove("win-resizing"); }, 120);
+    if (resizeRaf) return;
+    const applyResize = () => {
+      resizeRaf = 0;
+      batch(() => {
+        winW.value = window.innerWidth;
+        winH.value = window.innerHeight;
+      });
+    };
+    if (typeof requestAnimationFrame === "function") resizeRaf = requestAnimationFrame(applyResize);
+    else applyResize();
+  });
   window.addEventListener("pagehide", flushSave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
   // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these
@@ -2137,10 +2302,17 @@ export async function init() {
 /** Drop finished islands past their time (island.ts `sweepIsland`); nothing to do, and no write, while there are none. */
 export function sweepIslands(now = Date.now()): void {
   const cur = islands.peek();
-  if (!Object.keys(cur).length) return;
-  tick.value = now;
+  const vals = Object.values(cur);
+  if (!vals.length) return;
   const next = sweepIsland(cur, now);
-  if (next !== cur) islands.value = next;
+  if (next !== cur) {
+    batch(() => {
+      tick.value = now;
+      islands.value = next;
+    });
+  } else if (vals.some((e) => e.kind === "done")) {
+    tick.value = now;
+  }
 }
 
 // ------------------------------------------------------------------ effects

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
@@ -6,36 +6,43 @@ import { onTaskChanges } from "./taskRefresh";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
   const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
+  const opened = useRef<typeof room>(null);
   useEffect(() => {
     if (!enabled || !mini.collab) return;
     let generation = 0;
-    let opened: CollabRoom<unknown, unknown> | null = null;
-    const open = async () => {
+    const retire = () => {
+      const old = opened.current;
+      opened.current = null;
+      old?.close();
+      setRoom(null);
+    };
+    const open = async (scopeKey?: string) => {
       const current = ++generation;
+      // A delayed or refused join must not leave the previous scope's handle in the board.
+      if (scopeKey !== undefined && opened.current?.scope.key !== scopeKey) retire();
       try {
         const next = await mini.collab.room("board");
         if (current !== generation) {
           next.close();
           return;
         }
-        opened?.close();
-        opened = next;
+        opened.current?.close();
+        opened.current = next;
         setRoom(next);
       } catch {
         /* Presence does not prevent the board from loading. */
       }
     };
-    const off = mini.collab.onScope(() => void open());
+    const off = mini.collab.onScope((scope) => void open(scope.key));
     void open();
     return () => {
       generation++;
       off();
-      opened?.close();
-      setRoom(null);
+      retire();
     };
   }, [enabled]);
   useEffect(() => {
-    room?.setPresence({ selection: selected ? [selected] : [], editing: null });
+    if (room && opened.current === room) room.setPresence({ selection: selected ? [selected] : [], editing: null });
   }, [room, selected]);
   return room;
 }
@@ -158,29 +165,56 @@ export function BoardMentions({
 }: {
   account: string;
   org: string;
-  onOpen(id: string): void;
+  onOpen(id: string, active: () => boolean): void | boolean | Promise<boolean | "routed">;
 }) {
   const [items, setItems] = useState<OrgNotification[]>([]);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
-  const refresh = () =>
-    mini.portal
-      .request<{ notifications: typeof items }>(
-        account,
-        "GET",
-        `orgs/${encodeURIComponent(org)}/notifications`,
-      )
-      .then((r) => setItems(r.notifications))
-      .catch((e) => setError(String(e)));
+  const [notice, setNotice] = useState("");
+  const scope = useMemo(() => ({ live: false, read: 0, marking: new Set<string>() }), [account, org, open]);
+  const refresh = async () => {
+    if (!scope.live) return;
+    const read = ++scope.read;
+    const current = () => scope.live && read === scope.read;
+    try {
+      const r = await mini.portal.request<{ notifications: typeof items }>(
+        account, "GET", `orgs/${encodeURIComponent(org)}/notifications`,
+      );
+      if (current()) { setItems(r.notifications); setError(""); }
+    } catch (e) { if (current()) setError(String(e)); }
+  };
   useEffect(() => {
     if (!open) return;
+    scope.live = true;
     void refresh();
-    return onTaskChanges(() => void refresh(), { account, org });
-  }, [open, account, org]);
+    const off = onTaskChanges(() => void refresh(), { account, org });
+    return () => { scope.live = false; off(); };
+  }, [scope]);
+  const openTask = async (item: OrgNotification) => {
+    if (!scope.live || item.kind === "message" || scope.marking.has(item.id)) return;
+    scope.marking.add(item.id);
+    setNotice("");
+    setError("");
+    try {
+      const opened = await onOpen(item.taskId, () => scope.live);
+      if (!scope.live || opened === false) return;
+      if (opened === "routed") {
+        if (!item.readAt) setNotice("Asked Mini to open the other board. This stays unread until you open the mention from that board.");
+        return;
+      }
+      if (item.readAt) return;
+      await mini.portal.request(account, "POST",
+        `orgs/${encodeURIComponent(org)}/notifications/${encodeURIComponent(item.id)}/read`, {});
+      await refresh();
+    } catch (e) {
+      if (scope.live) setError(String(e));
+    } finally { scope.marking.delete(item.id); }
+  };
   return (
     <details class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Mentions inbox</summary>
       {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       {!items.length && <p>No mentions yet.</p>}
       {items.map((item) => (
         <p key={item.id}>
@@ -190,17 +224,7 @@ export function BoardMentions({
           <button
             class="btn sm"
             disabled={item.kind === "message"}
-            onClick={() => {
-              if (item.kind !== "message") onOpen(item.taskId);
-              void mini.portal
-                .request(
-                  account,
-                  "POST",
-                  `orgs/${encodeURIComponent(org)}/notifications/${encodeURIComponent(item.id)}/read`,
-                  {},
-                )
-                .then(refresh);
-            }}
+            onClick={() => void openTask(item)}
           >
             Open task
           </button>

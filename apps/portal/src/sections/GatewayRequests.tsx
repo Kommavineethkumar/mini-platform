@@ -15,10 +15,14 @@ import type { GatewayReconcile, GatewayRequest, GatewayRequestLog } from "../typ
 export function GatewayRequests({ org }: { org: string }) {
   const { account, me } = useSession();
   const person = me?.user?.id ?? "";
+  return <ScopedGatewayRequests key={JSON.stringify([account, person, org])} account={account} person={person} org={org} />;
+}
+
+function ScopedGatewayRequests({ account, person, org }: { account: string; person: string; org: string }) {
   const res = useResource<GatewayRequestLog | null>(() => api.gatewayRequests(org, {}, account), [account, org]);
   return (
     <Async res={res} rows={3}>
-      {(log) => (log === null ? null : <RequestLog key={JSON.stringify([account, person, org])} account={account} person={person} org={org} log={log} onRefresh={() => res.reload()} />)}
+      {(log) => (log === null ? null : <RequestLog account={account} person={person} org={org} log={log} onRefresh={() => res.reload()} />)}
     </Async>
   );
 }
@@ -117,7 +121,7 @@ function HoldReview({ account, person, org, request, close, onRefresh }: {
       : <p role="status">Recorded release for <code>{controlled.receipt.requestId}</code> · {formatUsd(controlled.receipt.releasedMicros)} restored to the budget. No usage was booked.</p>)}
     {!controlled.receipt && kind && <>
       <p>{controlled.pending ? `A ${kind} check is saved for this request. Checking does not resend it.` : "Open the recorded receipt without changing it."}</p>
-      <Button disabled={controlled.busy || !controlled.canCheck} onClick={() => void controlled.check(terminal).then(refreshAfter)}>Check {kind} receipt</Button>
+      <Button disabled={controlled.busy || !controlled.canCheck} onClick={() => void controlled.check(terminal).then(refreshAfter)}>Check that the {kind} was saved</Button>
       {controlled.pending?.binding?.closing
         ? <>
           <Button disabled={controlled.busy || !controlled.canCheck} onClick={() => void controlled.closeReview("check")}>Check review closure</Button>

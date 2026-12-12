@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { audibleScript } from "./core/scripts";
 import { LASSO_SCRIPT } from "./lasso";
-import { BUDGET_SETTLE_MS, FORM_DIRTY_SCRIPT } from "./tabManager";
+import { BUDGET_SETTLE_MS, FORM_CHECK_MS, FORM_DIRTY_SCRIPT } from "./tabManager";
 
 const wv = {
   create: vi.fn(async () => ({ id: "wv1" })), navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})),
@@ -62,6 +62,29 @@ describe("page effects while parked", () => {
     expect(parked).toBe(181);
     // Shown adds the bounds backstop (30 s: 20) and the thumbnail refresh (10).
     expect(shown - parked).toBe(30);
+  });
+
+  it("skips form timers for opaque preview frames while keeping them open", async () => {
+    setActive(false); P.visible.value = false;
+    vi.stubGlobal("origin", "null");
+    const previous = S.tabs.value, settings = S.settings.value, frames = P.iframeSrc.value;
+    const tabs = Array.from({ length: 30 }, (_, i) => ({
+      id: String(i), title: "Preview", url: "https://example.org/", agent: false, private: false, pinned: false, lastActive: Date.now(),
+    }));
+    S.tabs.value = { tabs, activeId: "0", groups: [], rev: 1 };
+    S.settings.value = { ...settings, maxLiveTabs: 8 };
+    P.iframeSrc.value = Object.fromEntries(tabs.map(t => [t.id, t.url]));
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    const stops = P.startPageEffects();
+    try {
+      await vi.advanceTimersByTimeAsync(BUDGET_SETTLE_MS + 100);
+      expect(timers.mock.calls.filter(([, ms]) => ms === FORM_CHECK_MS)).toHaveLength(0);
+      expect(Object.keys(P.iframeSrc.value)).toHaveLength(tabs.length);
+    } finally {
+      for (const stop of stops) stop();
+      timers.mockRestore(); vi.unstubAllGlobals();
+      P.iframeSrc.value = frames; S.settings.value = settings; S.tabs.value = previous;
+    }
   });
 
   it.each([true, false])("adjusts to a second pane only when the host confirms it (registry available: %s)", async (available) => {

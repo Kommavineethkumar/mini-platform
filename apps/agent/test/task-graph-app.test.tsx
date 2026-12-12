@@ -1140,6 +1140,53 @@ describe("task graph in the Agent app", () => {
     }
   });
 
+  it.each(["saved", "revoked"] as const)("shows confirmed %s progress when the local deletion reply is lost", async state => {
+    const scope = { account: "fixture-account", workspace: "fixture-account/ws", org: "fixture-org", project: "fixture-project" };
+    const { c, mini, kv, requests, done } = await make(GRAPH, undefined, mini => { mini.context = scope; });
+    const key = `agent.progress.pending.v1:${createHash("sha256")
+      .update(JSON.stringify([scope.account, scope.org, scope.workspace, scope.project])).digest("hex")}`;
+    const requestKey = "a".repeat(32);
+    const checkpoint = { id: `agp_${"c".repeat(32)}`, projectId: scope.project, status: "waiting-for-review", observedAt: 1,
+      toUserId: "fixture-reviewer", expiresAt: Date.now() + 60_000 };
+    const witness = createHash("sha256")
+      .update(JSON.stringify([requestKey, checkpoint.toUserId, checkpoint.status, checkpoint.observedAt])).digest("hex");
+    const marker = { requestKey, witness };
+    kv.set(key, marker);
+    const baseCap = mini.cap;
+    const calls: string[] = [];
+    let deletes = 0;
+    const checkOp = state === "saved" ? "checkAgentProgressSend" : "checkAgentProgressTerminal";
+    Object.assign(mini, { cap: async (name: string, op: string, args?: { key?: string; replacement?: { present?: boolean } }) => {
+      if (name === "portal.api") {
+        calls.push(op);
+        expect(op).toBe(checkOp);
+        expect(args).toEqual({ expectedContext: scope, requestKey, ...(state === "revoked" ? { witness } : {}) });
+        return state === "saved" ? { checkpoint } : { projectId: scope.project, state, ...marker };
+      }
+      if (name === "storage.kv" && op === "compareExchange" && args?.key === key && args?.replacement?.present === false) {
+        const saved = await baseCap(name, op, args);
+        expect(saved).toEqual({ swapped: true });
+        deletes++;
+        throw new Error("Fixture local deletion reply lost");
+      }
+      return baseCap(name, op, args);
+    } });
+    const root = document.body.appendChild(document.createElement("div"));
+    try {
+      await act(() => render(<GraphProgressSenderReview c={c} />, root));
+      const label = state === "saved" ? "Check sent progress" : "Check if progress share ended";
+      const check = await vi.waitFor(() => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label));
+      await act(() => check.click());
+      await vi.waitFor(() => expect(root.textContent).toContain(state === "saved"
+        ? "Portal confirmed the exact saved progress" : "Portal confirmed the progress share was revoked"));
+      expect(kv.has(key)).toBe(false);
+      expect(deletes).toBe(1);
+      expect(calls).toEqual([checkOp]);
+      expect(requests).toHaveLength(0);
+      expect(root.textContent).not.toContain("Send progress checkpoint");
+    } finally { await act(() => render(null, root)); root.remove(); await done(); }
+  });
+
   it.each(["revoked", "expired"] as const)("clears only a confirmed %s progress send without sending again", async (state) => {
     const scope = {account:"fixture-account",workspace:"fixture-account/ws",org:"fixture-org",project:"fixture-project"};
     const otherScope = { ...scope, project:"other-project" };

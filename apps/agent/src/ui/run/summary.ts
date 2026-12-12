@@ -93,15 +93,17 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
       }
       if (s.kind === "model") continue;
       if (s.simulated || s.blocked) continue;
-      // A local agent works with its own access: Mini cannot say what it changed.
-      if (s.kind === "agent") { if (s.risk !== "read" && (s.status === "ok" || s.status === "running")) out.unsure = true; continue; }
+      // A local agent works with its own access; stopped also covers calls that never reported their outcome.
+      if (s.kind === "agent") { if (s.risk !== "read" && (s.status === "ok" || s.status === "running" || s.status === "stopped")) out.unsure = true; continue; }
       if (s.virtual || !s.action) continue;
       const action = s.action;
       const writes = !!s.risk && WRITES.has(s.risk);
       // A write cut off part way (the run ended while it ran, or it was stopped) may have taken effect.
       if (s.status !== "ok") { if (writes && (s.status === "running" || s.status === "stopped")) out.unsure = true; continue; }
-      if (s.unsettled && writes) out.unsure = true;
-      if (TAB_OPEN.test(action)) { out.tabs++; continue; }
+      const opensTab = TAB_OPEN.test(action);
+      // The action started, but its effect is not known. Do not add it to any confirmed count.
+      if (s.unsettled) { if (writes || opensTab) out.unsure = true; continue; }
+      if (opensTab) { out.tabs++; continue; }
       if (!writes) continue;
       if (s.risk === "send_publish") { out.messages++; continue; }
       if (fileActions.has(action)) continue;

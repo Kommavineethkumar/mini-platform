@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { mini } from "@mini/sdk";
+import { BUILTIN } from "../src/core";
 import { api } from "../src/ui/api";
 import { useData } from "../src/ui/parts";
 
@@ -18,7 +19,10 @@ const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise
 /** Finishes every refresh that is running. */
 const release = async () => { const r = releases; releases = []; for (const f of r) f(); await settle(); };
 
-function Probe() { useData(); return null; }
+function Probe() {
+  const data = useData();
+  return <><button type="button" onClick={() => void data.refresh()}>Refresh</button><output>{data.recipes?.[0]?.title}</output></>;
+}
 
 beforeEach(async () => {
   visible = true; handlers = {}; active = []; releases = [];
@@ -70,4 +74,21 @@ describe("useData refreshes", () => {
     await settle();
     expect(lists()).toBe(2);
   });
+});
+
+it("keeps the latest recipe list when an older overlapping refresh finishes last", async () => {
+  const original = BUILTIN[0];
+  if (!original) throw new Error("Expected a built-in recipe");
+  let finish!: () => void;
+  vi.mocked(api.list).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve([{ ...original, title: "Old recipe" }]);
+  })).mockResolvedValueOnce([{ ...original, title: "Updated recipe" }]);
+  const refresh = host.querySelector("button");
+  if (!refresh) throw new Error("Missing refresh button");
+  await act(() => { refresh.click(); refresh.click(); });
+  await settle();
+  expect(host.querySelector("output")?.textContent).toBe("Updated recipe");
+  await act(() => finish());
+  await settle();
+  expect(host.querySelector("output")?.textContent).toBe("Updated recipe");
 });

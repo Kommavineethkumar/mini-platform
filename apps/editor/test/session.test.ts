@@ -140,6 +140,65 @@ describe("kv-backed session store", () => {
     expect(await store.load("local:a")).toEqual({ paths: ["old.ts"], active: "old.ts", line: 4, column: 2 });
   });
 
+  it("does not overwrite a newer tab session when a legacy migration completes late", async () => {
+    const f = fakeKv(), ls = local();
+    const legacy = { paths: ["retired.ts"], active: "retired.ts" };
+    const latest = { paths: ["current.ts"], active: "current.ts" };
+    ls.m.set(sessionKey("local:a"), JSON.stringify(legacy));
+    const set = f.kv.set.getMockImplementation()!;
+    let resume!: () => void, begun!: () => void;
+    const inFlight = new Promise<void>((resolve) => { begun = resolve; });
+    const hold = new Promise<void>((resolve) => { resume = resolve; });
+    f.kv.set.mockImplementationOnce(async (key, value, workspace) => {
+      begun();
+      await hold;
+      await set(key, value, workspace);
+    });
+    const store = new SessionStore(f.kv, ls.kv, quiet);
+    const load = store.load("local:a");
+    await inFlight;
+    store.save("local:a", latest);
+    store.flush();
+    resume();
+    expect(await load).toEqual(latest);
+    expect(await store.load("local:a")).toEqual(latest);
+    expect(f.data.get(slot("local:a"))).toEqual(latest);
+    expect(ls.m.has(sessionKey("local:a"))).toBe(false);
+  });
+
+  it.each(["in flight", "already persisted", "saving no tabs"] as const)("does not migrate a legacy session after a stale empty read with a newer save %s", async (state) => {
+    const f = fakeKv(), ls = local();
+    const legacy = { paths: ["retired.ts"], active: "retired.ts" };
+    const latest = { paths: ["current.ts"], active: "current.ts" };
+    ls.m.set(sessionKey("local:a"), JSON.stringify(legacy));
+    let finishRead!: (value: unknown) => void, beganRead!: () => void, finishSave!: () => void;
+    const readStarted = new Promise<void>((resolve) => { beganRead = resolve; });
+    const read = new Promise<unknown>((resolve) => { finishRead = resolve; });
+    f.kv.get.mockImplementationOnce(async () => { beganRead(); return read; });
+    if (state === "in flight") {
+      const set = f.kv.set.getMockImplementation()!;
+      const hold = new Promise<void>((resolve) => { finishSave = resolve; });
+      f.kv.set.mockImplementationOnce(async (key, value, workspace) => { await hold; await set(key, value, workspace); });
+    }
+
+    const store = new SessionStore(f.kv, ls.kv, quiet);
+    const load = store.load("local:a");
+    await readStarted;
+    const expected = state === "saving no tabs" ? null : latest;
+    store.save("local:a", expected);
+    store.flush();
+    if (state !== "in flight") await vi.advanceTimersByTimeAsync(0);
+    // The older read saw absent storage before the new save existed, but its response arrives later.
+    finishRead(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    finishSave?.();
+    expect(await load).toEqual(expected);
+    expect(await store.load("local:a")).toEqual(expected);
+    expect(f.data.get(slot("local:a")) ?? null).toEqual(expected);
+    expect(f.kv.set).toHaveBeenCalledTimes(expected === null ? 0 : 1);
+    expect(ls.m.has(sessionKey("local:a"))).toBe(false);
+  });
+
   it("with a value already in kv, the old entry is just deleted and kv wins", async () => {
     const f = fakeKv(); const ls = local();
     f.data.set(slot("local:a"), { paths: ["new.ts"], active: null });

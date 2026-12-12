@@ -151,7 +151,7 @@ it("does not publish a saved pin or say it pinned after the workspace changes", 
   };
   const before = roomState();
   try {
-    await act(() => (button("Pin this board") as HTMLButtonElement).click());
+    await act(() => must(button("Pin this board"), "pin button").click());
     await saving;
     mocks.workspace = "local:ws_2";
     await act(async () => finish());
@@ -315,6 +315,30 @@ it("preserves a different pin saved by another Canvas pane between read and writ
     expect(plain).not.toHaveBeenCalled();
     expect(mocks.set).toHaveBeenCalledTimes(1);
   } finally { plain.mockRestore(); }
+});
+
+it("keeps the spot saved by another pane that pins the same board first", async () => {
+  const key = placesKey("local:ws_1");
+  const remoteSpot: BoardSpot = { v: 1, cx: 450, cy: 150, zoom: 2, sel: [RIGHT], anchor: { id: RIGHT, x: 400, y: 100 }, at: 3 };
+  const peerPin = { key: SCOPE.key, title: "My space", kind: "personal", at: 3, spot: remoteSpot };
+  const shared = appKv as typeof appKv & { compareExchange?: (key: string, expected: unknown, next: unknown, ws?: string) => Promise<boolean> };
+  let raced = false;
+  const swap = vi.fn(async (where: string, expected: unknown, next: unknown) => {
+    if (!raced && where === key) { raced = true; shared.store.set(key, { v: 1, pins: [peerPin] }); }
+    if (JSON.stringify(shared.store.get(where)) !== JSON.stringify(expected)) return false;
+    await shared.set(where, next);
+    return true;
+  });
+  shared.compareExchange = swap;
+  await clickAt(150, 150);
+  expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("false");
+  await click(button("Pin this board"));
+  expect(kept()?.pins).toEqual([peerPin]);
+  expect(swap).toHaveBeenCalledTimes(1); // The failed CAS saw the peer's pin: no second write was needed.
+  expect(button("Pin this board")?.getAttribute("aria-pressed")).toBe("true");
+  expect(toasts()).toContain("This board was already pinned. Nothing was changed.");
+  expect(await command("action", { id: SCOPE.key, action: "place" })).toEqual({ done: true, found: "exact" });
+  expect(zoomLabel()).toBe("Zoom to fit, now 200%");
 });
 
 it("does not replace saved pins when an atomic write returns no confirmation", async () => {

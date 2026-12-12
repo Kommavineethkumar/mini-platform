@@ -2802,6 +2802,93 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
 });
 
 describe("opening run history", () => {
+  it.each(["open", "inspector"].flatMap(source =>
+    [true, false].flatMap(quiet =>
+      ["newer result", "deleted", quiet ? "unchanged" : "append"].map(change => ({ source, change, quiet }))),
+  ))("refreshes background output without overwriting newer runs ($source, $change, quiet=$quiet)", async ({ source, change, quiet }) => {
+    const { c, data, done, mini } = await make();
+    try {
+      await c.send("seed");
+      await c.session.idle();
+      const [seed] = Object.values(c.state.runs);
+      assert(seed);
+      const task = { taskId: "job", runId: seed.id, command: "fixture", state: "running" as const, outputCursor: 0, tail: "" };
+      const run = { ...seed, bgTasks: [task] };
+      const key = `run:${seed.id}`;
+      data.set(key, structuredClone(run));
+      c.set({ runs: { [run.id]: run } });
+      const cap = mini.cap;
+      let reads = 0;
+      let writes = 0;
+      Object.assign(mini, { cap: async (service: string, op: string, args?: { key?: string }) => {
+        if (service === "storage.kv" && args?.key === key && op !== "get") writes++;
+        if (service === "host.process" && op === "status") return { state: "running" };
+        if (service === "host.process" && op === "read") {
+          reads++;
+          if (change === "deleted") data.delete(key);
+          if (change === "newer result") data.set(key, { ...run, title: "Newer result", bgTasks: [{ ...task, state: "exited", tail: "finished", outputCursor: 8 }] });
+          if (quiet) return { data: "", cursor: 0, truncatedBefore: false };
+          return { data: "old", cursor: 3, truncatedBefore: false };
+        }
+        return cap(service, op, args);
+      } });
+      if (source === "open") await c.open(seed.conversationId);
+      else await c.refreshBackgroundTasks(run);
+      expect(reads).toBe(1);
+      expect(writes).toBe(quiet ? 0 : 1);
+      if (change === "deleted") {
+        expect(data.has(key)).toBe(false);
+        expect(c.state.runs[seed.id]).toBeUndefined();
+        return;
+      }
+      const latest = change === "newer result" ? { title: "Newer result", bgTasks: [{ state: "exited", tail: "finished" }] }
+        : { bgTasks: [{ state: "running", tail: change === "append" ? "old" : "" }] };
+      expect(data.get(key)).toMatchObject(latest);
+      expect(c.state.runs[seed.id]).toMatchObject(latest);
+      expect(task.tail).toBe("");
+      if (source === "inspector" && change === "unchanged") {
+        const get = vi.spyOn(mini.kv, "get");
+        const clock = vi.spyOn(performance, "now");
+        try {
+          const current = c.state.runs[seed.id];
+          assert(current);
+          data.delete(key);
+          for (let i = 0; i < 9; i++) await c.refreshBackgroundTasks(current);
+          expect(get.mock.calls.filter(([k]) => k === key)).toHaveLength(0);
+          expect(c.state.runs[seed.id]).toBe(current);
+          clock.mockReturnValue(performance.now() + 10_000);
+          await c.refreshBackgroundTasks(current);
+          expect(get.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+          expect(c.state.runs[seed.id]).toBeUndefined();
+          expect(writes).toBe(0);
+        } finally { clock.mockRestore(); get.mockRestore(); }
+      }
+    } finally { await done(); }
+  });
+
+  it("opens a chat with the readable runs when one history read rejects", async () => {
+    const { c, data, done, mini } = await make();
+    const toast = vi.fn();
+    Object.assign(mini.ui, { toast });
+    const chat = "history-read";
+    const items = [
+      { kind: "run", id: "broken-item", runId: "broken" },
+      { kind: "run", id: "good-item", runId: "good" },
+    ];
+    data.set(`conv:${chat}`, { id: chat, title: "History", history: [], items, createdAt: 1, updatedAt: 2 });
+    data.set("run:good", { id: "good", conversationId: chat, status: "done", steps: [], segments: [] });
+    const getRun = c.store.getRun.bind(c.store);
+    const read = vi.spyOn(c.store, "getRun").mockImplementation((id) =>
+      id === "broken" ? Promise.reject(new Error("History read failed")) : getRun(id));
+    try {
+      expect(await c.open(chat)).toBe(true);
+      expect(c.state.conv?.id).toBe(chat);
+      expect(c.state.runs.good?.id).toBe("good");
+      expect(toast).toHaveBeenCalledOnce();
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining("Some run history could not be read"));
+    } finally { read.mockRestore(); await done(); }
+  });
+
   it("bounds concurrent reads, drops old chats, and keeps updates made while loading", async () => {
     const { c, data, done } = await make();
     await c.send("seed");

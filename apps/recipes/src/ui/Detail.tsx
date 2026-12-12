@@ -3,7 +3,7 @@ import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
-import { api, explain, handOff, openLibrary } from "./api";
+import { NOTES_APP, api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
 
 export function initialValues(recipe: Recipe, given?: Record<string, string>): Record<string, string> {
@@ -46,6 +46,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const composing = useRef(new Set<string>());
+  const [inputComposing, setInputComposing] = useState(false);
   const visible = useRef(false);
   useLayoutEffect(() => {
     visible.current = true;
@@ -67,16 +68,27 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
   const asking = askSteps(recipe);
   const [review, setReview] = useState<symbol | null>(null);
-  const activeReview = useRef<symbol | null>(null);
+  const activeReview = useRef<{ token: symbol; recipe: Recipe; inputs: Record<string, string>; background: boolean } | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
+  const makeRoutine = () => {
+    if (!visible.current || composing.current.size || running.current || activeReview.current) return;
+    visible.current = false;
+    onRoutine(draft.current);
+  };
   const run = async (confirmed?: number[], token?: symbol) => {
-    if (!visible.current || composing.current.size > 0 || running.current || (confirmed ? token !== activeReview.current : activeReview.current !== null)) return;
+    const pending = activeReview.current;
+    if (!visible.current || composing.current.size > 0 || running.current || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
     setError(null); setResult(null);
     const reviewed = draft.current;
+    if (pending && (pending.recipe !== recipe || pending.inputs !== reviewed || pending.background !== backgroundChoice.current)) {
+      closeReview();
+      setError("The recipe or its run settings changed. Review the run again.");
+      return;
+    }
     try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
     if (asking.length && !confirmed) {
       const token = Symbol();
-      activeReview.current = token;
+      activeReview.current = { token, recipe, inputs: reviewed, background: backgroundChoice.current };
       setReview(token);
       return;
     }
@@ -93,12 +105,23 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
     finally { running.current = false; if (visible.current) setBusy(false); }
   };
 
+  // "Keep in Notes" (a copy the person makes, as a recipe note): offered when Notes is there, or when the list is unknown.
+  const notesThere = installed.size === 0 || installed.has(NOTES_APP);
+  const [keeping, setKeeping] = useState(false);
+  const keep = async () => {
+    setKeeping(true); setError(null);
+    try { await api.keepInNotes(recipe); mini.ui.toast(`Kept “${recipe.title}” in Notes as a recipe note`); }
+    catch (e) { setError(explain(e)); }
+    finally { setKeeping(false); }
+  };
+
   return (
     <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (visible.current) { visible.current = false; closeReview(); onClose(); } }} label={`Recipe ${recipe.title}`}
       footer={<>
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
+        {notesThere && <Button icon="note" kind="ghost" onClick={() => void keep()} disabled={keeping} title="Make a copy of this recipe as a note in Notes, and run it from there">Keep in Notes</Button>}
         <span style={{ flex: 1 }} />
-        <Button icon="clock" onClick={() => onRoutine(draft.current)}>Make it a routine</Button>
+        <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy || review !== null}>Make it a routine</Button>
         <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy || review !== null || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
@@ -129,6 +152,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
       <InputsForm recipe={recipe} values={values} onChange={editValues} onComposition={(name, active) => {
         if (active) composing.current.add(name);
         else composing.current.delete(name);
+        setInputComposing(composing.current.size > 0);
       }} />
 
       {preview && (

@@ -10,7 +10,7 @@ export type FilesActions = {
   "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
-  "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; undo?: FilesUndo } };
+  "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; trackingIncomplete?: true; undo?: FilesUndo } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
   "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
@@ -161,9 +161,13 @@ async function prune(ctx: WorkerCtx, knownRows?: StoredCheckpoint[]) {
 }
 
 async function noteRecent(ctx: WorkerCtx, path: string, size: number, mtime = Date.now()) {
-  const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
-  const next = [{ path, size, mtime }, ...recent.filter((r) => r.path !== path)].slice(0, 50);
-  await kv.set(ctx, RECENT_KEY, next);
+  try {
+    const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
+    const next = [{ path, size, mtime }, ...recent.filter((r) => r.path !== path)].slice(0, 50);
+    await kv.set(ctx, RECENT_KEY, next);
+  } catch {
+    // Recent is optional: its failure must not hide a readable file or invalidate a completed write or restore.
+  }
 }
 
 // A missing path is the caller's mistake, not a worker fault: give it a code so the host answers 404/400, not 500.
@@ -182,8 +186,11 @@ export default defineWorker<FilesActions>({
       .filter((entry) => input?.includeGit || entry.name !== ".git")
       .map((entry) => {
         const rel = path ? `${path}/${entry.name}` : entry.name;
-        const safety = pathSafety(rel);
-        return { path: rel, name: entry.name, kind: entry.kind, size: entry.size, mtime: entry.mtime ?? null, hidden: entry.name.startsWith("."), blocked: safety.blocked, ...(safety.reason ? { blockReason: safety.reason } : {}) };
+        // Listed names are literal: a backslash is not another directory separator inside one entry.
+        const reason = entry.name.includes("\\")
+          ? "Files cannot open names containing a literal backslash. Rename the item outside Mini."
+          : pathSafety(rel).reason;
+        return { path: rel, name: entry.name, kind: entry.kind, size: entry.size, mtime: entry.mtime ?? null, hidden: entry.name.startsWith("."), blocked: !!reason, ...(reason ? { blockReason: reason } : {}) };
       });
     return { path, entries };
   },
@@ -213,6 +220,7 @@ export default defineWorker<FilesActions>({
         if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { truncated = true; break; }
         const rel = dir.path ? `${dir.path}/${entry.name}` : entry.name;
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git") continue;
+        if (entry.name.includes("\\")) { truncated = true; continue; }
         if (entry.kind === "dir") {
           if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 });
           else truncated = true;
@@ -279,7 +287,11 @@ export default defineWorker<FilesActions>({
       const { content } = await readWire(ctx, path);
       await noteRecent(ctx, path, size, meta.mtime ?? Date.now());
       return { path, size, preview: previewOf(path, content, size, maxBytes), revision: contentHash(content) };
-    } catch {
+    } catch (error) {
+      const failure = error as { code?: unknown; message?: unknown } | null;
+      // A decode refusal is file information. A failed I/O operation must still be shown as a failed read with Retry.
+      if ((failure?.code && failure.code !== "invalid_input") ||
+          typeof failure?.message !== "string" || !/file is not valid UTF-8 text\b/i.test(failure.message)) throw error;
       return { path, size, preview: { kind: "binary", size, summary: `Binary or unreadable file · ${formatBytes(size)}` } };
     }
   },
@@ -346,30 +358,43 @@ export default defineWorker<FilesActions>({
       const temp = joinPath(parentPath(from), `.rename-${crypto.randomUUID()}`);
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(temp) });
       try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(to) }); }
-      catch (e) { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(from) }).catch(() => {}); throw e; }
+      catch (e) {
+        try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(from) }); }
+        catch {
+          throw new Error(`Files could not finish or roll back the rename. Your item may still be under the temporary name “${temp}”. Check it before trying again.`);
+        }
+        throw e;
+      }
     } else {
       await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
     }
     // Bookmarks, Recent and checkpoints follow a renamed file or folder (and anything inside it).
     const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
-    const [bookmarks, recent, rows] = await Promise.all([
-      kv.get<string[]>(ctx, BOOKMARK_KEY),
-      kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
-      checkpointRows(ctx),
-    ]);
-    const writes: Promise<unknown>[] = [];
-    if (bookmarks?.some((p) => moved(p) !== p)) {
-      writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
-    }
-    if (recent?.some((r) => moved(r.path) !== r.path)) {
-      writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
-    }
-    for (const row of rows) {
-      if (moved(row.path) !== row.path) {
-        writes.push(kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) }));
+    // The disk rename is already confirmed, even if updating Files' saved references fails independently.
+    try {
+      const [bookmarks, recent, rows] = await Promise.all([
+        kv.get<string[]>(ctx, BOOKMARK_KEY),
+        kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
+        checkpointRows(ctx),
+      ]);
+      const writes: Promise<unknown>[] = [];
+      if (bookmarks?.some((p) => moved(p) !== p)) {
+        writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
       }
+      if (recent?.some((r) => moved(r.path) !== r.path)) {
+        writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
+      }
+      for (const row of rows) {
+        if (moved(row.path) !== row.path) {
+          writes.push(kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) }));
+        }
+      }
+      if ((await Promise.allSettled(writes)).some(result => result.status === "rejected")) {
+        return { path: to, from, trackingIncomplete: true };
+      }
+    } catch {
+      return { path: to, from, trackingIncomplete: true };
     }
-    if (writes.length) await Promise.all(writes);
     const undo = undoRename(from, to);
     return { path: to, from, ...(undo ? { undo } : {}) };
   },
@@ -442,7 +467,9 @@ export default defineWorker<FilesActions>({
   async "files.bookmark.add.v1"(input, ctx) {
     const path = requireSafePath(input.path);
     const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
-    const next = [...new Set([...bookmarks, path])].slice(0, 30);
+    if (bookmarks.includes(path)) return { bookmarks };
+    const next = [...new Set([...bookmarks, path])];
+    if (next.length > 30) throw coded("invalid_input", "This workspace already has 30 folder bookmarks. Remove a bookmark before adding another.");
     await kv.set(ctx, BOOKMARK_KEY, next);
     const undo = undoBookmark(path, true, bookmarks, next);
     return { bookmarks: next, ...(undo ? { undo } : {}) };

@@ -113,13 +113,32 @@ export interface ReadOutputResult {
   untrusted?: { source: string; flagged?: boolean };
 }
 
-function matcher(grep: string): (line: string) => boolean {
+// Lowercasing can expand a character (for example İ), shifting every subsequent match.
+function originalIndex(line: string, lower: string, at: number): number {
+  if (at < 0 || line.length === lower.length) return at;
+  let offset = 0;
+  for (const char of line) {
+    at -= char.toLowerCase().length;
+    if (at < 0) break;
+    offset += char.length;
+  }
+  return offset;
+}
+
+function literalMatcher(query: string) {
+  const needle = query.toLowerCase();
+  return (line: string) => {
+    const lower = line.toLowerCase();
+    return originalIndex(line, lower, lower.indexOf(needle));
+  };
+}
+
+function matcher(grep: string): (line: string) => number {
   try {
     const re = new RegExp(grep, "i");
-    return (line) => re.test(line);
+    return (line) => line.search(re);
   } catch {
-    const needle = grep.toLowerCase();
-    return (line) => line.toLowerCase().includes(needle);
+    return literalMatcher(grep);
   }
 }
 
@@ -139,39 +158,53 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
   const base = { ref: outputRef, total, ...(doc.truncated ? { truncated: true } : {}), ...(doc.untrusted ? { untrusted: doc.untrusted } : {}) };
   if (opts.grep?.trim()) {
     const query = opts.grep.trim();
-    const search = (test: (line: string) => boolean, from: number) => {
+    const search = (locate: (line: string) => number, from: number) => {
       const lines = doc.text.slice(from).split("\n");
       const firstLine = doc.text.slice(0, from).split("\n").length;
       const hits: string[] = [];
       let matches = 0;
       let size = 0;
       for (let i = 0; i < lines.length; i++) {
-        if (!test(lines[i])) continue;
+        const at = locate(lines[i]);
+        if (at < 0) continue;
         matches++;
         if (hits.length >= MAX_GREP_LINES || size >= length) continue;
-        const line = `${firstLine + i}: ${lines[i].slice(0, 500)}`;
+        const prefix = `${firstLine + i}: `;
+        const width = Math.min(500, Math.max(0, length - size - prefix.length));
+        // Show the match even in minified output. Keep short lines and their original line numbers intact.
+        const before = Math.min(Math.floor(width / 4), Math.max(0, width - query.length));
+        const start = Math.max(0, Math.min(at - before, lines[i].length - width));
+        const line = prefix + lines[i].slice(start, start + width);
         hits.push(line);
         size += line.length + 1;
       }
       return { text: hits.join("\n").slice(0, length), matches };
     };
     if (opts.literalGrep) {
-      const needle = query.toLowerCase();
-      const found = search(line => line.toLowerCase().includes(needle), offset);
+      const found = search(literalMatcher(query), offset);
       return { ...base, ...found, offset, length: found.text.length, remaining: 0 };
     }
     const asked = query.slice(0, 200);
     // A search that finds nothing is usually asked too narrowly (a phrase in another word order, or only from an
     // offset) and reads as "it is not there". Widen it one step at a time and say which step answered.
     const words = [...new Set(asked.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])];
-    const has = (line: string, word: string) => line.toLowerCase().includes(word);
-    const attempts: { widened?: string; test: (line: string) => boolean; from: number }[] = [
+    const wordIndex = (line: string, all: boolean) => {
+      const lower = line.toLowerCase();
+      let first = -1;
+      for (const word of words) {
+        const at = lower.indexOf(word);
+        if (all && at < 0) return -1;
+        if (at >= 0 && (first < 0 || at < first)) first = at;
+      }
+      return originalIndex(line, lower, first);
+    };
+    const attempts: { widened?: string; test: (line: string) => number; from: number }[] = [
       { test: matcher(asked), from: offset },
       ...(offset > 0 ? [{ widened: "the whole output, not only from the offset", test: matcher(asked), from: 0 }] : []),
       ...(words.length > 1
         ? [
-            { widened: `lines with all of these words in any order: ${words.join(", ")}`, test: (line: string) => words.every((w) => has(line, w)), from: 0 },
-            { widened: `lines with any of these words: ${words.join(", ")}`, test: (line: string) => words.some((w) => has(line, w)), from: 0 },
+            { widened: `lines with all of these words in any order: ${words.join(", ")}`, test: (line: string) => wordIndex(line, true), from: 0 },
+            { widened: `lines with any of these words: ${words.join(", ")}`, test: (line: string) => wordIndex(line, false), from: 0 },
           ]
         : []),
     ];

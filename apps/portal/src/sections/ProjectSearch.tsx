@@ -77,11 +77,11 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   });
 
   /** Recheck the given results; show anything dropped and refresh the list from the fresh search. */
-  const checked = async (rs: SearchResult[]): Promise<{ ok: Checked[]; view: SearchData } | null> => {
+  const checked = async (rs: SearchResult[], stillHere = () => true): Promise<{ ok: Checked[]; view: SearchData } | null> => {
     const { text, revision } = query.current;
     try {
       const r = await recheck(rs, projectId, deps(cleanQuery(text)));
-      if (!current(revision)) return null;
+      if (!current(revision) || !stillHere()) return null;
       if (!r.fresh) {
         setData(null); choosePicks([]); setOpen(null); setDropped([]);
         setError("You no longer have access to this project.");
@@ -96,7 +96,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
       setData(view); choosePicks(prunePicks(currentPicks.current, results));
       return { ok: r.ok.map(source => ({ ...source, result: safeLink(source.result) })), view };
     } catch (e: any) {
-      if (current(revision)) toast(e?.message ?? String(e), "error");
+      if (current(revision) && stillHere()) toast(e?.message ?? String(e), "error");
       return null;
     }
   };
@@ -113,16 +113,18 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     if (!data || revision !== resultRevision.current) return;
     const rs = data.results.filter((r) => currentPicks.current.includes(r.id));
     if (!rs.length) return;
-    const result = await checked(rs);
-    if (!current(revision) || !result) return;
+    const workspace = mini.context?.workspace;
+    const stillHere = () => current(revision) && mini.context?.workspace === workspace;
+    const result = await checked(rs, stillHere);
+    if (!stillHere() || !result) return;
     const { ok, view } = result;
     if (!ok.length) { toast("None of the picked results can be shared any more.", "error"); return; }
     const h = agentHandoff(ok, view.project, view.results);
     try {
       await mini.ui.openView({ app: AGENT_APP, view: "main", slot: "full-page", params: h });
-      if (active.current) toast(ok.length < rs.length ? `Opened the Agent with ${ok.length} of ${rs.length} picked sources.` : "Opened the Agent. Review the prompt before sending.");
+      if (stillHere()) toast(ok.length < rs.length ? `Opened the Agent with ${ok.length} of ${rs.length} picked sources.` : "Opened the Agent. Review the prompt before sending.");
     } catch {
-      if (active.current) toast("The Agent could not be opened. Check that it is installed.", "error");
+      if (stillHere()) toast("The Agent could not be opened. Check that it is installed.", "error");
     }
   });
 

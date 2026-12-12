@@ -1424,3 +1424,221 @@ it.skipIf(!assignedPlanFixture)("reviews an Agent plan on a real Portal only in 
     await Promise.all([reviewerFixture?.close(), otherFixture?.close()]);
   }
 }, 25000);
+
+it("opens only the newest chosen task while an older Agent assignment check is pending", async () => {
+  tasks[1] = { ...must(tasks[1]), assignee: "user:u1", assigneeLabel: "Priya Raman" };
+  const request = must(sdk.mini.portal.request.getMockImplementation());
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && (path === "tasks/t1" || path === "tasks/t2")) {
+      if (path === "tasks/t1") await gate;
+      return { task: structuredClone(tasks.find(t => t.id === path.slice(6))), reviewedRevision: "a".repeat(64) };
+    }
+    return request(account, method, path, body);
+  });
+  try {
+    await mount();
+    const plan = (id: string) => must(host.querySelector(`[data-task="${id}"]`)?.parentElement?.querySelector<HTMLButtonElement>(".t-run"), id);
+    await act(() => plan("t1").click());
+    const reads = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && (path === "tasks/t1" || path === "tasks/t2")).map(([, , path]) => path);
+    expect(reads()).toEqual(["tasks/t1"]);
+    await act(() => { plan("t2").click(); plan("t2").click(); });
+    await flush();
+    expect(reads()).toEqual(["tasks/t1", "tasks/t2"]);
+    expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      view: "assigned-task-plan", params: { assignment: expect.objectContaining({ taskId: "t2" }) },
+    }));
+    await act(async () => { finish(); await gate; });
+    await flush();
+    expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1);
+  } finally { finish(); }
+});
+
+it.each(["stale data", "stale error"] as const)("does not let an older Board refresh publish %s after a newer response", async (outcome) => {
+  await mount();
+  const portal = must(sdk.mini.portal.request.getMockImplementation());
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let boardReads = 0;
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    const response = await portal(account, method, path, body);
+    if (method === "GET" && /\/board$/.test(path) && ++boardReads === 1) {
+      await held;
+      if (outcome === "stale error") throw new Error("The old request failed");
+    }
+    return response;
+  });
+  const refresh = must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]'), "Refresh board");
+  try {
+    await act(() => refresh.click());
+    await vi.waitFor(() => expect(boardReads).toBe(1));
+    tasks.push(mk("newer", "Teammate's latest task", "todo", 10));
+    await act(() => refresh.click());
+    await vi.waitFor(() => expect(titles()).toContain("Teammate's latest task"));
+    await act(async () => { release(); await held; });
+    await flush();
+    expect(titles()).toContain("Teammate's latest task");
+    expect(host.textContent).not.toContain("The old request failed");
+    expect(boardReads).toBe(2);
+  } finally { release(); }
+});
+
+it("keeps unsaved task notes through Portal resync while a teammate's task changes stay current", async () => {
+  tasks.push(mk("decoy", "Write release notes", "todo", 9));
+  await mount();
+  const card = (id: string) => must(host.querySelector<HTMLElement>(`[data-task="${id}"]`), id);
+  const patchCalls = () => sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH");
+  await act(() => card("t2").click());
+  const notes = await vi.waitFor(() => must(document.querySelector<HTMLTextAreaElement>("#ts-notes"), "task notes"));
+  await act(() => {
+    notes.value = "Notes from this draft";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const portal = must(sdk.mini.portal.request.getMockImplementation());
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let boardReads = 0;
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "PATCH" && path === "tasks/t2") {
+      // Portal merges a nonconflicting field against the reviewed baseline, not the whole stale card.
+      expect(body.base.notes).toBe("");
+      expect(body).not.toHaveProperty("title");
+    }
+    const response = await portal(account, method, path, body);
+    if (method === "GET" && /\/board$/.test(path) && ++boardReads === 1) await held;
+    return response;
+  });
+  try {
+    const refresh = must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]'), "Refresh board");
+    await act(() => refresh.click());
+    await vi.waitFor(() => expect(boardReads).toBe(1));
+    const task = must(tasks.find(t => t.id === "t2"), "exact task");
+    Object.assign(task, { title: "Teammate's revised release notes", updatedAt: 2, blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }] });
+    await act(() => {
+      for (const cb of must(sdk.handlers.get("portal.resync"), "Portal resync handlers")) cb({ type: "portal.resync", account: "acct", orgId: "org_1" });
+    });
+    await vi.waitFor(() => expect(card("t2").textContent).toContain("Teammate's revised release notes"));
+    await act(async () => { release(); await held; });
+    await flush();
+    expect(card("t2").textContent).toContain("Teammate's revised release notes");
+    expect(card("t2").querySelector(".blocked-pill")?.getAttribute("title")).toBe("Waiting on: Fix login redirect");
+    expect(card("decoy").textContent).toContain("Write release notes");
+    expect(notes.isConnected).toBe(true);
+    expect(notes.value).toBe("Notes from this draft");
+    expect(patchCalls()).toEqual([]);
+
+    const dialog = must(notes.closest('[role="dialog"]'), "task dialog");
+    await act(() => must(button("Save", dialog), "Save").click());
+    await flush();
+    expect(patchCalls()).toEqual([["acct", "PATCH", "tasks/t2", expect.objectContaining({ notes: "Notes from this draft", base: expect.objectContaining({ id: "t2", notes: "" }) })]]);
+    expect(task).toMatchObject({ title: "Teammate's revised release notes", notes: "Notes from this draft", blocked: true });
+    expect(must(tasks.find(t => t.id === "decoy"), "same-title control").notes).toBe("");
+  } finally { release(); }
+});
+
+it("preserves an unsaved task draft when following a blocker until discard is confirmed", async () => {
+  tasks[2] = mk("t3", "Ship pricing page", "todo", 1, { blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }] });
+  await mount();
+  await act(() => must(host.querySelector<HTMLElement>('[data-task="t3"]'), "blocked card").click());
+  const notes = await vi.waitFor(() => must(document.querySelector<HTMLTextAreaElement>("#ts-notes"), "task notes"));
+  const sheet = must(notes.closest('[role="dialog"]'), "task sheet");
+  const link = must(sheet.querySelector<HTMLButtonElement>("button.dep-open"), "blocker link");
+  await act(() => {
+    notes.value = "Draft for the blocked task";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+    link.click();
+  });
+  expect(notes.isConnected).toBe(true);
+  const staleDiscard = must(button("Discard", sheet), "discard for blocker navigation");
+  await act(() => { must(button("Keep editing", sheet)).click(); staleDiscard.click(); });
+  expect(notes.isConnected).toBe(true);
+  expect(notes.value).toBe("Draft for the blocked task");
+  await act(() => link.click());
+  await act(() => must(button("Discard", sheet)).click());
+  await vi.waitFor(() => {
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe("Fix login redirect");
+  });
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH")).toEqual([]);
+});
+
+it("keeps an off-board mention unread after requesting the exact board route", async () => {
+  const initial = must(sdk.mini.portal.request.getMockImplementation());
+  const remote = { ...mk("other-card", "Release checklist", "todo", 1, { workspaceId: "ws_2", projectId: "prj_2" }), orgId: "org_1" };
+  const mention = { id: "mention-other", kind: "task", taskId: remote.id,
+    body: "Please review this other project task", actor: { id: "another-user", name: "Teammate" } };
+  let available = false, read = false;
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (path === "tasks/other-card" && method === "GET") {
+      if (!available) throw new Error("Task lookup unavailable");
+      return { task: remote };
+    }
+    if (path === "orgs/org_1/notifications") return { notifications: [{ ...mention, ...(read ? { readAt: 20 } : {}) }] };
+    if (path === "orgs/org_1/notifications/mention-other/read" && method === "POST") { read = true; return {}; }
+    return initial(account, method, path, body);
+  });
+  await mount();
+  const details = must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions inbox"));
+  await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+  const openMention = () => must([...details.querySelectorAll("button")].find(button => button.textContent?.trim() === "Open task"));
+  await vi.waitFor(() => expect(details.textContent).toContain("Unread"));
+  await act(() => openMention().click());
+  await flush();
+  expect(read).toBe(false);
+  expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+  expect(details.textContent).toContain("Unread");
+  expect(details.textContent).toContain("Task lookup unavailable");
+
+  available = true;
+  await act(() => { openMention().click(); openMention().click(); });
+  await vi.waitFor(() => expect(sdk.mini.ui.openView).toHaveBeenCalled());
+  expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { task: "other-card" },
+    context: { account: "acct", org: "org_1", workspace: "acct/ws_2", project: "prj_2" } });
+  expect(read).toBe(false);
+  expect(details.textContent).toContain("Unread");
+  await vi.waitFor(() => expect(details.textContent).toContain("This stays unread until you open the mention from that board."));
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/mention-other/read"))).toHaveLength(0);
+});
+
+it("keeps an open milestone draft through a failed board refresh", async () => {
+  const initial = must(sdk.mini.portal.request.getMockImplementation());
+  const milestone = { id: "release-1", title: "Shared release", description: "Last confirmed description", dueDate: null, status: "open" };
+  let failMilestones = false;
+  const reads = vi.fn();
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/milestones")) {
+      reads(failMilestones);
+      if (failMilestones) throw new Error("Temporary milestone connection error");
+      return { milestones: [milestone] };
+    }
+    return initial(account, method, path, body);
+  });
+  await mount();
+  const manage = must(host.querySelector<HTMLButtonElement>('button[aria-label="Manage milestones"]'));
+  await act(() => manage.click());
+  await vi.waitFor(() => expect(host.querySelector(".ms-row")).not.toBeNull());
+  await act(() => must(host.querySelector<HTMLButtonElement>(".ms-row")).click());
+  const description = must(host.querySelector<HTMLTextAreaElement>("#ms-desc"), "milestone description");
+  await act(() => {
+    description.value = "My unsent description";
+    description.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const resync = () => act(() => {
+    for (const cb of must(sdk.handlers.get("portal.resync"), "Portal resync handlers")) cb({ type: "portal.resync", account: "acct", orgId: "org_1" });
+  });
+  failMilestones = true;
+  await resync();
+  await vi.waitFor(() => expect(reads).toHaveBeenLastCalledWith(true));
+  await flush();
+  expect(host.querySelector("#ms-desc")).toBe(description);
+  expect(description.value).toBe("My unsent description");
+
+  failMilestones = false;
+  await resync();
+  await vi.waitFor(() => expect(reads).toHaveBeenLastCalledWith(false));
+  await flush();
+  expect(host.querySelector("#ms-desc")).toBe(description);
+  expect(description.value).toBe("My unsent description");
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST" || method === "PATCH")).toEqual([]);
+});

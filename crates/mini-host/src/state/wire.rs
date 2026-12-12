@@ -301,21 +301,38 @@ impl Drop for WireBus {
     }
 }
 
-/// Sends each held update when its window ends; exits once no slot is left (the last one window after the last send), or,
-/// after sending all that is held, when the bus is dropped.
+/// Sends each held update when its window ends; stays briefly parked across bursts so rapid updates reuse one OS
+/// thread, then exits once idle (or, after sending all that is held, when the bus is dropped).
 fn flush_loop(shared: &Shared) {
+    let idle_grace = (shared.window * 16).min(Duration::from_millis(500));
     let mut slots = shared.lock();
+    let mut idle_since: Option<Instant> = None;
     loop {
+        let now = Instant::now();
         let closed = slots.closed;
-        let (due, next) = slots.due(Instant::now(), shared.window, closed);
+        let (due, next) = slots.due(now, shared.window, closed);
         for ev in due {
             shared.send(ev);
         }
-        let Some(at) = next.filter(|_| !closed) else {
+        if closed {
             slots.worker = false;
             return;
+        }
+        let wait = match next {
+            Some(at) => {
+                idle_since = None;
+                at.saturating_duration_since(Instant::now())
+            }
+            None => {
+                let start = *idle_since.get_or_insert(now);
+                let elapsed = now.saturating_duration_since(start);
+                if elapsed >= idle_grace {
+                    slots.worker = false;
+                    return;
+                }
+                idle_grace - elapsed
+            }
         };
-        let wait = at.saturating_duration_since(Instant::now());
         slots = shared.wake.wait_timeout(slots, wait).unwrap_or_else(PoisonError::into_inner).0;
     }
 }

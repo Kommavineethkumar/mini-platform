@@ -2660,6 +2660,95 @@
       "handler": "worker"
     },
     {
+      "id": "agent.stain.notes.v1",
+      "title": "Values in Notes from web pages",
+      "description": "Labs (Stain): the values the agent wrote into Notes (or, with app \"editor\", into files through the Editor) from web pages in this workspace, each with its page's site, so Mini can mark them in an open note or file. Only Mini's own window may read it; none while Stain is off. Reads only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "enum": [
+              "notes",
+              "editor"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "maxItems": 300,
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": { "type": "string", "maxLength": 200 },
+                "origin": { "type": "string", "maxLength": 253 }
+              },
+              "required": ["value", "origin"]
+            }
+          }
+        },
+        "required": ["values"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.stain.carried.forget.v1",
+      "title": "Forget a value from a web page",
+      "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, or with all every one of them, so Mini stops marking them in notes and files. Give value and origin, or all alone. Only Mini's own window may ask, when the person forgets in What Stain kept. It only removes, with Stain on or off.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "value": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "origin": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "all": { "type": "boolean", "const": true }
+        },
+        "oneOf": [
+          { "required": ["value", "origin"], "not": { "required": ["all"] } },
+          { "required": ["all"], "not": { "anyOf": [{ "required": ["value"] }, { "required": ["origin"] }] } }
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "forgot": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["forgot"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.stain.copies.v1",
+      "title": "Where else a run put a value",
+      "description": "Labs (Stain): for one value from a web page on the request a run of the agent is waiting on, one short line saying where else that run put it (a note or file it wrote, another send that waits), named by app and step only, so Mini's own card can say so. Only Mini's own window may read it; none while Stain is off. Reads only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "run": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "request": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "value": { "type": "string", "minLength": 1, "maxLength": 200 }
+        },
+        "required": ["run", "request", "value"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "line": { "type": "string", "maxLength": 600 }
+        },
+        "required": ["line"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.memory.remember.v1",
       "title": "Remember something",
       "description": "Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. It goes to this workspace, this project or this chat, or follows the person when it is a preference learned in a personal workspace. Pass `replaces` when it corrects an older item. Never for secrets or private details. It can be refused or turned into a suggestion for the person to confirm (for example after a page tried to instruct the agent). With kind \"task\" it keeps a finished task for 90 days.",
@@ -3130,6 +3219,153 @@
         "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
       },
       "handler": "ui"
+    },
+    {
+      "id": "agent.kept.list.v1",
+      "title": "List what the Agent keeps",
+      "description": "Lists what the Agent keeps, as rows for Notes (kept.items v1): its skills (name, description and where each comes from, never the instructions) and, only for the Notes app showing them to the person, their memory notes for this workspace and project. Any other caller, an agent run included, gets the skills alone. query narrows by plain words, source by memory or skills; pinned first, then newest. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.kept.about.v1",
+      "title": "What the Agent keeps about this",
+      "description": "For Notes (kept.items v1): the memory notes about one of the Agent's chats (used in it, learned in it) or a web page (learned on its site). Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
+      "input": {
+        "type": "object",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "subject": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "page",
+                  "chat",
+                  "document"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "chatId": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.kept.item.v1",
+      "title": "One thing the Agent keeps, in full",
+      "description": "For Notes (kept.items 1.1): one row of agent.kept.list.v1 in full, with its whole text and a few facts (for a memory note: its kind, where it applies, who wrote it and where, how often it is used). The same rule as the list: memory only for the Notes app showing it to the person; any other caller, an agent run included, gets item null for a memory note. A skill gives its description, never its instructions. Read-only.",
+      "input": {
+        "type": "object",
+        "required": [
+          "source",
+          "id"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "array"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -3972,5 +4208,16 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.1-beta.2"
+  "minHost": "0.1.1-beta.2",
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.1.0",
+      "features": [
+        "list",
+        "about",
+        "item"
+      ]
+    }
+  ]
 }

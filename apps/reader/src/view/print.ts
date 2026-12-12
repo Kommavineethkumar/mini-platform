@@ -5,12 +5,20 @@ import { outputScale } from "./renderQueue";
 export type PrintChoice = { kind: "all" } | { kind: "current" } | { kind: "range"; text: string };
 export const PRINT_DPI = 150, PRINT_WARN_PAGES = 100, PRINT_CHECK_MS = 1500;
 
+const LOCAL_PAGE_DIGITS = /[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\uff10-\uff19]/g;
+const PAGE_ZEROES = [0x660, 0x6f0, 0x966, 0xff10];
 const DASH = "[-–—−]";
 const RANGE = new RegExp(`^[ \\t]*([0-9]+)(?:[ \\t]*${DASH}[ \\t]*([0-9]+))?[ \\t]*$`);
 
 /** One page ("5") or two joined by a dash ("3-7", also en dash, em dash, minus sign), in 1..pages; null for anything else. */
 export function parseRange(text: string, pages: number): { from: number; to: number } | null {
-  const m = RANGE.exec(text);
+  // Normalize only the supported numerals, not punctuation or other text: the range grammar still decides validity.
+  const digits = text.replace(LOCAL_PAGE_DIGITS, (digit) => {
+    const code = digit.charCodeAt(0);
+    const zero = PAGE_ZEROES.find((base) => code >= base && code < base + 10);
+    return zero === undefined ? digit : String(code - zero);
+  });
+  const m = RANGE.exec(digits);
   if (!m || !Number.isSafeInteger(pages) || pages < 1) return null;
   const from = Number(m[1]), to = m[2] === undefined ? from : Number(m[2]);
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 1 || to > pages || from > to) return null;

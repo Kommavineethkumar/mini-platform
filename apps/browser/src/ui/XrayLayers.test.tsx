@@ -146,3 +146,20 @@ describe("X-ray, cutting a layer", () => {
     expect(state.calls).toEqual([[["doubleclick.net", "amazon-adsystem.com"], true]]);
   });
 });
+
+it("does not render the former page's Cut buttons while reading the next page", async () => {
+  const onCut = vi.fn();
+  const first = { page: "news.test", here: [], cut: [], letThrough: [], onCut, onReload: vi.fn() };
+  network.mockResolvedValueOnce({ entries: [e("https://old-media.test/script.js", 512)] });
+  await act(async () => render(h(XrayLayers, { wvId: "wv_1", top: "https://news.test", since: 50, cutting: first }), root));
+  await settle();
+  expect(root.textContent).toContain("old-media.test");
+  network.mockResolvedValueOnce({ entries: [e("https://new-media.test/script.js", 512, 300)] });
+  render(h(XrayLayers, { wvId: "wv_1", top: "https://news.test", since: 200, cutting: first }), root);
+  expect(root.querySelector(".xray-layer")).toBeNull();
+  expect(root.querySelector("button")).toBeNull();
+  await settle();
+  expect(root.textContent).toContain("new-media.test");
+  expect(root.textContent).not.toContain("old-media.test");
+  expect(onCut).not.toHaveBeenCalled();
+});

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.moldable",
   "name": "Moldable",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -342,6 +342,176 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "moldable.notebook.run.v1",
+      "title": "Run a notebook note",
+      "description": "Runs a notebook note's text as a page here, as Run page does: its ```moldscript scripts in order in one sandbox (read the workspace with fs, git history; no actions()), then the examples they define. Returns each cell's result, printed lines or error, and which examples pass. Nothing is kept but the run, under the note. Only for the person, from Notes or Moldable; an agent run is refused (it has moldable.eval.v1).",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The note's text"
+          },
+          "noteId": {
+            "type": "string",
+            "description": "The note's id; its runs are kept under it"
+          },
+          "runKey": {
+            "type": "string",
+            "description": "Made by the caller (8 to 64 letters, digits, _ or -) so it can stop the run with moldable.notebook.stop.v1"
+          }
+        },
+        "required": [
+          "text",
+          "noteId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "pass": {
+            "type": "integer"
+          },
+          "fail": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "cells",
+          "pass",
+          "fail"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "moldable.notebook.stop.v1",
+      "title": "Stop a notebook note's run",
+      "description": "Stops a notebook note's run that is going: the cell running now finishes, and no cell after it runs. Only for the person, from Notes or Moldable.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "runKey"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "stopping": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stopping"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "moldable.notebook.runs.v1",
+      "title": "A notebook note's runs",
+      "description": "The last runs of a notebook note, newest first, as Moldable kept them. Only for the person, from Notes or Moldable.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "noteId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "runs"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "moldable.kept.list.v1",
+      "title": "List what Moldable keeps",
+      "description": "Lists the notebook pages (title and how many scripts and examples, never a script), edited last first, as rows for Notes (kept.items v1). query narrows by words in the title. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list"
+      ]
     }
   ],
   "capabilities": [

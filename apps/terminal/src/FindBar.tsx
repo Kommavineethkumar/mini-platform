@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton } from "@mini/kit";
 import { invalidFindRegex } from "./live";
 
@@ -49,7 +49,7 @@ export function FindBar(props: {
     sent.current = query;
     props.onChange({ query });
   };
-  useEffect(() => { input.current?.focus(); input.current?.select(); }, [props.focusTick]);
+  useLayoutEffect(() => { input.current?.focus(); input.current?.select(); }, [props.focusTick]);
   const invalid = invalidFindRegex(f.regex, f.query);
   const label = invalid ? "Invalid regular expression" : findLabel(f);
   return (

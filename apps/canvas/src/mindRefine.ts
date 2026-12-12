@@ -117,16 +117,16 @@ export interface MindBase {
   text: string;
   /** What that Mermaid reads back as, with the shape ids: what the model was shown, so what its answer is compared with. */
   seen: TreeNode;
-  /** What of `tree` a teammate's edit can change under a refine: its nodes, their text and marks, and who hangs from whom. */
+  /** What of `tree` a teammate's edit can change under a refine: its nodes, their text and marks, and the order of each node’s children. */
   stamp: string;
   nodes: number;
 }
 
 function stampOf(doc: Doc, root: ShapeId): string {
-  const forest = mindForest(doc), out: [string, string, unknown, string | null, string][] = [];
+  const forest = mindForest(doc), out: [ShapeId, string, unknown, ShapeId | null, string, readonly ShapeId[]][] = [];
   for (const id of subtreeOf(forest, root)) {
-    const s = doc.get(id) as BoxShape;
-    out.push([id, s.text ?? "", s.mind ?? {}, forest.nodes.get(id)?.parent ?? null, s.fill]);
+    const s = doc.get(id) as BoxShape, node = forest.nodes.get(id);
+    out.push([id, s.text ?? "", s.mind ?? {}, node?.parent ?? null, s.fill, node?.children ?? []]);
   }
   return JSON.stringify(out.sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 }

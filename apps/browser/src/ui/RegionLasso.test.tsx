@@ -8,12 +8,13 @@ const regionLasso = signal<unknown>(null);
 const finishRegion = vi.fn(async () => {});
 const askAboutRegion = vi.fn(async () => {});
 const copyRegion = vi.fn(async () => {});
+const saveRegionText = vi.fn(async () => {});
 const cancelRegionLasso = vi.fn(() => { regionLasso.value = null; });
 const dropStaleRegion = vi.fn();
 const occlude = vi.fn(() => () => {});
 const activeTab = signal<{ id: string } | null>({ id: "t1" });
 const tabs = signal({ tabs: [] });
-vi.mock("../regionLasso", () => ({ regionLasso, finishRegion, askAboutRegion, copyRegion, cancelRegionLasso, dropStaleRegion }));
+vi.mock("../regionLasso", () => ({ regionLasso, finishRegion, askAboutRegion, copyRegion, cancelRegionLasso, dropStaleRegion, saveRegionText }));
 vi.mock("../shell", () => ({ occlude }));
 vi.mock("../state", () => ({ activeTab, tabs }));
 
@@ -21,7 +22,7 @@ const { RegionLasso } = await import("./RegionLasso");
 const bounds = { x: 0, y: 80, w: 1000, h: 600 };
 const page = { mediaType: "image/png", data: "UEFHRQ==" };
 let root: HTMLDivElement;
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); for (const f of [finishRegion, askAboutRegion, copyRegion, cancelRegionLasso, dropStaleRegion, occlude]) f.mockClear(); activeTab.value = { id: "t1" }; });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); for (const f of [finishRegion, askAboutRegion, copyRegion, saveRegionText, cancelRegionLasso, dropStaleRegion, occlude]) f.mockClear(); activeTab.value = { id: "t1" }; });
 afterEach(() => { render(null, root); root.remove(); regionLasso.value = null; });
 const show = async () => { await act(async () => { render(h(RegionLasso, {}), root); }); };
 const pointer = (type: string, x: number, y: number) => new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 });
@@ -41,7 +42,7 @@ describe("Lasso a region layer (BRW-22)", () => {
     expect(finishRegion).toHaveBeenCalledWith({ x: 120, y: 308, w: 620, h: 204 });
   });
 
-  it("asks what to do with the region: Ask about it, Copy image or Cancel", async () => {
+  it("asks what to do with the region: Ask about it, Copy image, Save text to Notes or Cancel", async () => {
     regionLasso.value = { phase: "picked", tabId: "t1", url: "https://h.example/", bounds, page, rect: { x: 120, y: 308, w: 620, h: 204 }, share: "62×34%", picture: page };
     await show();
     const card = root.querySelector<HTMLElement>("[role=dialog]") as HTMLElement;
@@ -52,6 +53,15 @@ describe("Lasso a region layer (BRW-22)", () => {
     expect(askAboutRegion).toHaveBeenCalled();
     await press("Copy image");
     expect(copyRegion).toHaveBeenCalled();
+    await press("Save text to Notes");
+    expect(saveRegionText).toHaveBeenCalled();
+    expect(card.querySelector("[role=status]")).toBeNull();
+  });
+
+  it("says plainly when the region has no text for Notes", async () => {
+    regionLasso.value = { phase: "picked", tabId: "t1", url: "https://h.example/", bounds, page, rect: { x: 120, y: 308, w: 620, h: 204 }, share: "62×34%", picture: page, notice: "This area has no text to keep. Notes keeps text." };
+    await show();
+    expect(root.querySelector("[role=dialog] [role=status]")?.textContent).toBe("This area has no text to keep. Notes keeps text.");
   });
 
   it("Escape and another tab in front both cancel", async () => {
@@ -64,4 +74,22 @@ describe("Lasso a region layer (BRW-22)", () => {
     await act(async () => { activeTab.value = { id: "t2" }; });
     expect(cancelRegionLasso).toHaveBeenCalled();
   });
+});
+
+it("clears the lasso outline when a drag is cancelled and waits for a fresh drag", async () => {
+  regionLasso.value = { phase: "picking", tabId: "t1", url: "https://h.example/", bounds, page };
+  await show();
+  const layer = root.querySelector<HTMLElement>(".region-layer")!;
+  await act(async () => { layer.dispatchEvent(pointer("pointerdown", 120, 308)); });
+  await act(async () => { layer.dispatchEvent(pointer("pointermove", 740, 512)); });
+  expect(root.querySelector(".region-rect")).not.toBeNull();
+  await act(async () => { layer.dispatchEvent(pointer("pointercancel", 740, 512)); });
+  expect(root.querySelector(".region-rect")).toBeNull();
+  await act(async () => { layer.dispatchEvent(pointer("pointerup", 740, 512)); });
+  expect(finishRegion).not.toHaveBeenCalled();
+  await act(async () => {
+    layer.dispatchEvent(pointer("pointerdown", 200, 330));
+    layer.dispatchEvent(pointer("pointerup", 500, 640));
+  });
+  expect(finishRegion).toHaveBeenCalledExactlyOnceWith({ x: 200, y: 330, w: 300, h: 310 });
 });

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Kbd, LinkButton, Pill, ago } from "@mini/kit";
 import { closingSeconds, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, closingAnnouncement, historyId, replayMessage } from "../core/liveBits";
+import { CLOSING_WARN_MS, KEEP_LABEL, closingAnnouncement, historyId, replayMessage } from "../core/liveBits";
 
 type Call = (name: VoiceCall, args?: unknown) => Promise<unknown>;
 
@@ -71,7 +71,7 @@ export function StatusCard({ s, shortcut, onSettings }: { s: VoiceSessionState; 
  * What was asked lately. Each row: Replay (Mini's answer, spoken again through the same path as any reply, `say`), Stop (only on the
  * session that is still open, `end`) and Open Agent. The outcome is said politely in one place.
  */
-export function HistoryList({ s, call, pill, onOpenAgent }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void }) {
+export function HistoryList({ s, call, pill, onOpenAgent, onKeep }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void }) {
   const [msg, setMsg] = useState("");
   if (s.history.length === 0) return null;
   const openId = s.phase === "off" ? "" : historyId(s.n);
@@ -93,6 +93,7 @@ export function HistoryList({ s, call, pill, onOpenAgent }: { s: VoiceSessionSta
               {pill(h.agent)}<span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} />
               {h.reply && <Button size="sm" kind="ghost" icon="speaker" label={`Replay the answer to “${h.text}”`} onClick={() => void replay(h.reply)}>Replay</Button>}
               {h.id === openId && <Button size="sm" kind="ghost" icon="stop" label={`Stop the session for “${h.text}”`} onClick={() => void stop()}>Stop</Button>}
+              {onKeep && h.text.trim() && <Button size="sm" kind="ghost" icon="note" label={`Keep “${h.text}” in Notes`} onClick={() => onKeep(h.text)}>{KEEP_LABEL}</Button>}
               <LinkButton onClick={onOpenAgent}>Open Agent</LinkButton>
             </div>
           </li>

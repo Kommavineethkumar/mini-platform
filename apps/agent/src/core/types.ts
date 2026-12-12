@@ -125,6 +125,8 @@ export interface Step {
   kind: "tool" | "model" | "agent";
   /** Action id (`notes.create.v1`) for tools; model id for model turns; `local_agent.<kind>` for an agent's report. */
   action?: string;
+  /** Identifies a model dispatch and the reports that arrived during it, including after recovery. */
+  providerAttemptId?: string;
   toolUseId?: string;
   title: string;
   input?: unknown;
@@ -1109,6 +1111,8 @@ export interface QueuedMessage {
 
 export interface KvStore {
   compareExchange?(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean>;
+  /** Atomic multi-key compare-and-swap (a key with `value === undefined` is checked only unless `expected !== undefined`, in which case it is deleted). */
+  compareExchangeMany?(ops: readonly { key: string; expected: unknown | undefined; value: unknown | undefined }[]): Promise<boolean>;
   get<T = unknown>(key: string): Promise<T | undefined>;
   /** Several keys in one round trip, in `keys`' order (missing keys are `undefined`). Optional: callers fall back to `get`. */
   getMany?(keys: readonly string[]): Promise<unknown[]>;
@@ -1767,6 +1771,8 @@ export interface ChildJob {
 }
 export interface Run { childJobs?: ChildJob[] }
 export interface RunOptions {
+  /** This recipient may use its own tools but may not pass a restricted task on. */
+  restrictedRecipient?: boolean;
   childDepth?: number;
   childRootRunId?: string;
   /** Shortened outputs of the parent run that this sub-agent's task names, which it may read back with read_output. */
@@ -1840,6 +1846,8 @@ export interface ResumePoint {
   segmentIndex: number;
   tokens: Usage;
   goalUsage?: Goal["usage"];
+  /** Present from before provider dispatch until the complete reply and its intents are checkpointed. */
+  providerAttempt?: { id: string; state: "dispatched" | "reported"; dispatchedAt: number; provider?: string; model?: string };
   goalState?: { id: string; driven: boolean; previousFinal?: string; mutations: number };
   guardState?: { current?: string; tabId?: string; refs: [string, { role: string; name: string }][]; prompts: [string, { tabId: string; kind: string; message: string }][] };
   pendingTool?: ResumeTool;
@@ -1922,6 +1930,8 @@ export interface AgentPlatform { mail?: MailPort }
 /** The task a bot run was given. Its words are untrusted: the run is held to Ask, and in a chat of its own. */
 export interface WorkTrigger {
   taskId: string;
+  /** Links copies of this trigger to the claim being renewed in this process. */
+  leaseId?: string;
   /** The bot's own address: it reports as this. */
   bot: BotAddress;
   /** What the bot is called: its subtasks say they came via it. */

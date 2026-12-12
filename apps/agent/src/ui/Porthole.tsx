@@ -239,7 +239,12 @@ export function PortholeCard({ c, s, fallback }: { c: Controller; s: UiState; fa
             </ol>
           )}
           {live && (
-            <Button class="ph-stop" kind="danger" size="sm" icon="stop" disabled={stopping === run.id} label={`Stop: ${run.title || "the run"}`} onClick={() => { setStopping(run.id); c.stop(); }}>
+            <Button class="ph-stop" kind="danger" size="sm" icon="stop" disabled={stopping === run.id} label={`Stop: ${run.title || "the run"}`} onClick={() => {
+              const current = c.state;
+              if (!current.session.running || current.session.runId !== run.id || current.conv?.id !== s.conv?.id) return;
+              setStopping(run.id);
+              c.stop();
+            }}>
               {stopping === run.id ? "Stopping…" : "Stop"}
             </Button>
           )}

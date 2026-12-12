@@ -87,7 +87,11 @@ export interface TabsState {
 export interface HistoryEntry { url: string; title: string; visitedAt: number; by: "you" | "agent"; run?: string; runName?: string; id?: string; /** `project-<key>` (core/identity.ts); absent = personal. */ profile?: string }
 
 export interface BookmarkFolder { id: string; name: string }
-export interface Bookmark { id: string; url: string; title: string; folder: string | null; addedAt: number }
+export interface Bookmark {
+  id: string; url: string; title: string; folder: string | null; addedAt: number;
+  /** Saved from a private tab. Kept and listed here like any bookmark, but never handed to another app as a kept thing (core/kept.ts). Stays once set. */
+  private?: true;
+}
 export interface BookmarksState { folders: BookmarkFolder[]; items: Bookmark[] }
 
 export type TabStripMode = "auto" | "always" | "never";

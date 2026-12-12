@@ -27,13 +27,35 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
     active.current = next;
     setOpen(next);
   };
+  const receipts = useRef(new Map<string, RunHandoff>());
+  const inboxActive = useRef(false);
+  const decisionsInFlight = useRef(new Set<string>());
+  const [pendingDecisions, setPendingDecisions] = useState<ReadonlySet<string>>(new Set());
+  const beginDecision = (offer: RunHandoff) => {
+    if (!inboxActive.current || decisionsInFlight.current.has(offer.id) ||
+        (receipts.current.get(offer.id)?.version ?? 0) > offer.version) return false;
+    decisionsInFlight.current.add(offer.id);
+    setPendingDecisions(new Set(decisionsInFlight.current));
+    return true;
+  };
+  const endDecision = (id: string) => {
+    decisionsInFlight.current.delete(id);
+    if (inboxActive.current) setPendingDecisions(new Set(decisionsInFlight.current));
+  };
+  useLayoutEffect(() => { inboxActive.current = true; return () => { inboxActive.current = false; }; }, []);
+  const confirmed = (row: RunHandoff) => {
+    const receipt = receipts.current.get(row.id);
+    if (!receipt || receipt.version <= row.version || receipt.projectId !== row.projectId ||
+      receipt.from.id !== row.from.id || receipt.to.id !== row.to.id) return row;
+    // Keep the decision monotonic without copying evidence or permissions from the old receipt.
+    return { ...row, version: receipt.version, status: receipt.status, choice: receipt.choice, continueStep: receipt.continueStep };
+  };
   const res = useResource(() => api.runHandoffs(account, org), [account, org]);
   const refreshGeneration = useRef(0);
   const refreshPending = useRef(false);
   const reviewedGeneration = refreshGeneration.current;
-  const currentReview = () => active.current === open && reviewedGeneration === refreshGeneration.current && !refreshPending.current && !res.loading && !res.error;
   const refresh = async () => {
-    if (refreshPending.current || reviewedGeneration !== refreshGeneration.current) return;
+    if (!inboxActive.current || refreshPending.current || reviewedGeneration !== refreshGeneration.current) return;
     refreshGeneration.current++;
     refreshPending.current = true;
     try { await res.reload(); } finally { refreshPending.current = false; }
@@ -44,8 +66,12 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   const view = hidingAfterFailure.current ? { ...res, data: undefined, loadedAt: undefined } : res;
   const latestList = useRef(view.data);
   latestList.current = view.data;
-  const rows = view.data?.[direction] ?? [];
+  const listed = view.data?.[direction] ?? [];
+  const rows = listed.map(confirmed);
   const current = rows.find((row) => row.id === open?.id);
+  const behind = current && current.version !== listed.find((row) => row.id === current.id)?.version;
+  const currentReview = () => active.current === open && reviewedGeneration === refreshGeneration.current &&
+    !refreshPending.current && !res.loading && !res.error && !behind;
   const [lastChecked, setLastChecked] = useState(0);
   const now = Math.max(useNow(15_000), lastChecked);
 
@@ -75,23 +101,29 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
         ) : null}
       </Async>
       {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} now={now}
-        refreshing={res.loading} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
+        refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
+        decisionPending={pendingDecisions.has(current.id)} onBeginDecision={beginDecision} onEndDecision={endDecision}
         onEvidence={(snapshot) => s.go("shared", { snapshot })}
         onReceipt={(receipt) => {
+          if (!inboxActive.current) return;
+          const previous = receipts.current.get(receipt.id);
+          if (previous && previous.version >= receipt.version) return;
+          receipts.current.set(receipt.id, receipt);
           const data = latestList.current;
-          if (!data) return;
-          const patch = (row: RunHandoff) => row.id === receipt.id && row.version < receipt.version ? receipt : row;
-          const next = { received: data.received.map(patch), sent: data.sent.map(patch) };
-          latestList.current = next;
-          res.set(next);
+          if (data) {
+            const next = { received: data.received.map(confirmed), sent: data.sent.map(confirmed) };
+            latestList.current = next;
+            res.set(next);
+          }
         }} />}
     </Section>
   );
 }
 
-function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onEvidence, onReceipt }: {
+function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onEvidence, onReceipt, decisionPending, onBeginDecision, onEndDecision }: {
   account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
   onEvidence: (snapshot: string) => void; onReceipt: (offer: RunHandoff) => void;
+  decisionPending: boolean; onBeginDecision: (offer: RunHandoff) => boolean; onEndDecision: (id: string) => void;
 }) {
   const s = useSession();
   const [choice, paintChoice] = useState("");
@@ -112,7 +144,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   const recipient = bare(offer.to.id) === bare(s.me.user.id);
   const sender = bare(offer.from.id) === bare(s.me.user.id);
   const missingEvidence = offer.evidence.some((item) => item.accessible !== true);
-  const disabled = busy || refreshing;
+  const disabled = busy || refreshing || decisionPending;
   const recipientWorkspace = s.org.workspaces?.find((ws) => ws.projects.some((p) => bare(p.id) === offer.projectId));
 
   async function decide(action: RunHandoffAction) {
@@ -120,17 +152,21 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
     if (action === "withdraw" ? !sender : !recipient || (action === "accept" && (missingEvidence || composing.current))) return;
     const checked = Date.now();
     if (offer.expiresAt <= checked) { onExpired(checked); return; }
+    if (!onBeginDecision(offer)) return;
     deciding.current = true; setBusy(true); setError(null);
     try {
       const receipt = await api.decideRunHandoff(account, offer, action, draft.current.choice.trim() || undefined, draft.current.step || undefined);
-      if (live.current) { onReceipt(receipt); await refresh(); }
+      onReceipt(receipt);
+      await refresh();
     } catch (e) {
-      if (live.current) {
-        setError(e instanceof Error ? e.message : "Portal did not confirm this decision.");
-        // Refresh what Portal recorded; never replay a refusal, a race, or a lost response.
-        await refresh();
-      }
-    } finally { deciding.current = false; if (live.current) setBusy(false); }
+      if (live.current) setError(e instanceof Error ? e.message : "Portal did not confirm this decision.");
+      // Refresh what Portal recorded; never replay a refusal, a race, or a lost response.
+      await refresh();
+    } finally {
+      deciding.current = false;
+      onEndDecision(offer.id);
+      if (live.current) setBusy(false);
+    }
   }
 
   async function openAgentPreview() {

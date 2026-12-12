@@ -8,7 +8,7 @@ import { SessionProvider, useBoot } from "./session";
 import { ConfirmHost, ToastHost } from "./kitx";
 
 const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
-  withdrawStatus: 200, withdrawMessage: "", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
+  withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -38,6 +38,9 @@ vi.mock("./host", async (orig) => {
             state.asked = true;
             if (state.lostAskReply) throw { status: 503, message: "Synthetic lost request reply" };
             return { request: { id: "war_1", status: "pending" }, approvers: ["Priya Nair"] };
+          }
+          if (method === "GET" && u === "/workspaces/platform/access-requests/war_1") {
+            return { request: { id: "war_1", workspaceId: "platform", status: state.exactWithdrawal } };
           }
           if (method === "POST" && u === "/workspaces/platform/access-requests/war_1/withdraw") {
             if (state.withdrawStatus !== 200) throw { status: state.withdrawStatus, message: state.withdrawMessage };
@@ -71,7 +74,7 @@ function Harness({ edit }: { edit?: boolean }) {
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
 beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
-  state.withdrawStatus = 200; state.withdrawMessage = ""; state.readHold = null; state.meWorkspaces = []; document.body.append(root); });
+  state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, { edit: false }), root));
 
@@ -282,6 +285,36 @@ it.each(["latest", "too long", "cancel"] as const)("honors the %s workspace team
   else expect(state.patchTeam).not.toHaveBeenCalled();
 });
 
+it("saves a team description only after composition finishes", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockClear();
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("Edit team");
+  const editor = root.querySelector('[role="dialog"]');
+  const text = editor?.querySelector("textarea");
+  const save = [...(editor?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Save team");
+  if (!text || !save) throw new Error("Missing team editor controls");
+  await act(() => {
+    text.value = "Earlier description";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    text.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    text.value = "shin";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    save.click();
+  });
+  expect(state.patchTeam).not.toHaveBeenCalled();
+  await act(async () => {
+    text.value = "新しいチーム";
+    text.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    save.click(); save.click();
+  });
+  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ description: "新しいチーム" });
+});
+
 const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];
 const withdrawWrites = () => state.requests.filter((r) => r === "POST /workspaces/platform/access-requests/war_1/withdraw");
 
@@ -416,10 +449,78 @@ it("checks a lost workspace access reply without making a second request", async
   await findText("Check request status");
   expect(root.querySelector('button[aria-label="Request access to Platform"]')).toBeNull();
   const from = state.requests.length;
-  const check = [...root.querySelectorAll("button")].find(b => b.textContent === "Check request status") as HTMLButtonElement;
+  const check = buttons().find(b => b.textContent === "Check request status");
+  if (!check) throw new Error("Missing request status button");
   await act(() => { check.click(); check.click(); });
   await findText("Pending with Priya Nair");
   expect(state.requests.slice(from)).toEqual(["GET /orgs/acme/workspace-access"]);
   expect(state.requests.filter(s => s === "POST /workspaces/platform/access-requests")).toHaveLength(1);
   expect(root.querySelector('button[aria-label="Withdraw your request to join Platform"]')).not.toBeNull();
+});
+
+it("keeps Edit team in front and every other workspace action one menu away", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+  // In front: the main action and two menu openers, not a row of nine buttons.
+  expect(names()).toEqual(expect.arrayContaining(["Edit team", "Agent tools", "More for Product"]));
+  for (const moved of ["Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks", "Rename", "Delete"]) expect(names()).not.toContain(moved);
+  const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const item = (label: string) => menuItems().find((m) => m.textContent?.startsWith(label));
+  const press = (label: string) => act(() => { const m = item(label); if (!m) throw new Error(`Missing menu item ${label}`); m.click(); });
+
+  await click("Agent tools");
+  await vi.waitFor(() => expect(menuItems().length).toBeGreaterThan(0));
+  // An organisation admin who is a workspace admin sees all six, each with a line that says what it is.
+  for (const tool of ["Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks"]) {
+    expect(item(tool), tool).toBeTruthy();
+    expect(item(tool)?.textContent?.length ?? 0, tool).toBeGreaterThan(tool.length + 10);
+  }
+  await press("Pilot checks");
+  await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Pilot checks"));
+  expect(menuItems()).toHaveLength(0);
+  await act(() => { [...document.body.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.getAttribute("aria-label") === "Close")?.click(); });
+
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for Product"]')?.click(); });
+  await vi.waitFor(() => expect(item("Rename")).toBeTruthy());
+  expect(item("Delete")).toBeTruthy();
+  await press("Rename");
+  await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
+});
+
+it.each(["withdrawn", "approved", "denied"] as const)("checks an unconfirmed withdrawal without sending it again (%s)", async terminal => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true; state.asked = true;
+  state.withdrawStatus = 503; state.withdrawMessage = "Synthetic lost withdrawal reply";
+  mount();
+  await findText("Pending with Priya Nair");
+  click("Withdraw");
+  await findText("Withdraw your request to join Platform?");
+  click("Withdraw request");
+  await findText("Synthetic lost withdrawal reply");
+  const waitReady = () => vi.waitFor(() => expect(buttons().some(b => b.getAttribute("aria-busy") === "true")).toBe(false));
+  await waitReady();
+  expect(withdrawWrites()).toHaveLength(1);
+  expect(buttons().find(b => b.getAttribute("aria-label") === "Withdraw your request to join Platform")).toBeUndefined();
+
+  click("Check withdrawal");
+  await findText("Portal still lists this request as pending. The withdrawal is not confirmed.");
+  await waitReady();
+  expect(withdrawWrites()).toHaveLength(1);
+  expect(buttons().find(b => b.getAttribute("aria-label") === "Withdraw your request to join Platform")).toBeUndefined();
+
+  state.exactWithdrawal = terminal;
+  state.asked = terminal === "approved";
+  click("Check withdrawal");
+  await findText(terminal === "withdrawn" ? "Portal confirmed this request was withdrawn." : `This workspace request was ${terminal}.`);
+  await waitReady();
+  if (terminal === "approved") {
+    await findText("This request was approved.");
+    expect(buttons().find(b => b.getAttribute("aria-label") === "Withdraw your request to join Platform")).toBeUndefined();
+    expect(buttons().find(b => b.getAttribute("aria-label") === "Request access to Platform")).toBeUndefined();
+  } else await findText("Needs access");
+  expect(state.requests.filter(r => r === "GET /workspaces/platform/access-requests/war_1")).toHaveLength(2);
+  expect(withdrawWrites()).toHaveLength(1);
 });

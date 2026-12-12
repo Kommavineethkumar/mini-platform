@@ -39,7 +39,9 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending>();
-  const [staged, setStaged] = useState<FixtureControlReview>();
+  const [staged, paintStaged] = useState<FixtureControlReview>();
+  const currentReview = useRef<FixtureControlReview>();
+  const setStaged = (review?: FixtureControlReview) => { currentReview.current = review; paintStaged(review); };
   const [offerGoalChoice, setOfferGoalChoice] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [message, setMessage] = useState("");
@@ -148,9 +150,8 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
     if (current()) onRecorded(record.goalReviewId
       ? "Portal recorded the replacement goal review. The test job remains held." : labels[record.action][2]);
   };
-  const confirm = () => {
-    if (!ready || pending || !staged || !available.includes(staged.action)) return;
-    const review = staged;
+  const confirm = (review: FixtureControlReview) => {
+    if (!ready || pending || currentReview.current !== review || !available.includes(review.action)) return;
     return run(async () => {
       setStaged(undefined);
       const goalReviewId = review.replacesGoalRevision === undefined ? undefined : review.goalReview?.reviewId;
@@ -219,7 +220,7 @@ export function FixtureDispatchControls({ account, viewer, order, dispatchId, st
         {" "}{staged.poolPolicy!.leaseMs / 1000}s lease. Test: summarize three counts.
       </p>}
       <Button size="sm" disabled={busy} onClick={() => setStaged(undefined)}>Cancel review</Button>{" "}
-      <Button size="sm" kind="primary" disabled={busy} onClick={() => void confirm()}>
+      <Button size="sm" kind="primary" disabled={busy} onClick={() => void confirm(staged)}>
         {staged.replacesGoalRevision !== undefined ? "Confirm replacement goal review" : labels[staged.action][1]}
       </Button>
     </> : ready && <>

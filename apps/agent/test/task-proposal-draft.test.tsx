@@ -65,6 +65,80 @@ it("asks before drafting, sends no tools and publishes only fields the person ke
   expect(root.textContent).toContain("The task itself was not changed.");
 });
 
+it("keeps human edits and omitted fields after Agent cannot produce a replacement proposal", async () => {
+  const f = fixture();
+  await show(f.mini);
+  await draft();
+  await click("Omit title");
+  await editNotes("Keep the human-verified project links.");
+  f.complete.mockImplementationOnce(async function* () {
+    yield { type: "text", text: "Unfinished replacement" };
+    yield { type: "done", stopReason: "length" };
+  });
+  await click("Draft edits");
+  await vi.waitFor(() => expect(root.textContent).toContain("did not finish the draft"));
+  expect(root.querySelector("textarea")?.value).toBe("Keep the human-verified project links.");
+  expect(button("Omit title")).toBeUndefined();
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
+  await click("Share reviewed proposal");
+  await vi.waitFor(() => expect(root.textContent).toContain("Proposal shared"));
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toEqual([
+    ["fixture", "POST", "/tasks/t1/edit-proposals", { reviewedRevision: rev, notes: "Keep the human-verified project links." }],
+  ]);
+});
+
+it.each(["Keep current draft", "Use new draft"] as const)("requires an explicit %s decision before a new suggestion can replace reviewed edits", async decision => {
+  const f = fixture();
+  await show(f.mini);
+  await draft();
+  await click("Omit title");
+  await editNotes("Human notes verified on the original card.");
+  const oldShare = need(button("Share reviewed proposal"), "existing Share");
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  f.complete.mockImplementationOnce(async function* () {
+    await held;
+    yield { type: "text", text: '{"title":"Alternative title","notes":"Alternative notes"}' };
+    yield { type: "done", stopReason: "stop" };
+  });
+  const writes = () => f.request.mock.calls.filter(call => call[1] === "POST");
+  await click("Draft edits");
+  try {
+    await vi.waitFor(() => expect(f.complete).toHaveBeenCalledTimes(2));
+    await act(() => oldShare.click());
+    expect(writes()).toEqual([]);
+  } finally { await act(async () => finish()); }
+  await vi.waitFor(() => {
+    expect(root.querySelector("textarea")?.value).toBe("Human notes verified on the original card.");
+    expect(root.querySelector('[aria-label="New draft suggestion"]')?.textContent ?? "").toContain("Alternative notes");
+  });
+  expect(button("Share reviewed proposal")?.disabled).toBe(true);
+  await click(decision);
+  expect(writes()).toEqual([]);
+  await click("Share reviewed proposal");
+  await vi.waitFor(() => expect(root.textContent).toContain("Proposal shared"));
+  expect(writes()).toEqual([["fixture", "POST", "/tasks/t1/edit-proposals", decision === "Keep current draft"
+    ? { reviewedRevision: rev, notes: "Human notes verified on the original card." }
+    : { reviewedRevision: rev, title: "Alternative title", notes: "Alternative notes" }]]);
+});
+
+it("retains the private notes but retires Share when redrafting detects a changed task revision", async () => {
+  const f = fixture();
+  await show(f.mini);
+  await draft();
+  await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe("Agent suggested notes"));
+  await editNotes("My notes about the previous checklist.");
+  f.request.mockResolvedValueOnce({ task: { ...task, notes: "Another person edited the task." }, reviewedRevision: "b".repeat(64) });
+  await click("Draft edits");
+  await vi.waitFor(() => expect(root.textContent).toContain("The task changed"));
+  expect(root.querySelector("textarea")?.value).toBe("My notes about the previous checklist.");
+  const share = need(button("Share reviewed proposal"), "old share");
+  expect(share.disabled).toBe(true);
+  await act(() => { share.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  expect(f.complete).toHaveBeenCalledTimes(1);
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
+});
+
 it("drafts with only the latest text model selected before repaint", async () => {
   const f = fixture();
   f.catalog.mockResolvedValueOnce({ models: [
@@ -150,6 +224,27 @@ it.each(["confirmed", "reply lost"] as const)("does not repeat an Agent proposal
   expect(f.complete).toHaveBeenCalledTimes(1);
   if (result === "confirmed") expect(root.textContent).toContain("Proposal shared");
   else expect(root.textContent).toContain("Check the task’s proposals before reopening this view.");
+});
+
+it("does not send the previous proposal while the replacement task is loading", async () => {
+  const f = fixture();
+  f.request.mockImplementation(async (_account, method, path) => method === "GET"
+    ? { task: path === "/tasks/t2" ? { ...task, id: "t2", title: "Next review" } : task, reviewedRevision: rev }
+    : { proposal: { id: "s1", projectId: "p1" } });
+  const next = { ...params, taskId: "t2" };
+  await show(f.mini);
+  await draft();
+  await vi.waitFor(() => need(button("Share reviewed proposal"), "initial Share"));
+  await act(async () => {
+    render(<TaskProposalDraft mini={f.mini as unknown as Services} params={next} />, root);
+    button("Share reviewed proposal")?.click();
+  });
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Next review"));
+  expect(button("Share reviewed proposal")).toBeUndefined();
+  await draft();
+  await click("Share reviewed proposal");
+  expect(f.request.mock.calls.filter(call => call[1] === "POST").map(call => call[2])).toEqual(["/tasks/t2/edit-proposals"]);
 });
 
 it("allows the next task to choose a model while the old catalog request is pending", async () => {

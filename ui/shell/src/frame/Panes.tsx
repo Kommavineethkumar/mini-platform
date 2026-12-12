@@ -24,7 +24,7 @@ import {
 } from "../state/layout";
 import {
   appById, apps as appList, detentCaught, dragging, firstRunShown, recents, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
-  moveItem, openBeside, openCore, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, islands,
+  moveItem, openBeside, openCore, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, winW, islands,
 } from "../state/store";
 import { tabletSplit } from "../state/tabletRooms";
 import { phoneStepsFor, shownStep } from "../state/phoneShell";
@@ -499,22 +499,51 @@ export function Panes() {
   const allCols = columns(l);
   const lm = layoutMode.value;
   const resize = useRef<{ grip: HTMLElement; cancel: () => void } | null>(null);
-  // The stage's width, so a layout whose columns cannot each get MIN_PANE shows one pane at a time instead (columnsFit).
-  const [stageW, setStageW] = useState(0);
+  // Track stage width in a ref so pixel-by-pixel window resize, sidebar drag, and sidebar collapse/expand
+  // never re-render <Panes> or its children. Only flip React state when the columnsFit narrow threshold crosses,
+  // and update whole-pixel gridTemplateColumns directly on the DOM node in lockstep with FrameLayer.
+  const stageWRef = useRef(0);
+  const stageElRef = useRef<HTMLDivElement | null>(null);
+  const trackMetaRef = useRef<{ mode: Mode; tablet: boolean; phone: boolean; colW: number[]; vis: number }>({
+    mode: l.mode,
+    tablet: false,
+    phone: false,
+    colW: [],
+    vis: l.mode,
+  });
+  const [narrowFit, setNarrowFit] = useState(false);
   const stageObs = useRef<ResizeObserver | null>(null);
+  const applyStageWidth = useCallback((el: HTMLDivElement, w: number) => {
+    stageWRef.current = w;
+    const m = trackMetaRef.current;
+    const nextNarrow = !columnsFit(w, m.mode) && !(m.tablet && columnsFit(w, tabletSplit(m.mode, m.tablet).shown));
+    setNarrowFit((prev) => (prev === nextNarrow ? prev : nextNarrow));
+    if (!nextNarrow && !m.phone && !resize.current && m.vis >= 2 && m.colW.length >= 2) {
+      const cols = pixelTracks(m.colW.slice(0, m.vis), w);
+      if (cols && el.style.gridTemplateColumns !== cols) {
+        el.style.gridTemplateColumns = cols;
+        syncFrameLayerNow();
+      }
+    }
+  }, []);
   const stageRef = useCallback((el: HTMLDivElement | null) => {
     stageObs.current?.disconnect();
     stageObs.current = null;
+    stageElRef.current = el;
     if (!el) return;
     // The grid's content box, untransformed (an entrance animation may scale the stage; getBoundingClientRect would
     // report the scaled width and no resize follows to correct it): what its tracks share out.
     const cs = getComputedStyle(el);
-    setStageW(el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));
+    const w0 = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    applyStageWidth(el, w0);
     if (typeof ResizeObserver !== "undefined") {
-      stageObs.current = new ResizeObserver((entries) => { const w = entries[entries.length - 1]?.contentRect.width; if (w !== undefined) setStageW(w); });
+      stageObs.current = new ResizeObserver((entries) => {
+        const w = entries[entries.length - 1]?.contentRect.width;
+        if (w !== undefined && w !== stageWRef.current) applyStageWidth(el, w);
+      });
       stageObs.current.observe(el);
     }
-  }, []);
+  }, [applyStageWidth]);
   useLayoutEffect(() => {
     if (resize.current && !resize.current.grip.isConnected) resize.current.cancel();
   });
@@ -556,7 +585,8 @@ export function Panes() {
   // A pane whose app needs a computer (its manifest's `needsComputer`) is left out of the steps; the strip says so.
   const { steps: phoneList, away: phoneAway } = phone ? phoneStepsFor(storedSlots, roomDock, needsComputerItem) : { steps: [], away: [] };
   const phoneShown = phone ? shownStep(phoneList, focusId) : null;
-  const narrow = phone || (!columnsFit(stageW, l.mode) && !(tablet && columnsFit(stageW, tabletSplit(l.mode, tablet).shown)));
+  const stageW = stageWRef.current;
+  const narrow = phone || narrowFit || (!columnsFit(stageW, l.mode) && !(tablet && columnsFit(stageW, tabletSplit(l.mode, tablet).shown)));
   const n: Mode = narrow ? 1 : l.mode;
   const slots = phone ? [phoneShown] : narrow ? [shownColumn(storedSlots, focusId)] : storedSlots;
   const cols = slots.filter((c): c is ViewItem => c !== null);
@@ -574,6 +604,7 @@ export function Panes() {
   // The slide-over takes no track (gridTracks' `shown`), so only the columns side by side share the stage's pixels.
   const tracks = gridTracks(l, l.mode, narrow ? l.mode : vis);
   const { rows: templateRows, colW, dockH } = tracks;
+  trackMetaRef.current = { mode: l.mode, tablet, phone, colW, vis };
   const templateCols = narrow ? "minmax(0, 1fr)" : pixelTracks(colW.slice(0, vis), stageW) ?? tracks.cols;
   const rowsTemplate = phone ? "minmax(0, 1fr)" : templateRows;
   /** Sizes each grip had when it got focus (Escape puts them back). */
@@ -612,10 +643,11 @@ export function Panes() {
       if (ended) return;
       ended = true;
       resize.current = null;
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", up);
-      grip.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancel, true);
       grip.removeEventListener("lostpointercapture", cancel);
+      window.removeEventListener("blur", blur);
       if (commit) frames.flush(); else frames.cancel();
       // The drag's one layout write. A drag that lost its pointer keeps what it had drawn (only the queued move is dropped).
       const next = draft.next?.(layout.peek());
@@ -627,11 +659,14 @@ export function Panes() {
     const move = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) frames.push(ev); };
     const up = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) finish(true); };
     const cancel = (ev?: PointerEvent) => { if (!ev || ev.pointerId === e.pointerId) finish(false); };
+    const blur = () => finish(false);
     resize.current = { grip, cancel };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up);
-    grip.addEventListener("pointercancel", cancel);
+    // Capture can fail or the pointer can leave the divider before WebKit grants it.
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancel, true);
     grip.addEventListener("lostpointercapture", cancel);
+    window.addEventListener("blur", blur);
   };
 
   // ---- column grip
@@ -729,15 +764,17 @@ export function Panes() {
   const names = NAMES[n]!;
   const nameOf = (i: number) => (slots[i] ? itemTitle(slots[i]!).app : names[i]!);
 
-  /** `aria-value*` of a column grip: the leading pane's share of the pair. */
+  /** `aria-value*` of a column grip: the leading pane's share of the pair (computed from layout ratios without subscribing Panes to every window-resize pixel). */
+  const estStageW = Math.max(MIN_PANE * Math.max(1, vis), stageW > 0 ? stageW : winW.peek() - (sidebarShown.value ? 260 : 0));
+  const colSum = colW.reduce((acc, w) => acc + (w || 1), 0) || 1;
   const colValue = (i: number) => {
     const a = colW[i] ?? 1, b = colW[i + 1] ?? 1, now = pct(a / (a + b || 1));
-    const w = measureCols(), total = (w[i] ?? 0) + (w[i + 1] ?? 0);
+    const total = ((a + b) / colSum) * estStageW;
     const min = total > 2 * MIN_PANE ? pct(MIN_PANE / total) : 0;
     return { now, min, max: 100 - min, text: `${nameOf(i)} ${now} percent, ${nameOf(i + 1)} ${100 - now} percent` };
   };
   const dockValue = () => {
-    const total = areaHeight() || 1;
+    const total = Math.max(1, winH.peek() - 58);
     return { now: pct(dockH / total), min: pct(MIN_DOCK / total), max: pct(clampDock(total, total) / total), text: `${dock ? itemTitle(dock).app : "Dock"} ${pct(dockH / total)} percent of the height` };
   };
 
@@ -751,7 +788,6 @@ export function Panes() {
   const insertOk = (index: number) => canPane && cols.length > 0 && !(self >= 0 && sparse) && (self < 0 || (index !== self && index !== self + 1));
   const canTear = !!dragItem && !(isRuntimeWindow && l.items.length <= 1);
   const rims = ["top", "bottom", "right", ...(isRuntimeWindow || !sidebarShown.value ? ["left"] : [])];
-  const t = ticks.value;
   const dv = dock ? dockValue() : null;
 
   // ---- an app or a row dragged out of the sidebar (frame/sidebar/dnd.ts): every slot is drawn and named
@@ -762,7 +798,7 @@ export function Panes() {
   const slotsUp = extOn || dragId !== null;
   useEffect(() => (slotsUp ? occlude("pane-drag") : undefined), [slotsUp]);
   const xh = (key: string) => (externalPaneHover.value === key ? " hot" : "");
-  const extInsert = !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
+  const extInsert = extOn && !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
   // Living seams (labs): the dividers something crossed this session. Not while a pane, tab or sidebar row is being dragged.
@@ -814,7 +850,7 @@ export function Panes() {
       ))}
       {reach?.dividers.map((i) => <SeamReach key={`reach:${i}`} far={reach.far?.includes(i)} style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }} />)}
       {dock && dv && reach?.dock && <SeamReach key="reach:dock" edge="dock" style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }} />}
-      {/* Patch cables (labs): the cables plugged between panes, over them. Not while a pane, tab or sidebar row is dragged. */}
+      {/* Patch cables (labs): the cables plugged between panes, over them. Not while a pane, tab or sidebar row is being dragged. */}
       {dragId === null && !tabDrag.value && !extOn && <CableLayer />}
       {/* Rooms on a tablet (labs.tabletrooms): the slide-over's tab, and its Pin in and Close when it is out. */}
       {slideItem && dragId === null && !extOn && <SlideControls item={slideItem} open={slideOut} />}
@@ -840,15 +876,7 @@ export function Panes() {
         </div>;
       })}
 
-      {t && (
-        <div class="snap-ticks" aria-hidden="true">
-          {t.at.map((p) => (
-            <span key={p.f} class={`snap-tick ${t.axis}${t.on === p.f ? " on" : ""}`} style={t.axis === "x" ? { left: `${p.pos}px` } : { top: `${p.pos}px` }}>
-              <span class="lbl">{Math.round(p.f * 100)}%</span>
-            </span>
-          ))}
-        </div>
-      )}
+      <SnapTicks />
 
       {snapMenu && (
         <Popover x={snapMenu.x} y={snapMenu.y} width={220} onClose={() => setSnapMenu(null)} label="Snap points">
@@ -925,6 +953,21 @@ export function Panes() {
       )}
     </div>
     </>
+  );
+}
+
+/** Isolated snap-tick overlay: updating magnetic detent highlights during grip drag never re-renders <Panes> or any <Pane>. */
+function SnapTicks() {
+  const t = ticks.value;
+  if (!t) return null;
+  return (
+    <div class="snap-ticks" aria-hidden="true">
+      {t.at.map((p) => (
+        <span key={p.f} class={`snap-tick ${t.axis}${t.on === p.f ? " on" : ""}`} style={t.axis === "x" ? { left: `${p.pos}px` } : { top: `${p.pos}px` }}>
+          <span class="lbl">{Math.round(p.f * 100)}%</span>
+        </span>
+      ))}
+    </div>
   );
 }
 

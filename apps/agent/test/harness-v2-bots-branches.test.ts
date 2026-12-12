@@ -580,6 +580,45 @@ describe("remote steering of a headless run", () => {
     await expect(worker["agent.run.steer.v1"]({ text: "who?" }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
   });
 
+  it("same-id remote steer retries neither evict an earlier instruction nor appear twice in the run", async () => {
+    const { ctx, kv } = fakeCtx(async (_args, n) => {
+      if (n !== 0) return say("Applied the reviewed edits.");
+      const key = [...kv.keys()].find(k => k.startsWith("run:"));
+      if (!key) throw new Error("Missing synthetic run.");
+      const task = key.slice(4);
+      const control = fakeCtx(() => [], kv).ctx as never;
+      const send = (id: string, text: string) => worker["agent.run.steer.v1"]({ task, id, text }, control);
+      await expect(send("keep-outline", "Keep the existing outline.")).resolves.toMatchObject({ steered: true });
+      for (let attempt = 0; attempt < 12; attempt++) {
+        await expect(send("add-summary", "Add a short summary.")).resolves.toMatchObject({ steered: true, id: "add-summary" });
+      }
+      return [{ type: "tool_use", id: "t1", name: "notes__create__v1", input: { text: "Synthetic start" } }, { type: "done", stopReason: "tool_use" }];
+    });
+    const out = await worker["agent.ask.v1"]({ prompt: "Prepare the test draft." }, ctx as never);
+    expect(out).toMatchObject({ status: "done" });
+    const saved = kv.get(`run:${out.runId}`) as Run;
+    expect(saved.segments.filter(segment => segment.type === "steer").map(segment => segment.text)).toEqual([
+      "Keep the existing outline.", "Add a short summary.",
+    ]);
+  });
+
+  it("delivers duplicate steer IDs from older senders once without conflating different IDs with the same text", async () => {
+    const state: RemoteState = { ctl: { cmd: "pause", at: 4, steers: [
+      { id: "first", text: "Keep track of the release notes.", at: 5 },
+      { id: "first", text: "Keep track of the release notes.", at: 6 },
+      { id: "separate", text: "Keep track of the release notes.", at: 7 },
+    ] } };
+    const consumed: unknown[] = [];
+    const owner = new HeadlessControl(async () => state, () => {}, { ackSteers: async observed => { consumed.push(observed); } });
+    await owner.poll();
+    await owner.poll();
+    expect(owner.paused).toBe(true);
+    expect(owner.takeSteers()).toEqual([
+      { text: "Keep track of the release notes." }, { text: "Keep track of the release notes." },
+    ]);
+    expect(consumed).toEqual([state.ctl]);
+  });
+
   it("a pause sent through agent.run.pause.v1 keeps a steer still waiting", async () => {
     const { ctx, kv } = fakeCtx(() => []);
     kv.set("run:r_live", { id: "r_live", status: "running", origin: "worker" });

@@ -141,6 +141,23 @@ it("keeps a page with a selected upload even when its other inputs are untouched
   } finally { input.remove(); }
 });
 
+it("protects an editable draft after the person moves focus away", () => {
+  const draft = document.createElement("div");
+  draft.setAttribute("contenteditable", "true");
+  const outside = document.createElement("button");
+  document.body.append(draft, outside);
+  try {
+    const dirty = new Function(`return ${FORM_DIRTY_SCRIPT}`);
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+    expect(dirty()).toBe(false);
+    draft.textContent = "An unsent draft";
+    expect(dirty()).toBe(true);
+    draft.setAttribute("contenteditable", "false");
+    expect(dirty()).toBe(false);
+  } finally { draft.remove(); outside.remove(); }
+});
+
 describe("createTabManager", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
@@ -275,4 +292,39 @@ describe("createTabManager", () => {
     vis.mockRestore();
     m.stop();
   });
+});
+
+it("protects a blurred image-only rich-text draft without treating an empty editor as dirty", () => {
+  const draft = document.createElement("div");
+  draft.setAttribute("contenteditable", "true");
+  const outside = document.createElement("button");
+  document.body.append(draft, outside);
+  try {
+    const dirty = new Function(`return ${FORM_DIRTY_SCRIPT}`);
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+    draft.innerHTML = "<p><br></p>";
+    expect(dirty()).toBe(false);
+    draft.innerHTML = '<p><img alt=""></p>';
+    expect(draft.textContent).toBe("");
+    expect(dirty()).toBe(true);
+    draft.setAttribute("contenteditable", "false");
+    expect(dirty()).toBe(false);
+  } finally { draft.remove(); outside.remove(); }
+});
+
+it("protects changed form inputs inside nested open shadow roots after focus leaves", () => {
+  const outer = document.createElement("div");
+  const inner = document.createElement("div");
+  const draft = document.createElement("textarea");
+  draft.defaultValue = "Original";
+  outer.attachShadow({ mode: "open" }).append(inner);
+  inner.attachShadow({ mode: "open" }).append(draft);
+  document.body.append(outer);
+  try {
+    const dirty = new Function(`return ${FORM_DIRTY_SCRIPT}`);
+    expect(dirty()).toBe(false);
+    draft.value = "An unsent draft";
+    expect(dirty()).toBe(true);
+  } finally { outer.remove(); }
 });

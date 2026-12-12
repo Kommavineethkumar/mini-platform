@@ -3,7 +3,11 @@
 import type { Rect, ShapeId } from "./model";
 
 /** What can say where a shape is drawn: the Layout, or anything shaped like it. */
-export interface BoundsSource { bounds(id: ShapeId): Rect | undefined }
+export interface BoundsSource {
+  bounds(id: ShapeId): Rect | undefined;
+  /** When provided, the part that actually shows after clipping, or undefined when cut away. */
+  visible?(id: ShapeId): Rect | undefined;
+}
 
 const usable = (r: Rect | undefined): r is Rect =>
   !!r && [r.x, r.y, r.w, r.h].every((n) => typeof n === "number" && Number.isFinite(n)) && r.w >= 0 && r.h >= 0;
@@ -11,7 +15,7 @@ const usable = (r: Rect | undefined): r is Rect =>
 /** The shape's world box, or null when it has none. */
 export function worldBounds(layout: BoundsSource, id: ShapeId): Rect | null {
   let r: Rect | undefined;
-  try { r = layout.bounds(id); } catch { r = undefined; }
+  try { r = layout.visible ? layout.visible(id) : layout.bounds(id); } catch { r = undefined; }
   return usable(r) ? { x: r.x, y: r.y, w: r.w, h: r.h } : null;
 }
 

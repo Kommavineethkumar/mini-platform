@@ -29,9 +29,17 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
   scope: { workspaceId: string; projectId?: string }; onClose: () => void;
 }) {
   const [title, setTitle] = useState(() => snapshotTitle(board, filter, shown.length, total));
+  const [reviewedView] = useState(() => ({ api, board, filter, shown, total, view, workspaceId: scope.workspaceId, projectId: scope.projectId }));
   const [notes, setNotes] = useState(true);
   const draft = useRef({ title, notes });
   const sending = useRef(false);
+  const composing = useRef(false);
+  const [isComposing, setComposing] = useState(false);
+  const changeTitle = (value: string) => {
+    if (sending.current) return;
+    draft.current.title = value.slice(0, TITLE_MAX);
+    setTitle(draft.current.title);
+  };
   const live = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [busy, setBusy] = useState(false);
@@ -41,17 +49,22 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
     onClose();
   };
   const [error, setError] = useState<string | null>(null);
-  const who = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "this workspace";
-  const filterWords = useMemo(() => describeFilter(filter), [filter]);
+  const who = [reviewedView.board.workspace?.name, reviewedView.board.project?.name].filter(Boolean).join(" · ") || "this workspace";
+  const filterWords = useMemo(() => describeFilter(reviewedView.filter), [reviewedView]);
 
   const share = async () => {
     const reviewed = { ...draft.current };
-    if (!live.current || sending.current || !reviewed.title.trim()) return;
+    if (!live.current || sending.current || composing.current || !reviewed.title.trim()) return;
     sending.current = true;
     setBusy(true); setError(null);
     let req: SnapshotRequest | null = null;
     try {
-      req = buildSnapshot({ board, workspaceId: scope.workspaceId, projectId: scope.projectId, filter, shown, total, includeNotes: reviewed.notes, title: reviewed.title, view });
+      const options = { includeNotes: reviewed.notes, title: reviewed.title };
+      const first = buildSnapshot({ ...reviewedView, ...options });
+      req = buildSnapshot({ board, workspaceId: scope.workspaceId, projectId: scope.projectId, filter, shown, total, view, ...options });
+      if (api !== reviewedView.api || JSON.stringify(req) !== JSON.stringify(first)) {
+        throw new Error("The board changed while this snapshot was open. Reopen Share to review the current board.");
+      }
       await api.createSnapshot(req);
       if (!live.current) return;
       mini.ui.toast(`Shared with members of ${who}. They can open it in Portal.`);
@@ -67,10 +80,17 @@ export function ShareDialog({ api, board, filter, shown, total, view, scope, onC
 
   return (
     <Dialog title="Share a snapshot" sub={`A read-only copy of this board for members of ${who}.`} width={440} onClose={close}
-      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void share()} disabled={busy || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void share()} disabled={busy || isComposing || !title.trim()}>{busy ? "Sharing…" : "Share snapshot"}</Button></>}>
       <div class="tb-share">
-        <Field label="Title" value={title} onInput={(v) => { if (!sending.current) { draft.current.title = v.slice(0, TITLE_MAX); setTitle(draft.current.title); } }} disabled={busy} />
-        <p class="muted tb-share-sum"><span class="num">{shown.length}</span> of <span class="num">{total}</span> {total === 1 ? "task" : "tasks"}{filterWords ? <>, filtered by {filterWords}</> : ", no filters"}. It does not change when the board does.</p>
+        <Field label="Title" value={title} onInput={changeTitle} disabled={busy}
+          onCompositionStart={() => { if (!sending.current) { composing.current = true; setComposing(true); } }}
+          onCompositionEnd={(value) => {
+            if (!composing.current) return;
+            changeTitle(value);
+            composing.current = false;
+            setComposing(false);
+          }} />
+        <p class="muted tb-share-sum"><span class="num">{reviewedView.shown.length}</span> of <span class="num">{reviewedView.total}</span> {reviewedView.total === 1 ? "task" : "tasks"}{filterWords ? <>, filtered by {filterWords}</> : ", no filters"}. It does not change when the board does.</p>
         <Checkbox checked={notes} onChange={(v) => { if (!sending.current) { draft.current.notes = v; setNotes(v); } }} label="Include task notes" sub="Leave them out if a note holds anything private." disabled={busy} />
         <ErrorNote error={error} />
       </div>

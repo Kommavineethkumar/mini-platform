@@ -413,3 +413,45 @@ it.each(["composing", "IME key code", "held"] as const)("leaves the Reader page 
   expect(onPage).toHaveBeenCalledExactlyOnceWith(23);
   expect(document.activeElement).not.toBe(input);
 });
+
+it.each([["١٧", false], ["۱۷", false], ["１７", true], ["१७", false]] as const)(
+  "opens a page entered with localized digits (%s)", async (digits, composed) => {
+    const onPage = vi.fn();
+    await mountBar({ onPage, pages: 40 });
+    const input = host.querySelector('input[aria-label="Page, of 40"]') as HTMLInputElement;
+    await act(() => {
+      input.focus();
+      if (composed) input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      input.value = digits;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      if (composed) input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+    await act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(onPage).toHaveBeenCalledExactlyOnceWith(17);
+  },
+);
+
+it.each(["-3", "7.5", "٣–٥"])("does not reinterpret %s as a different page", async pasted => {
+  const onPage = vi.fn();
+  await mountBar({ onPage, pages: 40 });
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Page, of 40"]');
+  if (!input) throw new Error("missing Reader page field");
+  const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  const inputText = async (text: string) => act(() => {
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  input.focus();
+  await inputText(pasted);
+  await act(() => { enter(); });
+  expect(onPage).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(input);
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+
+  await inputText(" １７ ");
+  await act(() => { enter(); });
+  expect(onPage).toHaveBeenCalledExactlyOnceWith(17);
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+});

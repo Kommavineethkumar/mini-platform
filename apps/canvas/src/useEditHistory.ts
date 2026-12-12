@@ -53,10 +53,13 @@ export function useEditHistory(host: EditHistoryHost): EditHistoryApi {
     if (!r || r.readOnly || mode.current.kind !== "idle") return;
     const before = store.current.doc;
     const s = stepHistory(history.current, before, dir);
-    if (!s || !roomFor(before, s.doc)) return;
+    if (!s || (s.applied.length && !roomFor(before, s.doc))) return;
     history.current = s.history;
-    write(before, s.doc, s.applied, true);
-    setSelection(selRef.current.filter((id) => s.doc.has(id)));
+    // A teammate may already have deleted the target. Retire the history step without publishing selection or edits.
+    if (s.applied.length) {
+      write(before, s.doc, s.applied, true);
+      setSelection(selRef.current.filter((id) => s.doc.has(id)));
+    }
     syncHistory();
   };
 

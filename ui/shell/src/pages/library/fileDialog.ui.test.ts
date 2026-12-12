@@ -54,3 +54,28 @@ it("shows the dropped package's name and size, and drops the line once the path 
   act(() => { pathField().value = "/Users/me/other.minipkg"; pathField().dispatchEvent(new Event("input", { bubbles: true })); });
   expect(line()).toBeNull();
 });
+
+it("does not replace a newer package selection with a delayed drop error", async () => {
+  let finish = (): void => {};
+  const read = vi.spyOn(FileReader.prototype, "readAsArrayBuffer").mockImplementation(function (this: FileReader) {
+    finish = () => {
+      Object.defineProperty(this, "result", { value: new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer });
+      this.dispatchEvent(new Event("load"));
+    };
+  });
+  try {
+    await drop("drop", {}, [new File(["fixture"], "earlier.minipkg")]);
+    expect(read).toHaveBeenCalledTimes(1);
+    await drop("drop", { "text/uri-list": "file:///fixture/current.minipkg" });
+    expect(pathField().value).toBe("/fixture/current.minipkg");
+    await act(async () => finish());
+    expect(root.ownerDocument.body.textContent).not.toContain("Mini got earlier.minipkg");
+    expect(root.ownerDocument.body.textContent).toContain("Ready to install current.minipkg.");
+    const go = [...root.ownerDocument.querySelectorAll("button")].find(b => b.textContent === "Continue");
+    if (!go) throw new Error("Missing install review action");
+    await act(() => go.click());
+    expect(onInstall).toHaveBeenCalledExactlyOnceWith("/fixture/current.minipkg");
+  } finally {
+    read.mockRestore();
+  }
+});

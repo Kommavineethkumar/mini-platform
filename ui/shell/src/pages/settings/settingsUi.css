@@ -69,6 +69,11 @@
 .set-layout details > summary:hover, .set-disc > summary:hover { color: var(--ink); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .set-layout details > summary:focus-visible, .set-disc > summary:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+/* "More options" (SettingsUi MoreOptions): whole cards inside keep the page's spacing; inside a card it is one more row,
+   with the card's hairline above it. */
+.set-disc-groups { display: flex; flex-direction: column; gap: var(--sp-5); margin-top: var(--sp-3); }
+.set-group > .set-disc { border-top: 1px solid var(--hair); }
+.set-group > .set-disc:first-child { border-top: 0; }
 /* A narrow Settings (a half or third pane; styles.css puts the section list on top and each control under its words): every
    control starts at the left edge under its words, and a control wider than the pane (Sidebar layout's six choices) tightens,
    then scrolls inside the row instead of pushing the page wider than its pane. */
@@ -86,3 +91,16 @@
 :root[data-density="compact"][data-pointer="fine"] .set-group-head:last-child { padding-bottom: var(--sp-25); }
 :root[data-density="compact"][data-pointer="fine"] .set-layout > nav .row { min-height: max(28px, var(--row)); }
 :root[data-density="compact"][data-pointer="fine"] .set-sub { gap: var(--sp-2); }
+
+/* The page head the layout draws: the side-list item's name, then its tabs when it owns several sections. A section's own
+   head (SectionHead) leaves its title out here and keeps its one line of help, which sits right under the title when there
+   are no tabs between them. */
+.set-head { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.set-head > h1 { margin: 0; }
+.set-head:not([data-tabs]) { margin-bottom: calc(var(--sp-05) - var(--sp-5)); }
+.set-tabs { min-width: 0; }
+/* Sections that still open with kit Section's heading (Shortcuts, Hand-off): the layout has already named the page. */
+.set-head + section > div:first-child > h3:first-child { display: none; }
+/* The less-used tabs come last, after a short divider. */
+.set-tabs .mini-tabs > button:has(> .set-tab-adv) { position: relative; overflow: visible; margin-left: var(--sp-3); }
+.set-tabs .mini-tabs > button:has(> .set-tab-adv)::before { content: ""; position: absolute; left: calc(-1 * var(--sp-4)); top: 28%; bottom: 28%; width: var(--bw); background: var(--hair3); pointer-events: none; }

@@ -136,6 +136,15 @@ describe("the refine diff", () => {
     if (!out.ok) expect(out.message).toMatch(/changed on the board/);
   });
 
+  it.each([{ line: "dashed" }, { stroke: "danger" }, { route: "straight" }] satisfies Partial<Connector>[])("does not remove a connector styled by a teammate while the request was out (%j)", patch => {
+    const { doc, base } = board();
+    const id = need(base.lines.find(line => (doc.get(line) as Connector).text === "no"));
+    const theirs = applied(doc, [{ op: "update", id, patch }]);
+    const answer = edited(base, text => text.split("\n").filter(line => !line.includes("no")).join("\n"));
+    expect(refine(base, doc, answer)).toMatchObject({ ok: true, ops: [{ op: "delete", id }] });
+    expect(refine(base, theirs, answer)).toMatchObject({ ok: false, reason: "changed" });
+  });
+
   it("refuses when a teammate removed a shape or a connector of the diagram", () => {
     const { doc, base } = board();
     const gone = applied(doc, [{ op: "delete", id: need(base.lines[0]) }]);

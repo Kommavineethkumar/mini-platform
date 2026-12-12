@@ -83,6 +83,23 @@ describe("following words in a shape, by itself", () => {
     expect(f.take("nope", "k|", "x")).toEqual({ ok: false, reason: "Canvas no longer knows where that came from." });
   });
 
+  it("keeps the exact followed passage when one board update rewrites the text around it", () => {
+    const changed: string[] = [];
+    const f = createWordsFollow(token => changed.push(token), 20, "p");
+    const before = "Old intro | ship Monday | old footer";
+    const after = "New intro | ship Monday | revised ending";
+    const at = before.indexOf("ship Monday");
+    const source = must(f.source("k|", "a:1", before, at, at + "ship Monday".length));
+    f.sync("k|", "a:1", after);
+
+    expect(f.take(source, "k|", after)).toEqual({ ok: true, text: "ship Monday" });
+    expect(changed).toEqual([]);
+    const revised = after.replace("Monday", "Tuesday");
+    f.sync("k|", "a:1", revised);
+    expect(changed).toEqual([source]);
+    expect(f.take(source, "k|", revised)).toEqual({ ok: true, text: "ship Tuesday" });
+  });
+
   it("does not take a passage that was deleted for a change", () => {
     const changed: string[] = [];
     const f = createWordsFollow((t) => changed.push(t), 20, "p");

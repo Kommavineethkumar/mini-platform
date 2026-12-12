@@ -35,6 +35,7 @@ import { BookmarkDialog, bookmarkedToast, type BookmarkChoice } from "./Bookmark
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { IdentityChip } from "./IdentityChip";
 import { XraySection } from "./XraySection";
+import { CutQuick } from "./CutQuick";
 import { historyFor, identityOf, labelOf, linkOfIntent, sameIdentity, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
 import { openedByOf, type OpenedBy } from "../core/kinOpened";
@@ -45,10 +46,15 @@ import type { ReaderPrefs } from "./Reader";
 import { LoadBar } from "./LoadBar";
 import { BarDryRunView, useBarDryRun, type BarLike } from "./BarDryRun";
 import { useBarFill, type FillBarLike } from "./barFill";
-import { activeLoad, activeShellPage } from "../pageSelectors";
+import { activeLoad, activeShellPage, type ShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
 import { lazyModule } from "./lazy";
+
+/** Find belongs to one document, including when a reload keeps both the tab ID and the URL. */
+function findDocument(tab: Tab | null | undefined, page?: ShellPage): string {
+  return tab ? JSON.stringify([tab.id, tab.url, page?.wvId, page?.loadStart, page?.loadCompletion]) : "";
+}
 
 const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "light" };
 const LazyPacketSendChecks = lazyModule(() => import("./PacketSendChecks").then((m) => m.PacketSendChecks));
@@ -88,9 +94,11 @@ import { lensLabel, lensOn, lensView } from "../lens";
 import { HolePanel, HolePiece, holeLabel } from "./ExtHole";
 import { holeFor, holeLink, startExtHole } from "../extHole";
 import { PageActions } from "./PageActions";
+import { openKeptAbout } from "../keptAbout";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
 import { chipCount } from "../core/lookAgainSeen";
 import { LookAgainLinksChip, LookAgainLinksPanel } from "./LookAgainLinks";
+import { LookAgainPage } from "./LookAgainPage";
 import { dismissLookAgain, openAtChange, openNewTabAtChange, reloadOrLookAgain } from "../lookAgainReload";
 import { bandRowChanges, showTabChanges } from "../lookAgainBar";
 import { barChipText, barChipTitle, opensAtChange } from "../core/lookAgainBar";
@@ -108,8 +116,8 @@ import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
 import { DownloadLanding } from "./Landing";
 import { askParams, openUrlOf, shareData } from "../core/share";
-import { addressSuggestions, enterPick, resolveCommit } from "../core/omnibox";
-import { EXT_HOLE_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { addressSuggestions, enterPick, isCurrentTabPick, resolveCommit } from "../core/omnibox";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
 import { sharePageAction, type PageAction } from "../integrations";
@@ -134,6 +142,7 @@ const readerFor = (id: string): ReaderState | undefined => {
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
 /** Typeset Reader (Labs): the finder of the typeset article shown for this tab, or null when the page itself is searched. */
 const typesetFinder = (id: string) => (settings.peek().labsTypeset === true && readerFor(id)?.state === "ready" ? readerFinder.peek() : null);
+const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
 const activeEngine = computed(() => { const t = activeTab.value; return t ? engineInfoOfTab(t.id) : undefined; });
@@ -156,7 +165,7 @@ const shellSidebar = signal<boolean | null>(null);
 /** The shell carries this view's bar in the top band (`toolbar.hosted`): the in-pane bar and tab strip step aside. */
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
-type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number };
+type Menu = null | { kind: "more" | "site" | "cuts" | "reader" | "downloads" | "engine" | "lens" | "identity" | "exthole" | "login"; x: number; y: number };
 
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
@@ -164,13 +173,14 @@ export const mainMounted = new Promise<void>((resolve) => { markMounted = resolv
 
 export function Main() {
   const omni = useRef<OmniApi | null>(null);
+  const idleBlank = useRef<string | null>(null);
   const [addressRequest, requestAddress] = useState<{ id: string | null }>();
   const commandRef = useRef<(name: string) => void>(() => {});
   const toolbarRef = useRef<{ item(id: string, anchor: unknown): Promise<void>; suggest(text: string): Promise<{ rows: unknown[] }>; commit(a: { text: string; row: unknown; alt: boolean; meta: boolean }): Promise<void> }>({ item: async () => {}, suggest: async () => ({ rows: [] }), commit: async () => {} });
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
-  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; edit?: { id: string; folder: string | null } } | null>(null);
+  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string; private?: boolean; edit?: { id: string; folder: string | null } } | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
   const [pointedOut, setPointedOut] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
@@ -226,12 +236,29 @@ export function Main() {
     stops.push(startSidebarPublisher());
     registerSidebarCommands();
     stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || activeReader.value)); }));
+    let lastTitle = "";
+    let lastSub = "";
     stops.push(effect(() => {
       const t = activeTab.value;
-      const title = (a: string, b: string) => { try { mini.ui?.setTitle?.(a, b); } catch { /* the title is a nicety */ } };
-      if (!t) { title("Browser", `${tabs.value.tabs.length} tabs`); return; }
-      const g = tabs.value.groups.find((x) => x.id === t.group);
-      title(t.private ? "Private tab" : titleOf(t), `${t.private ? "Private" : g?.name ?? "Browser"} · ${tabs.value.tabs.filter((x) => !x.private && !x.snoozedUntil).length} tabs`);
+      const s = tabs.value;
+      let a: string;
+      let b: string;
+      if (!t) {
+        a = "Browser";
+        b = `${s.tabs.length} tabs`;
+      } else {
+        const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
+        let openCount = 0;
+        for (const x of s.tabs) {
+          if (!x.private && !x.snoozedUntil) openCount++;
+        }
+        a = t.private ? "Private tab" : titleOf(t);
+        b = `${t.private ? "Private" : g?.name ?? "Browser"} · ${openCount} tabs`;
+      }
+      if (a === lastTitle && b === lastSub) return;
+      lastTitle = a;
+      lastSub = b;
+      try { mini.ui?.setTitle?.(a, b); } catch { /* the title is a nicety */ }
     }));
     stops.push(effect(() => {
       // Keep at least one tab, and always a selected one.
@@ -294,14 +321,24 @@ export function Main() {
     const offNewTab = mini.handle("browser.tab.new.v1", async () => { commandRef.current("browser.newTab"); return { opened: true }; });
     stops.push(mini.handle("browser.open.v1", openAction));
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
-    const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => { hostedBar.value = { on: !!a?.on, tabs: !!a?.tabs }; return { ok: true }; });
-    const offTbItem = mini.handle("toolbar.item", async (a: { id?: string; anchor?: unknown }) => { await toolbarRef.current.item(String(a?.id ?? ""), a?.anchor); return { ok: true }; });
+    const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => {
+      if (!a?.on) idleBlank.current = null;
+      hostedBar.value = { on: !!a?.on, tabs: !!a?.tabs };
+      return { ok: true };
+    });
+    const offTbItem = mini.handle("toolbar.item", async (a: { id?: string; anchor?: unknown; tabId?: string }) => {
+      if (a?.id === "addressEdited") {
+        if (a.tabId === idleBlank.current) idleBlank.current = null;
+      } else await toolbarRef.current.item(String(a?.id ?? ""), a?.anchor);
+      return { ok: true };
+    });
     const offTbSuggest = mini.handle("toolbar.suggest", async (a: { text?: string; tabId?: string | null }) => {
       if (a?.tabId !== undefined && a.tabId !== (activeTab.peek()?.id ?? null)) return { rows: [] };
       return toolbarRef.current.suggest(String(a?.text ?? ""));
     });
     const offTbCommit = mini.handle("toolbar.commit", async (a: { text?: string; row?: unknown; alt?: boolean; meta?: boolean; tabId?: string | null }) => {
       if (a?.tabId !== undefined && a.tabId !== (activeTab.peek()?.id ?? null)) return { ok: false };
+      if (idleBlank.current === activeTab.peek()?.id) idleBlank.current = null;
       await toolbarRef.current.commit({ text: String(a?.text ?? ""), row: a?.row ?? null, alt: !!a?.alt, meta: !!a?.meta });
       return { ok: true };
     });
@@ -316,11 +353,13 @@ export function Main() {
       if ("open" in plan) void (openedBy ? openIn(url, plan.open, { openedBy }) : openIn(url, plan.open)); else setProfileDialog({ kind: "ask", url, ask: plan.ask, ...(openedBy ? { openedBy } : {}) });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
-    let statusShown = false;
+    let statusShown: string | undefined;
     if (!standalone) stops.push(effect(() => {
       const item = downloadStatus(downloads.value);
-      if (item) { statusShown = true; void mini.status.set(item).catch(() => {}); }
-      else if (statusShown) { statusShown = false; void mini.status.clear().catch(() => {}); }
+      if (item?.tooltip === statusShown) return;
+      statusShown = item?.tooltip;
+      if (item) void mini.status.set(item).catch(() => { if (statusShown === item.tooltip) statusShown = undefined; });
+      else void mini.status.clear().catch(() => {});
     }));
     const offStatus = standalone ? () => {} : mini.status.onClick(() => commandRef.current("browser.downloads"));
     // The engine registry updates defaults; running pages keep their engine and state.
@@ -399,16 +438,24 @@ export function Main() {
   function openBlank(isPrivate: boolean) {
     // Dispatch selects synchronously. Wait for the new tab's toolbar to render before focusing it.
     void newTab({ private: isPrivate }).catch(toastErr);
-    requestAddress({ id: tabs.peek().activeId });
+    const id = tabs.peek().activeId;
+    idleBlank.current = !isPrivate && hostedBar.peek().on ? id : null;
+    requestAddress({ id });
+  }
+  function reusableBlank(t: Tab) {
+    return t.url === "mini://newtab" && !t.private && !t.agent && !t.peek && !t.pinned &&
+      !t.group && !t.parentId && !t.openedBy && !t.forkedFrom && sameIdentity(identityOf(t), newTabIdentity.peek());
   }
   function runCommand(name: string) {
     switch (name) {
       case "browser.newTab": {
         const current = activeTab.peek();
-        if (current?.url === "mini://newtab" && !current.private && !current.agent && !current.peek &&
-            !current.pinned && !current.group && !current.parentId && !current.openedBy && !current.forkedFrom &&
-            sameIdentity(identityOf(current), newTabIdentity.peek())) {
-          requestAddress({ id: current.id });
+        // Even the active blank may already be closing or belong to another pane.
+        const candidate = current && reusableBlank(current) ? current.id : idleBlank.current;
+        const blank = candidate && switchableTabs().find(t => t.id === candidate && reusableBlank(t));
+        if (blank) {
+          if (blank !== current) void activate(blank.id).catch(toastErr);
+          requestAddress({ id: blank.id });
         } else openBlank(false);
         break;
       }
@@ -524,7 +571,8 @@ export function Main() {
     if (!t || !isWebUrl(t.url)) return;
     const ex = findBookmark(bookmarks.value, t.url);
     // BRW-16: a saved page opens the same sheet to edit it, with Remove.
-    setBookmarkAsk(ex ? { url: t.url, title: ex.title, edit: { id: ex.id, folder: ex.folder } } : { url: t.url, title: t.title || hostOf(t.url) });
+    // A bookmark saved from a private tab is marked so it is never handed to another app as a kept thing (core/kept.ts).
+    setBookmarkAsk(ex ? { url: t.url, title: ex.title, edit: { id: ex.id, folder: ex.folder } } : { url: t.url, title: t.title || hostOf(t.url), ...(t.private ? { private: true } : {}) });
   }
   async function removeBookmarkAsked(ask: NonNullable<typeof bookmarkAsk>) {
     const id = ask.edit?.id;
@@ -537,7 +585,7 @@ export function Main() {
     let missing = false;
     await mutateBookmarks((s) => {
       missing = choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder);
-      return missing ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now() });
+      return missing ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now(), private: !!ask.private });
     });
     if (missing) return "folder-missing" as const;
     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
@@ -575,7 +623,8 @@ export function Main() {
   const findSeq = useRef(0);
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const findTab = useRef(tab?.id);
+  const findPage = findDocument(tab, info);
+  const findTarget = useRef({ id: tab?.id, page: findPage });
   function typeFind(text: string, composing = findComposing.current) {
     findSeq.current++;
     setFind((f) => ({ ...f, text, idx: 0, count: 0, pending: !composing && !!text, composing, msg: undefined }));
@@ -583,7 +632,9 @@ export function Main() {
     findTimer.current = composing ? null : setTimeout(() => void runFind(text, false, true), 140);
   }
   async function runFind(text: string, backwards = false, fresh = false) {
-    if (findComposing.current || !tab || activeTab.peek()?.id !== tab.id) return;
+    if (findComposing.current || !tab) return;
+    const currentPage = () => findDocument(activeTab.peek(), pages.peek()[tab.id]) === findPage;
+    if (!currentPage()) return;
     fresh = fresh || findTimer.current !== null;
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
@@ -592,7 +643,7 @@ export function Main() {
       // Typeset Reader (Labs): with the typeset article in front, find searches the article and lands on its page.
       const local = typesetFinder(tab.id);
       const r = local ? local(text, backwards) : await findIn(tab.id, text, backwards);
-      if (seq !== findSeq.current || activeTab.peek()?.id !== tab.id) return;
+      if (seq !== findSeq.current || !currentPage()) return;
       // Selecting a match can pull keyboard focus into the page; keep typing in the find field.
       if (document.activeElement !== findInput.current) findInput.current?.focus({ preventScroll: true });
       setFind((f) => {
@@ -600,7 +651,7 @@ export function Main() {
         if (r.count === 0) idx = 0;
         return { ...f, count: r.count, idx, pending: false, msg: undefined };
       });
-    } catch (e) { if (seq === findSeq.current && activeTab.peek()?.id === tab.id) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
+    } catch (e) { if (seq === findSeq.current && currentPage()) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
   }
   function clearFind() {
     findComposing.current = false;
@@ -614,14 +665,16 @@ export function Main() {
     if (findTimer.current) clearTimeout(findTimer.current);
   }, []);
   useEffect(() => {
-    const previous = findTab.current;
-    findTab.current = tab?.id;
-    if (previous && previous !== tab?.id && find.open) {
-      clearFind();
+    const previous = findTarget.current;
+    findTarget.current = { id: tab?.id, page: findPage };
+    if (previous.page === findPage || !find.open) return;
+    clearFind();
+    // On navigation in this tab, the old document is gone; do not clear matches in its replacement.
+    if (previous.id && previous.id !== tab?.id) {
       readerFinder.peek()?.("", false);
-      void findIn(previous, "").catch(() => {});
+      void findIn(previous.id, "").catch(() => {});
     }
-  }, [tab?.id]);
+  }, [findPage]);
   function closeFind() {
     clearFind();
     if (!tab) return;
@@ -675,7 +728,7 @@ export function Main() {
   useEffect(() => { setPageMenu(null); }, [tab?.id]);
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
-  const unseen = downloadsUnseen.value, busy = inProgress(downloads.value);
+  const unseen = downloadsUnseen.value, busy = runningDownloads.value;
   const sec = tab ? securityOf(tab.url) : "none";
   const open = (kind: NonNullable<Menu>["kind"], el: Element, width: number) => setMenu(menu?.kind === kind ? null : { kind, ...anchorBelow(el, width) });
 
@@ -699,6 +752,7 @@ export function Main() {
   const toolbarInput: ToolbarInput = {
     tabId: tab?.id ?? null,
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web,
+    color: info?.color,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
     engineBadge: badge?.label, engineName: shortName(engInfo), tabCount: tabs.value.tabs.filter((t) => !t.peek && !t.snoozedUntil && (!t.private || t.id === tab?.id)).length,
     bookmarked: !!bookmarked, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
@@ -718,8 +772,11 @@ export function Main() {
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
     changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: chipCount(changeNote), open: changePanel.value === tab.id } : undefined,
   };
-  const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
-  useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
+  const toolbarObj = !standalone && ready.value ? toolbarState(toolbarInput) : null;
+  const toolbarJson = toolbarObj ? JSON.stringify(toolbarObj) : "";
+  const toolbarObjRef = useRef(toolbarObj);
+  toolbarObjRef.current = toolbarObj;
+  useEffect(() => { if (!standalone && ready.value && toolbarObjRef.current) postShell({ type: "toolbar.state", state: toolbarObjRef.current }); }, [toolbarJson, ready.value, standalone]);
   useEffect(() => {
     const id = addressRequest?.id;
     if (id && id === tab?.id && id === tabs.peek().activeId) focusAddress();
@@ -763,7 +820,9 @@ export function Main() {
       if (!c) return;
       // Read again here rather than trusting a note on the row: what opens at the change is what Mini holds now.
       const at = !!pick && c.kind !== "ask" && opensAtChange((await bandRowChanges([pick], tab)).get(0), { alt, meta });
-      if (activeTab.peek()?.id !== tab?.id) return;
+      const current = activeTab.peek();
+      if (current?.id !== tab?.id) return;
+      if (c.kind === "switch" && (!pick || !isCurrentTabPick(pick, current, tabs.peek().tabs))) return;
       if (c.kind === "ask") ask(text.trim());
       else if (c.kind === "switch") void activate(c.tabId).then(() => { if (at) showTabChanges(c.tabId); });
       else if (c.beside) beside(c.url); else go(c.url, at);
@@ -804,6 +863,7 @@ export function Main() {
         case "menu:popElement": if (tab) void popElement(tab.id); break;
         case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:lassoRegion": if (tab && canLassoRegion(tab)) void startRegionLasso(tab.id); break;
+        case KEPT_ABOUT_ITEM: if (tab) openKeptAbout(tab.id); break;
         case "menu:find": openFind(); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
@@ -843,13 +903,15 @@ export function Main() {
       {/* A local address dropdown opens downward. Keep every tab and the plus button above it. */}
       {showStrip && <TabStrip />}
       {!hosted.on && !onlyElement && <div class="br-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
+        {/* The loading line rides the bar's bottom edge and takes no room. Hosted, the shell's band draws it instead. */}
+        {web && <ActiveLoadBar key={tab?.id} />}
         {!narrow && <>
           <IconButton icon="left" label="Back" onClick={() => tab && control(tab.id, "back").catch(toastErr)} disabled={!web || info?.canBack === false} />
           <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web || info?.canForward === false} />
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
-        <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} />
+        <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} onCuts={(el) => open("cuts", el, 300)} />
         <LookAgainChip tab={tab} />
         <LookAgainLinksChip tab={tab} />
         {holeAt && <HolePiece hole={hole} active={menu?.kind === "exthole"} onOpen={(el) => open("exthole", el, 320)} />}
@@ -862,7 +924,7 @@ export function Main() {
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
         <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--agent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         <span class="tb-dl">
-          <IconButton icon="download" label={busy ? "Downloads, one in progress" : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
+          <IconButton icon="download" label={busy ? `Downloads, ${busy} in progress` : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
           {(unseen > 0 || busy > 0) && <span class={`tb-dot ${busy ? "busy" : ""}`} aria-hidden="true" />}
         </span>
         <IconButton icon="more" label="More" active={menu?.kind === "more"} onClick={(e) => open("more", e.currentTarget as Element, 252)} />
@@ -906,7 +968,6 @@ export function Main() {
 
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
-        {web && !onlyElement && <ActiveLoadBar key={tab?.id} />}
         <div class="br-page" ref={setContainer}>
           {mode.value === "iframe" && tabs.value.tabs.filter((t) => iframeSrc.value[t.id] && !t.sleeping && !t.snoozedUntil).map((t) => (
             <iframe key={t.id} ref={frameRef(t.id)} title={titleOf(t)} src={iframeSrc.value[t.id]} onLoad={() => onFrameLoad(t.id)}
@@ -1095,6 +1156,8 @@ export function Main() {
       <RegionLasso />
       {menu?.kind === "login" && offer && <LoginOfferPanel offer={offer} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {/* Labs, X-ray: the address field shield's quick view, with Site information for the rest (BRW-20). */}
+      {menu?.kind === "cuts" && tab && <CutQuick tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onMore={() => setMenu({ kind: "site", x: menu.x, y: menu.y })} />}
       {menu?.kind === "reader" && (
         <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
           <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset} onChange={setPrefs}
@@ -1187,6 +1250,8 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   const [msg, setMsg] = useState<string | null>(null);
   // Only this tab's view id: other tabs' page events must not re-render the panel.
   const wvId = useComputed(() => pages.value[tab.id]?.wvId).value;
+  // X-ray (Labs) compares whole loads of the same page for "What your cut changed" (ui/XrayCutSaved.tsx).
+  const loading = useComputed(() => !!pages.value[tab.id]?.loading).value;
   const native = !!wvId;
   const origin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   const remembered = tab.private || tab.agent ? [] : Object.entries(sitePerms.value[permissionSiteKey(origin, tab.profile)] ?? {});
@@ -1213,8 +1278,10 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span>Third-party cookies</span><Pill kind={settings.value.blockThirdPartyCookies ? "ok" : "warn"}>{settings.value.blockThirdPartyCookies ? "Blocked" : "Allowed"}</Pill></div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
-      {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} />}
+      {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} address={tab.url} loading={loading} />}
       <TaskPermissions tab={tab} name={permissionName} />
+      {/* Labs, Look again: what Mini kept of this page, with Forget this page (browse.html#look-again). */}
+      <LookAgainPage tab={tab} onDone={onClose} />
       {remembered.length > 0 && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }}>
           <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Permissions you answered</div>

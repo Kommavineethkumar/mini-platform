@@ -8,6 +8,7 @@ import type { ShellApp } from "../../api/client";
 import { arrangeApp, openApp } from "../../state/launcher";
 import { badges, islands } from "../../state/store";
 import { AppSurfaceMenu } from "../AppSurfaceMenu";
+import { prefetchAppOpen } from "../AppFrame";
 import { pairTarget } from "../../state/pair";
 import { beginPaneDrag, dropOnAppButton, leaveAppButton, overAppButton } from "./dnd";
 
@@ -19,6 +20,8 @@ export interface AppButtonHandlers {
   "data-app-id": string;
   "data-pair-target": "" | undefined;
   onClick: (e: JSX.TargetedMouseEvent<HTMLElement>) => void;
+  onPointerEnter: () => void;
+  onFocus: () => void;
   onPointerDown: (e: JSX.TargetedPointerEvent<HTMLElement>) => void;
   onContextMenu: (e: JSX.TargetedMouseEvent<HTMLElement>) => void;
   onDragOver: (e: JSX.TargetedDragEvent<HTMLElement>) => void;
@@ -35,6 +38,8 @@ export function useAppButton(a: ShellApp): { props: AppButtonHandlers; menu: JSX
       "data-pair-target": pairTarget.value === a.id ? "" : undefined,
       // Alt- or Shift-click opens the app beside the focused pane (the arrange bar's "Attach Right"); a plain click opens it as ever.
       onClick: (e) => { if (e.altKey || e.shiftKey) arrangeApp(a, "attach-right"); else openApp(a); },
+      onPointerEnter: () => prefetchAppOpen(a.id),
+      onFocus: () => prefetchAppOpen(a.id),
       onPointerDown: (e) => beginPaneDrag(e, { appId: a.id, title: a.manifest.name }),
       onContextMenu: (e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY }); },
       // A Browser tab dropped on the Agent's icon (Pair lab); every other drop is left alone.

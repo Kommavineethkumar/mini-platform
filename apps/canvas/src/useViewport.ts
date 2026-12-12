@@ -69,6 +69,8 @@ export function useViewport(host: ViewportHost): ViewportApi {
     if (!layout.doc.size || !w || !h) { setViewport(HOME, true); return; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const id of layout.doc.keys()) { const b = layout.bounds(id); if (!b) continue; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    // A teammate's newer shapes may be kept in the document without anything this build can draw.
+    if (x0 === Infinity) { setViewport(HOME, true); return; }
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1)));
     setViewport({ zoom, x: (x0 + x1) / 2 - w / 2 / zoom, y: (y0 + y1) / 2 - h / 2 / zoom }, true);
   };

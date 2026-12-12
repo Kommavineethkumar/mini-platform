@@ -20,10 +20,12 @@ export function buildOutline(model: ReadingModel | null, pdfOutline: PdfOutlineN
   return (model?.headings ?? []).slice(0, limit).map((h) => ({ title: h.text.slice(0, 160), page: h.page, level: h.level, source: "inferred" as const }));
 }
 
-/** The outline entry in force on `page` (the last one that starts on or before it). */
+/** The closest bookmark on or before `page`, taking the last listed entry on ties. A PDF's authored order needn't be page order. */
 export function chapterAt(outline: OutlineItem[], page: number): OutlineItem | null {
   let current: OutlineItem | null = null;
-  for (const item of outline) { if (item.page > page) break; current = item; }
+  for (const item of outline) {
+    if (item.page <= page && (!current || item.page >= current.page)) current = item;
+  }
   return current;
 }
 
@@ -112,7 +114,8 @@ export function fold(s: string): string {
   let out = "";
   for (const ch of s) {
     const f = stripAccents(ch).toLowerCase();
-    out += f.length === ch.length ? f : ch.toLowerCase();
+    // Both lowercase sigmas have the same uppercase form; use one form without shifting source offsets.
+    out += f === "ς" ? "σ" : f.length === ch.length ? f : ch.toLowerCase();
   }
   return out;
 }

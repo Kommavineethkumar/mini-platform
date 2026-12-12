@@ -2,7 +2,7 @@
 // thread. Only my own stored comment, written since the switch was on, that tags a bot I added to this board fires it, once.
 import { describe, expect, it } from "vitest";
 import {
-  BOARD_SHAPES, BOT_TRIGGER, BoardBotsEngine, FOLLOW_MS, PAYLOAD_BYTES, RUN_GET, addBoardBot, addProblem, botAuthor, botLabel, frameBoard,
+  BOARD_SHAPES, BOT_TRIGGER, BoardBotsEngine, FOLLOW_EVERY_MS, FOLLOW_MS, PAYLOAD_BYTES, RUN_GET, addBoardBot, addProblem, botAuthor, botLabel, frameBoard,
   idempotencyKey, insertTag, isMyBot, mentionPayload, readBoardBots, readMyBots, readTrigger, replyText, statusLine, suggestBots, tagBotsOn,
   tagQuery, taggedBots, type BoardBot, type BoardBotsDeps, type BoardView, type NoteEntry,
 } from "../src/boardBots";
@@ -179,18 +179,21 @@ describe("what the bot sees of the board", () => {
 });
 
 /** A comments room as a map, and an Agent that answers as each test says. */
-function harness(agent: (action: string, input: unknown) => unknown, o: { kv?: Map<string, unknown>; since?: number } = {}) {
+function harness(agent: (action: string, input: unknown) => unknown, o: { kv?: Map<string, unknown>; since?: number; sleep?: (ms: number) => Promise<void>; queued?: boolean } = {}) {
   const notes = new Map<string, Note>();
   const calls: { action: string; input: unknown }[] = [];
   let now = 1000;
   const kvMap = o.kv ?? new Map<string, unknown>();
   const deps: BoardBotsDeps = {
     call: async (action, input) => { calls.push({ action, input }); return agent(action, input); },
-    write: async (id, note) => { notes.set(id, note); },
+    write: async (id, note) => {
+      notes.set(id, note);
+      return { id, value: note, seq: o.queued ? 1.5 : 1, ...(o.queued ? { pending: true } : {}) };
+    },
     get: (id) => notes.get(id),
     kv: { get: async <V,>(k: string) => (kvMap.get(k) as V | undefined) ?? null, set: async (k, v) => { kvMap.set(k, v); } },
     now: () => now,
-    sleep: async (ms) => { now += ms; },
+    sleep: async (ms) => { if (o.sleep) await o.sleep(ms); now += ms; },
   };
   const engine = new BoardBotsEngine(deps, { bots: "bots", fired: "fired" }, ME, o.since ?? 100);
   const entries = (): NoteEntry[] => [...notes].map(([id, value]) => ({ id, value }));
@@ -237,6 +240,26 @@ describe("the engine", () => {
     for (const p of sent) expect(p).toMatchObject({ about: 'Rectangle "Book now"', board: { size: { w: 600, h: 400 } } });
   });
 
+  it("does not let an older reply's receipt overwrite a newer mention of the same bot", async () => {
+    let trigger = 0;
+    const h = harness(() => ++trigger === 1 ? { fired: true, status: "done", text: "First answer" } :
+      { fired: false, reason: "disabled" }, { queued: true });
+    await h.engine.load();
+    await h.engine.setBots([reviewer]);
+    h.notes.set(T, newThread(F, ME, "@Reviewer check the heading", 200));
+    h.engine.observe(h.entries(), () => "Frame 1");
+    await h.flush();
+    expect(h.engine.status.get(T)).toMatchObject([{ kind: "sharing" }]);
+    const first = must(h.entries().find(entry => entry.value.kind === "reply"));
+    h.notes.set("r:222222222222", newReply(T, ME, "@Reviewer now the copy", 300));
+    h.engine.observe(h.entries(), () => "Frame 1");
+    await h.flush();
+    expect(h.engine.status.get(T)).toMatchObject([{ kind: "failed", why: expect.stringContaining("turned off") }]);
+    h.engine.repliesChanged([{ ...first, seq: 3 }], []);
+    expect(h.engine.status.get(T)).toMatchObject([{ kind: "failed", why: expect.stringContaining("turned off") }]);
+    expect(h.calls).toHaveLength(2);
+  });
+
   it("never fires for a teammate's comment, an old comment, a pending one, or a bot not on this board", async () => {
     const h = harness(() => ({ fired: true, status: "done", text: "hi" }), { since: 500 });
     await h.engine.load();
@@ -264,6 +287,22 @@ describe("the engine", () => {
     expect(again.engine.due(first.entries())).toEqual([]);
   });
 
+  it("does not post a late bot answer after the Canvas board's bot engine closes", async () => {
+    let release!: (v: unknown) => void;
+    const answer = new Promise(resolve => { release = resolve; });
+    const h = harness(() => answer);
+    await h.engine.load();
+    await h.engine.setBots([reviewer]);
+    h.notes.set(T, newThread(F, ME, "@Reviewer check the heading", 200));
+    h.engine.observe(h.entries(), () => "Frame 1");
+    expect(h.calls.map(call => call.action)).toEqual([BOT_TRIGGER]);
+    h.engine.close();
+
+    release({ fired: true, status: "done", text: "Use a shorter heading." });
+    await h.flush();
+    expect([...h.notes.values()].map(note => note.kind)).toEqual(["thread"]);
+  });
+
   it("follows a run that waits for my OK, then posts; says why when a bot cannot answer", async () => {
     let polls = 0;
     const h = harness((action) => {
@@ -286,6 +325,68 @@ describe("the engine", () => {
     await no.flush(); await no.flush();
     expect(no.engine.status.get(T)).toMatchObject([{ kind: "failed", why: expect.stringMatching(/turned off/) }]);
     expect([...no.notes.values()].some((n) => n.kind === "reply")).toBe(false);
+  });
+
+
+  it("keeps following the same triggered bot after a temporary read failure", async () => {
+    let polls = 0;
+    const h = harness((action) => {
+      if (action === BOT_TRIGGER) return { fired: true, status: "waiting", runId: "run_exact" };
+      if (++polls === 1) throw new Error("Agent briefly unavailable");
+      return { runId: "run_exact", status: "done", text: "Keep the active label visible." };
+    });
+    await h.engine.load();
+    await h.engine.setBots([reviewer]);
+    h.notes.set(T, newThread(F, ME, "@Reviewer check the label", 200));
+    h.engine.observe(h.entries(), () => "Frame 1");
+    await h.flush();
+    expect(h.calls.map(c => [c.action, c.action === RUN_GET ? c.input : undefined])).toEqual([
+      [BOT_TRIGGER, undefined], [RUN_GET, { task: "run_exact" }], [RUN_GET, { task: "run_exact" }],
+    ]);
+    expect([...h.notes.values()].filter(note => note.kind === "reply")).toEqual([
+      expect.objectContaining({ thread: T, text: "Keep the active label visible." }),
+    ]);
+    expect(h.engine.status.get(T)).toMatchObject([{ kind: "answered" }]);
+  });
+
+  it("does not poll a triggered bot if its board closes during the polling delay", async () => {
+    let sleeping = false;
+    let release = () => {};
+    const delay = new Promise<void>(resolve => { release = resolve; });
+    const h = harness((action) => action === BOT_TRIGGER
+      ? { fired: true, status: "waiting", runId: "run_old" }
+      : { runId: "run_old", status: "done", text: "Late answer" },
+    { sleep: async () => { sleeping = true; await delay; } });
+    await h.engine.load();
+    await h.engine.setBots([reviewer]);
+    h.notes.set(T, newThread(F, ME, "@Reviewer check the label", 200));
+    h.engine.observe(h.entries(), () => "Frame 1");
+    await h.flush();
+    expect(sleeping).toBe(true);
+    h.engine.close();
+    release();
+    await h.flush();
+    expect(h.calls.map(c => c.action)).toEqual([BOT_TRIGGER]);
+    expect([...h.notes.values()].map(note => note.kind)).toEqual(["thread"]);
+  });
+
+
+  it("stops retrying unavailable run reads at the existing deadline without claiming the bot is still working", async () => {
+    const h = harness((action) => {
+      if (action === BOT_TRIGGER) return { fired: true, status: "waiting", runId: "run_exact" };
+      throw new Error("Agent unavailable");
+    });
+    await h.engine.load();
+    await h.engine.setBots([reviewer]);
+    h.notes.set(T, newThread(F, ME, "@Reviewer check the label", 200));
+    h.engine.observe(h.entries(), () => "Frame 1");
+    await h.flush();
+    expect(h.calls.filter(c => c.action === BOT_TRIGGER)).toHaveLength(1);
+    const polls = h.calls.filter(c => c.action === RUN_GET);
+    expect(polls.length).toBeGreaterThan(1);
+    expect(polls.length).toBeLessThanOrEqual(Math.floor(FOLLOW_MS / FOLLOW_EVERY_MS));
+    expect(h.engine.status.get(T)).toMatchObject([{ kind: "failed", why: expect.stringMatching(/could not be checked/) }]);
+    expect([...h.notes.values()].map(note => note.kind)).toEqual(["thread"]);
   });
 
   it("stops following after a while, and does not answer into a resolved thread", async () => {

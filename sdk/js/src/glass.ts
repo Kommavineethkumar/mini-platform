@@ -64,14 +64,34 @@ export interface GlassDeps {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-/** Measure the `[data-glass]` elements under `root`, in document order, at most `GLASS_MAX_PANELS`. */
-export function measureGlass(doc: Document, root: ParentNode, autoId: (el: Element) => string): GlassPanel[] {
+function samePanels(a: GlassPanel[], b: GlassPanel[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = b[i];
+    if (!x || !y) return false;
+    if (x.id !== y.id || x.x !== y.x || x.y !== y.y || x.w !== y.w || x.h !== y.h || x.radius !== y.radius || x.depth !== y.depth || x.style !== y.style || x.group !== y.group) return false;
+  }
+  return true;
+}
+
+function nodeHasGlass(nodes: ArrayLike<Node> | Iterable<Node> | undefined): boolean {
+  if (!nodes) return false;
+  for (const n of Array.from(nodes)) {
+    if (n.nodeType !== 1) continue;
+    const el = n as Element;
+    if (el.hasAttribute?.("data-glass") || el.querySelector?.("[data-glass]")) return true;
+  }
+  return false;
+}
+
+function measureGlassWithElements(doc: Document, root: ParentNode, autoId: (el: Element) => string): { panels: GlassPanel[]; elements: HTMLElement[] } {
   const win = doc.defaultView;
   const vw = win?.innerWidth ?? Infinity;
   const vh = win?.innerHeight ?? Infinity;
+  const elements = Array.from(root.querySelectorAll<HTMLElement>("[data-glass]"));
   const out: GlassPanel[] = [];
   const seen = new Set<string>();
-  for (const el of Array.from(root.querySelectorAll<HTMLElement>("[data-glass]"))) {
+  for (const el of elements) {
     if (out.length >= GLASS_MAX_PANELS) break;
     const r = el.getBoundingClientRect();
     if (!(r.width > 0 && r.height > 0)) continue;
@@ -101,7 +121,12 @@ export function measureGlass(doc: Document, root: ParentNode, autoId: (el: Eleme
       ...(group && ID.test(group) ? { group } : {}),
     });
   }
-  return out;
+  return { panels: out, elements };
+}
+
+/** Measure the `[data-glass]` elements under `root`, in document order, at most `GLASS_MAX_PANELS`. */
+export function measureGlass(doc: Document, root: ParentNode, autoId: (el: Element) => string): GlassPanel[] {
+  return measureGlassWithElements(doc, root, autoId).panels;
 }
 
 export function makeGlass(deps: GlassDeps): MiniGlass {
@@ -123,7 +148,7 @@ export function makeGlass(deps: GlassDeps): MiniGlass {
       return id;
     };
 
-    let last = "[]";
+    let last: GlassPanel[] = [];
     let raf = 0;
     let followUntil = 0;
     let stopped = false;
@@ -132,9 +157,8 @@ export function makeGlass(deps: GlassDeps): MiniGlass {
     const liquid = () => doc.documentElement?.dataset.material === "liquid";
 
     const send = (panels: GlassPanel[]) => {
-      const key = JSON.stringify(panels);
-      if (key === last) return;
-      last = key;
+      if (samePanels(panels, last)) return;
+      last = panels;
       deps.post(panels);
     };
 
@@ -142,9 +166,9 @@ export function makeGlass(deps: GlassDeps): MiniGlass {
       raf = 0;
       if (stopped) return;
       if (!liquid()) { send([]); return; }
-      const panels = measureGlass(doc, scope, autoId);
+      const { panels, elements } = measureGlassWithElements(doc, scope, autoId);
       // Watch exactly the elements that are glass now, so a resize of one of them re-measures.
-      const now = new Set(Array.from(scope.querySelectorAll("[data-glass]")));
+      const now = new Set<Element>(elements);
       for (const el of observed) if (!now.has(el)) { ro?.unobserve(el); observed.delete(el); }
       for (const el of now) if (!observed.has(el)) { ro?.observe(el); observed.add(el); }
       send(panels);
@@ -167,7 +191,16 @@ export function makeGlass(deps: GlassDeps): MiniGlass {
 
     const motion = ["transitionrun", "transitionend", "animationstart", "animationend"] as const;
     let active = false;
-    const mo = typeof win.MutationObserver === "function" ? new win.MutationObserver(() => schedule()) : null;
+    const mo = typeof win.MutationObserver === "function"
+      ? new win.MutationObserver((records) => {
+          for (const r of records) {
+            if (r.type === "attributes" || nodeHasGlass(r.addedNodes) || nodeHasGlass(r.removedNodes)) {
+              schedule();
+              return;
+            }
+          }
+        })
+      : null;
     const attach = () => {
       if (active || stopped) return;
       active = true;
@@ -206,7 +239,7 @@ export function makeGlass(deps: GlassDeps): MiniGlass {
       if (raf) win.cancelAnimationFrame(raf);
       matObs?.disconnect();
       detach();
-      if (last !== "[]") deps.post([]);
+      if (last.length > 0) deps.post([]);
       if (stopCurrent === stop) { stopCurrent = null; refreshCurrent = null; }
     };
     stopCurrent = stop;

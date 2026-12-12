@@ -7,7 +7,10 @@ export const TOOLBAR_ITEMS_PREFIX = "toolbar.items.";
 /** Core setting: keep the address bar in the band while several panes are open (follows the focused Browser). */
 export const TOOLBAR_MULTIPANE_KEY = "toolbar.multipane";
 
-export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 60, suggestions: 12, id: 80 } as const;
+export const TOOLBAR_LIMITS = { url: 2048, text: 200, items: 24, menu: 60, suggestions: 12, id: 80, color: 64 } as const;
+
+/** A page colour the app may hand over: hex or rgb()/hsl() only, no names, no `var()`, no `url()`. Anything else is dropped. */
+const TOOLBAR_COLOR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|hsl)a?\([0-9a-z.,%\s/+-]{1,48}\))$/i;
 
 export type ToolbarSecurity = "secure" | "insecure" | "local" | "internal" | "none";
 export type Placement = "band" | "menu" | "hidden";
@@ -118,6 +121,10 @@ export interface ToolbarState {
   loading: boolean;
   /** Tabs in this view, for the chip when the sidebar is not showing them. */
   tabs: number;
+  /** The page's own title, shown muted after the host in the address field. Length-capped; absent when the page has none. */
+  title?: string;
+  /** The page's own colour (hex or rgb()/hsl()), for the band to tint from. Optional; the shell treats it as untrusted. */
+  color?: string;
   /** What the app is doing about its own bar right now (`toolbar.hosted`): hidden because the band carries it, and its tab strip hidden too.
    *  The shell compares this with what it wants and says it again until they agree, so a parked or reloaded view cannot get out of step. */
   hosted?: boolean;
@@ -253,6 +260,8 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
   };
   if (r.tabId === null || (typeof r.tabId === "string" && r.tabId.length <= TOOLBAR_LIMITS.id && ID.test(r.tabId))) state.tabId = r.tabId;
   const engine = str(r.engine, 40); if (engine) state.engine = engine;
+  const title = typeof r.title === "string" ? r.title.trim().slice(0, TOOLBAR_LIMITS.text) : ""; if (title) state.title = title;
+  const color = typeof r.color === "string" ? r.color.trim() : ""; if (color.length <= TOOLBAR_LIMITS.color && TOOLBAR_COLOR.test(color)) state.color = color;
   if (r.hosted === true) state.hosted = true;
   if (r.hostedTabs === true) state.hostedTabs = true;
   if (r.tabStrip === "auto" || r.tabStrip === "always" || r.tabStrip === "never") state.tabStrip = r.tabStrip;

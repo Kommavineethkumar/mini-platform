@@ -12,13 +12,16 @@ export function useData() {
   const [error, setError] = useState<string | null>(null);
   const [routineError, setRoutineError] = useState<string | null>(null);
   const inflightRef = useRef<Promise<void> | null>(null);
+  const refreshVersion = useRef(0);
   const lastWakeRef = useRef(0);
   /** An event asked for a refresh that has not run yet (the frame was parked, or a refresh was running). */
   const owedRef = useRef(false);
 
   const refresh = useCallback(async () => {
+    const version = ++refreshVersion.current;
     const p = (async () => {
       const [r, a, ro] = await Promise.allSettled([api.list(), api.actions(), api.routines()]);
+      if (version !== refreshVersion.current) return;
       if (r.status === "fulfilled") { setRecipes(r.value); setError(null); } else { setRecipes((c) => c ?? []); setError(explain(r.reason)); }
       if (a.status === "fulfilled") setActions(a.value);
       if (ro.status === "fulfilled") { setRoutines(ro.value); setRoutineError(null); } else { setRoutines((c) => c ?? []); setRoutineError(explain(ro.reason)); }
@@ -54,7 +57,7 @@ export function useData() {
     window.addEventListener("focus", refreshOnWake);
     // No polling (every list call is an action, logged in Activity): the host's `schedule.fired` event, focus and
     // visibility refresh it. A parked frame keeps those events as one owed refresh; a burst during a refresh adds one.
-    return () => { live = false; offVis(); offActive(); offCtx(); offFired(); window.removeEventListener("focus", refreshOnWake); };
+    return () => { live = false; refreshVersion.current++; offVis(); offActive(); offCtx(); offFired(); window.removeEventListener("focus", refreshOnWake); };
   }, [refresh]);
 
   const installed = useMemo(() => new Set(actions.map((a) => a.appId)), [actions]);

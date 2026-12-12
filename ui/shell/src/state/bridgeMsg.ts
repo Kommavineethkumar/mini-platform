@@ -1,6 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
-import { COLLAB_ROLES, LASSO_RUN_ACTIONS, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type LassoRunAction, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
+import { COLLAB_ROLES, LASSO_RUN_ACTIONS, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, ROOM_PASTE_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type LassoRunAction, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { isIslandHoldPhase, type IslandHoldPhase } from "@mini/sdk/island";
 import { parseModeRequest, type TakeoverMode } from "./island";
@@ -39,7 +39,7 @@ export type AppMessage =
    * `doc`: the SDK's token for its document, the same in every repeat of its `hello`. `handoff: 1`: the SDK completes
    * pop-out handoffs explicitly (state/popHandoff.ts). Both absent from older SDKs.
    */
-  | { type: "hello"; id?: string; doc?: string; handoff?: 1 }
+  | { type: "hello"; id?: string; doc?: string; handoff?: 1; bundle?: 1 }
   /** The document finished applying its init's pop-out handoff `handoff` (`init.view.handoff`). */
   | { type: "handoff.done"; handoff: string; ok: boolean }
   /** The document's handoff completion consumer came (`complete: true`) or went after its `hello`. */
@@ -48,7 +48,9 @@ export type AppMessage =
   | ({ type: "ui/tabDrag"; end?: { x: number; y: number; unhandled: boolean } } & TabDragState)
   | { type: "setTitle"; title: string; subtitle?: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
-  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string }
+  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true }
+  /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
+  | { type: "closeView" }
   | { type: "toast"; text: string; action?: string; tone?: "error" }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
@@ -109,6 +111,10 @@ export type AppMessage =
   | GravitySpotsMessage
   /** Kin (labs): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail, the tab and the shell's token only (frame/kinBrowser.ts). */
   | { type: "kin.open"; tabId: string; ref: string }
+  /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
+  | { type: "stain.show"; value: string; origin: string }
+  /** Kin (labs): the person renamed a file or folder in Files' own Rename dialog, its workspace paths only (frame/kinMoves.ts). */
+  | { type: "files.moved"; from: string; to: string }
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
   | BarFillShownMessage
@@ -138,6 +144,9 @@ export type AppMessage =
   // sender, the lab and the Room; only the person's press on the shell's own card switches). Answered with `room.ask.result {re}`.
   // `fresh` (round fifty-nine): start a new chat in that Room with nothing at all, the hub's "Start fresh, no note".
   | { type: "room.ask"; id: string; room: string; text: string; fresh?: true }
+  // Customs (labs), a paste from another Room's pane: the Agent asks whether a paste matches text selected while the window was
+  // in another Room (state/roomPaste.ts). Answered with `room.paste.result {re, here?, room?}`, never the selected words.
+  | { type: "room.paste"; id: string; text: string }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -204,6 +213,18 @@ const optStr = (v: unknown, max: number): string | undefined | null => (v === un
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 /** A tab id or a token in `kin.open`: 1 to 200 characters, no control characters. */
 const kinToken = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 200 && ![...v].some((ch) => { const c = ch.charCodeAt(0); return c < 0x20 || c === 0x7f; });
+
+/** A value in `stain.show`: 1 to 200 characters, no control characters (as the shell tells them, frame/stainNotes.ts). */
+const stainValue = kinToken;
+/** A site in `stain.show`: a lower-case host, as the shell tells it. */
+const stainOrigin = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9.-]{1,253}$/.test(v);
+/**
+ * A path in `files.moved`: workspace-relative, 1 to 4096 characters, no control character, and no empty, `.` or `..` part
+ * (as Files' `requireSafePath` keeps them).
+ */
+const movedPath = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 4096
+  && ![...v].some((ch) => { const c = ch.charCodeAt(0); return c < 0x20 || c === 0x7f; })
+  && v.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 
 export interface RawEvent { data: unknown; source: unknown; origin: string }
 
@@ -295,6 +316,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         type: "hello", id,
         ...(typeof d.doc === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.doc) ? { doc: d.doc } : {}),
         ...(d.handoff === 1 ? { handoff: 1 as const } : {}),
+        ...(d.bundle === 1 ? { bundle: 1 as const } : {}),
       };
     case "handoff.done":
       return typeof d.handoff === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.handoff) ? { type: "handoff.done", handoff: d.handoff, ok: d.ok !== false } : null;
@@ -367,6 +389,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointFocusedMessage(d);
     case "kin.open": // Kin (labs): read only from a Browser frame, with the lab on, for its tab in front and a token it was given (frame/kinBrowser.ts)
       return kinToken(d.tabId) && kinToken(d.ref) ? { type: "kin.open", tabId: d.tabId, ref: d.ref } : null;
+    case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
+      return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
+    case "files.moved": // Kin (labs): read only from Files, with the lab on, and passed to the Editor only (frame/kinMoves.ts)
+      return movedPath(d.from) && movedPath(d.to) && d.from !== d.to ? { type: "files.moved", from: d.from, to: d.to } : null;
     case GRAVITY_FRONT: // Gravity (labs): the note open in a Notes pane, read only from Notes with the lab on (frame/gravityBrowser.ts)
       return parseGravityFront(d);
     case GRAVITY_SOON: // Gravity (labs): the events on now or soon in Schedule, read only from Schedule with the lab on (frame/gravityBrowser.ts)
@@ -443,14 +469,18 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (d.instance !== undefined && (typeof d.instance !== "string" || !d.instance.trim() || d.instance.length > 128 || /[\p{Cc}\p{Cf}]/u.test(d.instance))) return null;
       if (d.newInstance !== undefined && typeof d.newInstance !== "boolean") return null;
       if (d.popout !== undefined && typeof d.popout !== "boolean") return null;
+      // "Only if open": hand the params to the view where it is open, never open it or move the focus (store.ts `retargetOpenView`).
+      if (d.ifOpen !== undefined && typeof d.ifOpen !== "boolean") return null;
       // AGT-11: the name the shell's "Opened … in a pane · Undo" toast gives what opened: trimmed, 1..200 characters, no
       // control characters. One that is not is left out and the view still opens (it only words a toast).
       const named = typeof d.undoName === "string" ? d.undoName.trim() : "";
       const undoName = named && named.length <= LIMITS.title && !/[\p{Cc}\p{Cf}]/u.test(named) ? named : undefined;
       const context = parseOpenContext(d.context);
       if (context === null) return null;
-      return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}) };
+      return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}), ...(d.ifOpen === true ? { ifOpen: true as const } : {}) };
     }
+    case "closeView":
+      return { type: "closeView" };
     case "toast": {
       const text = str(d.text, LIMITS.text);
       const action = optStr(d.action, 60);
@@ -490,6 +520,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const room = str(d.room, ROOM_ASK_ID_MAX), text = str(d.text, ROOM_ASK_TEXT_MAX);
       if (d.fresh !== undefined && d.fresh !== true) return null;
       return id && room && text !== undefined ? { type: "room.ask", id, room, text, ...(d.fresh === true ? { fresh: true as const } : {}) } : null;
+    }
+    case "room.paste": { // Customs (labs): needs an id (the answer is `room.paste.result {re}`) and a bounded paste
+      const text = str(d.text, ROOM_PASTE_TEXT_MAX);
+      return id && text ? { type: "room.paste", id, text } : null;
     }
     case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
       const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);

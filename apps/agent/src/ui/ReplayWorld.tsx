@@ -50,6 +50,8 @@ export interface WorldSource {
   replayInverseCheck?: InverseSource["replayInverseCheck"];
   replayInverseRun?: InverseSource["replayInverseRun"];
   replayInverseUndo?: InverseSource["replayInverseUndo"];
+  /** "Show over the note": the take-back drawn over the note in Notes beside the chat. Only shows. Absent where it can't. */
+  replayNoteLook?: InverseSource["replayNoteLook"];
   /** "Rewind files to here": every file a later step changed back as it was right after the picked step, the chat kept (ReplayToStep). */
   replayToStepCheck?: ToStepSource["replayToStepCheck"];
   replayToStep?: ToStepSource["replayToStep"];
@@ -218,7 +220,11 @@ function FileThen({ f, id, readNow, ghost, where }: { f: WorldFile; id: string; 
 }
 
 /** The world at the previewed turn, or at one of its steps: files as they were, the change since, and the steps so far. */
-export function ReplayWorld({ c, conv, runs, turn, focusStep, allSteps, onTurn }: ReplayWorldProps) {
+export function ReplayWorld(props: ReplayWorldProps) {
+  return <ReplayWorldView key={props.conv.id} {...props} />;
+}
+
+function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: ReplayWorldProps) {
   // A picked step belongs to the turn it was picked in; a new turn starts at its end.
   const [picked, setPicked] = useState<{ turn: number; id: string } | undefined>(focusStep ? { turn: focusStep.turn, id: focusStep.id } : undefined);
   useEffect(() => { if (focusStep) setPicked({ turn: focusStep.turn, id: focusStep.id }); }, [focusStep?.n]);
@@ -308,7 +314,8 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep, allSteps, onTurn }
                     )}
                     {c.replayInverseCheck && c.replayInverseRun && c.replayInverseUndo && (
                       <ReplayInverse key={`inv:${at.step.id}`} conv={conv} step={at.step}
-                        c={{ replayInverseCheck: c.replayInverseCheck.bind(c), replayInverseRun: c.replayInverseRun.bind(c), replayInverseUndo: c.replayInverseUndo.bind(c) }} />
+                        c={{ replayInverseCheck: c.replayInverseCheck.bind(c), replayInverseRun: c.replayInverseRun.bind(c), replayInverseUndo: c.replayInverseUndo.bind(c),
+                          ...(c.replayNoteLook ? { replayNoteLook: c.replayNoteLook.bind(c) } : {}) }} />
                     )}
                   </>
                 ) : <span class="muted">Pick a step to see the files as they were right after it.</span>}

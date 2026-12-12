@@ -49,6 +49,7 @@ import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
+import { botInScope } from "./core/handoff";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { companionEntryRoom } from "./core/customs-companions";
@@ -88,8 +89,9 @@ import {
   type RunStatus,
   type Thinking,
 } from "./core/types";
-import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
-import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
+import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
+import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
+import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
@@ -100,6 +102,9 @@ import { DEVICE_TZ_KEY } from "./core/run-health-records";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
+import { forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, readCarriedFor, stainAppOf, type NoteStain } from "./core/stain-notes";
+import { stainOn } from "./core/stain-wash";
+import { copiesAskOf, copiesSaid, requestCopies } from "./core/stain-copies";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
@@ -509,6 +514,21 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
   const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
   return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig, tz }), c: { who, ctx: mctx } };
+}
+
+/** What `agent.kept.*` reads, and nothing that writes: storage gets, the memory settings, the call's context, the host's skill list. */
+function keptDeps(ctx: WorkerCtx): KeptDeps {
+  const platform = createWorkerPlatform(ctx);
+  const cfg = readSettings(ctx.settings).memoryConfig;
+  const cx = ctx.context as { workspace?: string; org?: string; project?: string } | undefined;
+  const personStore = platform.personStore;
+  return {
+    kv: { get: (key) => platform.store.get(key) },
+    person: personStore ? { get: (key) => personStore.get(key) } : undefined,
+    memory: { personWide: cfg.personWide, ...(cfg.hold ? { hold: true } : {}) },
+    context: { workspace: cx?.workspace, org: cx?.org, project: cx?.project },
+    skills: async () => asSkills(await ctx.cap("actions.invoke", "skills", skillContext({ workspace: cx?.workspace, project: cx?.project }))),
+  };
 }
 
 function hostOf(url: string): string {
@@ -931,7 +951,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
   if (input.botId !== undefined) {
     const id = trimmed(input.botId, 200);
     bot = id ? await new AgentStore(platform.store).getConversation(id) : undefined;
-    if (!bot?.bot) throw notFound("That bot does not exist.", { conversation: input.botId });
+    if (!bot || !botInScope(bot, ctx.context ?? {})) throw notFound("That bot does not exist.", { conversation: input.botId });
   }
   const roleName = trimmed(input.role, 100);
   const roleSpec: RoleSpec | undefined = roleName
@@ -987,7 +1007,10 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
 async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number }): Promise<void> {
-  await updateKv<RemoteCommand>(kv, K.ctl(runId), (cur) => withRemoteSteer(cur, steer));
+  await updateKv<RemoteCommand>(kv, K.ctl(runId), (cur) => {
+    const next = withRemoteSteer(cur, steer);
+    return next === cur ? undefined : next;
+  });
 }
 
 /** `agent.bot.state.v1` input: the legacy fields and the structured ops. */
@@ -1810,11 +1833,14 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
   const reviewed = input?.reviewed;
   const hasReview = typeof reviewed?.run === "string" && !!reviewed.run.trim()
     && typeof reviewed.hash === "string" && /^[a-f0-9]{64}$/.test(reviewed.hash);
-  if ((op === "post" && (typeof input?.text !== "string" || !hasReview))
-    || (op === "decline" && reviewed !== undefined && !hasReview)) {
+  if (op === "post") {
+    if (typeof input?.text !== "string" || !hasReview) throw invalid("Read the current held report and provide its reviewed identity.");
+    return { taskId, ...await postHeld(h, taskId, host, input.text, reviewed) };
+  }
+  if (op === "decline" && reviewed !== undefined && !hasReview) {
     throw invalid("Read the current held report and provide its reviewed identity.");
   }
-  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host, reviewed);
+  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, `v2:worker:${globalThis.crypto.randomUUID()}`) : await declineWaiting(h, taskId, host, reviewed);
   return { taskId, ...out };
 }
 
@@ -1981,6 +2007,21 @@ export default {
   async "agent.memory.files.v1"(input: FilesInput, ctx: WorkerCtx) {
     const { engine, c } = await caller(ctx);
     return memoryFiles(engine, input, c);
+  },
+
+  // ---- kept in Notes (`kept.items` v1): Memory and Skills as rows for Notes' shelf. Read-only; memory only for Notes' own
+  // call with no run behind it (core/kept.ts says who and why); everyone else gets Skills alone.
+  async "agent.kept.list.v1"(input: KeptListInput, ctx: WorkerCtx) {
+    return keptList(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
+  },
+
+  async "agent.kept.about.v1"(input: KeptAboutInput, ctx: WorkerCtx) {
+    return keptAbout(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
+  },
+
+  /** kept.items 1.1: one row in full, under the same rule as the list (memory only for Notes' own call with no run). */
+  async "agent.kept.item.v1"(input: KeptItemInput, ctx: WorkerCtx) {
+    return keptItem(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
   },
 
   // ---- skills (PAR6)
@@ -2832,6 +2873,53 @@ export default {
     return botsWidget(await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: true }), input);
   },
 
+  /**
+   * Stain (labs, round seventy-eight; the Editor, round seventy-nine): the values the Agent wrote into Notes (or, with
+   * `app: "editor"`, into files through the Editor) from web pages in this workspace, each with its page's site, for Mini's
+   * own window to tell that app's frames (core/stain-notes.ts). Only the person may read it; none while the lab is off.
+   * Reads only.
+   */
+  async "agent.stain.notes.v1"(input: { app?: "notes" | "editor" } | undefined, ctx: WorkerCtx): Promise<{ values: NoteStain[] }> {
+    if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window reads which values in Notes came from web pages."), { code: "forbidden" });
+    const app = stainAppOf(input);
+    if (!app) throw invalid("app must be notes or editor");
+    if (!stainOn(ctx.settings)) return { values: [] };
+    return { values: await readCarriedFor(createWorkerPlatform(ctx).store, ctx.context?.workspace ?? "", Date.now(), app) };
+  },
+
+  /**
+   * Stain (labs, round eighty): a Forget in the shell's "What Stain kept" sheet forgets the value for its site from the
+   * values the Agent wrote into Mini (core/stain-notes.ts), in this workspace only, whatever app it went into, so its mark
+   * leaves an open note or file. Only the person may ask; it only removes, so it works with the lab on or off. Round
+   * eighty-one: `{ all: true }` (the sheet's Forget all) forgets every value kept for this workspace.
+   */
+  async "agent.stain.carried.forget.v1"(input: { value?: string; origin?: string; all?: true } | undefined, ctx: WorkerCtx): Promise<{ forgot: number }> {
+    if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window forgets which values came from web pages."), { code: "forbidden" });
+    const want = forgetInputOf(input);
+    if (!want) throw invalid("give value (1 to 200 characters) and origin (a lower-case site), or all: true alone");
+    const store = createWorkerPlatform(ctx).store;
+    const workspace = ctx.context?.workspace ?? "";
+    if ("all" in want) return { forgot: await forgetAllCarriedIn(store, workspace, Date.now()) };
+    return { forgot: await forgetCarriedIn(store, workspace, Date.now(), want.value, want.origin) };
+  },
+
+  /**
+   * Stain (labs, round eighty-two): for Mini's own card in the shell, where else the run put one marked value of the send it
+   * raised the host's request for (core/stain-copies.ts `requestCopies`), as one short line of app and step titles. Only the
+   * person may read it; nothing while the lab is off, for a request no waiting step of that run raised, or for a value that
+   * step does not mark. Reads only.
+   */
+  async "agent.stain.copies.v1"(input: { run?: string; request?: string; value?: string } | undefined, ctx: WorkerCtx): Promise<{ line: string }> {
+    if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window reads where else a run put a value."), { code: "forbidden" });
+    const ask = copiesAskOf(input);
+    if (!ask) throw invalid("give run and request (ids) and value (1 to 200 characters)");
+    if (!stainOn(ctx.settings)) return { line: "" };
+    const store = new AgentStore(createWorkerPlatform(ctx).store);
+    const run = await store.getRun(ask.run);
+    if (!run) return { line: "" };
+    return { line: copiesSaid(requestCopies(ask, run, await runTree(store, run))) };
+  },
+
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     return { conversations: (await store.listConversations()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
@@ -2877,6 +2965,36 @@ export default {
     return picture ? { picture } : {};
   },
 };
+
+/** The most runs `runTree` reads for one ask: a lead and its sub-agents. */
+const RUN_TREE_MAX = 64;
+
+/**
+ * Run `run` with its lead (up to eight `parentRunId` steps) and every sub-agent run under that lead, at most `RUN_TREE_MAX`
+ * runs read, for `stainCopies` (the Agent's own card looks at the same runs: ui/controller.ts `stainCopiesOf`).
+ */
+async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
+  let root = run;
+  for (let i = 0; i < 8 && root.parentRunId; i++) {
+    const up = await store.getRun(root.parentRunId);
+    if (!up) break;
+    root = up;
+  }
+  const seen = new Map<string, Run>([[root.id, root]]);
+  const queue = [root];
+  while (queue.length && seen.size < RUN_TREE_MAX) {
+    const at = queue.shift();
+    for (const id of childRunIds(at)) {
+      if (seen.has(id) || seen.size >= RUN_TREE_MAX) continue;
+      const sub = id === run.id ? run : await store.getRun(id);
+      if (!sub) continue;
+      seen.set(id, sub);
+      queue.push(sub);
+    }
+  }
+  if (!seen.has(run.id)) seen.set(run.id, run);
+  return [...seen.values()];
+}
 
 /** Chat id to the bot's avatar, from one read of the bots (archived ones too: their runs keep their face). */
 async function botAvatars(kv: KvStore): Promise<AvatarLookup> {

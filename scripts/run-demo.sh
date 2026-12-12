@@ -14,11 +14,18 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 bin=${CARGO_TARGET_DIR:-target}/release/mini
 stamp=${CARGO_TARGET_DIR:-target}/release/.mini-built-from
+local_signing_current() {
+  [ "$(uname -s)" != Darwin ] || node tools/local-sign.mjs "$bin"
+}
 # Hash inputs before building: an edit during the build must invalidate the next launch.
 current=$(node scripts/build-fingerprint.mjs)
-if [ ! -x "$bin" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$current" ]; then
-  if [ -x "$bin" ]; then echo "==> Mini was updated: rebuilding (a minute or two)"; else echo "==> First run: building Mini (a few minutes)"; fi
+if [ ! -x "$bin" ] || [ "$(cat "$stamp" 2>/dev/null)" != "$current" ] ||
+   ! local_signing_current; then
   scripts/build.sh
+  if [ ! -x "$bin" ] || ! local_signing_current; then
+    echo "Mini's rebuilt executable does not match the local signing configuration." >&2
+    exit 1
+  fi
   echo "$current" > "$stamp"
 fi
 

@@ -86,13 +86,13 @@ function fixture() {
     live = { ...live, notes }; revision = rev;
   }, deny: () => { denied = true; } };
 }
-async function show(request: PortalClient["request"], options: { personal?: boolean; initial?: Task; person?: string; onDeleted?: (id: string) => void } = {}) {
+async function show(request: PortalClient["request"], options: { personal?: boolean; initial?: Task; person?: string; onDeleted?: (id: string) => void; onClose?: () => void } = {}) {
   const {account, org, workspace} = sdk.mini.context;
   const api = boardApi({ request }, { account, org, workspace });
   const saved = vi.fn();
   const initial = options.initial ?? task;
   await act(async () => { render(<TaskSheet task={initial} data={{ ...data(options.personal), tasks: [initial] }} meId={options.person ?? "p"} api={api} today="2026-12-03" agents={[]}
-    onClose={() => {}} onSaved={saved} onCommented={() => {}} onDeleted={options.onDeleted ?? (() => {})} />, root); });
+    onClose={options.onClose ?? (() => {})} onSaved={saved} onCommented={() => {}} onDeleted={options.onDeleted ?? (() => {})} />, root); });
   return saved;
 }
 
@@ -200,6 +200,40 @@ it("does not record a cancelled revised plan decision and sends the current feed
   await vi.waitFor(() => expect(root.textContent).toContain("Changes requested on the revised text plan."));
   expect(decide.mock.calls).toEqual([[undefined], [{decision: "changes-requested", feedback: "Keep the verification note."}]]);
   expect(sdk.values.size).toBe(0);
+});
+
+it("does not strand an unsent version decision when its review closes while saving the check", async () => {
+  const original = { id: "original", digest: first, output: "Original plan" };
+  const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
+    version: 2 as const, publishedAt: 1, supportsRevisionDecision: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const decide = vi.fn(async (input?: Parameters<Parameters<typeof RevisedPlanDecision>[0]["decide"]>[0]) => input ?? null);
+  const cas = sdk.mini.kv.compareExchange;
+  let settle!: () => void;
+  const held = new Promise<void>(resolve => { settle = resolve; });
+  const save = vi.spyOn(sdk.mini.kv, "compareExchange").mockImplementation(async (...args) => {
+    if (args[2] !== undefined) await held;
+    return cas(...args);
+  });
+  const openReview = () => act(() => render(<RevisedPlanDecision scope={scope} original={original} plan={plan} current={() => true} decide={decide} />, root));
+  try {
+    await openReview();
+    await vi.waitFor(() => expect(button("Review revised plan sign-off")).toBeTruthy());
+    await click("Review revised plan sign-off");
+    await click("Confirm revised plan sign-off");
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await act(() => render(null, root));
+    await act(async () => { settle(); await held; });
+    await openReview();
+    await vi.waitFor(() => expect(Boolean(button("Review revised plan sign-off") || button("Check revised decision"))).toBe(true));
+    expect(button("Check revised decision")).toBeUndefined();
+    expect(sdk.values.size).toBe(0);
+    expect(decide.mock.calls).toEqual([[undefined], [undefined]]);
+    await click("Review revised plan sign-off");
+    await click("Confirm revised plan sign-off");
+    await vi.waitFor(() => expect(root.textContent).toContain("Signed off on the revised text plan."));
+    expect(decide.mock.calls.filter(([input]) => !!input)).toEqual([[{ decision: "signed-off" }]]);
+  } finally { settle(); save.mockRestore(); }
 });
 
 it("waits for the finished text before sending revised plan feedback", async () => {
@@ -884,4 +918,83 @@ it("never submits a reviewed deletion after Cancel retires the review", async ()
   await click("Delete task");
   await vi.waitFor(() => expect(deleted).toHaveBeenCalledExactlyOnceWith("t1"));
   expect(writes()).toEqual([["POST", "/tasks/t1/deletion-review", { reviewedDeletion: second }]]);
+});
+
+it.each(["only a conflicting edit", "also a nonconflicting edit"] as const)("can explicitly finish Keep latest when there is %s", async scenario => {
+  const f = fixture();
+  f.set("Teammate notes", first);
+  const onClose = vi.fn(() => render(null, root));
+  const saved = await show(f.request as PortalClient["request"], {
+    // The teammate already authored the title shown when editing opened; only Notes is in conflict.
+    initial: { ...task, title: f.live().title }, onClose,
+  });
+  await notes("My notes");
+  if (scenario === "also a nonconflicting edit") {
+    await act(() => {
+      const title = must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'));
+      title.value = "My new title";
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  await click("Review edits");
+  await vi.waitFor(() => expect(root.textContent).toContain("Both versions changed"));
+  const keep = must([...root.querySelectorAll("label")].find(label => label.textContent?.trim() === "Keep latest notes")?.querySelector("input"));
+  await act(() => keep.click());
+  if (scenario === "also a nonconflicting edit") {
+    expect(button("Keep saved task and close")).toBeUndefined();
+    expect(button("Apply reviewed edits")?.disabled).toBe(false);
+    expect(root.textContent).toContain("My new title");
+    expect(f.patches()).toHaveLength(0);
+    expect(onClose).not.toHaveBeenCalled();
+    return;
+  }
+  expect(root.textContent).toContain("There are no remaining edits to apply.");
+  expect(onClose).not.toHaveBeenCalled();
+  await click("Keep saved task and close");
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(root.querySelector('[aria-label="Task title"]')).toBeNull();
+  expect(f.patches()).toHaveLength(0);
+  expect(saved).not.toHaveBeenCalled();
+});
+
+it.each(["outcome", "rationale"] as const)("keeps unsent decision %s when choosing to stay in the task sheet", async field => {
+  const close = vi.fn();
+  const text = field === "outcome" ? "My unsent decision wording" : "判断の理由";
+  const current = { taskId: task.id, version: 1, baseVersion: null, status: "approved", current: true, superseded: false,
+    owner: task.createdBy, outcome: "Current decision", rationale: "", evidence: [], reviewDate: null, reviewDue: false,
+    createdBy: task.createdBy, createdAt: 1, decidedBy: task.createdBy, decidedAt: 1 };
+  const request = vi.fn(async (method: string, path: string, _body?: unknown) => {
+    if (method === "GET" && path === "/tasks/t1/decision") return {
+      decision: { taskId: task.id, title: task.title, workspaceId: task.workspaceId, projectId: null },
+      current, versions: [current], reviewedWork: [], canSuggest: true,
+    };
+    if (path.endsWith("/comments")) return { comments: [] };
+    if (path.endsWith("/bots/members")) return { members: [] };
+    return {};
+  });
+  const writes = () => request.mock.calls.filter(([method, path]) => method === "POST" && path === "/tasks/t1/decision/versions");
+  await show(request as PortalClient["request"], { initial: { ...task, labels: ["Decision"] }, onClose: close });
+  await vi.waitFor(() => expect(button("Suggest a change")).toBeDefined());
+  await click("Suggest a change");
+  const input = must(root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#dr-${field}`), "decision draft field");
+  const closeSheet = must(root.querySelector<HTMLButtonElement>('button[aria-label="Close"]'), "sheet Close");
+  const form = must(input.closest("form"), "decision draft form");
+  const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await act(() => {
+    if (field === "rationale") input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = text;
+    if (field === "outcome") input.dispatchEvent(new Event("input", { bubbles: true }));
+    closeSheet.click();
+    submit();
+  });
+  expect(close).not.toHaveBeenCalled();
+  expect(writes()).toEqual([]);
+  await click("Keep editing");
+  if (field === "rationale") await act(() => {
+    input.value = text;
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  expect(input.value).toBe(text);
+  await act(() => { submit(); submit(); });
+  expect(writes()).toEqual([["POST", "/tasks/t1/decision/versions", expect.objectContaining({ [field]: text })]]);
 });

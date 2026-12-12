@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import * as pdfjsModule from "../vendor/pdfjs/pdf.min.mjs";
 import type { PdfDocument } from "../src/pdf";
+import { explain } from "../src/api";
 import { SourceTransport } from "../src/pdf-engine";
 import { makeRangeSource } from "../src/ranged";
 import { extractModel, extractionOrder, previewModel, PREVIEW_PAGES } from "../src/reading/extract";
@@ -67,5 +68,21 @@ describe("viewport-first extraction", () => {
   it("previewModel keeps page labels for placeholders", () => {
     const m = previewModel(new Map(), 3, ["i", "ii", "iii"]);
     expect(m.pages.map((p) => [p.pageNumber, p.label, p.pending])).toEqual([[1, "i", true], [2, "ii", true], [3, "iii", true]]);
+  });
+});
+
+describe("opening a PDF without a workspace folder", () => {
+  const message = "no folder is available for this app (the workspace has no folder, or the granted folders do not exist)";
+  const guidance = "No folder is available for this workspace. Open a folder first, or choose a PDF from your computer.";
+
+  it("offers recovery when the host sends its actual forbidden/no-folder reason", () => {
+    expect(explain({ code: "forbidden", message, detail: { reason: "no_workspace_folder" } })).toBe(guidance);
+    expect(explain({ code: "forbidden", message, detail: { detail: { reason: "no_workspace_folder" }, action: "reader.open.v1" } })).toBe(guidance);
+    expect(explain({ code: "forbidden", message })).toBe(guidance);
+  });
+
+  it("keeps an unrelated refusal distinct from having no folder", () => {
+    expect(explain({ code: "forbidden", message: "This file is protected.", detail: { reason: "protected_path" } })).toBe("This file is protected.");
+    expect(explain({ code: "not_found", message: "No such file" })).toContain("That PDF is not in the workspace");
   });
 });

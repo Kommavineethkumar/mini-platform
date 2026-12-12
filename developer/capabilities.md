@@ -245,6 +245,12 @@ async "captour.invoke.v1"(_input, ctx) {
 
 From a view, `mini.invoke`, `mini.call` and `mini.invokeOrWait` use the same path (a view does not need to declare `actions.invoke` to call its **own** actions). The Agent app alone may declare `{"id": "actions.invoke", "as": "agent"}` to run calls as an agent.
 
+When you call other apps' actions for one purpose, say which with `actions`, and the app can call nothing else, whatever happens to its code. Each entry is an exact action id or `*.` and the tail every provider's id shares. The install review lists them ("Can use only these actions of other apps: …"), and any other call is `forbidden` with `detail.reason: "action_not_declared"`:
+
+```json
+{ "id": "actions.invoke", "reason": "Show what your other apps keep about a page", "actions": ["*.kept.list.v1", "*.kept.about.v1"] }
+```
+
 ## notify
 
 Toasts, island activities, badges and, **New**, one status item. They only emit events; the shell draws them. Granted automatically.

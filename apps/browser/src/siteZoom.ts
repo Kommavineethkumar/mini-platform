@@ -14,17 +14,28 @@ import { tabs } from "./state";
 export const siteZooms = signal<SiteZooms>({});
 
 let writes: Promise<unknown> = Promise.resolve();
-/** One read-change-write at a time, against what is stored now (another Browser view may have changed it). */
-function change(fn: (m: SiteZooms) => SiteZooms): Promise<SiteZooms> {
+const pendingBySite = new Map<string, symbol>();
+/** Merge one site's change into the shared map, retrying if another Browser view wins the write. */
+function change(fn: (m: SiteZooms) => SiteZooms, current: () => boolean): Promise<void> {
   const run = writes.then(async () => {
-    let stored: SiteZooms = siteZooms.peek();
-    try { stored = parseSiteZooms(await mini.kv.get<unknown>(KV.siteZoom)); } catch { /* keep what this view knows */ }
-    const next = fn(stored);
-    siteZooms.value = next;
-    if (next !== stored) { try { await mini.kv.set(KV.siteZoom, next); } catch { /* the zoom still applies; it is just not kept */ } }
-    return next;
+    try {
+      for (let attempt = 0; attempt < 3 && current(); attempt++) {
+        const raw = await mini.kv.get<unknown>(KV.siteZoom);
+        if (!current()) return;
+        const stored = parseSiteZooms(raw);
+        const next = fn(stored);
+        if (next !== stored) {
+          const swapped = await mini.kv.compareExchange?.(KV.siteZoom, raw, next);
+          if (!current()) return;
+          if (swapped === false) continue;
+          if (swapped === undefined) await mini.kv.set(KV.siteZoom, next);
+        }
+        if (current()) siteZooms.value = next;
+        return;
+      }
+    } catch { /* The zoom still applies in this view; don't write over unreadable saved zooms. */ }
   });
-  writes = run.catch(() => {});
+  writes = run;
   return run;
 }
 
@@ -42,14 +53,24 @@ export async function zoomTab(tabId: string, factor: number): Promise<void> {
   const f = cleanZoom(factor);
   const t = tabs.peek().tabs.find((x) => x.id === tabId);
   const site = t && tabKeepsSiteZoom(t) && isWebUrl(t.url) && siteKey(t.url) ? t.url : null;
-  // This view knows at once, so the tab watcher never puts the old factor back while the store is written.
-  if (site) siteZooms.value = withSiteZoom(siteZooms.peek(), site, f);
-  await setZoom(tabId, f);
-  if (!site) return;
-  for (const o of tabs.peek().tabs) {
-    if (o.id !== tabId && tabKeepsSiteZoom(o) && sameSite(o.url, site) && (o.zoom ?? 1) !== f) await setZoom(o.id, f);
+  const key = site ? siteKey(site) : null;
+  if (!site || !key) { await setZoom(tabId, f); return; }
+  const request = Symbol();
+  pendingBySite.set(key, request);
+  const current = () => pendingBySite.get(key) === request;
+  try {
+    // This view knows at once, so the tab watcher never puts the old factor back while the store is written.
+    siteZooms.value = withSiteZoom(siteZooms.peek(), site, f);
+    await setZoom(tabId, f);
+    if (!current()) return;
+    for (const o of tabs.peek().tabs) {
+      if (!current()) return;
+      if (o.id !== tabId && tabKeepsSiteZoom(o) && sameSite(o.url, site) && (o.zoom ?? 1) !== f) await setZoom(o.id, f);
+    }
+    await change((m) => withSiteZoom(m, site, f), current);
+  } finally {
+    if (current()) pendingBySite.delete(key);
   }
-  await change((m) => withSiteZoom(m, site, f));
 }
 
 /** A tab on a page: the site's remembered zoom (100% when none), for ordinary tabs only. */

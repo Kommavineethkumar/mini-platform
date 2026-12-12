@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { newAnswerShareAttempt } from "../src/core/answer-share";
 import { answerShareJournal } from "../src/core/answer-share-journal";
 import { sha256Hex } from "../src/core/store";
 import type { KvStore } from "../src/core/types";
@@ -43,6 +44,30 @@ describe("one durable reviewed answer", () => {
     expect(request.mock.calls.some(([account, method, path]) => account === target.account && method === "GET" && path === posts()[0][2])).toBe(true);
   });
 
+  it("keeps a lost-reply check retryable through an identity outage without sending again", async () => {
+    const { request, journal } = fixtures();
+    const open = journal();
+    await expect(open.submit(review)).resolves.toEqual({ state: "unconfirmed" });
+    request.mockRejectedValueOnce(new Error("Portal temporarily unreachable"));
+    await expect(open.check(review.runId)).resolves.toEqual({ state: "unconfirmed" });
+    await expect(open.check(review.runId)).resolves.toMatchObject({ state: "shared" });
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  });
+
+  it("can recover the same exact receipt after display names change but not after the author changes", async () => {
+    const { request, journal } = fixtures();
+    const open = journal();
+    await expect(open.submit(review)).resolves.toEqual({ state: "unconfirmed" });
+    request.mockResolvedValueOnce({ ...identity, user: { id: "replacement" } });
+    await expect(open.check(review.runId)).resolves.toEqual({ state: "stale" });
+    expect(request.mock.calls.at(-1)?.[2]).toBe("/me");
+    const renamed = structuredClone(identity);
+    renamed.orgs[0].workspaces[0].projects[0].name = "Renamed brief review";
+    request.mockResolvedValueOnce(renamed);
+    await expect(open.check(review.runId)).resolves.toMatchObject({ state: "shared" });
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  });
+
   it("makes no write after leaving the review while storage reserves it", async () => {
     const { kv, request, saved, journal } = fixtures();
     let active = true;
@@ -53,6 +78,46 @@ describe("one durable reviewed answer", () => {
       return acquired;
     };
     await expect(journal(() => active).submit(review)).resolves.toEqual({ state: "stale" });
+    expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    expect(saved.size).toBe(0);
+  });
+
+  it.each(["missing", "another view"] as const)("does not send after a failed journal write if the exact marker is %s", async (state) => {
+    const { kv, request, saved, journal } = fixtures();
+    const swap = kv.compareExchange;
+    if (!swap) throw new Error("Missing fixture compareExchange");
+    const other = { attempt: newAnswerShareAttempt(target, review.content) };
+    const problem = new Error("Lost the local storage reply");
+    kv.compareExchange = async (key, before) => {
+      if (state === "another view") await swap(key, before, other);
+      throw problem;
+    };
+    const verify = vi.fn(async () => true);
+    await expect(journal().submit(review, verify)).rejects.toBe(problem);
+    expect(verify).not.toHaveBeenCalled();
+    expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+    expect([...saved.values()]).toEqual(state === "another view" ? [other] : []);
+  });
+
+  it("clears only its own undispatched marker if the exact review was closed during readback", async () => {
+    const { kv, request, saved, journal } = fixtures();
+    let active = true;
+    const swap = kv.compareExchange;
+    if (!swap) throw new Error("Missing fixture compareExchange");
+    kv.compareExchange = async (key, before, after) => {
+      const acquired = await swap(key, before, after);
+      if (before === undefined && acquired) throw new Error("Lost the local storage reply");
+      return acquired;
+    };
+    const get = kv.get.bind(kv);
+    kv.get = async <T,>(key: string) => {
+      const entry = await get<T>(key);
+      active = false;
+      return entry;
+    };
+    const verify = vi.fn(async () => true);
+    await expect(journal(() => active).submit(review, verify)).resolves.toEqual({ state: "stale" });
+    expect(verify).not.toHaveBeenCalled();
     expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
     expect(saved.size).toBe(0);
   });

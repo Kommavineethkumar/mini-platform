@@ -3,6 +3,9 @@
 
 /** The Browser command a key press means, or null. `mod` is ⌘ on a Mac and Ctrl elsewhere. */
 export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
+  if (e.isComposing || e.keyCode === 229 || (e.ctrlKey && e.metaKey)) return null;
+  // Tab cycling uses Control on every platform, including macOS.
+  if (e.key === "Tab" && e.ctrlKey && !e.altKey) return e.shiftKey ? "browser.prevTab" : "browser.nextTab";
   if (e.key === "F12") return "browser.inspect";
   if (!mod) return null;
   const code = e.code || `Key${e.key.toUpperCase()}`;
@@ -13,7 +16,7 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if ((k === "r" || code === "KeyR") && (e.shiftKey || e.altKey)) return "browser.reader";
   if (e.altKey) return null;
   // Keep ⌘H for Hide and Ctrl+Y for Redo. Use the physical key only on non-Latin layouts.
-  if (e.metaKey !== e.ctrlKey && !e.isComposing && !e.repeat) {
+  if (!e.repeat) {
     if (k === "j" && (e.metaKey ? e.shiftKey : !e.shiftKey)) return "browser.downloads";
     const historyKey = e.metaKey ? "y" : "h";
     if (!e.shiftKey && (k === historyKey || (!/^[a-z]$/.test(k) && code === `Key${historyKey.toUpperCase()}`))) return "browser.history";
@@ -24,7 +27,7 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (k === "t" && e.shiftKey) return "browser.reopenClosedTab";
   if (k === "t") return "browser.newTab";
   if (k === "n" && e.shiftKey) return "browser.newPrivateTab";
-  if (k === "l") return "browser.focusAddress";
+  if (k === "l" && !e.shiftKey) return "browser.focusAddress";
   if (k === "f" && !e.shiftKey) return "browser.find";
   if (k === "r") return "browser.reload";
   if (k === "d") return "browser.bookmark";

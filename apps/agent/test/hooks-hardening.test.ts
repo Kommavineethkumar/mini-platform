@@ -367,7 +367,7 @@ describe("hook review fixes", () => {
       PreToolUse: [{ id: "no-note-read", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
     } }) });
     const r = await runTurn(p, { text: "review notes", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
-    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/Approve reading the project hooks/);
+    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/couldn't confirm the project hooks approval.*Check Requests.*read-only/i);
     expect(r.run.steps.find(s => s.action === "notes.read.v1")?.error).toMatch(/deny builtin/);
     expect(r.run.steps.find(s => s.action === "notes.list.v1")?.status).toBe("ok");
     expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
@@ -424,21 +424,31 @@ describe("hook review fixes", () => {
     expect(error).toMatch(/project hooks.*invalid JSON.*read-only/i);
     expect(error).not.toContain("{invalid fixture JSON");
   });
-  it.each(["denied", "expired", "unknown result", "wrong invocation", "workspace moved", "aborted"] as const)(
-    "does not lift the read-only guard after %s", async (outcome) => {
+  it.each([
+    ["denied", "Reading the project hooks was denied."],
+    ["expired", "The project hooks approval expired."],
+    ["pending", "Mini couldn't confirm the project hooks approval."],
+    ["wait failed", "Mini couldn't confirm the project hooks approval."],
+    ["unknown result", "Mini could not verify the approved project hooks read."],
+    ["wrong invocation", "Mini could not verify the approved project hooks read."],
+    ["workspace moved", "The project hooks check was interrupted or the workspace changed."],
+    ["aborted", "The project hooks check was interrupted or the workspace changed."],
+  ] as const)(
+    "explains why project hooks stay read-only after %s", async (outcome, reason) => {
       const p = new FakePlatform({
         actions: [action("editor.read.v1")],
         invoke: () => ({ status: "pending", invocation: "initial", request: "review-hooks", expiresAt: 100_000 }),
       });
       const abort = new AbortController();
-      let invalidate!: () => void, answer!: (value: import("../src/core/types").WaitResult) => void;
+      let invalidate!: () => void, answer!: (value: import("../src/core/types").WaitResult) => void, fail!: (error: Error) => void;
       const cleanup = vi.fn();
       Object.assign(p, { watchHookContext: (callback: () => void) => { invalidate = callback; return cleanup; } });
-      p.waitImpl = () => new Promise(resolve => { answer = resolve; });
+      p.waitImpl = () => new Promise((resolve, reject) => { answer = resolve; fail = reject; });
       const load = loadHooksForRun(p, { task: "task", mode: "full", scope: { workspace: "local:fixture" }, signal: abort.signal });
       await vi.waitFor(() => expect(p.waits).toEqual(["review-hooks"]));
       switch (outcome) {
-        case "denied": case "expired": answer({ status: outcome }); break;
+        case "denied": case "expired": case "pending": answer({ status: outcome }); break;
+        case "wait failed": fail(new Error("fixture-private-wait-detail")); break;
         case "unknown result": answer({ status: "allowed" }); break;
         case "wrong invocation": answer({ status: "allowed", result: { status: "ok", invocation: "other", output: { content: "" } } }); break;
         case "workspace moved": invalidate(); answer({ status: "allowed", execution: "not_run" }); break;
@@ -447,6 +457,9 @@ describe("hook review fixes", () => {
       const hooks = await load;
       const result = await hooks?.beforeToolCall?.({ mode: "full", action: "notes.create.v1", input: {}, risk: "local" as never, run: {} as never });
       expect(result).toMatchObject({ decision: "deny", reason: expect.stringContaining("This turn stays read-only.") });
+      expect(result?.reason).toContain(reason);
+      expect(result?.reason).not.toContain("fixture-private-wait-detail");
+      expect(p.waits).toEqual(["review-hooks"]);
       expect(p.invocations).toHaveLength(1);
       expect(cleanup).toHaveBeenCalledOnce();
     },

@@ -56,7 +56,7 @@ it("retries unreadable saved downloads without calling the list empty", async ()
 it("does not remove a newly finished download from an old in-progress row", async () => {
   live.noteDownload({ downloadId: "transition", state: "started", suggestedFilename: "transition.pdf" }, { private: true });
   await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
-  const remove = () => document.querySelector<HTMLButtonElement>('[aria-label="Remove transition.pdf from the list"]');
+  const remove = () => document.querySelector<HTMLButtonElement>('[aria-label$="transition.pdf from the list"]');
   const old = must(remove());
   await act(() => {
     live.noteDownload({ downloadId: "transition", state: "completed", path: "/fixture/transition.pdf" }, { private: true });
@@ -159,8 +159,31 @@ it("shows byte progress, cancels from the button, and cancels on removal", async
   await act(async () => { button.click(); });
   expect(cancel).toHaveBeenCalledWith("cr", "dl"); expect(document.body.textContent).toContain("Cancelled");
   await act(async () => { live.noteDownload({ downloadId: "two", state: "started", suggestedFilename: "second.pdf" }, { wvId: "cr" }); });
-  await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Remove second.pdf from the list"]')!.click(); });
+  await act(async () => { document.body.querySelector<HTMLButtonElement>('[aria-label="Cancel and remove second.pdf from the list"]')!.click(); });
   expect(cancel).toHaveBeenLastCalledWith("cr", "two"); expect(live.downloads.value).toHaveLength(1);
+});
+
+it("keeps a transfer visible when removal is refused or completion wins the race", async () => {
+  const cancel = vi.spyOn(wv, "cancelDownload").mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+  const ctx = { wvId: "cr", private: true };
+  live.noteDownload({ downloadId: "keep", state: "started", suggestedFilename: "keep.pdf" }, ctx);
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const remove = () => must(document.querySelector<HTMLButtonElement>('[aria-label="Cancel and remove keep.pdf from the list"]'));
+  const bar = () => must(document.querySelector('[role="progressbar"]'));
+  expect(bar().hasAttribute("aria-valuenow")).toBe(false);
+  await act(async () => { remove().click(); remove().click(); });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(live.downloads.value[0]?.state).toBe("started");
+  await act(() => { live.noteDownload({ downloadId: "keep", state: "progress", receivedBytes: 3, totalBytes: 10 }, ctx); });
+  expect(bar().getAttribute("aria-valuenow")).toBe("30");
+  expect(must(bar().querySelector("span")).style.width).toBe("30%");
+  await act(async () => {
+    remove().click();
+    live.noteDownload({ downloadId: "keep", state: "completed", path: "/fixture/keep.pdf" }, ctx);
+  });
+  expect(cancel).toHaveBeenCalledTimes(2);
+  expect(live.downloads.value[0]?.state).toBe("completed");
+  expect(document.querySelector('[role="progressbar"]')).toBeNull();
 });
 
 it("keeps downloading when cancellation is refused and allows one deliberate retry", async () => {

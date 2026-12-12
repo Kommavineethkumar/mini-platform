@@ -483,7 +483,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openRe
         </section>
       )}
       <div role="status" class="tl-said" style={{ fontSize: textPx(12.5) }}>{said}</div>
-      <div class="muted" style={{ fontSize: textPx(12) }}>A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this Mac"}.</div>
+      <div class="muted" style={{ fontSize: textPx(12) }}>A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this computer"}.</div>
       <ErrorNote error={act.error ?? (trust.data === undefined ? trust.error : undefined)} />
       {disconnecting && (
         <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once, and its yeses for panes are struck." confirm="Disconnect" danger busy={act.busy} error={act.error}

@@ -14,14 +14,15 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, api: { ...m.api, saveCoreSettings: vi.fn(async () => ({})), coreSettings: vi.fn(async () => ({})) } };
 });
 
-const handlers: IntentHandler[] = [{ id: "notes", appId: "dev.mini.notes", appName: "Notes", title: "New note", intent: "create.note", kind: "action", icon: "/notes.svg" }];
+const handlers: IntentHandler[] = [{ id: "notes", appId: "dev.mini.notes", appName: "Notes", title: "New note", intent: "create.note", kind: "action", icon: "/notes.svg" }, { id: "dev.mini.notes/view:capture", appId: "dev.mini.notes", appName: "Notes", title: "Save to Notes", intent: "share.text", kind: "view", icon: "/notes.svg" }];
 const saveNote = { ...(BUILTIN_ACTIONS.find((a) => a.id === "save-note") as LassoAction) };
 const sel = (over: Partial<LassoSelection> = {}): LassoSelection => ({ app: "dev.mini.browser", appName: "Browser", kind: "text", text: "Fares from the harbour", rect: { x: 0, y: 0, w: 10, h: 10 }, url: "https://fixture.invalid/fares", title: "Fares", ...over });
 
 beforeEach(() => {
   closeLasso();
   lassoPrefs.value = DEFAULT_PREFS;
-  // The person chose Notes for new notes before, so the send goes straight through without the chooser.
+  // "Save to Notes" names Notes' sheet, a view, so it goes straight through without the chooser; the remembered choice is for
+  // an app's own `create.note`.
   vi.mocked(api.coreSettings).mockResolvedValue({ "intents.defaults": { "create.note": "notes" } } as never);
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     if (init.method === "GET" && url.includes("/api/v1/intents?")) return { ok: true, json: async () => ({ handlers }) };
@@ -44,10 +45,10 @@ it("passes the pane to the intent path, and leaves it out when the selection has
   const d = { ...realDeps, sendIntent } as LassoDeps;
   setLassoSelection(sel({ item: "pane-left" }));
   await runLasso(saveNote, d);
-  expect(sendIntent.mock.calls[0]).toEqual(["dev.mini.browser", "create.note", expect.any(Object), undefined, "pane-left"]);
+  expect(sendIntent.mock.calls[0]).toEqual(["dev.mini.browser", "share.text", expect.any(Object), "dev.mini.notes/view:capture", "pane-left"]);
   setLassoSelection(sel());
   await runLasso(saveNote, d);
-  expect(sendIntent.mock.calls[1]).toHaveLength(4);
+  expect(sendIntent.mock.calls[1]).toEqual(["dev.mini.browser", "share.text", expect.any(Object), "dev.mini.notes/view:capture"]);
 });
 
 it("records nothing with the lab off", async () => {

@@ -4,9 +4,9 @@
 //     <DT><A HREF="https://..." ADD_DATE="1700000000">Title</A>
 //   </DL><p>
 // Pure: a small tag scanner, no DOM, so it runs anywhere and never executes or loads anything from the file.
-import { addFolder } from "./bookmarks";
+import { addFolder, bookmarkUrlKey } from "./bookmarks";
 import type { BookmarksState } from "./types";
-import { hostOf, parseUrl, urlKey } from "./url";
+import { hostOf, parseUrl } from "./url";
 
 export interface ImportedBookmark {
   url: string; title: string; folder: string | null; addedAt?: number;
@@ -80,7 +80,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
   const max = Math.max(0, opts.max ?? IMPORT_MAX);
   const src = html.length > MAX_INPUT ? html.slice(0, MAX_INPUT) : html;
   const seen = new Set<string>();
-  for (const u of opts.existing ?? []) seen.add(urlKey(u));
+  for (const u of opts.existing ?? []) seen.add(bookmarkUrlKey(u));
   const items: ImportedBookmark[] = [];
   const folders: string[] = [];
   const skipped = { unsafe: 0, duplicate: 0, overCap: 0 };
@@ -128,7 +128,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
     found++;
     const url = safeBookmarkUrl(at.href ?? "");
     if (!url) { skipped.unsafe++; continue; }
-    const k = urlKey(url);
+    const k = bookmarkUrlKey(url);
     if (seen.has(k)) { skipped.duplicate++; continue; }
     if (items.length >= max) { skipped.overCap++; continue; }
     seen.add(k);
@@ -159,10 +159,10 @@ export function mergeBookmarkImport(s: BookmarksState, imp: BookmarkImport, newI
     if (!f) { state = addFolder(state, newId("f"), name); f = state.folders.find((x) => x.name.toLowerCase() === name.toLowerCase()); }
     if (f) folderId.set(name.toLowerCase(), f.id);
   }
-  const have = new Set(state.items.map((b) => urlKey(b.url)));
+  const have = new Set(state.items.map((b) => bookmarkUrlKey(b.url)));
   const add = [];
   for (const it of imp.items) {
-    const k = urlKey(it.url);
+    const k = bookmarkUrlKey(it.url);
     if (have.has(k)) continue;
     have.add(k);
     add.push({ id: newId("b"), url: it.url, title: it.title, folder: it.folder ? folderId.get(it.folder.toLowerCase()) ?? null : null, addedAt: it.addedAt ?? now });

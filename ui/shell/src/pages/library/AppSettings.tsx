@@ -33,6 +33,7 @@ import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged,
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
+import { libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
 
 export function AppSettings(props: {
@@ -97,6 +98,8 @@ export function AppSettings(props: {
     setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
   }, [props.askUninstall, installKey]);
   const defs: SettingDef[] = a?.manifest.settings ?? [];
+  // The rows the form lists: a lab's switch lives in Settings › Labs, so it is not listed here as well. Save still sends every setting.
+  const formDefs = a ? libraryFormDefs(a.id, defs) : defs;
   // Pointing opened this page for a part: once it has loaded, bring that section (and row) into view and light it.
   const loaded = !!a;
   useEffect(() => {
@@ -166,11 +169,25 @@ export function AppSettings(props: {
   }, [marks, partF, markDefs.length]);
   // Typed fields (labs.typedfields, flow SET-34): JSON settings as JSON text, numbers held to their range.
   const typed = labTypedFields.value;
+  const settingsScope = a?.id === props.appId ? JSON.stringify([a.id, a.version, a.scope.kind, a.scope.id, typed,
+    active?.account, active?.org, active?.workspace, active?.project]) : null;
+  const loadedSettingsScope = useRef<string | null>(null);
   useEffect(() => {
-    if (!a) return;
+    if (!a || !settingsScope) return;
     const v = (typed ? typedInitialValues : initialValues)(defs, a.settings);
-    setValues(v); setSaved(v); setErrors({});
-  }, [a?.id, a?.version, JSON.stringify(a?.settings), typed]);
+    const sameScope = loadedSettingsScope.current === settingsScope;
+    loadedSettingsScope.current = settingsScope;
+    // Refresh the saved baseline, keeping text entered after the save started.
+    setValues(current => {
+      if (!sameScope) return v;
+      const next = { ...v };
+      for (const key of Object.keys(v)) {
+        if (current[key] !== undefined && current[key] !== saved[key]) next[key] = current[key];
+      }
+      return next;
+    });
+    setSaved(v); setErrors({});
+  }, [settingsScope, JSON.stringify(a?.settings)]);
   // Pre-mended: a saved choice that is no longer one of its options blocks Save; putting that one choice back to its
   // default in the form is staged (fixPlanners.ts). Nothing is saved until Save.
   const choiceErr = labPremended.value && a ? appSettingError(defs, values) : undefined;
@@ -219,7 +236,7 @@ export function AppSettings(props: {
         </div>
       )}
       <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
-        {shown.map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} /></div>)}
+        {shown.map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues((current) => ({ ...current, [d.key]: v }))} /></div>)}
       </div>
       <ErrorNote error={save.error} />
     </Section></div>
@@ -325,7 +342,7 @@ export function AppSettings(props: {
             ]} />
         </Section></div>
 
-        {defs.length > 0 && settingsSection(defs)}
+        {formDefs.length > 0 && settingsSection(formDefs)}
 
         <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
           {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (

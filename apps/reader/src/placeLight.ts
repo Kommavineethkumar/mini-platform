@@ -76,14 +76,16 @@ const round = (n: number) => Math.round(n * 10000) / 10000;
 export function rectOnPage(rects: readonly Box[], page: Box, pageNo: number, rot: Rotation, pane?: Box | null): PageRect | null {
   if (!(page.width > 0) || !(page.height > 0)) return null;
   let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  let visible = !pane;
   for (const c of rects) {
     const left = Math.max(c.left, page.left), top = Math.max(c.top, page.top);
     const right = Math.min(c.left + c.width, page.left + page.width), bottom = Math.min(c.top + c.height, page.top + page.height);
     if (!(right > left) || !(bottom > top)) continue;
+    if (!visible && pane) visible = Math.min(right, pane.left + pane.width) > Math.max(left, pane.left)
+      && Math.min(bottom, pane.top + pane.height) > Math.max(top, pane.top);
     l = Math.min(l, left); t = Math.min(t, top); r = Math.max(r, right); b = Math.max(b, bottom);
   }
-  if (!(r > l) || !(b > t)) return null;
-  if (pane && !(Math.min(r, pane.left + pane.width) > Math.max(l, pane.left) && Math.min(b, pane.top + pane.height) > Math.max(t, pane.top))) return null;
+  if (!visible || !(r > l) || !(b > t)) return null;
   const out: PageRect = {
     page: pageNo, x: round((l - page.left) / page.width), y: round((t - page.top) / page.height),
     w: round((r - l) / page.width), h: round((b - t) / page.height), rot,

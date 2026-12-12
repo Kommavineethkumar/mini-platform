@@ -6,7 +6,7 @@
 //   - transient upstream failures switch to the fallback model only when one is configured;
 //   - invalid input, auth failures and anything unrecognised fail at once.
 // Pure, no I/O (the loop owns the sleeping and the model switch).
-import { StallDetector } from "./stall";
+import { StallDetector, stableStringify } from "./stall";
 import type { ActionInfo, ErrorClass } from "./types";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -121,7 +121,7 @@ export interface NoProgressOptions {
 /** One key per action and input: the same call made twice has the same key. */
 export function stableKey(action: string, input: unknown): string {
   try {
-    return `${action}\u0000${JSON.stringify(input ?? null)}`;
+    return `${action}\u0000${stableStringify(input ?? null)}`;
   } catch {
     return `${action}\u0000${String(input)}`;
   }
@@ -202,7 +202,7 @@ export class NoProgressDetector {
     if (this.correctiveNote) {
       this.reason ??= "The agent kept repeating successful tool calls without a state change after being asked to change approach.";
     } else {
-      this.correctiveNote = "You are repeating successful tool calls without making progress. You must change approach or give a final answer.";
+      this.correctiveNote = "You are repeating successful tool calls without making progress. You must change approach or give a final answer. For an unchanged status, report the last result now. Do not delegate the same checks.";
       this.noteAt = this.stall.stateChanges;
       this.stall.clearRepeats();
     }

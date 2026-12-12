@@ -44,6 +44,31 @@ describe("Omnibox focus", () => {
     expect(input().selectionStart).toBe(0);
     expect(input().selectionEnd).toBe("https://example.com/path".length);
   });
+
+  it("tracks a redirect while the same focused tab's address is still untouched", async () => {
+    const go = vi.fn();
+    const next = "https://fixture.invalid/after";
+    await show("https://fixture.invalid/before", go);
+    await act(() => input().focus());
+    await show(next, go);
+    expect(input().value).toBe(next);
+    expect(input().selectionStart).toBe(0);
+    expect(input().selectionEnd).toBe(next.length);
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(go).toHaveBeenCalledExactlyOnceWith(next);
+  });
+
+  it("keeps the person's own address draft when that tab redirects", async () => {
+    const go = vi.fn();
+    const draft = "https://fixture.invalid/unsent";
+    await show("https://fixture.invalid/before", go);
+    await act(() => input().focus());
+    await type(draft);
+    await show("https://fixture.invalid/after", go);
+    expect(input().value).toBe(draft);
+    expect(document.activeElement).toBe(input());
+    expect(go).not.toHaveBeenCalled();
+  });
 });
 
 describe("Omnibox typing", () => {
@@ -73,16 +98,16 @@ describe("Omnibox typing", () => {
     const status = () => root.querySelector('[role="status"]')?.textContent;
     expect(status()).toBe("No matching tabs");
 
-    const escape = (repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown", {
+    const pressEscape = (repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown", {
       key: "Escape", bubbles: true, cancelable: true, repeat,
     }));
-    await act(() => { escape(); escape(true); });
+    await act(() => { pressEscape(); pressEscape(true); });
     expect(status()).toBeUndefined();
     expect(document.activeElement).toBe(input());
     expect(input().value).toBe("@tabs missing");
     expect(go).not.toHaveBeenCalled();
 
-    await act(() => { escape(); });
+    await act(() => { pressEscape(); });
     expect(document.activeElement).not.toBe(input());
   });
 
@@ -143,6 +168,20 @@ describe("Omnibox typing", () => {
     else {
       expect(input().value).toBe(target.url.replace("https://", ""));
       expect(onGo).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps the typed address for modified Tab shortcuts", async () => {
+    await show("https://example.com/path", vi.fn());
+    await act(() => input().focus());
+    await type("github.com/org/repo");
+    await act(() => { vi.advanceTimersByTime(100); });
+    expect(shownRows().length).toBeGreaterThan(0);
+    for (const mods of [{ ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { metaKey: true }, { altKey: true }]) {
+      const e = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true, ...mods });
+      await act(() => { input().dispatchEvent(e); });
+      expect(e.defaultPrevented).toBe(false);
+      expect(input().value).toBe("github.com/org/repo");
     }
   });
 
@@ -468,4 +507,39 @@ it("keeps an in-pane address focused when Escape is held after dismissing sugges
   await act(() => { pressEscape(false); });
   expect(document.activeElement).not.toBe(field);
   expect(navigate).not.toHaveBeenCalled();
+});
+
+it.each(["reranked", "replaced", "hovered", "closed before paint", "clicked after close"] as const)("does not switch to the wrong @tabs result when a picked row is %s", async change => {
+  const mk = (id: string, lastActive: number): Tab => ({
+    id, lastActive, title: `Fixture ${id}`, url: `https://fixture.example/${id}`,
+    pinned: false, private: false, agent: false,
+  });
+  const here = mk("here", 4), first = mk("first", 3), second = mk("second", 2);
+  const previous = tabs.peek();
+  const onSwitch = vi.fn();
+  const key = (name: string) => input().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  try {
+    tabs.value = { tabs: [here, first, second], groups: [] };
+    await act(async () => render(h(Omnibox, { tab: here, onGo: noop, onBeside: noop, onAsk: noop, onSwitch, onSite: noop }), root));
+    await act(() => input().focus());
+    await type("@tabs Fixture");
+    const option = root.querySelectorAll<HTMLElement>('[role="option"]')[1];
+    if (!option) throw new Error("Expected two tab results");
+    await act(() => {
+      if (change === "hovered") option.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+      else key("ArrowDown");
+    });
+    expect(root.querySelector('[aria-selected="true"]')?.textContent).toContain("Fixture second");
+    await act(() => {
+      if (change !== "hovered") tabs.value = { tabs: [here, first, change === "reranked" ? { ...second, lastActive: 5 } : mk("new", 1)], groups: [] };
+      if (change === "closed before paint") key("Enter");
+      if (change === "clicked after close") option.click();
+    });
+    if (change !== "closed before paint" && change !== "clicked after close") await act(() => { key("Enter"); });
+    if (change === "reranked" || change === "hovered") expect(onSwitch).toHaveBeenCalledExactlyOnceWith("second");
+    else {
+      expect(onSwitch).not.toHaveBeenCalled();
+      expect(input().value).toBe("@tabs Fixture");
+    }
+  } finally { tabs.value = previous; }
 });

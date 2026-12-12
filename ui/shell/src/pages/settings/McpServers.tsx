@@ -44,7 +44,7 @@ export function McpServers(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="MCP servers" sub="Tools from other programs that the agent can use." />
+      <SectionHead title="Tools for the agent" sub="Tools from other programs (MCP servers) that the agent can use." />
       <SettingGroup id="mcp-servers-list" title="Servers" sub={list.data?.path ? <>Saved in <span class="mono">{list.data.path}</span></> : undefined}>
         <Setting id="add-server" title="Add server" sub="Each server needs your OK once." help="Mini starts a server only when it is needed. If you later change what it runs, Mini asks again."
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
@@ -106,7 +106,7 @@ function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: b
     <Dialog title={editing ? `Edit ${d.name}` : "Add MCP server"} width={520} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving..." : "Save"}</Button></>}>
       <Field label="Name" value={d.name} onInput={(v) => setD({ ...d, name: v })} placeholder="files" mono error={errs.name} disabled={editing} autoFocus hint="Its tools become mcp.<name>.<tool>." />
-      <Select label="How Mini reaches it" value={d.transport} onChange={(v) => setD({ ...d, transport: v })} options={[{ value: "stdio", label: "Run a program on this Mac" }, { value: "http", label: "Connect to a web address" }]} />
+      <Select label="How Mini reaches it" value={d.transport} onChange={(v) => setD({ ...d, transport: v })} options={[{ value: "stdio", label: "Run a program on this computer" }, { value: "http", label: "Connect to a web address" }]} />
       {d.transport === "stdio" ? (
         <>
           <Field label="Command" value={d.command} onInput={(v) => setD({ ...d, command: v })} placeholder="npx" mono error={errs.command} />

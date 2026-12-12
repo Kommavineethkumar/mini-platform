@@ -3,6 +3,7 @@
 // emphasis, code, links, lists (nested, task items), quotes, rules, fenced code and pipe tables.
 
 import { h, type ComponentChildren, type VNode } from "preact";
+import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
 /** `h` for a tag name chosen at run time, with whatever attributes it takes. */
 const el = h as unknown as (type: string, props: Record<string, unknown> | null, ...children: ComponentChildren[]) => VNode;
@@ -50,6 +51,26 @@ function closeOf(src: string, i: number, marker: string): number {
   return -1;
 }
 
+/** Bare URLs often end beside prose punctuation. Keep matched delimiters that belong to the URL. */
+function bareUrlOf(raw: string): string {
+  let parens = 0, brackets = 0;
+  for (const ch of raw) {
+    if (ch === "(") parens++;
+    else if (ch === ")") parens--;
+    else if (ch === "[") brackets++;
+    else if (ch === "]") brackets--;
+  }
+  let end = raw.length;
+  while (end > 0) {
+    const ch = raw[end - 1]!;
+    if (ch === ")" && parens < 0) parens++;
+    else if (ch === "]" && brackets < 0) brackets++;
+    else if (!/[.,;:!?'"]/.test(ch)) break;
+    end--;
+  }
+  return raw.slice(0, end);
+}
+
 export function parseInline(src: string): Inline[] {
   const out: Inline[] = [];
   let buf = "", i = 0;
@@ -94,7 +115,7 @@ export function parseInline(src: string): Inline[] {
       if (m) { emit({ t: "link", href: m[1]!, children: [m[1]!] }); i += m[0].length; continue; }
     }
     if (c === "h" && (i === 0 || /[\s(]/.test(src[i - 1]!)) && (src.startsWith("http://", i) || src.startsWith("https://", i))) {
-      const url = /^https?:\/\/[^\s<>]+/.exec(src.slice(i, i + 2000))![0].replace(/[.,;:!?)\]'"]+$/, "");
+      const url = bareUrlOf(/^https?:\/\/[^\s<>]+/.exec(src.slice(i, i + 2000))?.[0] ?? "");
       if (url.length > 8) { emit({ t: "link", href: url, children: [url] }); i += url.length; continue; }
     }
     buf += c;
@@ -229,15 +250,49 @@ export function parseMarkdown(src: string): Block[] {
   return blocks(src.replace(/\r\n?/g, "\n").split("\n"), 0);
 }
 
-export interface RenderOptions { /** Called instead of following the link (the app opens it outside the webview). */ onLink?: (href: string) => void }
+export interface RenderOptions {
+  /** Called instead of following the link (the app opens it outside the webview). */
+  onLink?: (href: string) => void;
+  /**
+   * Stain (Labs, round seventy-nine): values the Agent wrote into this file from web pages. Each whole copy in the text gets
+   * a quiet mark that says where it came from (./stainMarks.ts); the text itself is never changed. Without it nothing is marked.
+   */
+  stain?: readonly StainMark[];
+}
 
-export function renderInline(nodes: Inline[], o: RenderOptions = {}): ComponentChildren[] {
+/** Inside a link, whose press opens the link: a mark there is not pressed on its own. */
+type Inner = RenderOptions & { inLink?: boolean };
+
+/**
+ * Plain text, with each whole copy of a Stain value marked; the text is shown exactly as it is. Outside a link a mark is a
+ * button (round eighty): a press asks Mini's window to show what Stain kept, focused on that value.
+ */
+function marked(text: string, o: Inner): ComponentChildren {
+  if (!o.stain?.length || !text) return text;
+  const parts = stainParts(text, o.stain);
+  if (parts.length === 1 && typeof parts[0] === "string") return text;
+  return parts.map((p) => {
+    if (typeof p === "string") return p;
+    if (o.inLink) {
+      const words = stainWords(p.origin);
+      return el("mark", { class: "md-stain", title: words, "aria-description": words, "data-stain-origin": p.origin }, p.text);
+    }
+    // A real button: the keyboard reaches it, and Enter or Space presses it.
+    const words = stainPressWords(p.origin);
+    return el("button", {
+      type: "button", class: "md-stain", title: words, "aria-description": words, "data-stain-origin": p.origin,
+      onClick: () => { showStain(p.value, p.origin); },
+    }, p.text);
+  });
+}
+
+export function renderInline(nodes: Inline[], o: Inner = {}): ComponentChildren[] {
   return nodes.map((n) => {
-    if (typeof n === "string") return n;
-    if (n.t === "code") return el("code", null, n.text);
+    if (typeof n === "string") return marked(n, o);
+    if (n.t === "code") return el("code", null, marked(n.text, o));
     if (n.t === "link") {
       const { href } = n, { onLink } = o;
-      return el("a", { href, target: "_blank", rel: "noopener noreferrer", onClick: onLink ? (e: Event) => { e.preventDefault(); onLink(href); } : undefined }, renderInline(n.children, o));
+      return el("a", { href, target: "_blank", rel: "noopener noreferrer", onClick: onLink ? (e: Event) => { e.preventDefault(); onLink(href); } : undefined }, renderInline(n.children, { ...o, inLink: true }));
     }
     return el(n.t, null, renderInline(n.children, o));
   });
@@ -253,7 +308,7 @@ export function renderBlock(b: Block, o: RenderOptions = {}): VNode {
   switch (b.t) {
     case "heading": return el(`h${b.level}`, null, renderInline(b.children, o));
     case "para": return el("p", null, renderInline(b.children, o));
-    case "code": return el("pre", b.lang ? { "data-lang": b.lang } : null, el("code", null, b.text));
+    case "code": return el("pre", b.lang ? { "data-lang": b.lang } : null, el("code", null, marked(b.text, o)));
     case "quote": return el("blockquote", null, b.children.map((c) => renderBlock(c, o)));
     case "rule": return el("hr", null);
     case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start } : null, b.items.map((it) => renderItem(it, o)));

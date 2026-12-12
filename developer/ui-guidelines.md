@@ -142,6 +142,17 @@ Mini runs under a mouse, a finger and a trackpad, on phones with a notch, and at
 .my-panel { max-height: calc(100 * var(--dvh) - 24px - var(--safe-top) - var(--bottom-inset)); }
 ```
 
+## Simple first
+
+People open an app to do one thing. Show that thing clearly and keep the rest close by, not in the way.
+
+* **One primary action per view.** Make it the only primary button. Two controls that do the same thing is a bug.
+* **Small budgets.** About 6 controls in a toolbar, 5 tabs in a row, 10 rows in a menu or side list, 6 fields in a form. Put the rest in a "More" menu (`Popover` + `MenuItem` from an `IconButton` labelled "More") or under a "More options" `<details>`.
+* **Show it when it applies.** Actions that need a selection appear with a selection; a filter or tab with nothing in it is hidden; optional form fields sit under "More details", opened when one already has a value.
+* **Plain words in front.** No internal names, ids, JSON, setting keys or command syntax in labels. Put exact terms in a `title` or under "Technical details". Give icons words unless they are universal.
+* **Empty views offer plain starters,** like "Summarise my notes", never commands.
+* **Moved, not removed.** Anything in a "More" menu keeps its shortcut and its command-bar entry, and a disclosure opens itself when what it hides needs attention.
+
 ## Words
 
 * Sentence case everywhere: "Add item", not "Add Item".
@@ -226,5 +237,6 @@ Mini keeps each platform's own window frame. You never draw window controls or a
 * Glass only on floating layers, from the material tokens; no window controls or drag regions in the view.
 * Loading, empty and error states exist; loading follows the duration ladder.
 * Plain, short, sentence-case words; verbs on buttons.
+* One primary action; toolbars, tabs and menus within the "Simple first" budgets, the rest behind "More".
 * No timers or animation while hidden.
 * Reduced motion respected.

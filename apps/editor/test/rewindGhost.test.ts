@@ -1,8 +1,9 @@
 // Replay's rewind drawn over the code (rewindGhost.ts): from a rewind review's unified diff and the text open here, which
-// lines a rewind would remove and which it would bring back, and where; refused when the text here is not the text the
-// diff was worked out from. Checked against the diffs the Agent really makes (its core/diff.ts).
+// lines a rewind would remove and which it would bring back, and where. A part whose lines moved here since is drawn where
+// they stand now; a part whose lines were edited is left out and counted; text where none of it stands is refused. Checked
+// against the diffs the Agent really makes (its core/diff.ts).
 import { describe, expect, it } from "vitest";
-import { GHOST_BACK_MAX, ghostDraw, ghostDrawnText, parseHunks } from "../src/rewindGhost";
+import { GHOST_BACK_MAX, ghostDraw, ghostDrawnText, parseHunks, placeHunk } from "../src/rewindGhost";
 
 type Unified = (path: string, before: string, after: string, opts?: { contextLines?: number; maxChars?: number; isNew?: boolean }) => { unified: string };
 // The Agent's own diff, loaded at run time so this package's typecheck does not take in the Agent's sources.
@@ -18,7 +19,8 @@ describe("ghostDraw", () => {
     if (!d.ok) throw new Error(d.reason);
     expect(d.marks.gone).toEqual([2, 9]);
     expect(d.marks.back).toEqual([{ after: 2, lines: ["B1", "B2"] }, { after: 10, lines: ["k"] }]);
-    expect(ghostDrawnText(d)).toBe("Drawn over the code: 2 lines a rewind would remove are struck through, and 3 lines it would bring back are shown in between, marked “Comes back”. Nothing is applied. Editing the file hides it.");
+    expect(ghostDrawnText(d)).toBe("Drawn over the code: 2 lines a rewind would remove are struck through, and 3 lines it would bring back are shown in between, marked “Comes back”. Nothing is applied. It is drawn again as you edit.");
+    expect(d).toMatchObject({ left: 0, parts: 1, moved: false });
   });
 
   it("puts lines that come back at the very top before the first line", async () => {
@@ -39,7 +41,44 @@ describe("ghostDraw", () => {
     const diff = (await agentDiff())("x.ts", NOW, NOW.replace("e\n", "E\n")).unified;
     const d = ghostDraw(NOW.replace("d\n", "edited\n"), diff);
     expect(d.ok).toBe(false);
-    if (!d.ok) expect(d.reason).toMatch(/^Line 4 here is not the line this rewind was worked out from/);
+    if (!d.ok) expect(d.reason).toMatch(/^Line 4 here is not the line this rewind was worked out from, and the lines it changes were not found anywhere else here/);
+  });
+
+  it("draws a part where its lines stand now when lines above it were added or removed here", async () => {
+    const diff = (await agentDiff())("x.ts", NOW, NOW.replace("h\n", "H\n"), { contextLines: 2 }).unified;
+    const added = ghostDraw(`new 1\nnew 2\n${NOW}`, diff);
+    if (!added.ok) throw new Error(added.reason);
+    expect(added).toMatchObject({ moved: true, left: 0, parts: 1 });
+    expect(added.marks).toEqual({ gone: [10], back: [{ after: 10, lines: ["H"] }] });
+    expect(ghostDrawnText(added)).toMatch(/It is drawn again as you edit\. Lines here have moved since it was worked out, so it is drawn where they are now\.$/);
+    const removed = ghostDraw(NOW.replace("a\nb\n", ""), diff);
+    if (!removed.ok) throw new Error(removed.reason);
+    expect(removed.marks).toEqual({ gone: [6], back: [{ after: 6, lines: ["H"] }] });
+  });
+
+  it("leaves out a part whose lines were edited here and still draws the rest", async () => {
+    const then = NOW.replace("b\n", "B\n").replace("i\n", "I\n");
+    const diff = (await agentDiff())("x.ts", NOW, then, { contextLines: 1 }).unified;
+    expect(parseHunks(diff).hunks).toHaveLength(2);
+    const d = ghostDraw(NOW.replace("c\n", "c edited\n"), diff);
+    if (!d.ok) throw new Error(d.reason);
+    expect(d).toMatchObject({ left: 1, parts: 2, gone: 1, back: 1, moved: false });
+    expect(d.marks).toEqual({ gone: [9], back: [{ after: 9, lines: ["I"] }] });
+    expect(ghostDrawnText(d)).toMatch(/ 1 of 2 parts is not drawn, because its lines were edited here since\. The diff above shows it\.$/);
+  });
+
+  it("draws nothing where a part would fit two places as well, or on a one-line clue away from its place", () => {
+    // The part's lines ("x", "y") stand twice, equally far from where they were: neither is drawn.
+    const diff = "--- a/x.ts\n+++ b/x.ts\n@@ -3,2 +3,2 @@\n x\n-y\n+Y\n";
+    expect(ghostDraw("x\ny\n-\n-\nx\ny\n", diff)).toMatchObject({ ok: false });
+    expect(placeHunk(["x", "y", "-", "-", "x", "y"], ["x", "y"], 3, 1)).toBeUndefined();
+    // One nearer than the other: the nearer is drawn.
+    expect(placeHunk(["x", "y", "-", "-", "-", "x", "y"], ["x", "y"], 3, 1)).toBe(1);
+    // One line is too weak a clue to move by, and blank lines too.
+    expect(placeHunk(["a", "}", "b"], ["}"], 1, 1)).toBeUndefined();
+    expect(placeHunk(["a", "", "", "b"], ["", ""], 1, 1)).toBeUndefined();
+    // Never before the part drawn before it.
+    expect(placeHunk(["p", "q", "r", "p", "q"], ["p", "q"], 3, 3)).toBe(4);
   });
 
   it("refuses a file that was not on disk and a diff with nothing to draw", async () => {

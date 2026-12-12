@@ -11,7 +11,7 @@ const STORE = "mini-relay:v1";
 // ---- tiny DOM helpers -------------------------------------------------------------------------------------------------
 const ICON = (name, size = 16) => {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", "stroke-width": 1.4, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) s.setAttribute(k, v);
+  for (const [k, v] of Object.entries({ width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) s.setAttribute(k, v);
   s.innerHTML = (window.MINI_ICONS || {})[name] || ""; // our own constants from the kit, never data
   return s;
 };

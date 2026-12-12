@@ -117,8 +117,8 @@ describe("the new tab's tiles", () => {
   it("a tile whose page holds unseen changes wears the count in place of its host, and a click opens it at the change", async () => {
     await unseenChanges();
     await showStart();
-    // The page is both a bookmark and a recent site: both tiles wear it.
-    expect(chips().map((c) => c.textContent)).toEqual([expect.stringMatching(/^2 changes since /), expect.stringMatching(/^2 changes since /)]);
+    // The row shows one list at a time, so the page wears its chip once.
+    expect(chips().map((c) => c.textContent)).toEqual([expect.stringMatching(/^2 changes since /)]);
     expect(tile("Harbour story").title).toMatch(/Click opens the page at the change; Option-click opens it as it is now\.$/);
     expect(tile("Harbour story").querySelector(".d")).toBeNull();
     expect(tile("Other start").title).toBe(OTHER);
@@ -159,13 +159,13 @@ describe("the new tab's tiles", () => {
     expect(chips()).toEqual([]);
     render(null, root);
     await showStart({ id: "t6", profile: "project-k" });
-    expect(chips()).toHaveLength(2);
+    expect(chips()).toHaveLength(1);
   });
 
   it("a site put on the never-store list loses its chip at once", async () => {
     await unseenChanges();
     await showStart();
-    expect(chips()).toHaveLength(2);
+    expect(chips()).toHaveLength(1);
     L.neverHosts.value = ["news.example"];
     await settle();
     expect(chips()).toEqual([]);
@@ -209,4 +209,25 @@ describe("the Bookmarks page", () => {
     await click(bookmarkRow("Harbour story"));
     expect(onOpen).toHaveBeenCalledWith(STORY);
   });
+});
+
+it("shares a pending local change lookup when the visible list updates", async () => {
+  await unseenChanges();
+  const store = L.snapshots();
+  const originalRead = store.read.bind(store);
+  let resume!: () => void;
+  const hold = new Promise<void>(resolve => { resume = resolve; });
+  const read = vi.spyOn(store, "read").mockImplementationOnce(async (...args) => {
+    await hold;
+    return originalRead(...args);
+  });
+  try {
+    const first = T.lookUpTileChanges([STORY], viewerOf());
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const second = T.lookUpTileChanges([STORY, OTHER], viewerOf());
+    resume();
+    await Promise.all([first, second]);
+    expect(read.mock.calls.filter(([url]) => url === STORY)).toHaveLength(1);
+    expect(T.tileChangeFor(STORY, viewerOf())).toBeTruthy();
+  } finally { resume(); read.mockRestore(); }
 });

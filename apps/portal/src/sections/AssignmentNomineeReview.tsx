@@ -16,9 +16,14 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
   const hostWorkspace = useRef(mini.context?.workspace).current;
   const live = useRef(true);
   const generation = useRef(0);
-  const [input, setInput] = useState("");
+  const [input, paintInput] = useState("");
+  const latestInput = useRef("");
+  const composing = useRef(false);
+  const setInput = (value: string) => { latestInput.current = value; paintInput(value); };
   const [found, setFound] = useState<{ people: AssignmentNominee[]; hasMore: boolean }>();
-  const [selected, select] = useState("");
+  const [selected, paintSelected] = useState("");
+  const currentSelection = useRef("");
+  const select = (value: string) => { currentSelection.current = value; paintSelected(value); };
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [check, setCheck] = useState<Awaited<ReturnType<typeof assignmentPreflight>>>();
@@ -26,7 +31,7 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
   const reset = () => { generation.current++; setPending(false); setError(""); setCheck(undefined); };
   useEffect(() => {
     live.current = true;
-    const stop = mini.on?.("context", () => { reset(); setFound(undefined); select(""); setInput(""); });
+    const stop = mini.on?.("context", () => { composing.current = false; reset(); setFound(undefined); select(""); setInput(""); });
     return () => { live.current = false; generation.current++; stop?.(); };
   }, []);
   const run = async <T,>(request: () => Promise<T>, accept: (data: T) => void) => {
@@ -43,18 +48,20 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
     } finally { if (current()) setPending(false); }
   };
   if (!active()) return null;
+  const changeInput = (value: string) => { reset(); setInput(value); setFound(undefined); select(""); };
   const search = () => {
-    if (input.trim().length < 2) return;
+    const query = latestInput.current.trim();
+    if (composing.current || query.length < 2) return;
     setFound(undefined); select("");
-    void run(() => assignmentNominees(account, order, input.trim()), setFound);
+    void run(() => assignmentNominees(account, order, query), setFound);
   };
   const person = found?.people.find(row => row.id === selected);
   return <section aria-label="Check a replacement assignee">
     <h5>Check a replacement assignee</h5>
     <p>This is a read-only check. Portal cannot confirm what private Agent runs are doing.</p>
-    <label>Teammate name{" "}<input aria-label="Teammate name" value={input} maxLength={80} onInput={event => {
-      reset(); setInput(event.currentTarget.value); setFound(undefined); select("");
-    }} /></label>
+    <label>Teammate name{" "}<input aria-label="Teammate name" value={input} maxLength={80} onInput={event => changeInput(event.currentTarget.value)}
+      onCompositionStart={event => { composing.current = true; changeInput(event.currentTarget.value); }}
+      onCompositionEnd={event => { composing.current = false; changeInput(event.currentTarget.value); }} /></label>
     <Button size="sm" disabled={pending || input.trim().length < 2} onClick={search}>Find teammate</Button>
     {found && !found.people.length && <p>No eligible teammates match this search.</p>}
     {found?.hasMore && <p>Showing the first 20 matches. Narrow the search for more precise results.</p>}
@@ -68,7 +75,10 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
         </option>)}
       </select>
     </label>}
-    {person && <Button size="sm" disabled={pending} onClick={() => { void run(() => assignmentPreflight(account, order, person.id), setCheck); }}>
+    {person && <Button size="sm" disabled={pending} onClick={() => {
+      const candidate = found?.people.find(row => row.id === currentSelection.current);
+      if (candidate) void run(() => assignmentPreflight(account, order, candidate.id), setCheck);
+    }}>
       Check assignment
     </Button>}
     {pending && <p role="status">Checking Portal…</p>}

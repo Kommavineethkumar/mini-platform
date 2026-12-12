@@ -9,7 +9,7 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, slashMatches, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
@@ -33,6 +33,8 @@ import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { PortholeCard, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
+import { stainFlavourOf } from "./copy";
+import { useCustomsPaste } from "./CustomsPaste";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -719,13 +721,15 @@ export function ForeignRunNote({ foreign, stopping }: { foreign: ForeignRun; sto
 
 // ---------------------------------------------------------------- composer
 
-/** A prompt offered under the hero card, shown as `/slug`. One that ends in a space goes into the composer to be finished; any other is sent as it is. */
-export interface HeroStarter { slug: string; prompt: string }
+/** A prompt offered under the hero card, shown in plain words (its label, or the prompt itself). One that ends in a space goes into the composer to be finished; any other is sent as it is. */
+export interface HeroStarter { slug: string; prompt: string; label?: string }
 /** What the hero card of a new chat says about the agent, and the prompts offered under it. */
 /** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
 export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
-/** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
-const HERO_CHIPS = 8;
+/** How many chips fit under the hero card: the person's skills first, then starters. Built-in commands stay behind "/" in the box. Few, so a new person reads them all. */
+const HERO_CHIPS = 6;
+/** A starter's chip in plain words: its label, or its prompt without the trailing space or colon. */
+export const starterLabel = (st: HeroStarter): string => st.label ?? st.prompt.trim().replace(/[:\s]+$/, "");
 
 /**
  * How far the hero's message box has grown past one line, in px: its height now less one line and its padding (what
@@ -804,6 +808,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, [text, !!hero]);
   const pre = s.prefill;
   const convId = s.conv?.id;
+  // Customs (labs), round seventy-one: a paste that carries words the wall keeps in another Room says so under the box.
+  const pasteCheck = useCustomsPaste(!!s.customsLab, convId, text, (w) => c.customsPaste(w), (next) => {
+    edits.current++;
+    setText(next);
+    setCaret(next.length);
+    c.saveDraft(convId, next);
+  });
   useEffect(() => {
     let live = true;
     const editAtLoad = edits.current;
@@ -846,10 +857,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Flow AGT-04: ask each time (the default), or always queue, or always steer (Settings › Agent).
   const followUp = followUpChoiceOf(c.followUpDefault());
   const words = runningWords(followUp);
-  /** The steer-or-queue choice is up for the words in the box (`edits` as they were): any edit or the run ending takes it down. */
-  const [asking, setAsking] = useState<number | undefined>(undefined);
-  const askOpen = asking !== undefined && asking === edits.current && running;
-  useEffect(() => { if (asking !== undefined && !running) setAsking(undefined); }, [running]);
+  /** The steer-or-queue choice is for these words on this run. A replacement run leaves only the unsent draft. */
+  const [asking, setAsking] = useState<{ edit: number; runId: string | undefined }>();
+  const askOpen = !!asking && asking.edit === edits.current && running && asking.runId === s.session.runId;
+  useEffect(() => { if (asking && !askOpen) setAsking(undefined); }, [asking, askOpen]);
   const backToBox = () => {
     setAsking(undefined);
     const el = ta.current;
@@ -882,7 +893,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
     if (pending === "ask" && fromBox && needsHow(value, UI_COMMANDS, skillNamed)) {
       if (dict.listening) dict.abort();
-      setAsking(edits.current);
+      setAsking({ edit: edits.current, runId: s.session.runId });
       return;
     }
     if (fromBox && dict.listening) dict.abort();
@@ -929,13 +940,19 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
   const pickHow = (how: "queue" | "steer") => {
-    // The answer goes with the words it was asked about; a run that ended meanwhile takes them as a new turn.
+    // The controller can already be on the next run before this composer repaints.
+    const current = c.state?.session ?? s.session;
+    if (!asking || asking.edit !== edits.current || !current.running || current.runId !== asking.runId) {
+      backToBox();
+      return;
+    }
     sendText(text, { fromBox: true, chosen: how });
     ta.current?.focus();
   };
-  // Prompt 35: a launched review sent the text it was opened with; the box empties only if it still holds that text.
+  // The launch handler keeps this callback while sending. Identical words typed again are a new draft.
+  const reviewedEdit = edits.current;
   const reviewLaunched = (sentText: string) => {
-    if (!ta.current || ta.current.value !== sentText) return;
+    if (!ta.current || edits.current !== reviewedEdit || ta.current.value !== sentText) return;
     setText("");
     c.saveDraft(convId, "");
   };
@@ -1222,15 +1239,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // end of the row of chips above the box (always drawn there), so a first keystroke adds no line; in the full composer it
   // keeps its place in the tool row before Send, and gives up its words for its icon where the row is narrow.
   const canReview = !running && !foreign && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/");
-  // Under the hero card, all as `/name` chips: the skills a "/" would list, the starters for this workspace, the built-in commands.
-  const heroChips: { slug: string; title?: string; run: () => void }[] = [];
+  // Under the hero card: the person's own skills as `/name` chips, then starters for this workspace in plain words.
+  // Built-in commands (compact, model, context…) are not offered here; typing "/" in the box still lists them.
+  const heroChips: { slug: string; text: string; title?: string; skill: boolean; run: () => void }[] = [];
   if (hero) {
-    const add = (slug: string, title: string | undefined, run: () => void) => {
-      if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, title, run });
+    const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
+      if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    for (const sk of usable(s.skills ?? [])) add(sk.name, sk.description || undefined, () => offer(`/${sk.name} `));
-    for (const st of hero.starters) add(st.slug, st.prompt.trim(), () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
-    for (const cmd of slashMatches("/", [])) add(cmd.name, cmd.description, () => offer(`/${cmd.name} `));
+    for (const sk of usable(s.skills ?? [])) add(sk.name, `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
   }
   return (
     <div class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
@@ -1320,6 +1337,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               // Stain (labs): pasted words are not typed words; a page's address pasted here is not washed as the person's own.
               const words = e.clipboardData?.getData("text/plain");
               if (words) c.noteHandedIn?.(words);
+              // Stain (labs, round seventy-seven): a copy out of the Agent that held marked values carries them, with their
+              // sites, in a private flavour; the values the pasted words hold stay marked "by way of the clipboard".
+              const flavour = words ? stainFlavourOf(e.clipboardData) : "";
+              if (words && flavour) c.noteClipboardStain?.(words, flavour);
+              if (words) pasteCheck.check(words);
               const files = imageFiles(e.clipboardData);
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.
@@ -1393,14 +1415,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </button>
           </div>
         </div>
+        {pasteCheck.line}
         {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
           <div class="hero-skills">
-            <div class="hero-skills-h">Run a skill or ask anything</div>
+            <div class="hero-skills-h">Try one of these, or type your own</div>
             <div class="hero-chips">
               {heroChips.map((chip) => (
-                <button type="button" key={chip.slug} class="hero-chip" title={chip.title} onClick={chip.run}><Chevrons />/{chip.slug}</button>
+                <button type="button" key={chip.slug} class="hero-chip" data-slug={chip.slug} title={chip.title} onClick={chip.run}>{chip.skill && <Chevrons />}{chip.text}</button>
               ))}
             </div>
           </div>

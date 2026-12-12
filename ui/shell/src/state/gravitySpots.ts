@@ -18,10 +18,18 @@ export const SPOTS_APP = "dev.mini.browser";
 export const SPOTS_EDITOR_APP = "dev.mini.editor";
 /** The Reader (its manifest id). */
 export const SPOTS_READER_APP = "dev.mini.reader";
+// Notes tells the shell the same for its pinned notes (apps/notes/src/placeMarks.ts: how far down the note the line its kept
+// spot is found on is), so a pinned note gets the same small page: the hub's "works for Notes (a heading) ... the same way".
+/** Notes (its manifest id). */
+export const SPOTS_NOTES_APP = "dev.mini.notes";
 /** The apps whose pinned items (not tabs) the shell reads spots for. */
-export const SPOTS_ITEM_APPS: readonly string[] = [SPOTS_EDITOR_APP, SPOTS_READER_APP];
+export const SPOTS_ITEM_APPS: readonly string[] = [SPOTS_EDITOR_APP, SPOTS_READER_APP, SPOTS_NOTES_APP];
+// The Agent tells the shell the same for its pinned chats (apps/agent/src/core/placeMarks.ts: how far through the chat the kept
+// message is), so a pinned chat gets the same small page. Its rows are `chat` rows.
+/** The Agent (its manifest id). */
+export const SPOTS_AGENT_APP = "dev.mini.agent";
 /** Every app whose `gravity.spots` the shell reads. */
-export const SPOTS_APPS: readonly string[] = [SPOTS_APP, ...SPOTS_ITEM_APPS];
+export const SPOTS_APPS: readonly string[] = [SPOTS_APP, ...SPOTS_ITEM_APPS, SPOTS_AGENT_APP];
 
 /** The key a mark is kept under: the Browser's as `markKey` gives it, another app's led by its id (row ids hold no control characters). */
 export const appMarkKey = (appId: string, row: string, place: string | null): string =>
@@ -54,12 +62,14 @@ export function clearPlaceMarks(): void {
 
 /**
  * How far down its page a place's spot is, 0 to 1, or null when the shell does not know: only for a Browser tab's place, or an
- * Editor file's or Reader PDF's, with a kept spot that has not moved, and only what that app said for that very place.
+ * Editor file's, Reader PDF's, pinned note's or pinned Agent chat's, with a kept spot that has not moved, and only what that app
+ * said for that very place.
  */
 export function markOf(p: Pick<Place, "entry" | "more" | "spot" | "moved" | "away">, marks: ReadonlyMap<string, number> = placeMarks.value): number | null {
   const e = p.entry;
   if (e.private || e.redacted || p.moved) return null;
-  if (e.appId === SPOTS_APP ? e.kind !== "tab" : !(SPOTS_ITEM_APPS.includes(e.appId) && e.kind === "item")) return null;
+  const rowFits = e.appId === SPOTS_APP ? e.kind === "tab" : e.appId === SPOTS_AGENT_APP ? e.kind === "chat" : SPOTS_ITEM_APPS.includes(e.appId) && e.kind === "item";
+  if (!rowFits) return null;
   // The first place keeps a spot when its row offers "Back to where you were", or while a tab is away from its page (the spot stays).
   if (!p.more && !p.spot && !p.away) return null;
   return marks.get(appMarkKey(e.appId, e.id, p.more)) ?? null;

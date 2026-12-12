@@ -63,15 +63,14 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const options = useMemo(() => whenOptions(), []);
   const roster = useResource(() => api.members(org), [org], s.people.length > 0, ["members", "tree"]);
   const candidates = (s.people.length ? s.people : roster.data ?? []).filter((p) => p.status === "active" && p.userId !== member.userId);
-  const [chosen, setTo] = useState<string>();
-  const to = chosen !== undefined ? (candidates.some((p) => p.userId === chosen) ? chosen : "") : candidates.find((p) => p.userId === s.me.user.id)?.userId ?? candidates[0]?.userId ?? "";
-  const [when, setWhen] = useState(options[2]?.value ?? "now");
-  const [custom, setCustom] = useState("");
+  const [draft, paintDraft] = useState({ chosen: undefined as string | undefined, when: options[2]?.value ?? "now", custom: "" });
+  const currentDraft = useRef(draft);
   const [busy, wrap] = useBusy();
-  const activeReview = useMemo(() => ({ open: true }), [org, member.userId]);
+  const review = useMemo(() => new AbortController(), [s.account, s.me.user.id, s.role, org, member.userId]);
   const confirming = useRef(false);
-  useLayoutEffect(() => () => { activeReview.open = false; }, [activeReview]);
-  const close = () => { activeReview.open = false; onClose(); };
+  useLayoutEffect(() => () => review.abort(), [review]);
+  const close = () => { review.abort(); onClose(); };
+  const current = () => !review.signal.aborted && api.getAccount() === s.account && can(s.role, "members.manage");
   // "What moves" (PTL-27): counted from reads the portal already answers; a source that fails says so on its card.
   const sources = useResource(async () => {
     const [people, devices, listings] = await Promise.all([
@@ -82,21 +81,42 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
     return { people, devices, listings };
   }, [org, member.userId]);
 
-  const at = when === "custom" ? (custom ? new Date(custom).getTime() : NaN) : options.find((o) => o.value === when)?.at ?? Date.now();
-  const bad = !to || Number.isNaN(at) || (when === "custom" && at < Date.now() - 60_000);
-  const sooner = at - Date.now() < 90_000;
-  const toName = candidates.find((p) => p.userId === to)?.name ?? "";
+  const edit = (patch: Partial<typeof draft>) => {
+    if (!current() || confirming.current) return;
+    currentDraft.current = { ...currentDraft.current, ...patch };
+    paintDraft(currentDraft.current);
+  };
+  const defaultRecipient = candidates.find(p => p.userId === s.me.user.id) ?? candidates[0];
+  const selection = ({ chosen, when, custom }: typeof draft) => {
+    const person = chosen === undefined ? defaultRecipient : candidates.find(p => p.userId === chosen);
+    const now = Date.now();
+    const at = when === "custom" ? (custom ? new Date(custom).getTime() : NaN) : options.find(o => o.value === when)?.at ?? now;
+    return { to: person?.userId ?? "", toName: person?.name || person?.email || "", at,
+      bad: !person || Number.isNaN(at) || (when === "custom" && at < now - 60_000), sooner: at - now < 90_000 };
+  };
+  const { when, custom } = draft;
+  const { to, toName, at, bad, sooner } = selection(draft);
+
+  const previewIncomplete = sources.data && [sources.data.people, sources.data.devices, sources.data.listings].includes(undefined);
+  const checkingPreview = useRef(false);
+  const retryPreview = async () => {
+    if (!current() || confirming.current || checkingPreview.current || sources.loading) return;
+    checkingPreview.current = true;
+    try { await sources.reload(); } finally { checkingPreview.current = false; }
+  };
 
   const cards = sources.data ? offboardPreview(member, sources.data, { toName, when: sooner ? "as soon as you confirm" : `at ${fmtTime(at)}`, nameOf: s.nameOf }) : [];
 
   const submit = async () => {
-    if (bad || !activeReview.open || confirming.current) return;
+    if (!current() || confirming.current) return;
+    const { to, toName, at, bad, sooner } = selection(currentDraft.current);
+    if (bad) return;
     confirming.current = true;
     try {
-      if (!(await confirmDialog({ title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} keeps access until ${fmtTime(at)}. Then their access ends and their work moves to ${toName}.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" })) || !activeReview.open) return;
+      if (!(await confirmDialog({ signal: review.signal, title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} keeps access until ${fmtTime(at)}. Then their access ends and their work moves to ${toName}.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" })) || !current()) return;
       const note = offboardDoneNote(member.name || member.email, sooner, fmtTime(at));
-      const ok = await wrap(() => run({ done: sooner ? `${member.name} offboarded` : `Offboarding scheduled for ${fmtTime(at)}` }, () => api.offboardMember(org, member.userId, { transferTo: to, at: sooner ? undefined : at }), () => onDone(note)));
-      if (ok && activeReview.open) close();
+      const ok = await wrap(() => run({ signal: review.signal, done: sooner ? `${member.name} offboarded` : `Offboarding scheduled for ${fmtTime(at)}` }, () => api.offboardMember(org, member.userId, { transferTo: to, at: sooner ? undefined : at }), () => onDone(note)));
+      if (ok && current()) close();
     } finally { confirming.current = false; }
   };
 
@@ -114,15 +134,18 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
           `Ownership moves first, to the person you choose, so nothing is orphaned.`,
           `Their access to ${s.org.name} ends at the time you choose.`,
           `Personal data on their devices is never touched.`,
-          `The action is written to the audit log.`,
+          `The action is written to the activity log.`,
         ].map((t) => <div key={t} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}><span style={{ color: "var(--ok)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="check" size={13} /></span>{t}</div>)}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
-        <Select label="When" value={when} options={options.map((o) => ({ value: o.value, label: o.label }))} onChange={setWhen} />
-        <Select label="Transfer to" value={to} disabled={!candidates.length} options={candidates.length ? candidates.map((p) => ({ value: p.userId, label: p.name || p.email })) : [{ value: "", label: "No one available" }]} onChange={setTo} />
+        <Select label="When" value={when} options={options.map((o) => ({ value: o.value, label: o.label }))} onChange={when => edit({ when })} />
+        <Select label="Transfer to" value={to} disabled={!candidates.length} options={candidates.length ? candidates.map((p) => ({ value: p.userId, label: p.name || p.email })) : [{ value: "", label: "No one available" }]} onChange={chosen => edit({ chosen })} />
       </div>
       <section aria-label="What moves" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div class="cap">What moves</div>
+        {previewIncomplete && <Button size="sm" disabled={sources.loading || busy} onClick={() => void retryPreview()}>
+          {sources.loading ? "Checking preview…" : "Retry preview"}
+        </Button>}
         {sources.loading && !sources.data ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Counting what moves…</div> : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
             {cards.map((c) => <Card key={c.key} style={{ padding: "var(--sp-3)" }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{c.line}</div></Card>)}
@@ -131,7 +154,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
       </section>
       {when === "custom" && (
         <div>
-          <DateTimeField label="Date and time" value={custom} onInput={setCustom} />
+          <DateTimeField label="Date and time" value={custom} onInput={custom => edit({ custom })} />
           {custom && at < Date.now() - 60_000 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Pick a time in the future.</div>}
         </div>
       )}

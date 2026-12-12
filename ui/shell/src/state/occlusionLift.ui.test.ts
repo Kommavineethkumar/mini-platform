@@ -3,7 +3,7 @@
 // backdrop or the focus makes the overlay modal or keyboard-owning. happy-dom has no layout, so each element's box is
 // set by hand.
 import { afterEach, describe, expect, it } from "vitest";
-import { liftable, measureOverlays, occlude } from "./occlusion";
+import { backdropHeld, liftable, measureOverlays, occlude } from "./occlusion";
 
 function el(cls: string, box: { x: number; y: number; w: number; h: number } | null, radius = ""): HTMLElement {
   const e = document.createElement("div");
@@ -87,16 +87,26 @@ describe("measureOverlays", () => {
   });
 });
 
-it("keeps the page outside the hosted Browser address box available for a click while it owns the keyboard", () => {
+// The address dropdown now holds the backdrop kind and draws a click shield (`.bb-shield`) over the page under its panel, so the desktop keeps
+// the page live and routes every click outside the panel to the shell: modal is true (it was false when the dropdown had no shield).
+it("keeps the page live under the hosted Browser address box: its click shield makes the overlay modal and it owns the keyboard", () => {
   const address = el("bb-addr", { x: 300, y: 6, w: 560, h: 208 });
   const input = document.createElement("input");
   address.appendChild(input);
-  const release = occlude("address");
+  const release = occlude("address-backdrop");
   try {
     expect(liftable.value).toBe(true);
+    expect(backdropHeld.value).toBe(true);
+    // Without the shield in the page the hold would report nothing modal: the shield is what the desktop reads.
     expect(measureOverlays(document, input)).toEqual({
       rects: [{ x: 300, y: 6, w: 560, h: 208, r: 0 }], modal: false, keyboard: true,
     });
+    const shield = el("bb-shield", { x: 0, y: 48, w: 1200, h: 752 });
+    expect(measureOverlays(document, input)).toEqual({
+      rects: [{ x: 300, y: 6, w: 560, h: 208, r: 0 }], modal: true, keyboard: true, // the shield is no box of its own, and starts below the band (y 48)
+    });
+    expect(measureOverlays(document, document.body).keyboard).toBe(true); // modal: the shell owns the keyboard
+    shield.remove();
     expect(measureOverlays(document, document.body).keyboard).toBe(false);
     const releaseLayout = occlude("layout");
     try { expect(liftable.value).toBe(false); }

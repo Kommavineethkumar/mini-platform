@@ -22,6 +22,20 @@ export type BlockKind = "paragraph" | "item" | "heading" | "code" | "table" | "q
 export interface NoteBlock { start: number; end: number; line: number; lines: number; kind: BlockKind; text: string }
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
+function closesFence(line: string, mark: string): boolean {
+  const close = line.match(FENCE);
+  return !!close?.[1] && close[1][0] === mark[0] && close[1].length >= mark.length && !close[2]?.trim();
+}
+
+/** Keep the last line of an unfinished fenced block; only an actual closing fence is markup. */
+export function fencedCodeBody(text: string): string {
+  const lines = text.split("\n");
+  const mark = lines[0]?.match(FENCE)?.[1];
+  if (!mark) return text;
+  const closed = lines.length > 1 && closesFence(lines[lines.length - 1] as string, mark);
+  return lines.slice(1, closed ? -1 : undefined).join("\n");
+}
+
 const HEADING = /^\s{0,3}#{1,6}\s+/;
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const QUOTE = /^\s{0,3}>/;
@@ -51,7 +65,7 @@ export function noteBlocks(text: string): NoteBlock[] {
     if (fence) {
       const mark = fence[1] ?? "```";
       let j = i + 1;
-      while (j < lines.length) { const c = (lines[j] ?? "").match(FENCE); j++; if (c && (c[1] ?? "")[0] === mark[0] && (c[1] ?? "").length >= mark.length && !(c[2] ?? "").trim()) break; }
+      while (j < lines.length) { if (closesFence(lines[j++] as string, mark)) break; }
       add(i, j, "code"); i = j; continue;
     }
     if (HEADING.test(t)) { add(i, i + 1, "heading"); i++; continue; }

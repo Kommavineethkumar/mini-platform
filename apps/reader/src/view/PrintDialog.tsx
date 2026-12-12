@@ -28,6 +28,9 @@ const RADIO_NAME = "print-pages";
 export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, onSaveCopy, onRetry }: PrintDialogProps) {
   const [kind, paintKind] = useState<Kind>("all");
   const [text, paintText] = useState("");
+  const [composing, showComposing] = useState(false);
+  const composingNow = useRef(false);
+  const markComposition = (active: boolean) => { composingNow.current = active; showComposing(active); };
   const currentKind = useRef(kind), currentText = useRef(text);
   const setKind = (next: Kind) => { currentKind.current = next; paintKind(next); };
   const setText = (next: string) => { currentText.current = next; paintText(next); };
@@ -38,7 +41,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
   const closed = useRef(false);
   useLayoutEffect(() => () => { closed.current = true; }, []);
   const print = () => {
-    if (closed.current) return;
+    if (closed.current || composingNow.current) return;
     const selected = currentKind.current;
     const pagesToPrint = pagesFor(selected === "range" ? { kind: selected, text: currentText.current } : { kind: selected }, page, pages);
     if (pagesToPrint) onPrint(pagesToPrint);
@@ -108,7 +111,9 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
         <div class="print-range">
           <Radio name={RADIO_NAME} checked={kind === "range"} onChange={() => setKind("range")} label="Pages" />
           <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={kind === "range" ? () => { if (currentKind.current === "range") print(); } : undefined}
-            onInput={(v) => { setText(v); setKind("range"); }} />
+            onCompositionStart={() => markComposition(true)}
+            onCompositionEnd={(v) => { markComposition(false); setText(v); setKind("range"); }}
+            onInput={(v) => { if (!composingNow.current) { setText(v); setKind("range"); } }} />
         </div>
       </div>
       {picked !== null && picked.length > PRINT_WARN_PAGES && (
@@ -117,7 +122,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
     </>;
     footer = <>
       <Button kind="ghost" onClick={close}>Cancel</Button>
-      <Button kind="primary" disabled={picked === null} onClick={print}>Print</Button>
+      <Button kind="primary" disabled={composing || picked === null} onClick={print}>Print</Button>
     </>;
   }
 

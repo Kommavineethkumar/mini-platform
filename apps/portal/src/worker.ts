@@ -1,13 +1,18 @@
-// Headless actions of the Portal app: the data of its widgets. Runs in the host's QuickJS runtime. It reads the portal with the
-// app's own `portal.api` capability and only with GET: a widget never changes anything.
+// Headless actions of the Portal app: the data of its widgets, and the organisation's documents for Notes (`kept.items` v1,
+// kept.ts). Runs in the host's QuickJS runtime. It reads the portal with the app's own `portal.api` capability and only with
+// GET: none of these actions changes anything.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { approvalsWidget, notConnected, organisationWidget } from "./widgets";
 import type { PortalWidget } from "./widgets";
+import { EMPTY_LIST, keptAbout, keptList, readsDocuments, type KeptReads, type KeptWhere } from "./kept";
+import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type PortalActions = {
   "portal.widget.approvals.v1": { input: Record<string, never> | undefined; output: PortalWidget };
   "portal.widget.organisation.v1": { input: Record<string, never> | undefined; output: PortalWidget };
+  "portal.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
+  "portal.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
 };
 
 /** "acct_1/org_2" -> "org_2": the portal takes the bare id. */
@@ -31,7 +36,42 @@ function where(ctx: WorkerCtx): { org: string } | "account" | "org" {
   return org ? { org } : "org";
 }
 
+/**
+ * Where Notes is, for `kept.items`: the organisation and, when the context has them, the workspace and project, as bare
+ * portal ids. Null for a local workspace or a context with no account or organisation.
+ */
+function keptWhere(ctx: WorkerCtx): KeptWhere | null {
+  const w = where(ctx);
+  if (typeof w === "string") return null;
+  const workspace = bare(ctx.context.workspace), project = bare(ctx.context.project);
+  return { org: w.org, ...(workspace ? { workspace } : {}), ...(workspace && project ? { project } : {}) };
+}
+
+/** The knowledge reads, through `portal.api` for the organisation of the context. What the person may not see reads as nothing. */
+function knowledgeReads(ctx: WorkerCtx, org: string): KeptReads {
+  const base = `orgs/${enc(org)}/knowledge`;
+  return {
+    tree: (path) => optional(get(ctx, `${base}/tree?path=${enc(path)}`)),
+    search: (q, limit) => optional(get(ctx, `${base}/search?q=${enc(q)}&limit=${limit}`)),
+  };
+}
+
 export default defineWorker<PortalActions>({
+  /** `kept.items` v1: the documents of the organisation, workspace and project Notes is in, for Notes alone (kept.ts). */
+  async "portal.kept.list.v1"(input, ctx) {
+    const at = keptWhere(ctx);
+    if (!readsDocuments(ctx.actor as never, ctx.task) || !at) return EMPTY_LIST;
+    return keptList(input ?? {}, knowledgeReads(ctx, at.org), at);
+  },
+
+  /** `kept.items` v1 "about": a web page's link entries in those folders; any other subject has none. */
+  async "portal.kept.about.v1"(input, ctx) {
+    const at = keptWhere(ctx);
+    const subject = parseKeptSubject((input as { subject?: unknown } | undefined)?.subject);
+    if (!readsDocuments(ctx.actor as never, ctx.task) || !at) return { sections: [] };
+    return keptAbout(input ?? {}, knowledgeReads(ctx, at.org), at, subject);
+  },
+
   async "portal.widget.approvals.v1"(_input, ctx) {
     const w = where(ctx);
     if (typeof w === "string") return notConnected("Waiting for approval", w);

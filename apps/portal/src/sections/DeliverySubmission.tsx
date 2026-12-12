@@ -81,15 +81,16 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
       ? { ...old, fixturePublicationId: undefined } : old);
     setContext(info);
   };
+  const readInitial = () => run(async () => {
+    if (!person) throw new Error("Sign in to Portal again before submitting a report.");
+    const prior = await receipt.read();
+    if (!current()) return;
+    setPending(prior); setReady(true);
+    if (!prior) await contextRead();
+  });
   useEffect(() => {
     live.current=true;
-    void run(async () => {
-      if (!person) throw new Error("Sign in to Portal again before submitting a report.");
-      const prior = await receipt.read();
-      if (!current()) return;
-      setPending(prior); setReady(true);
-      if (!prior) await contextRead();
-    });
+    void readInitial();
     return () => { live.current=false; };
   }, []);
   const normalized = ():DeliveryDraft => ({
@@ -259,6 +260,8 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
       {absent && <><p>Dismissing clears only this device’s check. It does not cancel a delayed send.</p>
         <Button disabled={busy} onClick={()=>check(true)}>Dismiss local submission check</Button></>}
     </div>}
+    {!ready && person && error && !busy &&
+      <Button onClick={readInitial}>Retry delivery check</Button>}
     {!pending && !saved && ready && !context &&
       <Button disabled={busy} onClick={()=>run(contextRead)}>Reload submission context</Button>}
     {context && !pending && !saved && <>

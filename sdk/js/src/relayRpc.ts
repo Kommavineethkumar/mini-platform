@@ -6,9 +6,24 @@ type State =
   | { kind: "connecting"; socket: WebSocket; timer: ReturnType<typeof setTimeout> }
   | { kind: "ready"; socket: WebSocket; maxInFlight: number; maxBody: number }
   | { kind: "disabled" };
-type Result = { kind: "response"; response: Response } | { kind: "http" } | { kind: "disconnected" } | { kind: "error"; error: unknown };
+type Result =
+  | { kind: "json"; status: number; body: unknown; empty: boolean }
+  | { kind: "http" }
+  | { kind: "disconnected" }
+  | { kind: "error"; error: unknown };
+
+export type RelayJsonResult =
+  | { kind: "json"; status: number; ok: boolean; body: unknown }
+  | { kind: "response"; response: Response };
 
 const ENCODER = new TextEncoder();
+
+function wireExceedsMax(wire: string, maxBody: number): boolean {
+  // Worst-case UTF-8 expansion is 3 bytes per UTF-16 code unit; skip TextEncoder allocation when guaranteed to fit.
+  if (wire.length * 3 <= maxBody) return false;
+  if (wire.length > maxBody) return true;
+  return ENCODER.encode(wire).byteLength > maxBody;
+}
 
 function isRelayEligible(hostUrl: string): boolean {
   if (!hostUrl.startsWith("https://")) return false;
@@ -52,22 +67,31 @@ export class RelayRpc {
   }
 
   async request(method: string, path: string, body: unknown, init: RequestInit | undefined, http: () => Promise<Response>): Promise<Response> {
+    const res = await this.requestJson(method, path, body, init, http);
+    if (res.kind === "response") return res.response;
+    const empty = res.status === 204 || res.status === 205 || res.status === 304;
+    return new Response(empty ? null : JSON.stringify(res.body), { status: res.status, headers: { "Content-Type": "application/json" } });
+  }
+
+  /** Direct parsed-JSON variant: avoids stringify -> Response -> text() -> JSON.parse round-trip on Relay WS frames. */
+  async requestJson(method: string, path: string, body: unknown, init: RequestInit | undefined, http: () => Promise<Response>): Promise<RelayJsonResult> {
     const signal = init?.signal;
     if (signal?.aborted) throw signal.reason;
+    const viaHttp = async (): Promise<RelayJsonResult> => ({ kind: "response", response: await http() });
     // Fast path for local loopback / disabled RelayRpc: skip URL parsing, Reflect.ownKeys, and regex checks on every request.
-    if (this.state.kind === "disabled") return http();
+    if (this.state.kind === "disabled") return viaHttp();
     // Any extra fetch semantics (headers, credentials, redirect, body, etc.) belong to HTTP.
     if (init && ((Object.getPrototypeOf(init) !== Object.prototype && Object.getPrototypeOf(init) !== null)
-      || Reflect.ownKeys(init).some((key) => key !== "signal"))) return http();
-    if (!/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(method) || !rpcPath(path)) return http();
-    if ((method === "GET" || method === "HEAD") && body !== undefined) return http();
+      || Reflect.ownKeys(init).some((key) => key !== "signal"))) return viaHttp();
+    if (!/^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/.test(method) || !rpcPath(path)) return viaHttp();
+    if ((method === "GET" || method === "HEAD") && body !== undefined) return viaHttp();
     if (body !== null && typeof body === "object" && !Array.isArray(body)
-      && Object.getPrototypeOf(body) !== Object.prototype && Object.getPrototypeOf(body) !== null) return http();
+      && Object.getPrototypeOf(body) !== Object.prototype && Object.getPrototypeOf(body) !== null) return viaHttp();
 
     this.connect();
     const state = this.state;
-    if (state.kind !== "ready" || this.pending.size >= state.maxInFlight) return http();
-    if (state.socket.readyState !== 1) { this.failed(state.socket); return http(); }
+    if (state.kind !== "ready" || this.pending.size >= state.maxInFlight) return viaHttp();
+    if (state.socket.readyState !== 1) { this.failed(state.socket); return viaHttp(); }
     const id = String(++this.nextId);
     let wire: string | undefined;
     try {
@@ -77,13 +101,13 @@ export class RelayRpc {
         const envelope = JSON.stringify({ id, method, path, ...(this.instance ? { instance: this.instance } : {}) });
         wire = json === undefined ? envelope : `${envelope.slice(0, -1)},"body":${json}}`;
       }
-    } catch { return http(); }
-    if (wire === undefined || ENCODER.encode(wire).byteLength > state.maxBody) return http();
+    } catch { return viaHttp(); }
+    if (wire === undefined || wireExceedsMax(wire, state.maxBody)) return viaHttp();
     // A user-supplied toJSON can abort, renew a token, or make another request.
     if (signal?.aborted) throw signal.reason;
-    if (this.state !== state || this.pending.size >= state.maxInFlight) return http();
+    if (this.state !== state || this.pending.size >= state.maxInFlight) return viaHttp();
 
-    return new Promise<Response>((resolve, reject) => {
+    return new Promise<RelayJsonResult>((resolve, reject) => {
       let settled = false;
       const abort = () => {
         if (settled) return;
@@ -101,11 +125,11 @@ export class RelayRpc {
         settled = true;
         try {
           if (result.kind === "disconnected") {
-            if (method === "GET" || method === "HEAD") resolve(http());
+            if (method === "GET" || method === "HEAD") resolve(viaHttp());
             else reject(this.networkError());
           } else if (result.kind === "error") reject(result.error);
-          else if (result.kind === "http") resolve(http());
-          else resolve(result.response);
+          else if (result.kind === "http") resolve(viaHttp());
+          else resolve({ kind: "json", status: result.status, ok: result.status >= 200 && result.status < 300, body: result.empty ? null : result.body });
         } catch (error) { reject(error); }
       });
       signal?.addEventListener("abort", abort, { once: true });
@@ -161,7 +185,7 @@ export class RelayRpc {
     } else if (typeof frame.status === "number" && Number.isInteger(frame.status) && frame.status >= 200 && frame.status <= 599 && "body" in frame) {
       this.failures = 0;
       const empty = frame.status === 204 || frame.status === 205 || frame.status === 304;
-      finish?.({ kind: "response", response: new Response(empty ? null : JSON.stringify(frame.body), { status: frame.status, headers: { "Content-Type": "application/json" } }) });
+      finish?.({ kind: "json", status: frame.status, body: frame.body, empty });
     } else this.failed(socket, true);
   }
 

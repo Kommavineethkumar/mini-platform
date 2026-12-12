@@ -44,8 +44,11 @@ export function settle(id: string): void { landedIds.value = landedIds.peek().fi
 export function closeStrip(): void { landedIds.value = []; shelfOpen.value = false; }
 
 let hiddenLoaded: Promise<void> | null = null;
+let hiddenWrites = Promise.resolve();
 function loadHidden(): Promise<void> {
-  hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => { shelfHidden.value = [...new Set([...shelfHidden.peek(), ...readHidden(raw)])]; }, () => {});
+  hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => {
+    shelfHidden.value = [...new Set([...shelfHidden.peek(), ...readHidden(raw)])];
+  }, () => { hiddenLoaded = null; });
   return hiddenLoaded;
 }
 
@@ -60,10 +63,20 @@ export async function openShelf(): Promise<void> {
 export function takeOffShelf(id: string): void {
   settle(id);
   // A private row is hidden for this session only (its id is never saved); the saved list is the one `hideOnShelf` keeps.
-  const saved = hideOnShelf(shelfHidden.peek(), id, downloads.peek());
   const listed = new Set(downloads.peek().map((d) => d.id));
   shelfHidden.value = [id, ...shelfHidden.peek().filter((x) => x !== id)].filter((x) => listed.has(x)).slice(0, MAX_HIDDEN);
-  void mini.kv.set(KV.downloadShelf, saved).catch(() => {});
+  if (!downloads.peek().some(d => d.id === id && !d.private)) return;
+  const workspace = mini.context?.workspace;
+  hiddenWrites = hiddenWrites.then(async () => {
+    if (workspace !== mini.context?.workspace) return;
+    // A local dismissal can happen before hydration or after another pane saved its own removals.
+    // If the read fails, keep the local dismissal but do not replace the stored list.
+    const persisted = readHidden(await mini.kv.get<unknown>(KV.downloadShelf, workspace));
+    if (workspace !== mini.context?.workspace) return;
+    const hidden = [...new Set([...shelfHidden.peek(), ...persisted])];
+    const saved = hideOnShelf(hidden, id, downloads.peek());
+    await mini.kv.set(KV.downloadShelf, saved, workspace);
+  }).catch(() => {});
 }
 
 // Turning the switch off takes the strip away at once.

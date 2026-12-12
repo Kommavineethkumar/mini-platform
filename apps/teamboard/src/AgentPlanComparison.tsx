@@ -66,8 +66,9 @@ export function AgentPlanComparison(p: {
       document.removeEventListener("visibilitychange", recheck);
     };
   }, []);
-  const open = async () => {
-    if (!p.current() || busy.current) return;
+  const shownComparison = guard.current;
+  const open = async (retryOf?: number) => {
+    if (!mounted.current || !p.current() || busy.current || (retryOf !== undefined && retryOf !== guard.current)) return;
     const ticket = ++guard.current;
     const active = () => mounted.current && p.current() && guard.current === ticket;
     focusNext.current = "panel";
@@ -88,7 +89,7 @@ export function AgentPlanComparison(p: {
       {result === "loading" && <p role="status">Checking both published plans…</p>}
       {result === "unavailable" && <>
         <p role="alert">Mini couldn’t verify both exact versions. No comparison was shown.</p>
-        <Button onClick={() => void open()}>Retry comparison</Button>
+        <Button onClick={() => void open(shownComparison)}>Retry comparison</Button>
       </>}
       {result === "too_large" && <p role="status">These plans are too long for a line comparison. Read both published plans above.</p>}
       {typeof result === "object" && <>

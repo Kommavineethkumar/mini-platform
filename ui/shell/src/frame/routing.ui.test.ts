@@ -251,3 +251,51 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     if (original) Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", original);
   }
 });
+
+it("closes the frame's own view on closeView, and hands ifOpen params only to a view that is open, without focus", async () => {
+  Object.assign(window, { __MINI__: { token: "shell-token", hostUrl: "http://localhost" } });
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+  await (await import("../api/client")).bootstrap();
+  const { AppFrame } = await import("./AppFrame");
+  vi.spyOn(api, "appToken").mockResolvedValue({ token: "app-token" });
+  vi.spyOn(api, "settings").mockResolvedValue({} as never);
+  vi.spyOn(api, "started").mockResolvedValue({} as never);
+  const notes = "dev.mini.notes";
+  apps.value = [app, { ...app, id: notes, manifest: { ...app.manifest, name: "Notes", views: [{ id: "about", slots: ["sidebar-panel", "pane"] }] } } as unknown as InstalledApp];
+  const original = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
+  const win = { postMessage: vi.fn() } as unknown as Window;
+  Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", { configurable: true, get: () => win });
+  registrations[0].unregister();
+  const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
+  try {
+    await act(async () => { render(h(AppFrame, { item: layout.value.items[0], app }), root); });
+    const send = async (data: object) => act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { source: win, origin: "null", data: { mini: 1, ...data } }));
+    });
+    // Nothing of Notes is open: an ifOpen request opens nothing and never reaches the host.
+    await send({ type: "openView", app: notes, view: "about", slot: "sidebar-panel", params: { url: "https://a.example/" }, ifOpen: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(as).not.toHaveBeenCalled();
+    expect(layout.value.items.some((i) => i.appId === notes)).toBe(false);
+    // The panel is open: the host is asked (the grant), and its view.open hands the panel the params without taking the focus.
+    layout.value = { ...layout.value, items: [...layout.value.items, { id: "side", appId: notes, viewId: "about", slot: "sidebar-panel", params: { url: "https://old.example/" } }] };
+    const side = bridge.registerFrame({ itemId: "side", appId: notes, hostOrigin: "http://localhost", win: { postMessage: vi.fn() } as unknown as Window, handler: vi.fn() });
+    bridge.markReady(side.ctx);
+    focusedId.value = "a";
+    await send({ type: "openView", app: notes, view: "about", slot: "sidebar-panel", params: { url: "https://b.example/" }, ifOpen: true });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", expect.objectContaining({ appId: notes, viewId: "about", params: { url: "https://b.example/" } })));
+    // What the host's view.open does next: store.openView takes the noted request.
+    expect(openView({ appId: notes, viewId: "about", slot: "sidebar-panel", params: { url: "https://b.example/" } })).toBe("side");
+    expect(focusedId.value).toBe("a");
+    expect(layout.value.items.find((i) => i.id === "side")?.params).toEqual({ url: "https://b.example/" });
+    expect(side.ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ name: "view.params", args: expect.objectContaining({ url: "https://b.example/" }) }), "*");
+    side.unregister();
+    // closeView closes the sender's own view only.
+    await send({ type: "closeView" });
+    expect(layout.value.items.map((i) => i.id)).toEqual(["b", "side"]);
+  } finally {
+    vi.unstubAllGlobals();
+    render(null, root);
+    if (original) Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", original);
+  }
+});

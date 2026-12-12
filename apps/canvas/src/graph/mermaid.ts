@@ -64,7 +64,8 @@ function decodeLabel(raw: string): string {
   let out = "";
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
-    if ((c >= 32 && c !== 127) || c === 10) out += t[i];
+    if (c === 9) out += " "; // a pasted tab is a word separator, not a character to erase
+    else if ((c >= 32 && c !== 127) || c === 10) out += t[i];
   }
   out = out.trim();
   if (out.length > MAX_LABEL) {

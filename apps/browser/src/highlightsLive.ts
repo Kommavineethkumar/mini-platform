@@ -12,11 +12,13 @@ import { activeTab, tabs } from "./state";
 import { wv } from "./webview";
 
 let started = false;
-/** What each view was last sent, with the document it was sent to: an unchanged page is not sent again. */
-const sent = new Map<string, string>();
+/** Each view's latest mark operation and its document. A failed replacement or clear can be retried on the next update. */
+const sent = new Map<string, { sig: string; failed?: true }>();
 
-function send(wvId: string, marks: LiveMark[]): void {
-  void wv.marks(wvId, marks.length ? { set: marks, presses: true } : { clear: true }).catch(() => {});
+function send(wvId: string, marks: LiveMark[], delivery: { sig: string; failed?: true }): void {
+  void wv.marks(wvId, marks.length ? { set: marks, presses: true } : { clear: true }).catch(() => {
+    if (sent.get(wvId) === delivery) delivery.failed = true;
+  });
 }
 
 /** Start drawing highlights on live pages as the switch, the store, the tabs and their loads change. */
@@ -37,11 +39,12 @@ export function startHighlightsLive(): void {
       const marks = key ? liveMarks(store[key]) : [];
       const sig = `${p.loadCompletion ?? 0}|${JSON.stringify(marks)}`;
       const last = sent.get(p.wvId);
-      if (last === sig) continue;
-      // A fresh document with nothing to mark needs nothing: only clear what this document was sent.
-      const sameDoc = last?.split("|")[0] === String(p.loadCompletion ?? 0);
-      if (marks.length || (sameDoc && last && !last.endsWith("|[]"))) send(p.wvId, marks);
-      sent.set(p.wvId, sig);
+      if (last?.sig === sig && !last.failed) continue;
+      // A fresh document with nothing to mark needs nothing. A failed clear in the same document may have left old marks.
+      const sameDoc = last?.sig.split("|")[0] === String(p.loadCompletion ?? 0);
+      const delivery = { sig };
+      sent.set(p.wvId, delivery);
+      if (marks.length || (sameDoc && last && (last.failed || !last.sig.endsWith("|[]")))) send(p.wvId, marks, delivery);
     }
     for (const id of [...sent.keys()]) if (!seen.has(id)) sent.delete(id);
   });

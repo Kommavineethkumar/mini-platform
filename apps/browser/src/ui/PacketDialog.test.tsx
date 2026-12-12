@@ -499,6 +499,8 @@ it("only one open draft can reserve the pending slot and the other pane observes
       return enabled;
     });
     await act(async () => { buttons.forEach((b) => { b.click(); }); });
+    // The losing pane can report contention before the winning pane posts.
+    await vi.waitFor(() => expect(posts()).toHaveLength(1));
     await vi.waitFor(() => expect(document.body.textContent).toContain("Another Browser view already has a send to check."));
     expect(posts()).toHaveLength(1);
   } finally { await act(async () => { render(null, second); }); second.remove(); }
@@ -1575,4 +1577,23 @@ it("reloads Portal projects without closing the Browser packet or dropping a pic
   expect(request.mock.calls.slice(before).map(([account, method, path]) => [account, method, path])).toEqual([["fixture", "GET", "/me"]]);
   expect(posts()).toEqual([]);
   expect(stored.size).toBe(0);
+});
+
+it("can close packet send checks after changing workspace", async () => {
+  const root = document.createElement("div");
+  const onClose = vi.fn();
+  try {
+    await act(async () => render(h(PacketSendChecks, { onClose }), root));
+    await act(async () => {
+      client.context = { ...initialContext, workspace: "workspace2" };
+      for (const handler of subscribers) handler(client.context);
+    });
+    expect(root.textContent).toContain("The Browser workspace or project changed.");
+    const close = need([...root.querySelectorAll("button")].find(b => b.textContent === "Close"), "close missing");
+    expect(close.disabled).toBe(false);
+    await act(async () => { close.click(); close.click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => render(null, root));
+  }
 });

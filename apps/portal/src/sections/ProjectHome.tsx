@@ -3,7 +3,7 @@
 // snapshots shared to it — and opens in the app that owns it: tasks and reviews in Team Board on
 // the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
 // are the project's own and the server only lists snapshots the caller may see in this project.
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -69,7 +69,7 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={shared} rows={2}>
-          {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={home.pinned.every((p) => p.pinned)} onChanged={shared.reload} />}
+          {(list) => <Pinned row={row} list={list} pinned={home.pinned.map((p) => p.snapshot)} pinsKnown={!shared.loading && !shared.error && home.pinned.every((p) => p.pinned)} onChanged={shared.reload} />}
         </Async>
       </Section>
     </div>
@@ -134,19 +134,28 @@ function ReviewRow({ r, onOpen }: { r: ReviewItem; onOpen: (t: OrgTask) => void 
   );
 }
 
-function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; list: SnapshotMeta[] | null; pinned: SnapshotMeta[]; pinsKnown: boolean; onChanged: () => void }) {
+function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; list: SnapshotMeta[] | null; pinned: SnapshotMeta[]; pinsKnown: boolean; onChanged: () => Promise<void> }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [busy, wrap] = useBusy();
   const [pick, setPick] = useState("");
+  const currentPick = useRef("");
+  const writing = useRef(false);
+  const choose = (id: string) => { currentPick.current = id; setPick(id); };
   if (list === null) return <div class="muted" style={{ fontSize: 12.5 }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
   const candidates = pinsKnown ? pinCandidates(ofProject(list, row.projectId ?? "")).filter(mayPin) : [];
-  const setPin = (id: string, on: boolean) => wrap(() => run(
-    { done: (r: { changed: boolean }) => on ? (r.changed ? "Pinned to the project home." : "Already pinned.") : (r.changed ? "Unpinned." : "Already unpinned.") },
-    () => api.pinSnapshot(org, id, on),
-    () => { setPick(""); onChanged(); },
-  ));
+  const setPin = async (id: string, on: boolean) => {
+    if (writing.current || !(on ? candidates : pinned).some(m => m.id === id && mayPin(m))) return;
+    writing.current = true;
+    try {
+      await wrap(() => run(
+        { done: (r: { changed: boolean }) => on ? (r.changed ? "Pinned to the project home." : "Already pinned.") : (r.changed ? "Unpinned." : "Already unpinned.") },
+        () => api.pinSnapshot(org, id, on),
+        () => { choose(""); return onChanged(); },
+      ));
+    } finally { writing.current = false; }
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -172,8 +181,8 @@ function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; 
         )}
       {candidates.length > 0 && pinned.length < HOME_LIMIT && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-          <Select label="Pin a shared item" width={260} value={pick} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} onChange={setPick} />
-          <Button size="sm" disabled={!pick || busy} onClick={() => void setPin(pick, true)}>Pin</Button>
+          <Select label="Pin a shared item" width={260} value={pick} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} disabled={busy} onChange={id => { if (!writing.current) choose(id); }} />
+          <Button size="sm" disabled={!pick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
         </div>
       )}
     </div>

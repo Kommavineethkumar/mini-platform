@@ -16,6 +16,7 @@ default = ["desktop"]
 desktop = ["dep:mini-desktop"]
 
 [dependencies]
+mini-assets = { workspace = true }
 mini-contract = { workspace = true }
 mini-host = { workspace = true }
 mini-portal = { workspace = true }

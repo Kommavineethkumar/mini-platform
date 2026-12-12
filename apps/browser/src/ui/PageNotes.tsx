@@ -1,3 +1,4 @@
+import { useEffect, useState } from "preact/hooks";
 import { Button, EmptyPanel, FailureCard } from "@mini/kit";
 import { pageFailure, type PageFailureButton } from "../core/pageFailure";
 import { policyBlockCard } from "../core/policyBlock";
@@ -34,12 +35,26 @@ export function EngineAskNote({ host, engineName, privateTab, onOnce, onAlways, 
   );
 }
 
+const onlineState = () => typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : undefined;
+
 /** A page that did not open: why, and a way forward. When an engine other than Built-in could not open it, Built-in is offered for this tab.
  *  With Pre-mended on (the shell's word, premended.ts), the three-part card instead: what happened, what is safe, the one thing
  *  to do (core/pageFailure.ts). Its buttons are the same two ways forward, each only on a press. */
 export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltIn, url, crashedAgain }: { failed: string; engineName?: string; offerBuiltIn: boolean; onRetry(): void; onBuiltIn(): void; url?: string; crashedAgain?: boolean }) {
-  if (premendedOn.value) {
-    const online = typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : undefined;
+  const recoveryCard = premendedOn.value;
+  const [online, setOnline] = useState(onlineState);
+  useEffect(() => {
+    if (!recoveryCard || typeof window === "undefined") return;
+    const refresh = () => setOnline(onlineState());
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
+    refresh();
+    return () => {
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
+    };
+  }, [recoveryCard]);
+  if (recoveryCard) {
     const f = pageFailure({ failed, url, engineName, offerBuiltIn, crashedAgain, online });
     const run = (b: PageFailureButton) => ({ label: b.label, icon: b.fix === "builtin" ? undefined : "refresh", onClick: b.fix === "builtin" ? onBuiltIn : onRetry });
     return (

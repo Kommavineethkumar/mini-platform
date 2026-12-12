@@ -57,6 +57,22 @@ describe("pins", () => {
     expect(must(withoutSpot(p, "a.pdf").pins[0]).spot).toBeUndefined();
     expect(withoutPin(p, "a.pdf").pins).toEqual([]);
   });
+  it("does not lose another saved spot when undoing an unpin after the last slot has been filled", () => {
+    const oldest = { path: "oldest.pdf", title: "Oldest" };
+    const removed = { path: "removed.pdf", title: "Removed" };
+    const replacement = { path: "replacement.pdf", title: "Replacement" };
+    let full = withPin(empty, oldest, spot(), 1);
+    for (let i = 0; i < MAX_PINS - 2; i++) full = withPin(full, { path: `d/${i}.pdf`, title: "" }, null, i + 2);
+    full = withPin(full, removed, spot(), 70);
+    const unpinned = withoutPin(full, removed.path, 71);
+    expect(undoPin(unpinned, removed.path, 72)?.pins).toEqual(full.pins);
+    const refilled = withPin(unpinned, replacement, spot({ page: 8 }), 73);
+    expect(refilled.pins).toHaveLength(MAX_PINS);
+    const restored = undoPin(refilled, removed.path, 74);
+    expect((restored ?? refilled).pins.find(pin => pin.path === oldest.path)?.spot).toEqual(spot());
+    expect(restored).toBeNull();
+    expect(canUndoPin(refilled, removed.path, 74)).toBe(false);
+  });
   it("keeps at most MAX_PINS, the oldest going first, and refuses a path that can't be a sidebar row", () => {
     let p = empty;
     for (let i = 0; i <= MAX_PINS; i++) p = withPin(p, { path: `d/${i}.pdf`, title: "" }, null, i);
@@ -180,6 +196,23 @@ describe("more places in one PDF", () => {
     const back = must(restoreMorePlace(p, A.path, "a", 101));
     expect(must(back.pins[0]).more?.map((m) => m.id)).toEqual(["a"]);
     expect(must(back.pins[0]).gone).toBeUndefined();
+  });
+
+  it.each(["first spot", "another place"])("does not undo a forgotten place over a replacement already kept as the %s", replacement => {
+    const old = must(addMorePlace(pinned(), A.path, "forgotten", at(5)));
+    const forgotten = must(forgetMorePlace(old, A.path, "forgotten", 100));
+    const kept = replacement === "first spot"
+      ? withPin(forgotten, A, at(5, 0.11), 101)
+      : must(addMorePlace(forgotten, A.path, "new", at(5, 0.11)));
+    const restored = restoreMorePlace(kept, A.path, "forgotten", 102);
+    expect(restored).toBeNull();
+    const pin = must(kept.pins[0]);
+    expect(pin.spot?.page === 5 ? ["first spot"] : pin.more?.map(place => place.id)).toEqual(
+      replacement === "first spot" ? ["first spot"] : ["new"],
+    );
+
+    const distinct = must(addMorePlace(forgotten, A.path, "new", at(6)));
+    expect(must(restoreMorePlace(distinct, A.path, "forgotten", 102)).pins[0]?.more?.map(place => place.id)).toEqual(["new", "forgotten"]);
   });
 
   it("unpinning keeps what it gave up for a minute, so Undo pins it again with its spots; pinning again by hand ends that", () => {

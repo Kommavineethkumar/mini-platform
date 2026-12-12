@@ -256,7 +256,7 @@ async function main() {
         return t;
       },
       shown: (f, t) => f.getByText(t) },
-    { screen: "Shared", scope: "snapshots", expect: "live", open: (f) => go(f, "Shared and skills"),
+    { screen: "Shared", scope: "snapshots", expect: "live", open: (f) => go(f, "Library"),
       change: async () => { const t = uniq("Live shared report"); await A("POST", `/orgs/${alice.org}/snapshots`, { title: t, kind: "report", content: "numbers", visibility: "org" }); return t; },
       shown: (f, t) => f.getByText(t) },
     // A join is an `invite.accept` event for every member of the org (crates/mini-portal/src/events.rs, ruling 20), which
@@ -389,7 +389,7 @@ async function main() {
   const report = (t) => A("POST", `/orgs/${alice.org}/snapshots`, { title: t, kind: "report", content: "numbers", visibility: "org" });
   await check(`Shared, hidden tab: a change made while hidden shows within ${NAV_MS} ms of the tab showing again`, async () => {
     const f = await open();
-    await go(f, "Shared and skills");
+    await go(f, "Library");
     await quiet();
     await setHidden(page, true);
     const t = uniq("Hidden report");
@@ -405,7 +405,7 @@ async function main() {
   });
   await check(`Shared, offline: a change made while offline shows within ${NAV_MS} ms of the network returning`, async () => {
     const f = await open();
-    await go(f, "Shared and skills");
+    await go(f, "Library");
     await quiet();
     await page.context().setOffline(true);
     const t = uniq("Offline report");
@@ -420,7 +420,7 @@ async function main() {
   });
   await check(`Shared, another scope: a task change sends no snapshots GET within ${LIVE_MS} ms`, async () => {
     const f = await open();
-    await go(f, "Shared and skills");
+    await go(f, "Library");
     await quiet();
     const t0 = Date.now();
     await A("POST", `/workspaces/${ws}/tasks`, { title: uniq("Other scope task"), assignee: `user:${alice.user}` });
@@ -428,7 +428,7 @@ async function main() {
     const portal = between(t0, Date.now()).filter((g) => isPortalApi(g.path));
     const snaps = portal.filter((g) => g.path.includes("/snapshots"));
     must(snaps.length === 0, `snapshots fetched after a task change: ${snaps.map((g) => g.path).join(", ")}`);
-    must(await f.getByRole("button", { name: "Shared and skills", exact: true }).first().isVisible(), "the Shared screen is gone");
+    must(await f.getByRole("button", { name: "Library", exact: true }).first().isVisible(), "the Shared screen is gone");
     return { portalGets: tally(portal) };
   });
   return { browser, results, extra };

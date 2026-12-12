@@ -39,14 +39,17 @@ function VersionBody({ v }: { v: DecisionVersion }) {
 }
 
 /** The record of a task labelled "Decision". */
-type RecordProps = { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[] };
+type RecordProps = { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[];
+  draftDirty?: { current: boolean }; maySubmitDraft?: () => boolean;
+};
 
 export function DecisionRecordPanel(p: RecordProps) {
   return <DecisionRecordView key={JSON.stringify([p.task.workspaceId, p.task.projectId, p.task.id, p.meId])} {...p} />;
 }
 
-function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
+function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySubmitDraft }: RecordProps) {
   const [rec, setRec] = useState<DecisionRecord | null>(null);
+  const confirmedVersion = useRef<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   type Read = { status: "loading" | "ready" } | { status: "failed"; message: string };
@@ -56,12 +59,28 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
   const setRead = (value: Read) => { currentRead.current = value; paintRead(value); };
   const [draft, renderDraft] = useState<DecisionVersionIn | null>(null);
   const live = useRef(true);
-  useLayoutEffect(() => () => { live.current = false; }, []);
+  useLayoutEffect(() => () => { live.current = false; if (draftDirty) draftDirty.current = false; }, [draftDirty]);
   const latest = useRef<DecisionVersionIn | null>(null);
+  const baseline = useRef<DecisionVersionIn | null>(null);
+  const composing = useRef(new Set<"outcome" | "rationale">());
   const acting = useRef(false);
-  const setDraft = (next: DecisionVersionIn | null) => { latest.current = next; renderDraft(next); };
+  const setDraft = (next: DecisionVersionIn | null) => {
+    if (!next) { composing.current.clear(); baseline.current = null; }
+    if (draftDirty) draftDirty.current = !!next && (composing.current.size > 0 || JSON.stringify(next) !== JSON.stringify(baseline.current));
+    latest.current = next;
+    renderDraft(next);
+  };
   const editDraft = (update: (draft: DecisionVersionIn) => DecisionVersionIn) => {
     if (!acting.current && latest.current) setDraft(update(latest.current));
+  };
+
+  const beginText = (field: "outcome" | "rationale") => {
+    if (!latest.current || acting.current) return;
+    composing.current.add(field);
+    if (draftDirty) draftDirty.current = true;
+  };
+  const finishText = (field: "outcome" | "rationale", text: string) => {
+    if (composing.current.delete(field)) editDraft(d => ({ ...d, [field]: text }));
   };
 
   const load = async () => {
@@ -70,7 +89,7 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
     setRead({ status: "loading" });
     try {
       const value = await api.decision(task.id);
-      if (live.current) { setRec(value); setRead({ status: "ready" }); }
+      if (live.current) { confirmedVersion.current = value.current?.version ?? null; setRec(value); setRead({ status: "ready" }); }
     } catch (e) {
       if (live.current) setRead({ status: "failed", message: explain(e) });
     } finally { readFlight.current = false; }
@@ -101,6 +120,8 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
   const unavailable = read.status !== "ready";
 
   const cur = rec.current;
+  const currentVersion = cur?.version ?? null;
+  const draftNeedsBaseReview = !!draft && draft.baseVersion !== currentVersion;
   const evidenceChoices = tasks.filter((t) => t.id !== task.id);
   const toggleEvidence = (id: string) => editDraft(d => ({
     ...d,
@@ -146,17 +167,27 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
         </div>
       )}
 
-      {rec.canSuggest && !draft && <Button size="sm" icon="edit" disabled={busy || unavailable} onClick={() => { if (!acting.current && currentRead.current.status === "ready") setDraft(draftFrom(cur, meId)); }}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
+      {rec.canSuggest && !draft && <Button size="sm" icon="edit" disabled={busy || unavailable} onClick={() => { if (!acting.current && currentRead.current.status === "ready") { const next = draftFrom(cur, meId); baseline.current = next; setDraft(next); } }}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
       {draft && (
         <form class="dr-form" onSubmit={(e) => {
           e.preventDefault();
           const exact = latest.current;
-          if (rec.canSuggest && exact?.outcome.trim()) void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
+          if ((maySubmitDraft?.() ?? true) && rec.canSuggest && composing.current.size === 0 && exact?.outcome.trim() && exact.baseVersion === confirmedVersion.current) void act(() => api.suggestDecision(task.id, exact), () => setDraft(null));
         }}>
+          {draftNeedsBaseReview && <>
+            <p role="status">The current decision changed. Review it above before updating the base of this draft. Your edits will stay.</p>
+            <Button size="sm" type="button" disabled={busy || unavailable || !rec.canSuggest} onClick={() => {
+              if (currentRead.current.status !== "ready" || confirmedVersion.current !== currentVersion) return;
+              editDraft(d => ({ ...d, baseVersion: currentVersion }));
+              setError(null);
+            }}>{currentVersion === null ? "Use current decision record as draft base" : `Use version ${currentVersion} as draft base`}</Button>
+          </>}
           <label class="lbl" for="dr-outcome">Outcome</label>
-          <input id="dr-outcome" class="inp" readOnly={busy} required maxLength={2000} value={draft.outcome} onInput={(e) => editDraft(d => ({ ...d, outcome: (e.target as HTMLInputElement).value }))} />
+          <input id="dr-outcome" class="inp" readOnly={busy} required maxLength={2000} value={draft.outcome}
+            onCompositionStart={() => beginText("outcome")} onCompositionEnd={e => finishText("outcome", e.currentTarget.value)} onInput={(e) => editDraft(d => ({ ...d, outcome: (e.target as HTMLInputElement).value }))} />
           <label class="lbl" for="dr-rationale">Rationale</label>
-          <textarea id="dr-rationale" class="inp notes" readOnly={busy} rows={3} maxLength={10000} value={draft.rationale} onInput={(e) => editDraft(d => ({ ...d, rationale: (e.target as HTMLTextAreaElement).value }))} />
+          <textarea id="dr-rationale" class="inp notes" readOnly={busy} rows={3} maxLength={10000} value={draft.rationale}
+            onCompositionStart={() => beginText("rationale")} onCompositionEnd={e => finishText("rationale", e.currentTarget.value)} onInput={(e) => editDraft(d => ({ ...d, rationale: (e.target as HTMLTextAreaElement).value }))} />
           <label class="lbl" for="dr-owner">Owner</label>
           <select id="dr-owner" class="inp" disabled={busy} value={draft.ownerId} onChange={(e) => editDraft(d => ({ ...d, ownerId: (e.target as HTMLSelectElement).value }))}>
             {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
@@ -171,7 +202,7 @@ function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
             </fieldset>
           )}
           <div class="t-labels">
-            <Button size="sm" kind="primary" type="submit" disabled={busy || unavailable || !draft.outcome.trim()}>Suggest</Button>
+            <Button size="sm" kind="primary" type="submit" disabled={busy || unavailable || draftNeedsBaseReview || !rec.canSuggest || !draft.outcome.trim()}>Suggest</Button>
             <Button size="sm" disabled={busy} onClick={() => { if (!acting.current) setDraft(null); }}>Cancel</Button>
           </div>
         </form>

@@ -5,7 +5,14 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 export function RenameField(props: { value: string; label: string; onSave: (name: string) => void; onCancel: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const settled = useRef(false);
-  useLayoutEffect(() => { const el = input.current; if (el) { el.focus(); el.select(); } }, []);
+  const composing = useRef(false);
+  const blurred = useRef(false);
+  const settleBlur = useRef<ReturnType<typeof setTimeout>>();
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (el) { el.focus(); el.select(); }
+    return () => clearTimeout(settleBlur.current);
+  }, []);
   const finish = (save: boolean) => {
     if (settled.current) return;
     settled.current = true;
@@ -15,10 +22,27 @@ export function RenameField(props: { value: string; label: string; onSave: (name
   return (
     <input ref={input} class="inp" type="text" aria-label={props.label} defaultValue={props.value} style={{ flex: 1, minWidth: 0 }}
       onKeyDown={(e) => {
-        if (e.isComposing || e.keyCode === 229) return;
+        if (composing.current || e.isComposing || e.keyCode === 229) return;
         if (e.key === "Enter") { e.preventDefault(); finish(true); }
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
       }}
-      onBlur={() => finish(true)} />
+      onFocus={() => { blurred.current = false; }}
+      onCompositionStart={() => {
+        clearTimeout(settleBlur.current);
+        settleBlur.current = undefined;
+        composing.current = true;
+      }}
+      onCompositionEnd={() => {
+        composing.current = false;
+        // The final input can arrive just after compositionend.
+        settleBlur.current = setTimeout(() => {
+          settleBlur.current = undefined;
+          if (blurred.current && !composing.current) finish(true);
+        }, 0);
+      }}
+      onBlur={() => {
+        blurred.current = true;
+        if (!composing.current && settleBlur.current === undefined) finish(true);
+      }} />
   );
 }

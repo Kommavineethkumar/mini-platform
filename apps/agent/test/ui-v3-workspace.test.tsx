@@ -403,18 +403,21 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(panel.querySelector(".ag-rewind-conflict")!.textContent).toContain("1 file was changed after this run and is left alone");
     await click(btn("Restore files", panel));
     await settle();
-    expect(restore).toHaveBeenLastCalledWith("cp_1", {});
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
     expect(panel.textContent).toContain("Put back 1 file.");
     await click(panel.querySelector('input[type="checkbox"]'));
     await click(btn("Restore files", panel));
     await settle();
-    expect(restore).toHaveBeenLastCalledWith("cp_1", { reviewed: [{ path: "src/b.ts", action: "editor.write.v1", sha256: "fixture-digest" }] });
+    expect(restore).toHaveBeenLastCalledWith("cp_1", {
+      targets: [{ path: "src/a.ts", action: "editor.write.v1" }, { path: "src/b.ts", action: "editor.write.v1" }],
+      reviewed: [{ path: "src/b.ts", action: "editor.write.v1", sha256: "fixture-digest" }],
+    });
     expect(panel.textContent).toContain("Put back 2 files.");
     await act(async () => {
       need(panel.querySelector<HTMLInputElement>('input[type="checkbox"]'), "overwrite checkbox").click();
       need(btn("Restore files", panel), "restore button").click();
     });
-    expect(restore).toHaveBeenLastCalledWith("cp_1", {});
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
   });
 
   it("a turn that changed files shows a receipt with line counts, and Undo asks once before putting files back", async () => {
@@ -422,8 +425,8 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
     const conflicts = [{ path: "src/b.ts", action: "editor.write.v1", reason: "modified_since_run" }];
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation((async (_id: string, o?: { dryRun?: boolean }) => (o?.dryRun
-      ? { restored: 0, errors: [], steps: [{ path: "src/a.ts", op: "restore" }], conflicts }
-      : { restored: 1, errors: [], conflicts })) as never);
+      ? { restored: 0, errors: [], steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" }], conflicts }
+      : { restored: 1, errors: [] })) as never);
     await show(c);
     const row = need(root.querySelector<HTMLElement>(".ag-rewind-row"), "the rewind row");
     expect(row.querySelector(".ag-receipt")?.textContent).toBe("1 file +1 −1");
@@ -433,14 +436,18 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(restore).toHaveBeenCalledTimes(1);
     expect(restore).toHaveBeenLastCalledWith("cp_1", { dryRun: true });
     expect(row.textContent).toContain("Put back 1 of 1 file? 1 edited since is left alone.");
-    expect(document.activeElement?.textContent).toBe("Yes, undo");
-    await click(btn("Keep changes", row));
+    expect(document.activeElement).toBe(need(btn("Yes, undo", row), "Undo confirmation"));
+    const keep = need(btn("Keep changes", row), "Keep changes");
+    // Commit the button swap before the queued focus return runs.
+    await act(() => keep.click());
     expect(restore).toHaveBeenCalledTimes(1);
-    await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
+    const undo = need(byLabel("Undo this turn's changes to 1 file: Before the edit", row), "Undo");
+    expect(document.activeElement).toBe(undo);
+    await click(undo);
     await settle();
     await click(btn("Yes, undo", row));
     await settle();
-    expect(restore).toHaveBeenLastCalledWith("cp_1");
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
     expect(row.textContent).toContain("Put back 1 file. 1 changed since and was left alone.");
     // Done: the receipt no longer offers a second Undo.
     expect(byLabel("Undo this turn's changes to 1 file: Before the edit", row)).toBeFalsy();
@@ -478,7 +485,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect((await c.restoreCheckpointFiles("cp_gone")).errors).toEqual(["That checkpoint is no longer kept."]);
   });
 
-  it("the receipt's Undo puts back untouched files for real and never writes a file edited since the turn", async () => {
+  it.each([false, true])("the receipt's Undo keeps the excluded file untouched even if it becomes eligible: %s", async (becomesEligible) => {
     const { c, mini } = await setup();
     type Input = { path: string } & Record<string, unknown>;
     const calls: [string, Input][] = [];
@@ -502,6 +509,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await click(byLabel("Undo this turn's changes to 2 files: Before the edit", row));
     await vi.waitFor(() => expect(row.textContent).toContain("Put back 1 of 2 files? 1 edited since is left alone."));
     expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
+    if (becomesEligible) current["src/b.ts"] = "b after";
     await click(btn("Yes, undo", row));
     await settle();
     const writes = calls.filter(([a]) => a === "editor.write.v1").map(([, input]) => input);
@@ -550,7 +558,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
       ? { restored:1, errors:[] }
       : { checkpointId:id, plan:[], restored:0, deleted:0, skipped:1, errors:[], conflicts:[], reviewedFiles:[seen], steps:[] });
     await show(c);
-    await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));
+    await click(byLabel("Inspector", need(root.querySelector(".ag-head"), "header")));
     const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
     const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
     await click(tab("Changes"));
@@ -580,7 +588,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementationOnce(() => pending)
       .mockResolvedValue({ restored:1, errors:[] });
     await show(c);
-    await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));
+    await click(byLabel("Inspector", need(root.querySelector(".ag-head"), "header")));
     const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
     const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
     try {

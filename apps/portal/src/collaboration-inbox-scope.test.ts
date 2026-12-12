@@ -43,13 +43,13 @@ const deferred = () => {
 let root: HTMLElement;
 const go = vi.fn();
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-const mount = async (account: string, org: string, ambient = account) => {
+const mount = async (account: string, org: string, ambient = account, viewer = account) => {
   await act(async () => {
     setAccount(ambient);
     const organization = { id: org, name: org, role: "member", workspaces: [] };
     const noop = async () => {};
     const session: Session = {
-      account, org: organization, me: { user: { id: account, email: "fixture@example.test", name: "Fixture" }, orgs: [organization] },
+      account, org: organization, me: { user: { id: viewer, email: "fixture@example.test", name: "Fixture" }, orgs: [organization] },
       role: "member", isAdmin: false, seesAdmin: false, isOperator: false, portalHost: "fixture.invalid", people: [],
       nameOf: () => "Fixture", badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 },
       nav: { section: "home", params: {} }, go, switchOrg: () => {}, reloadMe: noop, reloadOrg: noop,
@@ -94,6 +94,24 @@ it("loads for the new account even when the organization ID matches, ignoring an
   await flush();
   expect(root.textContent).not.toContain("Old-account-only");
   expect(root.textContent).toContain("New-account-only");
+});
+
+it("retires the previous person's inbox when the same Portal sign-in switches users", async () => {
+  const newer = deferred();
+  world.request.mockResolvedValueOnce({ notifications: [row("First-person-only")] }).mockReturnValueOnce(newer.promise);
+  await mount("same-account", "same-org", "same-account", "first-person");
+  const oldOpen = [...root.querySelectorAll("button")].find(b => b.textContent === "Open thread");
+  expect(oldOpen).toBeDefined();
+  await mount("same-account", "same-org", "same-account", "second-person");
+  expect(root.textContent).not.toContain("First-person-only");
+  expect(root.textContent).not.toContain("caught up");
+  await act(() => oldOpen?.click());
+  expect(world.openBoard).not.toHaveBeenCalled();
+  expect(world.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
+
+  await act(async () => { newer.finish("Second-person-only"); });
+  await flush();
+  expect(root.textContent).toContain("Second-person-only");
 });
 
 it("ignores a superseded live refresh that would bring back unread rows", async () => {
@@ -277,15 +295,15 @@ it("opens exact Agent feedback read-only and ignores mismatched and late replies
     .mockResolvedValueOnce(reply);
   await mount("alpha","one");
   const open = async () => act(async () => {
-    need([...root.querySelectorAll("button")].find(b => b.textContent === "Open feedback"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+    need([...root.querySelectorAll("button")].find(b => b.textContent === "Read feedback"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
   });
   expect(root.textContent).not.toContain(note);
   setAccount("ambient-other-account");
   await open();
-  await vi.waitFor(() => expect(root.textContent).toContain("could not open this exact feedback"));
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open the feedback"));
   expect(root.textContent).not.toContain(note);
   await open();
-  expect(root.textContent).toContain("Checking the exact review");
+  expect(root.textContent).toContain("Opening the feedback");
   await mount("bravo","one");
   await act(async () => release());
   expect(root.textContent).not.toContain(note);
@@ -317,7 +335,7 @@ it("previews only the exact published revision without recording a review or mar
     need([...root.querySelectorAll("button")].find(b => b.textContent === "Preview revised plan"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
   });
   await preview();
-  await vi.waitFor(() => expect(root.textContent).toContain("could not open this exact revised plan"));
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open the revised plan"));
   expect(root.textContent).not.toContain(reply.text);
   await preview();
   await vi.waitFor(() => expect(root.textContent).toContain(reply.text));
@@ -339,14 +357,14 @@ it.each(["signed-off","changes-requested"] as const)("reads the version 2 %s dec
   await mount("author","one");
   expect(root.textContent).not.toContain(note);
   const open = async () => act(async () => {
-    need([...root.querySelectorAll("button")].find(b => b.textContent === "Open revised decision"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+    need([...root.querySelectorAll("button")].find(b => b.textContent === "Read decision on revised plan"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
   });
   await open();
-  await vi.waitFor(() => expect(root.textContent).toContain("could not open this exact revised decision"));
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open the decision on revised plan"));
   expect(root.textContent).not.toContain(note);
   await open();
   const message = decision === "signed-off" ? "signed off on the version 2 text plan" : "requested changes to version 2";
-  await vi.waitFor(() => expect(root.querySelector('[aria-label="Version 2 decision"]')?.textContent).toContain(message));
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Decision on revised plan"]')?.textContent).toContain(message));
   expect(root.textContent?.includes(note)).toBe(decision === "changes-requested");
   expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
   expect(world.request.mock.calls.filter(([,method]) => method !== "GET")).toEqual([]);
@@ -399,7 +417,7 @@ it.each(["preview","decision"] as const)("opens only the version 3 %s matching t
   expect(root.textContent).not.toContain(reply.text);
   expect(root.textContent).not.toContain(reply.feedback);
   const open = async () => act(async () => {
-    need([...root.querySelectorAll("button")].find(b => b.textContent === (preview ? "Preview version 3" : "Open version 3 decision")), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+    need([...root.querySelectorAll("button")].find(b => b.textContent === (preview ? "Preview plan version 3" : "Read decision on plan version 3")), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
   });
   await open();
   await vi.waitFor(() => expect(root.textContent).toContain("The review may have changed."));

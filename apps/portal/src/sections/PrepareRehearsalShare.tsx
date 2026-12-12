@@ -65,7 +65,12 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   const [previewing, setPreviewing] = useState(false);
   const [receiptReady, setReceiptReady] = useState(false);
   const [pending, setPending] = useState<PendingRehearsalShare>();
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, paintConfirming] = useState(false);
+  const activeShareReview = useRef<RehearsalPreview>();
+  const reviewShare = (reviewed?: RehearsalPreview) => {
+    activeShareReview.current = reviewed;
+    paintConfirming(!!reviewed);
+  };
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState("");
   const [missing, setMissing] = useState(false);
@@ -95,7 +100,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
     }).catch(e => { if (current()) setShareError(toPortalError(e).message); });
     return () => { live.current = false; };
   }, []);
-  const clearPreview = () => { previewEpoch.current++; setConfirming(false); setPreview(undefined); setPreviewError(""); setPreviewing(false); };
+  const clearPreview = () => { previewEpoch.current++; reviewShare(); setPreview(undefined); setPreviewError(""); setPreviewing(false); };
   const read = async (file?: File) => {
     if (!current() || !validScope || mutation.current) return;
     const seq = ++fileEpoch.current;
@@ -134,7 +139,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   const prepare = async () => {
     if (!current() || !validScope || !comparison || !selected || !audienceReady || previewing || mutation.current) return;
     const seq = ++previewEpoch.current;
-    setConfirming(false); setPreview(undefined); setPreviewError(""); setPreviewing(true);
+    reviewShare(); setPreview(undefined); setPreviewError(""); setPreviewing(true);
     const input = { reviewerWorkspaceId: team, reviewerId: selected.id, comparison, ...(respondingTo ? { respondingTo } : {}) };
     try {
       if (prior) {
@@ -193,14 +198,14 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
     setPublished(saved);
   };
   const share = () => {
-    if (!confirming || !validScope || !receiptReady || !preview || !comparison || !selected || pending || published ||
+    if (!confirming || activeShareReview.current !== preview || !validScope || !receiptReady || !preview || !comparison || !selected || pending || published ||
         preview.reviewer.id !== selected.id || preview.reviewerWorkspace.id !== team || !matchesPrevious(preview.previousReview)) return;
     const seq = previewEpoch.current;
     const attempt: PendingRehearsalShare = { v:1, serviceId:service.id, revision:service.revision,
       requestId:crypto.randomUUID(), reviewerId:selected.id, reviewerWorkspaceId:team,
       comparisonDigest:preview.comparisonDigest, reviewBinding:preview.reviewBinding, ...(respondingTo ? { respondingTo } : {}) };
     return withShareLock(async () => {
-      setConfirming(false); setMissing(false);
+      reviewShare(); setMissing(false);
       if (!(await receipts.exchange(undefined, attempt))) {
         const older = await receipts.read();
         if (current()) setPending(older);
@@ -319,8 +324,8 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
         {confirming ? <fieldset class="portal-fieldset" aria-label="Confirm rehearsal share">
           <p>Share this exact offline comparison with {preview.reviewer.name} ({preview.reviewerWorkspace.name})?</p>
           <Button kind="primary" disabled={shareBusy || !receiptReady} onClick={share}>Confirm share</Button>
-          <Button disabled={shareBusy} onClick={() => setConfirming(false)}>Cancel share</Button>
-        </fieldset> : <Button kind="primary" disabled={shareBusy || !receiptReady} onClick={() => setConfirming(true)}>Share with reviewer</Button>}
+          <Button disabled={shareBusy} onClick={() => reviewShare()}>Cancel share</Button>
+        </fieldset> : <Button kind="primary" disabled={shareBusy || !receiptReady} onClick={() => reviewShare(preview)}>Share with reviewer</Button>}
       </section>}
     </>}
     <Button disabled={shareBusy} onClick={onClose}>{followUp ? "Back to reviews" : "Back to listings"}</Button>

@@ -1,9 +1,23 @@
 // Pure note logic shared by the worker (headless actions) and the UI. No imports: it is bundled into worker.js.
 
+/**
+ * What a kept thing is. Notes is the one place kept things live: a plain `note`, a `clip` saved from a web page, a
+ * `bookmark`, a kept Voice `transcript`, a `recipe`, a `notebook`.
+ */
+export type NoteKind = "note" | "clip" | "bookmark" | "transcript" | "recipe" | "notebook";
+/** Every kind, plain note first. */
+export const NOTE_KINDS: readonly NoteKind[] = ["note", "clip", "bookmark", "transcript", "recipe", "notebook"];
+
 export interface Note {
   id: string;
   text: string;
   pinned: boolean;
+  /**
+   * What this is, when it is not a plain note. A stored note with no `kind` is a plain note, and `"note"` is never
+   * written to storage: read it with `kindOf`, write it with `withKind`. Kept through edits, pins, Trash, versions put
+   * back and a Copy.
+   */
+  kind?: NoteKind;
   createdAt: number;
   updatedAt: number;
   /** Set while the note is in Trash: it is kept, but hidden from lists, search, widgets and the sidebar until restored. */
@@ -42,31 +56,36 @@ export interface Note {
  */
 export interface NoteSource { appId: string; id: string; page?: string }
 
-/** A note as returned by the actions: the stored fields plus derived `title`. */
-export interface NoteView extends Note { title: string }
+/**
+ * A note as returned by the actions: the stored fields plus derived `title`. Every action also fills in `kind` ("note"
+ * for a plain note; `view` does it), so a row is never built from a stored note without it: go through `view`. A stored
+ * note is read with `kindOf`, which answers the same either way.
+ */
+export interface NoteView extends Note { title: string; kind: NoteKind }
 export interface SearchHit extends NoteView { snippet: string }
 
 export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
-  "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
-  "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
+  "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
-  "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
-  "notes.trash.list.v1": { input: { limit?: number } | undefined; output: { notes: NoteView[] } };
+  "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
+  "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
+  "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
 };
 
 /**
  * How a change can be taken back (CONTRACT "Undo from the bar"): one of Notes' own actions with its input, and what it
  * does in a line. Mini's bar offers it for ten minutes after the person ran the change there, and runs it only on their
- * press. Each undo carries `expectedUpdatedAt`, so it never touches a note that changed since.
+ * press. An undo carries the edit or Trash timestamp it was made for.
  */
 export interface UndoHint { action: string; input: Record<string, unknown>; title: string }
 
@@ -75,8 +94,8 @@ export const undoCreate = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint
   ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt }, title: `Move “${titleOf(n.text)}” to Trash` });
 
 /** The undo of a move to Trash: take the note out again. */
-export const undoTrash = (n: Pick<Note, "id" | "text">): UndoHint =>
-  ({ action: "notes.restore.v1", input: { id: n.id }, title: `Take “${titleOf(n.text)}” out of Trash` });
+export const undoTrash = (n: Pick<Note, "id" | "text">, trashedAt: number): UndoHint =>
+  ({ action: "notes.restore.v1", input: { id: n.id, expectedTrashedAt: trashedAt }, title: `Take “${titleOf(n.text)}” out of Trash` });
 
 /** The undo of taking a note out of Trash: move it back, while it is as it came out. */
 export const undoRestore = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint =>
@@ -205,7 +224,19 @@ export function tagsOf(text: string, max = 3): string[] {
   return out;
 }
 
-export const view = (n: Note): NoteView => ({ ...n, title: titleOf(n.text) });
+const isKind = (v: unknown): v is NoteKind => typeof v === "string" && (NOTE_KINDS as readonly string[]).includes(v);
+
+/** What a note is: its stored `kind`, or "note" when it has none or one this version does not know. */
+export const kindOf = (note: { kind?: unknown } | null | undefined): NoteKind => (isKind(note?.kind) ? note.kind : "note");
+
+/** `note` as it is stored with `kind`: a plain note carries no `kind` key at all, so its stored value stays as it always was. */
+export function withKind<T extends { kind?: NoteKind }>(note: T, kind: NoteKind): T {
+  if (kind !== "note") return { ...note, kind };
+  const { kind: _plain, ...rest } = note;
+  return rest as T;
+}
+
+export const view = (n: Note): NoteView => ({ ...n, title: titleOf(n.text), kind: kindOf(n) });
 
 /** Whether a worker call comes from an agent (Mini's Agent or an external one), from its `ctx.actor`. Structural: no imports here. */
 export const byAgent = (actor: unknown): boolean => {
@@ -282,7 +313,7 @@ function scoreNote(note: Note, terms: readonly string[]): number | undefined {
 }
 
 /** Notes containing every word of the query (title or text); title matches rank first, then pinned, then recency. */
-export function searchNotes(notes: Note[], query: string, limit = 50): SearchHit[] {
+export function searchNotes(notes: readonly Note[], query: string, limit = 50): SearchHit[] {
   const ws = words(query);
   if (!ws.length) return [];
   const scored: { n: Note; score: number }[] = [];
@@ -339,6 +370,12 @@ export function requireText(v: unknown): string {
 }
 export function requireId(v: unknown): string {
   if (typeof v !== "string" || !/^n_[a-z0-9]+$/.test(v)) throw new Error('"id" must be a note id like "n_abc123"');
+  return v;
+}
+/** A `kind` an action was given: undefined when left out, else one of `NOTE_KINDS`. */
+export function optionalKind(v: unknown): NoteKind | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!isKind(v)) throw new Error(`"kind" must be one of: ${NOTE_KINDS.join(", ")}`);
   return v;
 }
 export function clampLimit(v: unknown, def: number, max: number): number {

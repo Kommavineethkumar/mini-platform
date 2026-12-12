@@ -4,7 +4,7 @@
 // `@mini/sdk/conversations`; this file is the screen: list, thread, composer, new conversation, members. Not carried over:
 // the Portal's "Open shared artifact" preview.
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
 import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
@@ -137,39 +137,76 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   }, [dir.people, extraNames, me, id.self.name]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
+  const listRead = useRef(0);
+  useLayoutEffect(() => () => { listRead.current++; }, [msgs]);
   const load = useCallback(async () => {
+    const ticket = ++listRead.current;
     try {
       const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      if (listRead.current !== ticket) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
       setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
       setState("ready");
       setError("");
-    } catch (e) { setError(say(e)); setState((x) => (x === "ready" ? x : "error")); }
+    } catch (e) {
+      if (listRead.current !== ticket) return;
+      setError(say(e)); setState((x) => (x === "ready" ? x : "error"));
+    }
   }, [msgs]);
   useEffect(() => { setState("loading"); void load(); }, [load]);
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
-  const fetched = useRef(new Map<string, number>());
+  const previewScope = useMemo(() => ({ open: true, heads: new Map<string, number>(), fetched: new Map<string, number>() }), [msgs]);
+  const fetched = previewScope.fetched;
+  useLayoutEffect(() => {
+    previewScope.open = true;
+    return () => { previewScope.open = false; };
+  }, [previewScope]);
+  useLayoutEffect(() => { previewScope.heads = new Map(convs.map(c => [c.id, c.head])); }, [convs, previewScope]);
   useEffect(() => {
     let live = true;
-    const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
+    const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
-        await Promise.all(todo.slice(i, i + 4).map(async (c) => {
-          fetched.current.set(c.id, c.head);
+        const replies = await Promise.all(todo.slice(i, i + 4).map(async (c) => {
+          fetched.set(c.id, c.head);
           const h = msgs.open(c.id);
           try {
             const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (live && page.length) setPreviews((p) => ({ ...p, [c.id]: page[page.length - 1] }));
-          } catch { fetched.current.delete(c.id); } finally { h.close(); }
+            return { c, latest: page.at(-1) };
+          } catch {
+            if (fetched.get(c.id) === c.head) fetched.delete(c.id);
+          } finally { h.close(); }
         }));
+        // A refresh may end this loop while unchanged previews are still in flight.
+        // Validate the heads after the slowest reply, just before publishing the batch.
+        if (!previewScope.open) return;
+        const batch: Record<string, Message> = {};
+        for (const reply of replies) {
+          if (!reply) continue;
+          const { c, latest } = reply;
+          if (fetched.get(c.id) !== c.head) continue;
+          if (previewScope.heads.get(c.id) !== c.head) { fetched.delete(c.id); continue; }
+          if (latest?.seq === c.head) batch[c.id] = latest;
+        }
+        if (Object.keys(batch).length) setPreviews((p) => ({ ...p, ...batch }));
       }
     })();
     return () => { live = false; };
-  }, [convs, msgs]);
+  }, [convs, msgs, previewScope, fetched]);
 
   const [openId, setOpenId] = useState<string | null>(null);
+  const openIdRef = useRef(openId);
+  openIdRef.current = openId;
+  const convsRef = useRef(convs);
+  convsRef.current = convs;
+  const navigation = useMemo(() => ({ open: true, revision: 0 }), [msgs]);
+  useLayoutEffect(() => {
+    navigation.open = true;
+    return () => { navigation.open = false; };
+  }, [navigation]);
+  const chooseConversation = (id: string | null) => { navigation.revision++; openIdRef.current = id; setOpenId(id); };
 
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
@@ -183,20 +220,32 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         const d = (e.data ?? {}) as { conversation?: string; seq?: number; message?: Message };
         const cid = d.conversation;
         const m = d.message;
+        const seq = m?.seq ?? (Number(d.seq) || 0);
+        const known = convsRef.current.find((c) => c.id === cid);
+        if (m && cid && seq <= Math.max(known?.head ?? 0, fetched.get(cid) ?? 0)) return;
         setConvs((list) => {
           const at = list.findIndex((c) => c.id === cid);
           const c = list[at];
           if (!c) return list;
-          const next = { ...c, head: Math.max(c.head, Number(d.seq) || 0), lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
+          const head = Math.max(c.head, seq);
+          const mine = m
+            ? c.mine.map((x) => {
+              if (x.address !== me) return x;
+              if (m.from === me || openIdRef.current === cid) return { ...x, readSeq: Math.max(x.readSeq, head), unread: 0 };
+              return { ...x, unread: x.unread + (head - c.head) };
+            })
+            : c.mine;
+          const next = { ...c, head, mine, lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
-        if (m && cid) { fetched.current.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
-        soon();
+        if (m && cid) { fetched.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
+        // Only trigger a full HTTP list+inbox refetch when the conversation is new or lacked an inline payload.
+        if (!known || !m) soon();
       }));
       offs.push(mini.on("portal.resync", (e) => { if (ours(e)) soon(); }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); for (const off of offs) off(); };
-  }, [id.account, id.org, load]);
+  }, [id.account, id.org, load, fetched, me]);
 
   // Sends that waited offline go out again when the view comes back.
   useEffect(() => {
@@ -216,15 +265,19 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
 
-  const opened = (c: Conversation) => {
+  const opened = (c: Conversation, navigate = true) => {
+    if (!navigation.open) return;
     learn(c.names);
     setConvs((list) => (list.some((x) => x.id === c.id) ? list : [c as MailItem, ...list]));
-    setOpenId(c.id);
+    if (navigate) chooseConversation(c.id);
     void load();
   };
   const dm = async (a: Address) => {
-    if (a === me) return;
-    try { opened(await msgs.create({ kind: "dm", members: [a] })); } catch (e) { mini.ui.toast(say(e)); }
+    if (a === me || !navigation.open) return;
+    const ticket = ++navigation.revision;
+    const current = () => navigation.open && navigation.revision === ticket;
+    try { opened(await msgs.create({ kind: "dm", members: [a] }), current()); }
+    catch (e) { if (current()) mini.ui.toast(say(e)); }
   };
 
   const list = (
@@ -256,7 +309,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>
-                <button type="button" class="tb-in-row" aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => setOpenId(c.id)}
+                <button type="button" class="tb-in-row" aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
                   <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="tb-in-main">
@@ -279,8 +332,12 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   const thread = openId ? (
     <Thread key={openId} cid={openId} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
-      onRead={markedRead} onBack={narrow ? () => setOpenId(null) : undefined} onDm={dm}
-      onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
+      onRead={markedRead} onBack={narrow ? () => chooseConversation(null) : undefined} onDm={dm}
+      onLeft={() => {
+        if (!navigation.open) return;
+        if (openIdRef.current === openId) chooseConversation(null);
+        void load();
+      }} onChanged={load} />
   ) : (
     <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
   );
@@ -312,6 +369,7 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
   const [readSeq, setReadSeq] = useState(summary ? readSeqOf(summary, me) : 0);
   const [membersOpen, setMembersOpen] = useState(false);
   const handle = useRef<ConversationHandle | null>(null);
+  const olderFlight = useRef<{ handle: ConversationHandle }>();
   const log = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [attempt, setAttempt] = useState(0);
@@ -320,7 +378,7 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
     let live = true;
     const h = msgs.open(cid);
     handle.current = h;
-    setStatus("loading"); setError(""); setItems([]);
+    setStatus("loading"); setError(""); setItems([]); setOlder(false);
     const offs = [
       h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
       h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: f.error.message }))),
@@ -344,18 +402,28 @@ function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBac
   held.current = items;
   const loadOlder = async () => {
     const h = handle.current;
+    if (!h || olderFlight.current?.handle === h) return;
     const p = olderPage(oldestSeq(held.current));
-    if (!h || !p) { setMore(false); return; }
+    if (!p) { setMore(false); return; }
+    const flight = { handle: h };
+    olderFlight.current = flight;
     setOlder(true);
     try {
       const page = await h.history(p.since, p.limit);
+      if (handle.current !== h || olderFlight.current !== flight) return;
       const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
       const r = mergeOlder(held.current, page, oldestSeq(held.current));
       held.current = r.list;
       setItems(r.list);
       setMore(r.more);
-      requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - before; });
-    } catch (e) { mini.ui.toast(say(e)); } finally { setOlder(false); }
+      requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
+    } catch (e) { if (handle.current === h && olderFlight.current === flight) mini.ui.toast(say(e)); }
+    finally {
+      if (olderFlight.current === flight) {
+        olderFlight.current = undefined;
+        if (handle.current === h) setOlder(false);
+      }
+    }
   };
 
   // Keep the newest in view while the reader is at the bottom.
@@ -482,19 +550,36 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const composing = useRef(new Set<"body" | "subject">());
+  const [isComposing, setIsComposing] = useState(false);
+  const draftVersion = useRef(0);
+  const renderedDraft = draftVersion.current;
   const input = useRef<HTMLTextAreaElement>(null);
-  const options = query ? suggest(people, query.query) : [];
+  const options = query && !isComposing ? suggest(people, query.query) : [];
   const listId = "tb-in-people";
 
+  const beginComposition = (field: "body" | "subject") => {
+    composing.current.add(field);
+    draftVersion.current++;
+    setIsComposing(true);
+  };
+  const endComposition = (field: "body" | "subject") => {
+    composing.current.delete(field);
+    setIsComposing(composing.current.size > 0);
+  };
+  const typeSubject = (value: string) => { draftVersion.current++; setSubject(value); };
   const typed = (el: HTMLTextAreaElement) => {
+    draftVersion.current++;
     setDraft(el.value);
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
   };
   const pick = (p: Person) => {
     const el = input.current;
-    if (!el || !query) return;
+    if (!el || !query || composing.current.size) return;
     const caret = el.selectionStart ?? draft.length;
+    draftVersion.current++;
     setDraft(`${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`);
     setPicked((x) => (x.some((y) => y.address === p.address) ? x : [...x, p]));
     setQuery(null);
@@ -503,31 +588,43 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   };
   const submit = async () => {
     const body = encodeMentions(draft, picked).trim();
-    if (!body || busy) return;
+    if (!body || composing.current.size || sending.current || renderedDraft !== draftVersion.current) return;
+    sending.current = true;
     setBusy(true);
-    const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
-    setBusy(false);
-    if (ok) { setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus(); }
+    try {
+      const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
+      // The composer remains editable while sending; a reply can clear only the draft it sent.
+      if (ok && draftVersion.current === renderedDraft) {
+        draftVersion.current++;
+        setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus();
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   };
   const onKey = (e: KeyboardEvent) => {
+    if (composing.current.size || e.isComposing || e.keyCode === 229) return;
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       const chosen = options[active];
       if (chosen && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); pick(chosen); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
   };
   return (
     <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => setSubject((e.target as HTMLInputElement).value)} />}
+      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={e => typeSubject(e.currentTarget.value)} onCompositionStart={() => beginComposition("subject")}
+        onCompositionEnd={e => { typeSubject(e.currentTarget.value); endComposition("subject"); }} />}
       <div class="tb-in-compose-row">
         <div class="tb-in-input">
           <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
             role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId} aria-haspopup="listbox"
             aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
-            onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey} onBlur={() => setQuery(null)} />
+            onInput={(e) => typed(e.currentTarget)} onCompositionStart={() => beginComposition("body")}
+            onCompositionEnd={e => { typed(e.currentTarget); endComposition("body"); }} onKeyDown={onKey} onBlur={() => setQuery(null)} />
           {options.length > 0 && (
             <div id={listId} class="tb-in-people" role="listbox" aria-label="People to mention">
               {options.map((p, i) => (
@@ -538,7 +635,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
             </div>
           )}
         </div>
-        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy}>Send</Button>
+        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy || isComposing}>Send</Button>
       </div>
     </form>
   );
@@ -631,6 +728,17 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const visible = useRef(false);
+  useLayoutEffect(() => {
+    visible.current = true;
+    return () => { visible.current = false; };
+  }, []);
+  const close = () => {
+    if (!visible.current) return;
+    visible.current = false;
+    onClose();
+  };
   const [error, setError] = useState("");
   // A channel on a team board belongs to this board's project, or else its workspace; a personal one has no team to scope to.
   const scope = !inOrganisation(ctx) ? undefined
@@ -639,6 +747,8 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
   const outsideHint = directory.outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${directory.orgName.charAt(0).toUpperCase()}${directory.orgName.slice(1)} does not send mail to other organisations, so only people here can be reached.`;
 
   const submit = async () => {
+    if (!visible.current || submitting.current) return;
+    submitting.current = true;
     setError("");
     try {
       if (kind === "dm") {
@@ -647,13 +757,15 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         const first = to[0];
         if (!first) { setError("Pick who to message."); return; }
         setBusy(true);
-        onOpened(await msgs.create({ kind: "dm", members: [first.address] }));
+        const conversation = await msgs.create({ kind: "dm", members: [first.address] });
+        if (visible.current) onOpened(conversation);
       } else if (kind === "channel") {
         const members = channelMembers.commit();
         if (!members) return;
         if (!title.trim()) { setError("Give the channel a title."); return; }
         setBusy(true);
-        onOpened(await msgs.create({ kind: "channel", title: title.trim(), ...(scope ? { scope } : {}), members: members.map((c) => c.address) }));
+        const conversation = await msgs.create({ kind: "channel", title: title.trim(), ...(scope ? { scope } : {}), members: members.map((c) => c.address) });
+        if (visible.current) onOpened(conversation);
       } else {
         const to = mailTo.commit();
         if (!to) return;
@@ -662,15 +774,18 @@ function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened,
         if (!body.trim()) { setError("Write the mail."); return; }
         setBusy(true);
         const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
+        if (!visible.current) return;
         if (m.pending || !m.conversation) { onQueued(); return; }
-        onOpened(await msgs.get(m.conversation));
+        const conversation = await msgs.get(m.conversation);
+        if (visible.current) onOpened(conversation);
       }
-    } catch (e) { setError(say(e)); } finally { setBusy(false); }
+    } catch (e) { if (visible.current) setError(say(e)); }
+    finally { submitting.current = false; if (visible.current) setBusy(false); }
   };
   const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
   return (
-    <Dialog title="New conversation" width={520} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+    <Dialog title="New conversation" width={520} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
       <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
       {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
       {kind === "channel" && (
@@ -703,11 +818,18 @@ function MembersPanel({ conv, msgs, me, self, names, directory, onClose, onChang
   const add = useRecipients(candidates, { outside: false, remote: false, orgName: directory.orgName });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState<symbol>();
+  const leaveReview = useRef<symbol>();
+  const changing = useRef(false);
+  useLayoutEffect(() => () => { leaveReview.current = undefined; }, []);
+  const cancelLeave = () => { leaveReview.current = undefined; setLeaving(undefined); };
   const change = async (o: { add?: Address[]; remove?: Address[] }) => {
+    if (changing.current) return false;
+    changing.current = true;
     setBusy(true); setError("");
     const h = msgs.open(conv.id);
-    try { onChanged(await h.members(o)); return true; } catch (e) { setError(say(e)); return false; } finally { h.close(); setBusy(false); }
+    try { onChanged(await h.members(o)); return true; } catch (e) { setError(say(e)); return false; }
+    finally { h.close(); changing.current = false; setBusy(false); }
   };
   const addAll = async () => {
     const list = add.commit();
@@ -716,14 +838,15 @@ function MembersPanel({ conv, msgs, me, self, names, directory, onClose, onChang
   };
   const mine = conv.mine.map((m) => m.address);
   const yours = mine.filter((a) => a !== me);
-  const leave = async () => {
-    setLeaving(false);
+  const leave = async (token: symbol) => {
+    if (leaveReview.current !== token || changing.current) return;
+    cancelLeave();
     if (await change({ remove: mine.length ? mine : [me] })) onLeft();
   };
   const ordered = [...conv.members].sort((a, b) => (a === me ? -1 : b === me ? 1 : whoText(a, names).localeCompare(whoText(b, names))));
   return (
-    <Sheet title="Members" sub={`${conv.members.length} in ${conversationTitle(conv as MailItem, names, me)}`} onClose={onClose}
-      footer={conv.kind !== "dm" ? <Button kind="danger" icon="logout" disabled={busy} onClick={() => setLeaving(true)}>Leave</Button> : undefined}>
+    <Sheet title="Members" sub={`${conv.members.length} in ${conversationTitle(conv as MailItem, names, me)}`} onClose={() => { cancelLeave(); onClose(); }}
+      footer={conv.kind !== "dm" ? <Button kind="danger" icon="logout" disabled={busy} onClick={() => { if (!changing.current) { const token = Symbol(); leaveReview.current = token; setLeaving(token); } }}>Leave</Button> : undefined}>
       <ul class="tb-in-members" aria-label="Members">
         {ordered.map((a) => {
           const l = addressLabel(a, names);
@@ -745,8 +868,8 @@ function MembersPanel({ conv, msgs, me, self, names, directory, onClose, onChang
       {!manage && conv.kind === "channel" && <p class="hint">Only whoever started the channel, or an admin, adds and removes people.</p>}
       <ErrorNote error={error || null} />
       {leaving && (
-        <Dialog title={`Leave ${conv.kind === "channel" ? "this channel" : "this mail"}?`} width={440} onClose={() => setLeaving(false)}
-          footer={<><Button onClick={() => setLeaving(false)}>Cancel</Button><Button kind="danger" onClick={() => void leave()}>Leave</Button></>}>
+        <Dialog title={`Leave ${conv.kind === "channel" ? "this channel" : "this mail"}?`} width={440} onClose={cancelLeave}
+          footer={<><Button onClick={cancelLeave}>Cancel</Button><Button kind="danger" disabled={busy} onClick={() => void leave(leaving)}>Leave</Button></>}>
           <div class="muted">You stop getting its messages{yours.length ? `, and so do ${yours.map((a) => whoText(a, names)).join(", ")}` : ""}. Someone in it can add you again.</div>
         </Dialog>
       )}

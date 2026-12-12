@@ -8,6 +8,7 @@ import { act } from "preact/test-utils";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown,
+  commands: new Set<(c: unknown) => void>(),
   handlers: new Map<string, (input: unknown) => unknown>(),
   call: undefined as unknown as (action: string, input: unknown) => Promise<unknown>,
 }));
@@ -21,7 +22,11 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1" }; }, settings: {},
-      view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(() => () => {}),
+      view: { params: {} }, on(name: string, fn: (c: unknown) => void) {
+        if (name !== "command") return () => {};
+        mocks.commands.add(fn);
+        return () => { mocks.commands.delete(fn); };
+      }, handle, duplicate: real.makeDuplicate(() => () => {}),
       call: (action: string, input: unknown) => mocks.call(action, input),
       ui: { setTitle: () => {}, toast: vi.fn() },
       activeInterval: () => () => {},
@@ -36,7 +41,8 @@ import {
   type ApplyOutput, type BoardEdit, type LiveBoardDoc, type LiveEntry, type ReadOutput, type TaskEntry,
 } from "../src/liveboard";
 import type { BoxShape, ShapeId } from "../src/model";
-import { QUIET_MS } from "../src/useLiveboard";
+import { QUIET_MS, type LiveboardRoom } from "../src/useLiveboard";
+import { linkParams } from "../src/links";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
@@ -64,6 +70,7 @@ const doc = (more: Partial<LiveBoardDoc> = {}): LiveBoardDoc => ({
 
 let net: ReturnType<typeof relay>;
 let el: HTMLElement;
+let liveBooks: LiveboardRoom | undefined;
 let calls: { action: string; input: unknown }[];
 
 const invoke = async <O,>(action: string, input: unknown): Promise<O> => {
@@ -84,7 +91,15 @@ beforeEach(async () => {
     calls.push({ action, input });
     return action === EDITS_ACTION ? { seen: (input as { edits: BoardEdit[] }).edits.map((e) => e.id) } : {};
   };
-  mocks.collab = fakeCollab(teamScope("member"), net).collab;
+  const { collab } = fakeCollab(teamScope("member"), net);
+  mocks.collab = collab;
+  liveBooks = undefined;
+  const room = collab.room.bind(collab);
+  vi.spyOn(collab, "room").mockImplementation(async (name, opts) => {
+    const opened = await room(name, opts);
+    if (name === LIVEBOARD_ROOM) liveBooks = opened as unknown as LiveboardRoom;
+    return opened;
+  });
   el = document.createElement("div");
   document.body.append(el);
   await act(async () => { render(<App />, el); });
@@ -163,6 +178,38 @@ describe("the live board in the app", () => {
     // Putting the step back is the live board's own write: it is not an edit.
     await tick(QUIET_MS + 400);
     expect(sent()).toHaveLength(1);
+  });
+
+  it("does not draw an Agent update onto the copy opened while the team's board caught up", async () => {
+    expect((await invoke<ApplyOutput>(APPLY_ACTION, { doc: doc() })).applied).toBe(true);
+    const asha = await hers(), books = liveBooks;
+    const step = asha.entry()?.steps.b[0], was = step && asha.board.get(step);
+    if (!books || !was || !step) throw new Error("the team task is not ready");
+
+    const copyId = "p1:1" as ShapeId, copyName = "canvas.copy.test";
+    const copy = await (mocks.collab as MiniCollab).room<BoxShape>(copyName, { scope: "personal" });
+    await copy.update(copyId, { kind: "rect", parent: { id: "root", pos: "V" }, x: 10, y: 10, w: 100, h: 40, rot: 0, fill: "accent", stroke: "accent" });
+    await act(async () => { await asha.board.update(step, { ...was.value, text: "Asha's draft" } as never); });
+    await tick();
+
+    const update = books.update.bind(books);
+    let release!: () => void, entered = false;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(books, "update").mockImplementationOnce(async (...args) => { entered = true; await hold; return update(...args); });
+    const fn = mocks.handlers.get(APPLY_ACTION);
+    if (!fn) throw new Error("the apply handler is not ready");
+    const pending = Promise.resolve(fn({ doc: doc({ title: "Only for the team" }) }));
+    try {
+      await vi.waitFor(() => expect(entered).toBe(true));
+      await act(() => { for (const command of mocks.commands) command({ name: "view.params", args: linkParams([copyId], copyName) }); });
+      await vi.waitFor(() => expect(el.querySelector("canvas")?.getAttribute("aria-label")).toBe("Canvas with 1 shape, 1 selected"));
+    } finally { release(); }
+    await act(async () => { expect(await pending).toEqual({ applied: false }); });
+    await tick();
+    expect(copy.entries().map((e) => e.id)).toEqual([copyId]);
+    expect(el.querySelector("canvas")?.getAttribute("aria-label")).toBe("Canvas with 1 shape, 1 selected");
+    asha.board.close();
+    copy.close();
   });
 
   it("refuses a doc for another workspace's board, and reads no frames for it", async () => {

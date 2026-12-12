@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Empty, Icon, MenuItem, Popover, SubNav, Tile } from "@mini/kit";
+import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
@@ -14,7 +14,9 @@ import { PremendedSectionFailed } from "./premendedCard";
 import { NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
+import { hasTabs, navFrom, type NavId, type NavItem } from "./nav";
 import { bare, isLocalContext } from "./util";
+import { entryParam } from "./kept";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
 export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
@@ -27,7 +29,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
   const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} initialEntry={entryParam(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -59,10 +61,16 @@ function NoOrganisation() {
           <Button size="lg" onClick={open}>Set up a portal</Button>
         </div>
         <div style={{ fontSize: 12.5, color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-          <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the portal address, in Settings › Accounts › Add account.</div>
-          <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> run <span class="mono">mini portal --data ./portal --listen 127.0.0.1:7420</span> on a server, then add its address under Settings › Accounts.</div>
+          <div><b style={{ color: "var(--ink)" }}>Join:</b> open the invitation link you were sent, or enter the address your organisation gave you, in Settings › Accounts › Add account.</div>
+          <div><b style={{ color: "var(--ink)" }}>Set up a portal:</b> start one for your team, then add its address under Settings › Accounts.</div>
           {tried && <div style={{ color: "var(--ink)" }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</div>}
         </div>
+        <Disclosure title="For the person setting up the server">
+          <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
+            <div>Run this command on the server, then give your team its address:</div>
+            <code class="mono" style={{ overflowWrap: "anywhere", color: "var(--ink)" }}>mini portal --data ./portal --listen 127.0.0.1:7420</code>
+          </div>
+        </Disclosure>
       </div>
     </div>
   );
@@ -70,18 +78,30 @@ function NoOrganisation() {
 
 // ---------------------------------------------------------------- connected
 
-function Connected({ account, orgHint, workspaceHint, initialSection, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; answer?: AnswerLaunch }) {
-  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: workspaceHint ? { workspace: bare(workspaceHint) } : {} };
+function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; answer?: AnswerLaunch }) {
+  // A row from Notes (`kept.items`, kept.ts) opens Knowledge on one entry: `{ section: "knowledge", entry }`, checked by `entryParam`.
+  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}) } };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
   // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
   useEffect(() => { if (canOpenSection(first.section, "member")) void loadSection(first.section); }, []);
 
   // `portal.open.v1` and openView params steer the nav.
   const [pending, setPending] = useState<string | null>(null);
+  const [pendingParams, setPendingParams] = useState<Record<string, string>>({});
   useEffect(() => mini.handle("portal.open.v1", (input: { section?: string }) => {
     if (!isSectionId(input?.section)) return { ok: false };
+    setPendingParams({});
     setPending(input.section);
     return { ok: true };
+  }), []);
+  // A second open of this view with a Knowledge entry (Notes' row while the Portal is already open) goes to that entry.
+  useEffect(() => mini.on("command", (cmd: { name?: string; args?: unknown }) => {
+    if (cmd?.name !== "view.params") return;
+    const args = cmd.args as { params?: unknown } | undefined;
+    const entry = entryParam(args?.params ?? args);
+    if (!entry) return;
+    setPendingParams({ entry });
+    setPending("knowledge");
   }), []);
 
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;
@@ -95,12 +115,12 @@ function Connected({ account, orgHint, workspaceHint, initialSection, answer }: 
       </div>
     );
   }
-  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} answer={answer} /></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></SessionProvider>;
 }
 
-export function Shell({ session: s, pendingSection, clearPending, answer }: { session: Session; pendingSection: string | null; clearPending: () => void; answer?: AnswerLaunch }) {
+export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
-  useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection); if (pendingSection) clearPending(); }, [pendingSection]);
+  useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection, pendingParams ?? {}); if (pendingSection) clearPending(); }, [pendingSection]);
 
   const [openedAnswer, setOpenedAnswer] = useState(false);
   useEffect(() => {
@@ -116,16 +136,22 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
   const sectionLabel = def?.label ?? "Home";
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
-  const badge = (id: SectionId): string | number | undefined => {
-    const n = id === "members" ? s.badges.members : id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0;
-    return n > 0 ? n : undefined;
-  };
+  const badge = (id: SectionId): number => (id === "members" ? s.badges.members : id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
+  // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
+  const nav = useMemo(() => navFrom(allowed), [allowed]);
+  const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];
+  /** What waits under a nav item: the counts of its sections, added up. */
+  const itemBadge = (n: NavItem): number | undefined => n.sections.reduce((sum, x) => sum + badge(x.id), 0) || undefined;
+  const row = (n: NavItem) => ({ value: n.id, label: n.label, icon: n.icon, right: itemBadge(n) });
+  const inGroup = (g: NavItem["group"]) => nav.filter((n) => n.group === g);
   const items = [
     { group: s.org.name },
-    ...allowed.filter((x) => x.group === "org").map((x) => ({ value: x.id, label: x.label, icon: x.icon })),
-    ...(allowed.some((x) => x.group === "admin") ? [{ group: "Admin" }, ...allowed.filter((x) => x.group === "admin").map((x) => ({ value: x.id, label: x.label, icon: x.icon, right: badge(x.id) }))] : []),
-    ...(allowed.some((x) => x.group === "operator") ? [{ group: "Operator" }, ...allowed.filter((x) => x.group === "operator").map((x) => ({ value: x.id, label: x.label, icon: x.icon }))] : []),
+    ...inGroup("org").map(row),
+    ...(inGroup("admin").length ? [{ group: "Admin" }, ...inGroup("admin").map(row)] : []),
+    ...(inGroup("operator").length ? [{ group: "Operator" }, ...inGroup("operator").map(row)] : []),
   ];
+  /** Opening a nav item shows its first section; choosing the open item again leaves the open tab as it is. */
+  const openItem = (id: NavId) => { const n = nav.find((x) => x.id === id); if (n && n.id !== item?.id) s.go(n.sections[0].id); };
 
   // Under 640 px (a narrow pane, a phone, iPad split view) the side nav would take most of the width. It becomes a
   // drill-down instead (PTL-46): the open section fills the pane under a bar whose Back button shows the section list.
@@ -135,11 +161,12 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
   // Opening a section by any route (the list, a link inside a section, `portal.open.v1`) leaves the list.
   useEffect(() => setPicking(false), [s.nav.section, JSON.stringify(s.nav.params)]);
   const groups = [
-    { label: s.org.name, items: allowed.filter((x) => x.group === "org") },
-    { label: "Admin", items: allowed.filter((x) => x.group === "admin") },
-    { label: "Operator", items: allowed.filter((x) => x.group === "operator") },
+    { label: s.org.name, items: inGroup("org") },
+    { label: "Admin", items: inGroup("admin") },
+    { label: "Operator", items: inGroup("operator") },
   ].filter((g) => g.items.length);
-  const openFromList = (id: SectionId) => { setPicking(false); if (id !== section) s.go(id); };
+  const openFromList = (id: NavId) => { setPicking(false); openItem(id); };
+  const tabs = item && hasTabs(item) ? item.sections.map((x) => ({ value: x.id, label: badge(x.id) > 0 ? <>{x.label}<span class="num portal-navtabs-count" aria-hidden="true">{badge(x.id)}</span><span class="sr-only">, {badge(x.id)} waiting</span></> : x.label })) : undefined;
 
   return (
     <div ref={rootRef} class="portal-shell" style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>
@@ -150,22 +177,35 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
           {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
         </header>
       ) : narrow ? (
-        <NarrowSectionBar title={sectionLabel} onBack={() => setPicking(true)}>
+        <NarrowSectionBar title={item?.label ?? sectionLabel} onBack={() => setPicking(true)}>
           {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
         </NarrowSectionBar>
       ) : (
-        <SubNav<SectionId> items={items as any} value={section} onChange={(v) => s.go(v)} header={<OrgHeader s={s} />}
-          footer={<div class="muted" style={{ padding: "var(--sp-2) var(--sp-35) var(--sp-1)", fontSize: 11.5, display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="server" size={12} /><span class="ell" style={{ flex: 1, minWidth: 0 }}>{s.portalHost || "Portal"}</span>{s.liveOn && <span title="Changes from your team appear as they happen" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--ok)" }} />Live</span>}{s.liveOn && <LiveUpdated at={s.liveAt} />}</div>} />
+        <SubNav<NavId> items={items} value={item?.id ?? "home"} onChange={openItem} header={<OrgHeader s={s} />}
+          footer={s.liveOn ? (
+            <div class="muted portal-navfoot" title={s.portalHost ? `Connected to ${s.portalHost}` : undefined}>
+              <span title="Changes from your team appear as they happen" class="portal-navfoot-live"><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" />Up to date</span>
+              <LiveUpdated at={s.liveAt} />
+            </div>
+          ) : undefined} />
       )}
       {narrow && picking && (
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
-          <NarrowSectionList groups={groups} current={section} badge={badge} onOpen={openFromList} />
+          <NarrowSectionList groups={groups} current={item?.id ?? "home"} badge={(id) => { const n = nav.find((x) => x.id === id); return n && itemBadge(n); }} onOpen={openFromList} />
         </div>
       )}
-      {/* The open section stays mounted behind the list, so Back and reopening it keeps its place. */}
-      <main hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
-        <SectionView key={section} id={section} />
-      </main>
+      <div class="portal-pane" hidden={narrow && picking}>
+        {/* A nav item with more than one section: its sections are the page's tabs. */}
+        {tabs && item && (
+          <div class="portal-navtabs">
+            <Tabs<SectionId> label={item.label} value={section} onChange={(v) => s.go(v)} items={tabs} />
+          </div>
+        )}
+        {/* The open section stays mounted behind the list, so Back and reopening it keeps its place. */}
+        <main hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={sectionLabel}>
+          <SectionView key={section} id={section} />
+        </main>
+      </div>
     </div>
   );
 }

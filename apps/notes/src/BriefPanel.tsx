@@ -91,7 +91,11 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
         const opened = await open();
         if (gone || closed.current) { opened.close(); return; }
         r = opened; const live = briefSession(opened, draftStore(kv, opened.scope.key)); s = live;
-        const read = () => { void live.drafts().then((d) => { if (!gone) setDrafts(d); }); };
+        let draftRead = 0;
+        const read = () => {
+          const request = ++draftRead;
+          void live.drafts().then((d) => { if (!gone && request === draftRead) setDrafts(d); });
+        };
         off = s.onDraftsChanged(read); read();
         setRoom(opened); setSession(s);
       } catch (e) {

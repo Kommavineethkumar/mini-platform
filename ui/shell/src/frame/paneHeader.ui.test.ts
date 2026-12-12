@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { PaneHeader } from "./Panes";
-import { IconButton } from "@mini/kit";
+import { ICONS, IconButton } from "@mini/kit";
 import { apps, titles } from "../state/store";
 
 const root = document.createElement("div");
@@ -30,7 +30,7 @@ it("retains the Settings label and tooltip on its gear button", () => {
   const button = root.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!;
   expect(button.title).toBe("Settings");
   expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-  expect(button.querySelector("path")?.getAttribute("d")).toMatch(/z$/);
+  expect(button.querySelector("svg")?.innerHTML).toBe(ICONS.gear);
   act(() => button.click());
   expect(click).toHaveBeenCalledOnce();
 });

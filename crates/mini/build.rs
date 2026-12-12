@@ -8,18 +8,31 @@
 //! The icon is `assets/brand/mini.ico` (see assets/brand/build_icons.py). The version comes from Cargo, so
 //! `mini --version`, the Windows "Details" tab and the installer all show the same number.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+fn rerun_tree(dir: &Path) {
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            rerun_tree(&p);
+        } else {
+            println!("cargo:rerun-if-changed={}", p.display());
+        }
+    }
+}
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../../assets/brand/mini.ico");
-    println!("cargo:rerun-if-changed=../../tools/templates");
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    println!("cargo:rerun-if-changed={}", manifest_dir.join("../../assets/brand/mini.ico").display());
+    rerun_tree(&manifest_dir.join("../../tools/templates"));
     // The built-in guides (`mini skills get`) are embedded the same way as the templates.
-    println!("cargo:rerun-if-changed=guides");
+    rerun_tree(&manifest_dir.join("guides"));
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
-    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let ico = manifest_dir.join("../../assets/brand/mini.ico").canonicalize().expect("assets/brand/mini.ico is missing");
     let version = std::env::var("CARGO_PKG_VERSION").unwrap();

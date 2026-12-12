@@ -212,22 +212,25 @@ export interface ReplyChunk { type: string; text?: string; stopReason?: string; 
 
 /**
  * Collects a streamed answer. `heard` gets the text so far after each piece, for showing progress. An `error` piece
- * throws with the host's words; a stream that ends without `done` is returned as it stands, with no stop reason.
+ * throws with the host's words. Text clipped at the parser limit is marked cut off, even if the host reported success.
  */
 export async function readReply(chunks: AsyncIterable<ReplyChunk>, heard?: (text: string) => void): Promise<Reply> {
-  let text = "";
+  let text = "", clipped = false;
   for await (const c of chunks) {
     if (c.type === "text" && typeof c.text === "string" && c.text) {
       // Bounded as it grows: an answer past the parsers' limit is cut there anyway.
-      if (text.length < MAX_SOURCE) text += c.text;
+      const left = MAX_SOURCE - text.length;
+      if (c.text.length > left) clipped = true;
+      if (left > 0) text += c.text.slice(0, left);
       heard?.(text);
     } else if (c.type === "error") {
       throw new Error(c.error?.message ?? c.message ?? "The model call failed");
     } else if (c.type === "done") {
+      if (clipped) return { text, status: CUT_OFF };
       return typeof c.stopReason === "string" ? { text, status: c.stopReason } : { text };
     }
   }
-  return { text };
+  return clipped ? { text, status: CUT_OFF } : { text };
 }
 
 /** How many lines of an answer have come so far (the unfinished last one included). */

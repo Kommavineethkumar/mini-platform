@@ -49,6 +49,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
       {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {list.map((d) => {
         // Labs, Ask from where it asked, round sixty (core/askDownload.ts): where this download came from, while the row is listed.
+        const percent = d.totalBytes && d.totalBytes > 0 && d.receivedBytes !== undefined && Number.isFinite(d.receivedBytes)
+          ? Math.max(0, Math.min(100, Math.floor(100 * d.receivedBytes / d.totalBytes))) : undefined;
         const origin = d.private ? undefined : downloadOriginOf(d.id);
         return (
         <div class="dl-row" key={d.id}>
@@ -58,7 +60,9 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
             {origin && <div class="dl-sub dl-from" data-download-from="">{downloadOriginLine(origin)}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
-            {d.state === "started" && <div class="dl-bar" aria-hidden="true"><span /></div>}
+            {d.state === "started" && <div class="dl-bar" role="progressbar" aria-label={d.name} aria-valuenow={percent}>
+              <span style={percent === undefined ? undefined : { width: `${percent}%` }} />
+            </div>}
           </div>
           {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={() => {
             if (!live.current) return;
@@ -66,7 +70,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
           }} />}
           {d.state === "started" && <Button size="sm" kind="ghost" disabled={cancelling.includes(d.id)} onClick={() => actOnList(() => void cancelDownload(d.id))}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
-          <IconButton icon="x" label={`Remove ${d.name} from the list`} size={13} onClick={() => actOnList(() => {
+          <IconButton icon="x" disabled={cancelling.includes(d.id)} label={`${d.state === "started" ? "Cancel and remove" : "Remove"} ${d.name} from the list`} size={13} onClick={() => actOnList(() => {
             const row = downloads.peek().find(item => item.id === d.id);
             if (row?.state === d.state && row.path === d.path && row.downloadId === d.downloadId) removeDownload(d.id);
           })} />

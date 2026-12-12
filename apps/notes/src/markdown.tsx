@@ -3,6 +3,8 @@
 import { Component, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
+import { trimBareLinkTail } from "./kinLinks";
+import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
 export interface MarkdownProps {
   text: string;
@@ -20,10 +22,16 @@ export interface MarkdownProps {
    * link does not also open as a plain link. Without it, or answering false, a link opens as it always did.
    */
   onLink?: (url: string) => boolean;
+  /**
+   * Stain (Labs): values the Agent wrote into Notes from web pages. Each whole copy in the text gets a quiet mark that says
+   * where it came from; the text itself is never changed. Without it nothing is marked.
+   */
+  stain?: readonly StainMark[];
 }
 
 type Line = { text: string; n: number };
-type Ctx = Omit<MarkdownProps, "text">;
+/** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
+type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -39,13 +47,36 @@ const INLINE = [
   "\\*\\*([^*\\n]+)\\*\\*", // 7: bold
   "~~([^~\\n]+)~~", // 8: struck
   "\\*([^*\\s](?:[^*\\n]*[^*\\s])?)\\*", // 9: emphasis
-  "(https?:\\/\\/[^\\s<>\\])]+)", // 10: bare link
+  "(https?:\\/\\/[^\\s<>\\]]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
 ].join("|");
 const INLINE_RE = new RegExp(INLINE, "g");
-const TAIL_PUNCT = /[.,;:!?'"]+$/;
 const TAG_TRAIL = /[/-]+$/;
 const DIGIT_RE = /\d/;
+
+/**
+ * Plain text, with each whole copy of a Stain value marked (./stainMarks.ts); the text is shown exactly as it is. Outside a
+ * link a mark is a button (round eighty): a press asks Mini's window to show what Stain kept, focused on that value.
+ */
+function marked(text: string, c: Ctx): ComponentChildren {
+  if (!c.stain?.length || !text) return text;
+  const parts = stainParts(text, c.stain);
+  if (parts.length === 1 && typeof parts[0] === "string") return text;
+  return parts.map((p) => {
+    if (typeof p === "string") return p;
+    if (c.inLink) {
+      const words = stainWords(p.origin);
+      return <mark class="md-stain" title={words} aria-description={words} data-stain-origin={p.origin}>{p.text}</mark>;
+    }
+    // A real button: the keyboard reaches it, and Enter or Space presses it. In a task line it sits in the box's label, so
+    // its press is kept from ticking the box.
+    const words = stainPressWords(p.origin);
+    return (
+      <button type="button" class="md-stain" title={words} aria-description={words} data-stain-origin={p.origin}
+        onClick={(e) => { e.preventDefault(); showStain(p.value, p.origin); }}>{p.text}</button>
+    );
+  });
+}
 
 /** A link's press: handed to `onLink` first, and kept from opening as a plain link only when that handled it. */
 const follow = (url: string, c: Ctx) => (c.onLink ? (e: MouseEvent) => { if (c.onLink?.(url)) e.preventDefault(); } : undefined);
@@ -55,9 +86,9 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
   let at = 0;
   for (const m of text.matchAll(INLINE_RE)) {
     const i = m.index ?? 0;
-    if (i > at) out.push(text.slice(at, i));
+    if (i > at) out.push(marked(text.slice(at, i), c));
     at = i + m[0].length;
-    if (m[1] !== undefined) out.push(<code>{m[2]!.trim() || m[2]}</code>);
+    if (m[1] !== undefined) { const code = m[2] ?? ""; out.push(<code>{marked(code.trim() || code, c)}</code>); }
     else if (m[3] !== undefined) {
       const title = m[3].trim();
       const missing = c.hasNote ? !c.hasNote(title) : false;
@@ -68,18 +99,18 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       );
     } else if (m[5] !== undefined) {
       const url = safeUrl(m[6]);
-      const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined });
+      const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined, inLink: !!url });
       // A link whose address is not http(s) or mailto is shown as its text, never as something to press.
       out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{label}</a> : <span>{label}</span>);
     } else if (m[7] !== undefined) out.push(<strong>{inline(m[7], c)}</strong>);
     else if (m[8] !== undefined) out.push(<del>{inline(m[8], c)}</del>);
     else if (m[9] !== undefined) out.push(<em>{inline(m[9], c)}</em>);
     else if (m[10] !== undefined) {
-      const tail = m[10].match(TAIL_PUNCT)?.[0] ?? "";
-      const raw = tail ? m[10].slice(0, -tail.length) : m[10];
+      const raw = trimBareLinkTail(m[10]);
+      const tail = m[10].slice(raw.length);
       const url = safeUrl(raw);
-      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{raw}</a> : raw);
-      if (tail) out.push(tail);
+      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{marked(raw, { ...c, inLink: true })}</a> : marked(raw, c));
+      if (tail) out.push(marked(tail, c));
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(TAG_TRAIL, "");
       if (m[11]) out.push(m[11]);
@@ -87,7 +118,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
     }
   }
-  if (at < text.length) out.push(text.slice(at));
+  if (at < text.length) out.push(marked(text.slice(at), c));
   return out;
 }
 
@@ -209,7 +240,8 @@ export class Markdown extends Component<MarkdownProps> {
       next.onTag !== p.onTag ||
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
-      next.onLink !== p.onLink
+      next.onLink !== p.onLink ||
+      next.stain !== p.stain
     );
   }
   render({ text, ...c }: MarkdownProps) {

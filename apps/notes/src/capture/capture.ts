@@ -1,0 +1,277 @@
+// "Save to Notes": what another app handed over, and what the sheet makes of it. Pure: no SDK calls, no DOM.
+//
+// The capture view (manifest view `capture`) opens with one of two shapes in its view params:
+//
+//   Intent (CONTRACT § 3.8, the host fills in `from`):
+//     { intent: "share.url",  data: { url, title?, excerpt? }, from }
+//     { intent: "share.text", data: { text, title?, url?, sourceTitle?, app?, path?, page? }, from }
+//   Direct (`mini.ui.openView({ app: "dev.mini.notes", view: "capture", params })`, the Browser's "Save page to Notes"):
+//     { capture: { url?, title?, selection?, text?, textCut?, app?, prefer?, quoted?, kind?, path?, page? }, kinFrom?, kinPage? }
+//   (`text` is the page's text; `textCut: true` says the sender read only the start of a longer page; `quoted: true` says
+//   the selection is already Markdown quotes (the Browser's highlights) and is kept as it is; `kind` asks for a kind of note
+//   Notes would not guess, one of `SENDER_KINDS`.)
+//   A sender's own entry in `kinFrom` (an Agent chat, by its sidebar id, as Mini's shell stamped it) is cited by the note,
+//   the way a note jotted in "Kept about this" cites it, so that panel finds it under "Notes that cite it".
+//   (`path` and `page`: a document with no web address, e.g. the Reader's workspace PDF; see `docOf` at the end.)
+//
+// Everything here is untrusted text from another app: only the fields named above are read, each is cut to a length,
+// control characters are dropped and anything malformed is left out rather than thrown. Nothing is saved by reading it:
+// the sheet shows what arrived and the person presses Save.
+import { kinCitedPage, kinSourceOf } from "@mini/types";
+import { APP_ID, MAX_TEXT, provenanceLine, safeUrl, type NoteKind, type NoteSource, type UndoHint } from "../core";
+
+export const MAX_TITLE = 300;
+export const MAX_SELECTION = 20_000;
+export const MAX_PAGE_TEXT = 100_000;
+/** "Add a line of your own" is one line. */
+export const MAX_LINE = 280;
+const MAX_APP = 40;
+
+/** The one app whose capture may name the tab it came from (Kin `cites`), as in the worker's `captureSource`. */
+export const CAPTURE_SOURCE_APP = "dev.mini.browser";
+
+/** The kinds a sender may ask for (`capture.kind`): what Notes cannot tell from the payload. Anything else is ignored. */
+export const SENDER_KINDS: readonly NoteKind[] = ["clip", "transcript"];
+
+/** What can be kept: the chosen text as a quote, the title and address only, or the page's text. */
+export type CaptureMode = "clip" | "bookmark" | "page";
+export const CAPTURE_MODES: readonly CaptureMode[] = ["clip", "bookmark", "page"];
+
+export interface Capture {
+  /** An http(s) address, or nothing. */
+  url?: string;
+  /** The page's or document's title, one line. May be empty. */
+  title: string;
+  /** The text the person chose (a selection, a highlight, shared text). May be empty. */
+  selection: string;
+  /** The page's text, when the sender read it. May be empty. */
+  pageText: string;
+  /** The sender said it read only the start of a longer page (or this file's own limit cut it). */
+  pageCut?: true;
+  /** What the sender calls itself ("Browser"): a label for the citation, never an identity. */
+  app?: string;
+  /** The sending app's id as Mini stamped it (an intent's `from`, or the caller of `openView` that named a tab). */
+  fromApp?: string;
+  /** Kin: the Browser tab this came from, only when Mini said the Browser sent it. */
+  kin?: NoteSource;
+  /** The mode the sender suggests, when the payload supports it. */
+  prefer?: CaptureMode;
+  /** A document with no web address it came from (a workspace path and the page), cited in the note so "Kept about this" finds it. */
+  doc?: CaptureDoc;
+  /** The selection is already Markdown quotes (with thoughts between them): kept as it is, not quoted again. */
+  quoted?: true;
+  /** The kind the sender asked for, one of `SENDER_KINDS`. */
+  kind?: NoteKind;
+  /** The sender's own entry it came from (an Agent chat), as Mini stamped it: the new note cites it. Never the Browser's. */
+  cites?: NoteSource;
+}
+
+const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+/** Text as it may be kept: a string, line ends made `\n`, control characters (but tab and newline) dropped, cut to `max`. */
+const text = (v: unknown, max: number): string =>
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u2028\u2029]/g, "").slice(0, max) : "";
+const oneLine = (v: unknown, max: number): string => text(v, max * 4).replace(/\s+/g, " ").trim().slice(0, max);
+const webUrl = (v: unknown): string | undefined => {
+  const u = safeUrl(v);
+  return u && /^https?:\/\//i.test(u) ? u : undefined;
+};
+const appId = (v: unknown): string | undefined => (typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(v) ? v : undefined);
+
+export const hostOf = (url: string | undefined): string => (url ? (url.replace(/^[a-z]+:\/\//i, "").split(/[/?#]/)[0] ?? "").replace(/^www\./i, "") : "");
+
+/** Read a capture from view params (or a later `view.params` command). Null when there is nothing to save. Never throws. */
+export function parseCapture(params: unknown): Capture | null {
+  const p = rec(params);
+  if (!p) return null;
+  let url: string | undefined, title = "", selection = "", pageText = "", pageCut = false, app = "", fromApp: string | undefined, prefer: unknown, page: unknown, quoted = false, asked: unknown;
+  const data = rec(p.data), flat = rec(p.capture);
+  if (typeof p.intent === "string" && data) {
+    url = webUrl(data.url);
+    fromApp = appId(p.from);
+    app = oneLine(data.app, MAX_APP);
+    page = data.kinPage;
+    asked = data.kind;
+    if (p.intent === "share.url") {
+      title = oneLine(data.title, MAX_TITLE);
+      // A shared page's excerpt is a passage of it, not the page: it is offered as a clip.
+      selection = text(data.excerpt, MAX_SELECTION);
+    } else {
+      // `share.text` (and anything else that carries `text`): the text is what the person chose.
+      title = oneLine(data.sourceTitle, MAX_TITLE) || oneLine(data.title, MAX_TITLE);
+      selection = text(data.text, MAX_SELECTION);
+    }
+  } else if (flat) {
+    url = webUrl(flat.url);
+    title = oneLine(flat.title, MAX_TITLE);
+    selection = text(flat.selection, MAX_SELECTION);
+    pageText = text(flat.text, MAX_PAGE_TEXT);
+    pageCut = flat.textCut === true || (typeof flat.text === "string" && flat.text.length > MAX_PAGE_TEXT);
+    app = oneLine(flat.app, MAX_APP);
+    prefer = flat.prefer;
+    quoted = flat.quoted === true;
+    asked = flat.kind;
+    page = p.kinPage;
+  } else return null;
+  if (!selection.trim()) selection = "";
+  if (!pageText.trim()) pageText = "";
+  const doc = url ? undefined : docOf(data ?? flat);
+  if (!url && !selection && !pageText && !doc) return null;
+  // Kin: the shell (openView) or the host (an intent) says who sent it; the data never does.
+  const link = kinSourceOf(p);
+  let kin: NoteSource | undefined, cites: NoteSource | undefined;
+  if (link?.appId === CAPTURE_SOURCE_APP) {
+    const cited = kinCitedPage(page);
+    kin = cited ? { appId: link.appId, id: link.id, page: cited } : { appId: link.appId, id: link.id };
+    fromApp ??= link.appId;
+  } else if (link?.appId && link.appId !== APP_ID) {
+    // Another app's own entry (an Agent chat): ids only, and the app is the one Mini stamped, never the data.
+    cites = { appId: link.appId, id: link.id };
+    fromApp ??= link.appId;
+  }
+  const kind = SENDER_KINDS.includes(asked as NoteKind) ? (asked as NoteKind) : undefined;
+  const c: Capture = {
+    title, selection, pageText, ...(pageText && pageCut ? { pageCut: true as const } : {}), ...(url ? { url } : {}), ...(app ? { app } : {}), ...(fromApp ? { fromApp } : {}), ...(kin ? { kin } : {}), ...(doc ? { doc } : {}),
+    ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}),
+  };
+  const modes = captureModes(c);
+  return modes.includes(prefer as CaptureMode) ? { ...c, prefer: prefer as CaptureMode } : c;
+}
+
+/** The "Save as" choices this capture supports, in the order they are shown. No selection: no Clip. No address: no Bookmark. */
+export function captureModes(c: Capture): CaptureMode[] {
+  return CAPTURE_MODES.filter((m) => (m === "clip" ? !!c.selection : m === "bookmark" ? !!c.url || !!c.doc : !!c.pageText));
+}
+
+/** The choice the sheet opens with: what the sender suggested, else the chosen text, else the page, else the bookmark. */
+export function defaultMode(c: Capture): CaptureMode {
+  const modes = captureModes(c);
+  return c.prefer && modes.includes(c.prefer) ? c.prefer : (modes.find((m) => m === "clip") ?? modes.find((m) => m === "page") ?? modes[0] ?? "bookmark");
+}
+
+/**
+ * What a choice is saved as: a bookmark is a bookmark; otherwise the kind the sender asked for (a transcript), else a clip
+ * when it names a web address and a plain note when it does not.
+ */
+export function kindFor(c: Capture, mode: CaptureMode): NoteKind {
+  return mode === "bookmark" ? "bookmark" : c.kind ?? (c.url ? "clip" : "note");
+}
+
+const KNOWN_APPS: Record<string, string> = {
+  "dev.mini.browser": "the Browser", "dev.mini.reader": "the Reader", "dev.mini.editor": "the Editor", "dev.mini.agent": "the Agent", "dev.mini.terminal": "the Terminal", "dev.mini.voice": "Voice",
+};
+/** The app as the citation names it ("via Browser"). */
+export const appLabel = (c: Capture): string => c.app || (c.fromApp && KNOWN_APPS[c.fromApp]?.replace(/^the /, "")) || "";
+
+/** The line under the title: "From the Browser · github.com". Empty when neither is known. */
+export function sourceLine(c: Capture): string {
+  const who = (c.fromApp && KNOWN_APPS[c.fromApp]) || c.app || "";
+  const host = hostOf(c.url) || (c.doc ? docWhere(c.doc) : "");
+  return who ? `From ${who}${host ? ` · ${host}` : ""}` : host ? `From ${host}` : "";
+}
+
+const cleanLine = (line: string): string => oneLine(line, MAX_LINE);
+const quote = (s: string): string => s.trim().split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
+const citation = (c: Capture) => ({ url: c.url, title: c.title, app: appLabel(c) });
+
+/** What is kept of the capture itself for a choice: the quote, the page's text, or nothing more than its source. */
+function kept(c: Capture, mode: CaptureMode): string {
+  return mode === "clip" ? (c.quoted ? c.selection.trim() : quote(c.selection)) : mode === "page" ? c.pageText.trim() : "";
+}
+
+/** The first line of a new note: the page's title, else its site, else the document, else the start of the text kept. */
+export const captureTitle = (c: Capture): string =>
+  c.title || hostOf(c.url) || (c.doc ? docWhere(c.doc) : "") || startOf(c.selection || c.pageText) || "Capture";
+/** The first words of a text with no title (a selection from an app that names none): one line, at most 60 characters. */
+const startOf = (s: string): string => {
+  const line = s.replace(/^[>\s]+/, "").split("\n")[0]?.replace(/\s+/g, " ").trim() ?? "";
+  return line.length > 60 ? `${line.slice(0, 59).trimEnd()}…` : line;
+};
+
+/**
+ * The input of `notes.create.v1` for a new note: the title, the person's own line, then what was kept. The worker adds the
+ * citation under it from `url`, `sourceTitle` and `app` (`captureText`), so the source is written by one rule.
+ */
+export function createInput(c: Capture, mode: CaptureMode, line: string, expectedWorkspace?: string) {
+  const body = [captureTitle(c), cleanLine(line), kept(c, mode)].filter(Boolean).join("\n\n");
+  // A document has no web address for the worker to cite: its citation, path and page included, is written here.
+  if (c.doc) return { text: `${body}\n\n${docCitation(c)}`, kind: kindFor(c, mode), ...(expectedWorkspace ? { expectedWorkspace } : {}) };
+  const app = appLabel(c);
+  return {
+    text: body, kind: kindFor(c, mode),
+    ...(c.url ? { url: c.url } : {}), ...(c.title ? { sourceTitle: c.title } : {}), ...(app ? { app } : {}),
+    ...(expectedWorkspace ? { expectedWorkspace } : {}),
+    // Kin: Notes' own view passes on the tab Mini said the Browser sent; the worker keeps it only from Notes itself (relay.ts).
+    ...(c.kin ? { kinSource: c.kin } : {}),
+    // Another app's entry (an Agent chat) is cited the way "Kept about this" cites it: `aboutChat`, kept only from Notes itself.
+    ...(c.cites && !c.kin ? { aboutChat: { id: c.cites.id, appId: c.cites.appId } } : {}),
+  };
+}
+
+/** The block added at the end of an existing note: the person's own line, what was kept, and the citation. */
+export function appendBlock(c: Capture, mode: CaptureMode, line: string): string {
+  const body = [cleanLine(line), kept(c, mode)].filter(Boolean).join("\n\n");
+  const cite = c.doc ? docCitation(c) : provenanceLine(citation(c));
+  return [body, cite].filter(Boolean).join("\n\n") || captureTitle(c);
+}
+
+export const TOO_LONG = "That note would be too long with this added. Save it as a new note instead.";
+
+/** A note's text with `block` added as a new block at its end. Throws `TOO_LONG` past the note size limit. */
+export function appendedText(current: string, block: string): string {
+  const head = current.replace(/\s+$/, "");
+  const next = head ? `${head}\n\n${block}` : block;
+  if (next.length > MAX_TEXT) throw new Error(TOO_LONG);
+  return next;
+}
+
+/** A short preview of what a choice keeps, for the sheet. */
+export function previewOf(c: Capture, mode: CaptureMode, max = 360): { text: string; cut: boolean; length: number } {
+  const full = mode === "clip" ? c.selection.trim() : mode === "page" ? c.pageText.trim() : "";
+  return { text: full.length > max ? `${full.slice(0, max).trimEnd()}…` : full, cut: full.length > max, length: full.length };
+}
+
+const UNDO_ACTIONS: ReadonlySet<string> = new Set(["notes.delete.v1", "notes.restore.v1", "notes.revisions.restore.v1"]);
+/** An action's `undo` hint, only when it names one of Notes' own undo actions with an input. */
+export function undoOf(v: unknown): UndoHint | null {
+  const u = rec(v), input = rec(u?.input);
+  if (!u || !input || typeof u.action !== "string" || !UNDO_ACTIONS.has(u.action)) return null;
+  return { action: u.action, input, title: typeof u.title === "string" ? u.title : "" };
+}
+
+// ---------------------------------------------------------------- documents (a capture with no web address)
+
+/** Notes' "Kept about this" reads a document path of at most this many characters (about/match.ts). */
+const MAX_DOC_PATH = 1024;
+
+/** A document a capture came from: its path as the sender names it (the Reader: workspace-relative) and the page. */
+export interface CaptureDoc { path: string; page?: number }
+
+/**
+ * The document named by `path` and `page` in an intent's data or a direct capture, or undefined. Untrusted: `path` is one
+ * line of at most 1024 characters with no control characters (the rule "Kept about this" reads a document by), `page` a
+ * whole number from 1; anything else is as if it were not given.
+ */
+export function docOf(raw: unknown): CaptureDoc | undefined {
+  const r = rec(raw);
+  const path = typeof r?.path === "string" ? r.path.trim() : "";
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  if (!path || path.length > MAX_DOC_PATH || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(path)) return undefined;
+  const page = typeof r?.page === "number" && Number.isSafeInteger(r.page) && r.page >= 1 ? r.page : undefined;
+  return page ? { path, page } : { path };
+}
+
+/** Where a document is, in words: "papers/a.pdf, page 3". */
+export const docWhere = (d: CaptureDoc): string => (d.page ? `${d.path}, page ${d.page}` : d.path);
+
+/**
+ * The citation under a note captured from a document: "> — Source: Title · papers/a.pdf, page 3 · via Reader", the form a
+ * note jotted in "Kept about this" uses (about/match.ts `jotInput`), so the panel finds the note for that document.
+ */
+export function docCitation(c: Capture): string {
+  if (!c.doc) return "";
+  const where = docWhere(c.doc);
+  const label = c.title.replace(/\[/g, "(").replace(/\]/g, ")");
+  const app = appLabel(c);
+  return `> — Source: ${[label && label !== c.doc.path ? label : "", where, app ? `via ${app}` : ""].filter(Boolean).join(" · ")}`;
+}

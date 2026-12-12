@@ -77,6 +77,10 @@ describe("a from line in the Downloads list", () => {
     const a = await startDownload("a.pdf", "Download");
     const b = await startDownload("b.pdf", "Download");
     await act(async () => { live.removeDownload(a.id); });
+    // Without a cancellable host, the running transfer keeps its origin until it finishes.
+    expect(W.downloadOrigins.value.some(x => x.rowId === a.id)).toBe(true);
+    live.noteDownload({ downloadId: a.downloadId, state: "completed" }, { tabId: tab.id });
+    await act(async () => { live.removeDownload(a.id); });
     expect(W.downloadOrigins.value.map((x) => x.rowId)).toEqual([b.id]);
     live.downloads.value = live.downloads.value.map((d) => ({ ...d, state: "completed" as const }));
     await act(async () => { live.clearDownloads(); });

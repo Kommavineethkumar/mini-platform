@@ -125,3 +125,25 @@ it("distinguishes an invalid Terminal regex from a valid search with no matches"
   await act(() => next.click());
   expect(step).toHaveBeenCalledExactlyOnceWith(1);
 });
+
+it("moves focus to Terminal Find at commit, including when reopening the existing bar", () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const previous = document.body.appendChild(document.createElement("button"));
+  const show = (tick: number) => render(<FindBar state={{ ...FIND_CLOSED, open: true, query: "fixture" }}
+    focusTick={tick} onStep={() => {}} onClose={() => {}} onChange={() => {}} />, root);
+  try {
+    previous.focus();
+    show(1);
+    const find = root.querySelector<HTMLInputElement>('input[aria-label="Find in terminal output"]');
+    if (!find) throw new Error("Missing Terminal Find input");
+    expect(document.activeElement).toBe(find);
+    expect([find.selectionStart, find.selectionEnd]).toEqual([0, "fixture".length]);
+    previous.focus();
+    show(2);
+    expect(document.activeElement).toBe(find);
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+    previous.remove();
+  }
+});

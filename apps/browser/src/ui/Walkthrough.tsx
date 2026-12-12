@@ -102,7 +102,7 @@ interface PresenterSession { role: "presenter"; context: string; room: Walkthrou
  * Flow BRW-26: the tabs this walkthrough opened, by the page they were opened for (address without its #fragment). Each shared page
  * opens in its own tab; a step back to a page already opened goes to that tab again instead of opening another.
  */
-interface FollowNavigation { tab: string | null; opening: boolean; pages: Map<string, string> }
+interface FollowNavigation { tab: string | null; opening: boolean; pages: Map<string, { id: string; url: string }> }
 
 interface TeammateSession { role: "teammate"; context: string; invite: WalkthroughInvite; room: WalkthroughRoom; follower: Follower; state: FollowState; stop: () => void; nav: FollowNavigation }
 
@@ -177,7 +177,6 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
       await navigate(tabId, step.url);
     } else tabId = await openTab(step.url, { private: identityFor(room.scope).private });
     nav.tab = tabId;
-    nav.pages.set(withoutHash(step.url), tabId);
     if (!current()) return;
     const loaded = await waitLoaded(tabId, STEP_LOAD_MS);
     if (!current()) return;
@@ -192,6 +191,7 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
     }
     if (problem) follower.failed(step.seq, problem);
     else {
+      nav.pages.set(withoutHash(step.url), { id: tabId, url: visit.url });
       follower.opened(step.seq);
       if (step.highlight) await findIn(tabId, step.highlight).catch(() => undefined);
     }

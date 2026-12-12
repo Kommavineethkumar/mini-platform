@@ -15,6 +15,12 @@ describe("inbox and sites layouts", () => {
     expect(model.later).toEqual([sooner, later]);
     expect(buildInbox([later, open, sooner], 300).open).toHaveLength(3);
   });
+  it("groups alternate IPv4 forms with the canonical host and rejects invalid numeric hosts", () => {
+    const rows = ["127.1", "127.0.0.1", "0x7f000001", "999.1"].map(host => entry(host, { url: `https://${host}/` }));
+    const model = buildSites(rows, 100);
+    expect(model.sites).toEqual([{ host: "127.0.0.1", entries: rows.slice(0, 3) }]);
+    expect(model.other).toEqual(rows.slice(3));
+  });
   it("groups exact hosts and keeps redacted, non-tab and hostless entries visible", () => {
     const a = entry("a", { url: "https://www.example.com/a" });
     const b = entry("b", { url: "https://example.com/b" });

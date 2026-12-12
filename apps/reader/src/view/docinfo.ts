@@ -60,7 +60,7 @@ export function formatBytes(n: number): string {
   return `${(Math.round(v * 10) / 10).toFixed(1).replace(/\.0$/, "")} ${UNITS[u]}`;
 }
 
-export interface DocProperties { title: string; author: string; subject: string; keywords: string; creator: string; producer: string; created: Date | null; modified: Date | null; pdfVersion: string }
+export interface DocProperties { title: string; author: string; subject: string; keywords: string; creator: string; producer: string; created: Date | null; modified: Date | null; pdfVersion: string; createdCalendar?: string; modifiedCalendar?: string }
 
 /** Longest value shown, in UTF-16 code units, the closing ellipsis included. */
 const MAX_TEXT = 500;
@@ -81,12 +81,21 @@ function cleanText(v: unknown): string {
   return t.slice(0, cut) + "…";
 }
 
+/** The exact calendar value when a valid PDF date gave no clock time. */
+function calendarDate(raw: unknown, date: Date | null): string | undefined {
+  const m = date && typeof raw === "string" ? PDF_DATE.exec(raw) : null;
+  return m && m[4] === undefined ? [m[1], m[2], m[3]].filter(Boolean).join("-") : undefined;
+}
+
 /** The properties in a PDF's info dictionary. Every field is untrusted text. */
 export function docProperties(info: unknown): DocProperties {
   const get = (key: string): unknown => {
     if (typeof info !== "object" || info === null) return undefined;
     try { return (info as Record<string, unknown>)[key]; } catch { return undefined; }
   };
+  const creationDate = get("CreationDate"), modificationDate = get("ModDate");
+  const created = parsePdfDate(creationDate), modified = parsePdfDate(modificationDate);
+  const createdCalendar = calendarDate(creationDate, created), modifiedCalendar = calendarDate(modificationDate, modified);
   return {
     title: cleanText(get("Title")),
     author: cleanText(get("Author")),
@@ -94,8 +103,9 @@ export function docProperties(info: unknown): DocProperties {
     keywords: cleanText(get("Keywords")),
     creator: cleanText(get("Creator")),
     producer: cleanText(get("Producer")),
-    created: parsePdfDate(get("CreationDate")),
-    modified: parsePdfDate(get("ModDate")),
+    created, modified,
+    ...(createdCalendar ? { createdCalendar } : {}),
+    ...(modifiedCalendar ? { modifiedCalendar } : {}),
     pdfVersion: cleanText(get("PDFFormatVersion")),
   };
 }

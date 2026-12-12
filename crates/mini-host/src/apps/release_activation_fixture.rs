@@ -205,7 +205,9 @@ fn repack_with_capability(bytes: &[u8], version: &str, embedded: Option<&[u8]>, 
         }
         let mut contents = Vec::new();
         file.read_to_end(&mut contents).unwrap();
-        if name == "manifest.json" {
+        // Embedding a test signature must preserve every original file byte, including
+        // whitespace and key order in a separately built candidate's manifest.
+        if name == "manifest.json" && embedded.is_none() {
             let mut data: Value = serde_json::from_slice(&contents).unwrap();
             assert_eq!(data["schema"], MANIFEST_SCHEMA);
             data["version"] = json!(version);
@@ -399,15 +401,33 @@ async fn neighbor_kv(
 async fn rehearse_browser_rollback(startup_failure: bool) {
     let base = std::fs::read(std::env::var_os("MINI_TEST_BROWSER_PACKAGE").unwrap()).unwrap();
     let start = parse_package(base.clone()).unwrap();
-    let mut next_version = Version::parse(&start.manifest.version).unwrap();
-    next_version.patch += 1;
-    let unsigned = repack(&base, &next_version.to_string(), None);
-    let digest = inspect_package_content(unsigned.clone()).unwrap().digest;
+    assert_eq!(start.manifest.id, "dev.mini.browser");
+    let original_version = Version::parse(&start.manifest.version).unwrap();
+    let unsigned = if let Some(path) = std::env::var_os("MINI_TEST_BROWSER_CANDIDATE") {
+        let host = std::env::var("MINI_TEST_BROWSER_HOST_VERSION").unwrap();
+        assert_eq!(host, env!("CARGO_PKG_VERSION"), "use a fixture built for the running host version");
+        let bytes = std::fs::read(path).unwrap();
+        let candidate = parse_package(bytes.clone()).unwrap();
+        assert_eq!(candidate.manifest.id, start.manifest.id);
+        assert_eq!(candidate.manifest.publisher.id, start.manifest.publisher.id);
+        check_host_range(&candidate.manifest, &host).unwrap();
+        bytes
+    } else {
+        let mut synthetic = original_version.clone();
+        synthetic.patch += 1;
+        repack(&base, &synthetic.to_string(), None)
+    };
+    let next_version = Version::parse(&parse_package(unsigned.clone()).unwrap().manifest.version).unwrap();
+    assert!(next_version > original_version);
+    let content = inspect_package_content(unsigned.clone()).unwrap();
+    assert!(content.detached.is_none(), "supply an unsigned Browser package for the test-only signature");
+    let digest = content.digest;
     let update = repack(
         &unsigned,
         &next_version.to_string(),
         Some(&signature(&package_signature_payload(digest), &[4])),
     );
+    assert_eq!(inspect_package_content(update.clone()).unwrap().digest, digest);
 
     let profile = tempfile::tempdir().unwrap();
     // Explicit opt-in: allow the sibling JS harness's own disposable, already-stopped author host.
@@ -674,6 +694,8 @@ async fn rehearse_browser_rollback(startup_failure: bool) {
         std::fs::write(output, serde_json::to_vec(&json!({
             "draft": saved, "beforeVersion": original.version, "beforeDigest": original.sha256,
             "afterVersion": upgraded.version, "afterDigest": upgraded.sha256,
+            "unsignedDigest": hex::encode(Sha256::digest(&unsigned)),
+            "contentDigest": hex::encode(digest), "fixtureHostVersion": env!("CARGO_PKG_VERSION"),
         })).unwrap()).unwrap();
     }
     assert_eq!(

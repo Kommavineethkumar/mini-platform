@@ -10,7 +10,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { parseSeamPlace } from "@mini/types/seam";
 import { App } from "../src/App";
-import { SEAM_GONE } from "../src/seams";
+import { SEAM_CITE, SEAM_GONE } from "../src/seams";
 import type { PageScrollerHandle, PageScrollerProps } from "../src/view/PageScroller";
 import { synthPdf } from "./synth-pdf";
 
@@ -20,6 +20,7 @@ const fx = vi.hoisted(() => ({
   toasts: [] as string[],
   titles: [] as [string, string | undefined][],
   where: null as null | (() => unknown),
+  handlers: new Map<string, (input: unknown) => unknown>(),
 }));
 const stub = vi.hoisted(() => ({ scrollToPage: vi.fn() }));
 vi.mock("@mini/sdk", () => {
@@ -28,7 +29,7 @@ vi.mock("@mini/sdk", () => {
     mini: {
       context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "pane" },
       on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
-      handle: () => () => {},
+      handle: (name: string, fn: (input: unknown) => unknown) => { fx.handlers.set(name, fn); return () => { if (fx.handlers.get(name) === fn) fx.handlers.delete(name); }; },
       ui: { setTitle: (t: string, sub?: string) => { fx.titles.push([t, sub]); }, toast: (t: string) => { fx.toasts.push(t); } },
       intents: { initial: () => null, send: async () => ({ ok: true }) },
       typed: () => ({ call: async (id: string) => (id === "reader.library.list.v1" ? { documents: [] } : id === "reader.prefs.get.v1" ? { prefs: {} } : {}) }),
@@ -158,4 +159,23 @@ it("a PDF picked from the computer names no place", async () => {
   await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
   selectOnPage(1);
   expect(must(fx.where)()).toBeNull();
+});
+
+it("names the paper and the page a quote comes from when the shell asks, only for the PDF open here (round seventy-two)", async () => {
+  await open("papers/paper.pdf");
+  selectOnPage(3);
+  const place = must(fx.where)();
+  const cite = must(fx.handlers.get(SEAM_CITE));
+  const got = cite({ place }) as { ok: boolean; title?: string };
+  expect(got.ok).toBe(true);
+  expect(got.title).toMatch(/^\S.*, p\. 3$/);
+  expect(got.title?.length).toBeLessThanOrEqual(120);
+  // Asking changes nothing in the view.
+  expect(lastTitle()[1]).toContain("of 5");
+  // Another PDF in front: the title and labels would be the wrong paper's, so it says why instead.
+  await open("other.pdf");
+  expect(cite({ place })).toEqual({ ok: false, reason: "That PDF is not open in this pane now." });
+  expect(cite({ place: { docRef: "d-0123456789ab", page: 1 } })).toEqual({ ok: false, reason: "The Reader no longer knows which PDF that came from." });
+  expect(cite({})).toEqual({ ok: false, reason: "That is not a place in the Reader." });
+  expect(fx.toasts).toEqual([]);
 });

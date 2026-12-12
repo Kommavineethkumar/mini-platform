@@ -15,13 +15,17 @@ describe("parseRange", () => {
     expect(r("10")).toEqual({ from: 10, to: 10 });
     expect(r("03-07")).toEqual({ from: 3, to: 7 });
   });
+  it.each(["٣-٧", "۳–۷", "३−७", "３—７"])("accepts the same localized digits as Go to page: %s", (range) => {
+    expect(r(range)).toEqual({ from: 3, to: 7 });
+    expect(pagesFor({ kind: "range", text: range }, 1, 10)).toEqual([3, 4, 5, 6, 7]);
+  });
   it("accepts en dash, em dash and minus sign, with spaces or tabs around", () => {
     expect(r(" 2 – 4 ")).toEqual({ from: 2, to: 4 });
     expect(r("2—4")).toEqual({ from: 2, to: 4 });
     expect(r("2−4")).toEqual({ from: 2, to: 4 });
     expect(r("\t2\t-\t4\t")).toEqual({ from: 2, to: 4 });
   });
-  it.each(["7-3", "0-2", "3-11", "11", "abc", "", "   ", "3-", "-3", "1-2-3", "1.5", "1,3", "1 2", "٣-٧", "99999999999999999999"])(
+  it.each(["7-3", "0-2", "3-11", "11", "abc", "", "   ", "3-", "-3", "1-2-3", "1.5", "1,3", "1 2", "٣–0", "٣foo٧", "99999999999999999999"])(
     "gives null for %j", (t) => { expect(r(t)).toBeNull(); });
   it("gives null for any text when there are no pages", () => {
     expect(r("1", 0)).toBeNull();

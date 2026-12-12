@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, isApplePlatform } from "@mini/kit";
 import { type TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
+import { labCopyCall } from "../state/labSignals";
 import { pressTopbarAction, running, strip, topbarShortcut, wireTopbarActions } from "../state/topbarActions";
 import { appById } from "../state/store";
 import { CallChip, copyCallLine, isControlCopyKey, pressCopies, topbarCallLine, useCallsShown } from "./callView";
@@ -26,6 +27,8 @@ export function TopbarActions() {
   const more = useMoreActions();
   const [cur, setCur] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
+  // The pointer or focus can arrive before the user presses the show-calls shortcut.
+  const trackCalls = labCopyCall.value;
   const shown = useCallsShown();
   // The control call view speaks for: the one under the pointer, else the focused one, else the last of these while the calls
   // stay shown (so the pointer can travel to the chip's Copy). "more" is a control too, and has no line.
@@ -84,15 +87,15 @@ export function TopbarActions() {
       {model.visible.map((a, i) => (
         <button key={a.id} type="button" class="ib tb-act" data-tbact={a.id} {...(preview || !/^[A-Za-z0-9_.:-]{1,60}$/.test(a.id) ? {} : { "data-mini-region": `shell.topbar-action.${a.id}`, "data-mini-region-label": a.title, "data-mini-topbar-app": appId, "data-mini-topbar-action": a.id })} aria-label={a.title} title={tip(a)} aria-keyshortcuts={a.shortcut} tabIndex={i === at ? 0 : -1}
           aria-describedby={target?.id === a.id && targetLine ? chipId : undefined}
-          disabled={running.value.has(`${appId}/${a.id}`)} onFocus={() => { setCur(i); setFocusId(a.id); }} onBlur={() => setFocusId((f) => (f === a.id ? null : f))}
-          onMouseEnter={() => setHover(a.id)} onMouseLeave={() => setHover((h) => (h === a.id ? null : h))}
+          disabled={running.value.has(`${appId}/${a.id}`)} onFocus={() => { setCur(i); if (trackCalls) setFocusId(a.id); }} onBlur={() => { if (focusId === a.id) setFocusId(null); }}
+          onMouseEnter={() => { if (trackCalls) setHover(a.id); }} onMouseLeave={() => { if (hover === a.id) setHover(null); }}
           onClick={(e) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
           <Icon name={a.icon} size={15} />
         </button>
       ))}
       <button type="button" class="ib tb-act tb-more" data-tbact="more" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={more.expanded ? "true" : "false"}
-        tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur(model.visible.length); setFocusId("more"); }} onBlur={() => setFocusId((f) => (f === "more" ? null : f))}
-        onMouseEnter={() => setHover("more")} onMouseLeave={() => setHover((h) => (h === "more" ? null : h))}
+        tabIndex={model.visible.length === at ? 0 : -1} onFocus={() => { setCur(model.visible.length); if (trackCalls) setFocusId("more"); }} onBlur={() => { if (focusId === "more") setFocusId(null); }}
+        onMouseEnter={() => { if (trackCalls) setHover("more"); }} onMouseLeave={() => { if (hover === "more") setHover(null); }}
         onClick={(e) => more.open(e.currentTarget as HTMLElement)}>
         <Icon name="more" size={15} />
         {model.more.length > 0 && <span class="tb-act-n num" aria-hidden="true">{model.more.length}</span>}

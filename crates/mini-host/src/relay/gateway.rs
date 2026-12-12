@@ -270,7 +270,7 @@ fn app_file_answer(state: &S, req: &Request, session: Option<&super::sessions::S
         return refused();
     }
     let Some(package) = crate::grants::Package::of_path(req.uri().path()) else { return refused() };
-    let Some(grant) = state.relay.sessions.lock().unwrap().asset_grant(session, &package.prefix()) else {
+    let Some(grant) = state.relay.sessions.lock().unwrap().asset_grant_reusable(session, &package.prefix()) else {
         return refused();
     };
     let location = format!("/_relay/assets/{grant}{}", req.uri());
@@ -282,8 +282,12 @@ fn finish(response: Response, static_asset: bool) -> Response {
         let html = response.headers().get(header::CONTENT_TYPE)
             .is_some_and(|v| v.as_bytes().starts_with(b"text/html"));
         response.headers().get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok())
-            .filter(|v| !html && v.contains("max-age=") && !v.contains("no-cache") && !v.contains("no-store"))
-            .and_then(|v| HeaderValue::from_str(&format!("private, {v}")).ok())
+            .filter(|v| (!html || v.contains("immutable")) && v.contains("max-age=") && !v.contains("no-cache") && !v.contains("no-store"))
+            .and_then(|v| {
+                // Avoid emitting malformed "private, public, max-age=..." headers.
+                let stripped = v.strip_prefix("public,").map(str::trim_start).unwrap_or(v);
+                HeaderValue::from_str(&format!("private, {stripped}")).ok()
+            })
     } else { None };
     let mut response = private(response);
     if let Some(cache) = cache { response.headers_mut().insert(header::CACHE_CONTROL, cache); }
@@ -464,5 +468,13 @@ mod cache_tests {
         ] {
             assert_eq!(asset(status, mime, cache, is_static).headers()[header::CACHE_CONTROL], "no-store");
         }
+    }
+
+    #[test]
+    fn immutable_public_assets_and_versioned_html_become_clean_private_immutable() {
+        let js = asset(StatusCode::OK, "application/javascript", "public, max-age=31536000, immutable", true);
+        assert_eq!(js.headers()[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
+        let html = asset(StatusCode::OK, "text/html; charset=utf-8", "public, max-age=31536000, immutable", true);
+        assert_eq!(html.headers()[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
     }
 }

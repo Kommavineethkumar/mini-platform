@@ -184,7 +184,7 @@ describe("manifest", () => {
   it("declares a worker and exactly the worker's widget actions, all with side effect none", () => {
     expect(manifest.entry.worker).toBe("worker.js");
     const declared = manifest.actions.filter((a) => a.id.startsWith("portal.widget."));
-    expect(declared.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    expect(declared.map((a) => a.id).sort()).toEqual(Object.keys(worker).filter((k) => k.startsWith("portal.widget.")).sort());
     for (const a of declared) expect([a.sideEffect, a.handler]).toEqual(["none", "worker"]);
     expect(manifest.actions.find((a) => a.id === "portal.open.v1")).toMatchObject({ handler: "ui", sideEffect: "none" });
   });

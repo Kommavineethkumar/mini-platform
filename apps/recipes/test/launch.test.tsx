@@ -162,6 +162,7 @@ it("starts a recipe only once when Run is clicked twice before repaint", async (
 });
 
 it("keeps each sidebar recipe busy until its own run finishes", async () => {
+  vi.spyOn(mini, "context", "get").mockReturnValue({ account: "fixture", workspace: "fixture/work" } as never);
   const oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
   Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
   const pending = new Map<string, () => void>();
@@ -376,7 +377,11 @@ it.each(["name", "input"] as const)("waits for composed routine %s before Save o
   const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("No real routine"));
   const root = document.body.appendChild(document.createElement("div"));
   const recipe = { ...BUILTIN[0], inputs: [{ name: "title", label: "Title", type: "text" as const, required: true }] };
-  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing button: ${label}`);
+    return found;
+  };
   try {
     await act(() => render(<RoutineSheet recipe={recipe} presetInputs={{ title: "Original" }}
       actions={[]} installed={new Set()} onClose={() => {}} onSaved={() => {}} />, root));

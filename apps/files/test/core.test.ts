@@ -6,10 +6,24 @@ describe("safe previews", () => {
     expect(parseDelimited('name,description\n"Tea, black","hot"" drink"\n', ",")).toEqual([["name", "description"], ["Tea, black", 'hot" drink']]);
     expect(previewOf("data.tsv", "a\tb\n1\t2").rows).toEqual([["a", "b"], ["1", "2"]]);
   });
+  it.each([["csv", ","], ["tsv", "\t"]] as const)("retains a quoted empty last record in %s without inventing a blank row", (ext, delimiter) => {
+    const name = `one-column.${ext}`;
+    for (const ending of ["", "\n", "\r\n"]) {
+      expect(previewOf(name, `heading\r\n""${ending}`).rows).toEqual([["heading"], [""]]);
+      expect(previewOf(name, `""${ending}`).rows).toEqual([[""]]);
+    }
+    expect(parseDelimited("", delimiter)).toEqual([]);
+    expect(parseDelimited("heading\r\n", delimiter)).toEqual([["heading"]]);
+  });
   it("returns a Markdown outline and a formatted JSON tree", () => {
     expect(previewOf("guide.md", "# Start\nbody\n## Next\nmore")).toMatchObject({ kind: "markdown", outline: ["Start", "Next"] });
     expect(previewOf("data.json", '{"ok":true,"n":2}')).toMatchObject({ kind: "json", tree: { ok: true, n: 2 }, content: '{\n  "ok": true,\n  "n": 2\n}' });
   });
+  it("keeps a literal replacement character in valid text", () => {
+    expect(previewOf("notes.txt", "Literal \uFFFD marker")).toMatchObject({ kind: "text", content: "Literal \uFFFD marker" });
+    expect(previewOf("notes.txt", "Binary\0bytes")).toMatchObject({ kind: "binary" });
+  });
+
   it("extracts readable HTML text without scripts and summarizes binary, image and oversize inputs", () => {
     expect(previewOf("page.html", "<script>bad()</script><h1>Hello</h1><p>World &amp; all</p>").content).toBe("Hello World & all");
     expect(previewOf("photo.png", "", 2048)).toMatchObject({ kind: "image", size: 2048 });
@@ -24,6 +38,14 @@ describe("checkpoint helpers", () => {
     expect(contentHash("same")).not.toBe(contentHash("other"));
     expect(unifiedDiff("one\ntwo\n", "one\nthree\n")).toContain("-two");
     expect(unifiedDiff("one\ntwo\n", "one\nthree\n")).toContain("+three");
+  });
+  it("does not present a checkpoint comparison as complete when either side exceeds the line limit", () => {
+    const checkpoint = "Shared first line";
+    const current = [checkpoint, ...Array.from({ length: 600 }, (_, i) => `Current-only line ${i + 1}`)].join("\n");
+    expect(unifiedDiff(checkpoint, current)).toBe("Diff too large to display safely.");
+    expect(unifiedDiff(current, checkpoint)).toBe("Diff too large to display safely.");
+    expect(unifiedDiff("same\na", "same\nb", 1)).toBe("Diff too large to display safely.");
+    expect(unifiedDiff("a", "b", 1)).toBe("--- checkpoint\n+++ current\n+b\n-a");
   });
   it("bounds a large diff", () => expect(unifiedDiff(Array.from({ length: 601 }, (_, i) => `before ${i}`).join("\n"), Array.from({ length: 601 }, (_, i) => `after ${i}`).join("\n"))).toBe("Diff too large to display safely."));
 });

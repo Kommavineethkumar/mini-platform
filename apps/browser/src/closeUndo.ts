@@ -31,7 +31,9 @@ export async function closeTabWithUndo(id: string, deps: { toast?: typeof quietT
   say(words, {
     label: "Undo",
     run: () => {
-      void undoCloseTab(id).then((back) => { if (!back) fail("That tab can’t be brought back now. It may be open again already."); });
+      void undoCloseTab(id).then((back) => {
+        if (!back) fail("That tab can’t be brought back now. It may be open again already.");
+      }, () => fail("Browser couldn’t confirm Undo. Check whether the tab reopened before trying again."));
     },
   }, CLOSE_UNDO_MS);
   return true;

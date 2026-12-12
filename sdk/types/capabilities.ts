@@ -39,7 +39,11 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "vault": return { id, title: "Vault", sentence: "Use saved logins and keys when you or a rule allows it. Secrets are never shown to the app", sensitive: true };
     case "model": return { id, title: "AI models", sentence: "Ask your connected AI models, using your keys", sensitive: false };
     case "condense": return { id, title: "Shorten text", sentence: "Shorten text it shows you with your AI model, for display only", sensitive: false };
-    case "actions.invoke": return { id, title: "Other apps", sentence: "Use actions that other apps offer", sensitive: false };
+    case "actions.invoke": {
+      // Narrowed with `actions` (mini_contract::invoke_scope): the same words as the host's install review.
+      const only = list(k.actions);
+      return { id, title: "Other apps", sentence: only.length ? `Use only these actions of other apps: ${join(only, 4)}` : "Use actions that other apps offer", sensitive: false };
+    }
     case "notify": return { id, title: "Notifications", sentence: "Show progress and messages in Mini", sensitive: false };
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
     case "shell.views": return { id, title: "Other apps", sentence: "Open other apps and hand them what to do", sensitive: false };

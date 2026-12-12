@@ -59,6 +59,8 @@ const layerName = (s: Shape) => { const t = s.kind === "text" ? textOf(s)?.trim(
 type BoardRoomState = ReturnType<typeof useCollabRoom<Shape, Coords, CanvasRoom>>;
 
 export interface BoardViewProps {
+  incomplete: import("./edits").IncompleteEdit | null;
+  setIncomplete(value: null): void;
   annotPinsRef: RefObject<HTMLDivElement>;
   annotateKey: string | undefined;
   annotateSentKey: string | undefined;
@@ -178,6 +180,7 @@ export interface BoardViewProps {
 }
 
 export function BoardView(p: BoardViewProps): JSX.Element {
+  const { incomplete, setIncomplete } = p;
   const {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
@@ -235,6 +238,16 @@ export function BoardView(p: BoardViewProps): JSX.Element {
         {room && <CollabStatusPill compact scope={room.scope} peers={rs.peers} status={rs.status} />}
       </header>
       <ErrorNote error={error} />
+      {incomplete && (
+        <div class="cap-note" role="alert" data-mini-region="save-note" data-mini-region-label="Incomplete edit">
+          <span>Confirmed {incomplete.confirmed} of {incomplete.confirmed + incomplete.missing.length} changes. Only confirmed changes are in the undo history. Check the board before continuing.</span>
+          <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
+          <details>
+            <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
+            <div style={{ maxHeight: "6rem", overflow: "auto" }}>{incomplete.missing.join(", ")}</div>
+          </details>
+        </div>
+      )}
       {error && retryOpen && <Button size="sm" onClick={retryOpen}>Retry canvas</Button>}
       {surf.on && selectedLink && (selectedLink.elsewhere.length > 0 || selectedLink.pending) && (
         <fieldset class="surface-strip" aria-label="Where else this sticky lives" data-mini-region="surface" data-mini-region-label="Also on">
@@ -309,12 +322,14 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {room && rs.status !== "loading" && !count && <div class="hint">{readOnly ? "Nothing on this canvas yet." : "Pick a tool and drag on the canvas to draw."}</div>}
           </>}
         </div>
-        {!unavailable && layersOpen && (
+        {!unavailable && layersOpen && (() => {
+          const selectedSet = new Set(selection);
+          return (
           <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
             {[...order].reverse().map((id) => {
               const s = store.current.doc.get(id);
               if (!s) return null;
-              const on = selection.includes(id);
+              const on = selectedSet.has(id);
               return (
                 <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
                   <button type="button" aria-pressed={on} onClick={(e) => setSelection(e.shiftKey ? (on ? selection.filter((x) => x !== id) : [...selection, id]) : [id])}>{layerName(s)}</button>
@@ -322,7 +337,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               );
             })}
           </ul>
-        )}
+          );
+        })()}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           onClose={() => setChatOpen(false)} />}

@@ -18,6 +18,7 @@ export interface Coords { relativeAfter: number }
 
 export type CanvasRoom = CollabRoom<Shape, Coords>;
 export type CanvasOp = CollabOp<Shape, Coords>;
+export type CanvasWrite = Exclude<CanvasOp, { op: "arr" }> & { id: ShapeId };
 
 /** The room's marker, if a well-formed one is there. */
 export function coordsOf(arrangement: Record<string, unknown>): Coords | null {
@@ -82,14 +83,27 @@ export function conversion(room: Source): CanvasOp[] {
   return ops;
 }
 
-/** The room's writes for a change from `before` to `after`. A new shape only lands where nothing lives (`ifSeq: 0`); a `restore` (undo or redo bringing a shape back) carries no guard, since the id is ours and our own delete of it may still be on its way (a guarded write would be refused locally and the delete would win). An update carries the value it started from, so the portal merges it with a teammate's change to other properties. */
-export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, restore = false): CanvasOp[] {
-  const ops: CanvasOp[] = [];
+/** Compare only the properties an inverse would touch, or the entire shape for a deletion. */
+export function matchesShape(a: Shape, b: Shape, fields?: Partial<Shape>): boolean {
+  if (a === b) return true;
+  const keys = Object.keys(fields ?? { ...a, ...b }) as (keyof Shape)[];
+  return keys.every((k) => k === "parent" ? a.parent.id === b.parent.id && a.parent.pos === b.parent.pos : a[k] === b[k]);
+}
+
+/** Capture a delete's revision before any writes start. A restore, like a create, must never replace
+ *  a live entry. Ordinary edits retain three-way merging for changes to independent fields. */
+export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: Pick<CanvasRoom, "get"> | false): CanvasWrite[] {
+  const ops: CanvasWrite[] = [];
   for (const id of new Set(ids)) {
     const was = before.get(id), now = after.get(id);
-    if (now && !was) ops.push(restore ? { op: "set", id, value: now } : { op: "set", id, value: now, ifSeq: 0 });
+    if (now && !was) ops.push({ op: "set", id, value: now, ifSeq: 0 });
     else if (now && was && now !== was) ops.push({ op: "set", id, value: now, base: was });
-    else if (!now && was) ops.push({ op: "del", id });
+    else if (!now && was) {
+      const seen = room ? room.get(id) : undefined;
+      if (seen?.pending) throw new Error("This shape is still saving. Wait for it to finish before deleting it.");
+      if (!seen || !matchesShape(was, seen.value)) throw new Error("This shape changed. Review it before deleting it.");
+      ops.push({ op: "del", id, ifSeq: seen.seq });
+    }
   }
   return ops;
 }

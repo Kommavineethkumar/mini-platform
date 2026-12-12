@@ -307,6 +307,8 @@ export async function runGate(scenario: GateScenario, source: Source, options: R
   const limits = options.limits ?? offlineLimits;
   const setup = scenario.setup(options.tweak ?? {});
   const p = new GatePlatform({ actions: setup.actions, invoke: setup.invoke }, source, options.model, true);
+  // Live models can reject the replay clock (January 1970) as a placeholder for relative dates.
+  if (options.live) p.now = Date.now;
   const conversationId = scenario.conversationId ?? "eval";
   if (setup.wait) p.waitImpl = setup.wait;
   if (setup.conversation) await seed(p, setup.conversation);

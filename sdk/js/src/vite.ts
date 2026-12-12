@@ -17,7 +17,7 @@ import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import preact from "@preact/preset-vite";
-import { build, mergeConfig, type Plugin, transformWithEsbuild, type UserConfig } from "vite";
+import { mergeConfig, type Plugin, type UserConfig } from "vite";
 // Explicit .ts, and no import of the SDK's other files but themeLook.ts (which imports nothing, for the boot script's names): Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
 import { kindProblems } from "@mini/types/kinds.ts";
@@ -110,11 +110,15 @@ function miniSharedKitCss(): Plugin {
       order: "post",
       handler(html, ctx) {
         if (!reaching.has(ctx.filename.replaceAll("\\", "/"))) return html;
+        const fontPreload = `<link rel="preload" as="font" type="font/woff2" href="/shared/v1/fonts/GoogleSans-Variable-Latin.woff2" crossorigin>`;
         const link = `<link rel="stylesheet" href="${SHARED_KIT_CSS_HREF}">`;
         const headEnd = html.search(/<\/head\s*>/i);
         const first = STYLESHEET_LINK_RE.exec(headEnd < 0 ? "" : html.slice(0, headEnd));
-        if (first) return `${html.slice(0, first.index)}${first[1]}${link}\n${html.slice(first.index)}`;
-        return [{ tag: "link", attrs: { rel: "stylesheet", href: SHARED_KIT_CSS_HREF }, injectTo: "head" }];
+        if (first) return `${html.slice(0, first.index)}${first[1]}${fontPreload}\n${first[1]}${link}\n${html.slice(first.index)}`;
+        return [
+          { tag: "link", attrs: { rel: "preload", as: "font", type: "font/woff2", href: "/shared/v1/fonts/GoogleSans-Variable-Latin.woff2", crossorigin: "" }, injectTo: "head" },
+          { tag: "link", attrs: { rel: "stylesheet", href: SHARED_KIT_CSS_HREF }, injectTo: "head" },
+        ];
       },
     },
   };
@@ -243,26 +247,51 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
         return;
       }
       if (!declared) console.warn('[mini] src/worker.ts exists but manifest.entry.worker is not set: add "worker": "worker.js"');
-      const built = await build({
-        configFile: false, root, logLevel: "warn", publicDir: false,
+      // Bundle and minify the worker directly with esbuild (~15ms vs ~300ms for a nested Vite/Rollup build + re-minify).
+      const req = createRequire(import.meta.url);
+      const esbuild = createRequire(req.resolve("vite/package.json"))("esbuild");
+      const built = await esbuild.build({
+        entryPoints: [entry],
+        bundle: true,
+        format: "esm",
+        target: "es2020",
+        minify: true,
+        charset: "utf8",
+        sourcemap: false,
+        metafile: true,
+        write: false,
+        logLevel: "warning",
         define: { "process.env.NODE_ENV": '"production"' },
-        build: {
-          outDir: dist, emptyOutDir: false, copyPublicDir: false, minify: "esbuild", target: "es2020", sourcemap: false,
-          lib: { entry, formats: ["es"], fileName: () => "worker.js" },
-          rollupOptions: { output: { inlineDynamicImports: true } },
-        },
+        plugins: [
+          {
+            name: "mini-worker-raw-query",
+            setup(b: {
+              onResolve: (
+                opts: { filter: RegExp },
+                cb: (args: { path: string; resolveDir: string }) => { path: string; namespace: string },
+              ) => void;
+              onLoad: (
+                opts: { filter: RegExp; namespace: string },
+                cb: (args: { path: string }) => { contents: string; loader: string },
+              ) => void;
+            }) {
+              b.onResolve({ filter: /\?raw$/ }, (args: { path: string; resolveDir: string }) => ({
+                path: resolve(args.resolveDir, args.path.slice(0, -4)),
+                namespace: "mini-raw",
+              }));
+              b.onLoad({ filter: /.*/, namespace: "mini-raw" }, (args: { path: string }) => ({
+                contents: readFileSync(args.path, "utf8"),
+                loader: "text",
+              }));
+            },
+          },
+        ],
       });
-      // Sanity check: the worker must export every action the manifest routes to it, and import nothing. The import check
-      // asks the bundler what the chunk still imports, so text inside a string (a template of app source) is not mistaken
-      // for a statement.
-      const outputs = Array.isArray(built) ? built : "output" in built ? [built] : [];
-      const imported = outputs.flatMap((o) => o.output).flatMap((c) => (c.type === "chunk" ? [...c.imports, ...c.dynamicImports] : []));
+      // Sanity check: the worker must export every action the manifest routes to it, and import nothing.
+      const outputs = Object.values(built.metafile.outputs) as Array<{ imports?: Array<{ path: string }> }>;
+      const imported = outputs.flatMap((o) => (o.imports ?? []).map((i) => i.path));
       if (imported.length) throw new Error(`[mini] dist/worker.js has an import statement (${imported.join(", ")}): workers must be dependency-free single modules`);
-      const src = readFileSync(workerOut, "utf8");
-      // Vite keeps the whitespace of an ES library build whatever `minify` says (it assumes another bundler will read
-      // it). The worker is the final file the host loads, so it is minified in full here: about a quarter smaller.
-      const min = await transformWithEsbuild(src, workerOut, { loader: "js", minify: true, target: "es2020", charset: "utf8", sourcemap: false });
-      writeFileSync(workerOut, min.code);
+      writeFileSync(workerOut, built.outputFiles[0].contents);
       const mod = await import(pathToFileURL(workerOut).href + `?t=${Date.now()}`);
       const table = mod.default ?? {};
       const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
@@ -305,7 +334,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     base: "./",
     plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), pack],
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
-    build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
+    build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },
     test: { setupFiles: TEST_SETUP_FILES },
   };

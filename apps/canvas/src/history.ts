@@ -141,7 +141,14 @@ function stable(v: unknown): string {
 }
 export const sameShape = (a: Shape | undefined, b: Shape | undefined): boolean => a === b || (!!a && !!b && stable(a) === stable(b));
 
-export const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+const UTF8 = new TextEncoder();
+export const byteLength = (s: string): number => {
+  // Fast ASCII path avoids allocating a TextEncoder and Uint8Array on every shape/moment.
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) > 0x7f) return UTF8.encode(s).length;
+  }
+  return s.length;
+};
 /** What an entry costs the room. */
 export const momentBytes = (m: Moment): number => byteLength(JSON.stringify(m)) + ENTRY_OVERHEAD;
 
@@ -230,7 +237,11 @@ export function readTimeline(raw: readonly { id: string; value: unknown; seq?: n
   const entries = new Map<MomentId, HistoryEntry>();
   const unread = new Map<MomentId, { base: MomentId | null | undefined; bytes: number }>();
   const dependents = new Map<MomentId, MomentId[]>();
-  const builtOn = (base: MomentId, id: MomentId) => dependents.set(base, [...(dependents.get(base) ?? []), id]);
+  const builtOn = (base: MomentId, id: MomentId) => {
+    let list = dependents.get(base);
+    if (!list) { list = []; dependents.set(base, list); }
+    list.push(id);
+  };
   for (const e of raw) {
     if (valid(e.id, e.value) === null) { entries.set(e.id, { id: e.id, value: e.value as Moment, seq: e.seq ?? 0 }); continue; }
     const said = e.value && typeof e.value === "object" ? (e.value as Record<string, unknown>).base : undefined;
@@ -244,13 +255,16 @@ export function readTimeline(raw: readonly { id: string; value: unknown; seq?: n
   // on a walked path settled together.
   const ends = new Map<MomentId, "root" | "unread" | "nowhere">();
   for (const start of entries.keys()) {
+    if (ends.has(start)) continue;
     const path: MomentId[] = [];
+    const seen = new Set<MomentId>();
     let at: MomentId | null = start, end: "root" | "unread" | "nowhere" = "root";
     while (at !== null) {
       const known = ends.get(at);
       if (known !== undefined) { end = known; break; }
       const e = entries.get(at);
-      if (!e || path.includes(at)) { end = !e && unread.has(at) ? "unread" : "nowhere"; break; }
+      if (!e || seen.has(at)) { end = !e && unread.has(at) ? "unread" : "nowhere"; break; }
+      seen.add(at);
       path.push(at);
       at = e.value.base;
     }
@@ -278,7 +292,14 @@ export function readTimeline(raw: readonly { id: string; value: unknown; seq?: n
       chain.push(e);
       at = e.value.base;
     }
-    for (const e of chain.reverse()) doc = applyDelta(doc, e.value);
+    if (chain.length > 0) {
+      const next = new Map(doc);
+      for (const { value: d } of chain.reverse()) {
+        for (const sid of d.del) next.delete(sid);
+        for (const [sid, s] of Object.entries(d.set)) next.set(sid as ShapeId, s);
+      }
+      doc = next;
+    }
     kept.delete(id); kept.set(id, doc);
     const eldest = kept.keys().next();
     if (kept.size > DOCS_KEPT && !eldest.done) kept.delete(eldest.value);
@@ -384,6 +405,7 @@ export function thinStep(t: Timeline, now: number, l: HistoryLimits, id: (n: num
   // 1. Hidden entries nothing is built on, once the grace is over; entries that lead nowhere, once they are old.
   const drop: MomentId[] = [];
   for (const e of t.entries.values()) {
+    if (t.held.includes(e.id)) continue;
     const { hidden, at } = e.value;
     if (t.broken.includes(e.id)) { if (now - at >= l.orphanMs && deps(e.id).every((d) => drop.includes(d))) drop.push(e.id); continue; }
     if (hidden !== undefined && deps(e.id).length === 0 && now - hidden >= l.graceMs) drop.push(e.id);

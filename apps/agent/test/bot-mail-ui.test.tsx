@@ -4,8 +4,9 @@
 // for the owner.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailItem, Message } from "@mini/types";
+import type { BotMailRecord } from "../src/core/mail";
 import type { ModelChunk } from "../src/core/types";
 import { BotStudioModal } from "../src/ui/BotStudio";
 import { useCtl } from "../src/ui/common";
@@ -161,6 +162,81 @@ describe("a bot's address in Bot Studio", () => {
   });
 });
 
+describe("saved mail reads", () => {
+  const journal = (id: string) => `bot-mail:${id}`;
+  const section = (name: string) => root.querySelector(`section[aria-label="${name}: mail"]`);
+  const heldTab = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Held"));
+  const retry = (name: string) => [...(section(name)?.querySelectorAll("button") ?? [])].find(b => b.textContent === "Retry saved mail");
+  const seed = (data: Map<string, unknown>, bot: string, subject: string) => data.set(journal(bot), [{
+    id: `mail:${bot}`, conversation: `mailbox:${bot}`, seq: 1, from: "user:colleague", subject, hops: 0, at: 1, state: "waiting", handledAt: 1,
+  }] satisfies BotMailRecord[]);
+
+  it("identifies a saved-mail outage as unknown without hiding a healthy sibling's Held mail", async () => {
+    const { messages, log } = fakeMessages();
+    const { c, id, data, mini, model } = await setup({ messages });
+    await act(async () => { await c.createBot("Builder", "Builds"); });
+    const sibling = c.state.conv!.id;
+    seed(data, id, "Review the brief");
+    seed(data, sibling, "Check the build");
+    const original = structuredClone(data.get(journal(id)));
+    const read = mini.kv.get.bind(mini.kv);
+    let unavailable = true;
+    const failed = vi.spyOn(mini.kv, "get").mockImplementation(async (key) => {
+      if (unavailable && key === journal(id)) throw new Error("Storage is briefly unavailable");
+      return read(key);
+    });
+
+    await act(async () => { render(<Mail c={c} />, root); await c.loadMail(); });
+    await act(() => heldTab()?.click());
+    expect(section("Scout")?.textContent).toContain("Could not read saved mail");
+    expect(section("Scout")?.textContent).not.toContain("Nothing held for you.");
+    expect(section("Builder")?.textContent).toContain("Check the build");
+    expect(heldTab()?.textContent).toContain("count unavailable");
+
+    const check = vi.spyOn(c, "checkMail");
+    await vi.waitFor(() => expect(retry("Scout")?.disabled).toBe(false));
+    unavailable = false;
+    await act(async () => { retry("Scout")?.click(); });
+    await vi.waitFor(() => expect(section("Scout")?.textContent).toContain("Review the brief"));
+    expect(heldTab()?.querySelector(".ag-mail-count")?.textContent).toBe("2");
+    expect(data.get(journal(id))).toEqual(original);
+    expect(check).not.toHaveBeenCalled();
+    expect(log.reads).toEqual([]);
+    expect(log.replies).toEqual([]);
+    expect(log.mail).toEqual([]);
+    expect(model).toEqual([]);
+    check.mockRestore();
+    failed.mockRestore();
+  });
+
+  it("does not leave old Held decisions available when a refresh cannot verify saved mail", async () => {
+    const { messages } = fakeMessages();
+    const { c, id, data, mini, model } = await setup({ messages });
+    seed(data, id, "Old held note");
+    await act(async () => { render(<Mail c={c} />, root); await c.loadMail(); });
+    await act(() => heldTab()?.click());
+    expect(section("Scout")?.textContent).toContain("Old held note");
+    const read = mini.kv.get.bind(mini.kv);
+    let unavailable = true;
+    const failed = vi.spyOn(mini.kv, "get").mockImplementation(async (key) => {
+      if (unavailable && key === journal(id)) throw new Error("Storage is briefly unavailable");
+      return read(key);
+    });
+
+    await act(async () => { await c.loadMail(); });
+    expect(section("Scout")?.textContent).not.toContain("Start it");
+    expect(section("Scout")?.textContent).toContain("Could not read saved mail");
+
+    data.delete(journal(id));
+    unavailable = false;
+    await act(() => retry("Scout")?.click());
+    await vi.waitFor(() => expect(section("Scout")?.textContent).toContain("Nothing held for you."));
+    expect(heldTab()?.querySelector(".ag-mail-count")?.textContent).toBe("0");
+    expect(model).toEqual([]);
+    failed.mockRestore();
+  });
+});
+
 describe("mail through mini.messages", () => {
   it("starts the bot for its owner's other bot, in a chat of its own, and it answers in the thread from its address", async () => {
     const mail: Message = { id: "m1", conversation: "c1", seq: 1, from: "bot:u1/b_helper", body: "Is the build green?", subject: "Build", mentions: [], hops: 1, at: Date.now() };
@@ -216,6 +292,44 @@ describe("mail through mini.messages", () => {
     expect(caps.filter((x) => x.op === "ask").map((x) => x.arg.prompt)).toEqual([expect.stringContaining("It is going ahead.")]);
     expect(log.replies).toEqual([]);
     expect(root.querySelector(".ag-mail-list li")!.textContent).not.toContain("Waiting for you");
+  });
+
+  it("does not start or delete held mail after Ignore has already been pressed", async () => {
+    const mail: Message = { id: "m1", conversation: "c1", seq: 1, from: "user:alice", body: "hi", subject: "Hello", mentions: [], hops: 0, at: Date.now() };
+    const { messages } = fakeMessages({ messages: [mail] });
+    const { c, id, model } = await setup({ messages });
+    await act(async () => { await c.checkMail(); });
+    await act(() => render(<Mail c={c} />, root));
+    await settle();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const decline = c.declineMail.bind(c);
+    const ignore = vi.spyOn(c, "declineMail").mockImplementation(async (botId, messageId) => {
+      await held;
+      return decline(botId, messageId);
+    });
+    const start = vi.spyOn(c, "approveMail").mockResolvedValue("ran");
+    const remove = vi.spyOn(c, "deleteMail").mockResolvedValue(false);
+    try {
+      const row = root.querySelector(".ag-mail-list li");
+      const button = (name: string) => [...(row?.querySelectorAll("button") ?? [])].find(b => b.textContent === name);
+      const ignoreButton = button("Ignore"), startButton = button("Start it"), removeButton = button("Delete");
+      if (!ignoreButton || !startButton || !removeButton) throw new Error("Missing held mail decisions");
+      await act(() => {
+        ignoreButton.click();
+        startButton.click();
+        removeButton.click();
+      });
+      expect(ignore).toHaveBeenCalledExactlyOnceWith(id, "m1");
+      expect(start).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      await act(async () => release());
+      await vi.waitFor(() => expect(root.querySelector(".ag-mail-list li")?.textContent).not.toContain("Waiting for you"));
+      expect(model).toEqual([]);
+    } finally {
+      release();
+      ignore.mockRestore(); start.mockRestore(); remove.mockRestore();
+    }
   });
 
   it("deletes held mail from the Mail page without starting the bot, never holds it again, and Undo holds it again (AGT-49)", async () => {

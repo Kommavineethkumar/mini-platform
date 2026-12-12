@@ -643,10 +643,13 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
   const [checking, setChecking] = useState(false);
   const check = () => { setChecking(true); reload(); };
   useEffect(() => {
-    if (checking && data?.revision.verdict) {
-      setNotice("Portal shows the recorded decision for this exact revision."); setChecking(false);
-    }
-  }, [checking, data]);
+    if (!checking || !result) return;
+    setChecking(false);
+    if (!data) return;
+    setNotice(data.revision.verdict
+      ? "Portal shows the recorded decision for this exact revision."
+      : "Portal has not recorded a decision for this exact revision. Nothing was sent again.");
+  }, [checking, result, data]);
   return <section aria-label="Opened delivery report">
     {!result && <p role="status">Opening delivery revision…</p>}
     {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={reload}>Retry report</Button></>}

@@ -30,7 +30,7 @@ const taskGraphs = () => import("../core/task-graph");
 import { indexedSearchKeys, type InitInfo, type Mini } from "@mini/sdk";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
-import { RunSlots } from "../core/control";
+import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
@@ -42,6 +42,7 @@ import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Q
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
@@ -50,11 +51,12 @@ import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { HALLWAY_REFUSAL, isHallway, roomFields, roomFromShell, roomOfContext, writeRoom, type RoomTag } from "../core/memory/rooms";
 import { noteCustomsLab } from "../core/customs-lab";
+import { PASTE_MIN_WORDS, PasteProbe, matchSources, pasteCrossingWithPanes, turnSources, type PaneAnswer, type PasteCrossing, type PasteMatches } from "../core/customs-paste";
 import { notePanes } from "../core/customs-panes";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
-import { copyText } from "./copy";
+import { copyText, setStainClipSource } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
@@ -68,7 +70,8 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { stableStringify } from "../core/stall";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -99,6 +102,7 @@ import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/sur
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
+import { NOTE_LOOK_SENT, NOTES_APP_ID, noteLookOf } from "../core/replay-note-look";
 import { keptCopies, letGoBeforeScope, letGoCopies, letGoCopiesBefore, letGoScope, undoLetGoAll, type KeptCopies, type LetGoBeforeScope, type LetGoDone, type LetGoResult, type LetGoScope, type LetGoUndo } from "../core/replay-copies";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
@@ -119,6 +123,8 @@ import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName,
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
+import { CLIPBOARD_VIA, STAIN_CARRY_KEY, cleanCarried, rememberCarried } from "../core/stain-carry";
+import { chatStainTable, clipFlavour, clipValues, readClipFlavour } from "../core/stain-clipboard";
 import { FILE_SWAP_MAX_BYTES, MAX_COPIES_ALL, NOTE_UNDO_MS, fileCopyOf, filesReadText, isFilesRevision, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
@@ -249,7 +255,11 @@ function openLiveChannel(onMessage: () => void): BroadcastChannel | undefined {
 export const ATTACH_MAX_CHARS = 40_000;
 
 /** What restoring a checkpoint's files did (or, for a dry run, would do). `steps` is the plan, file by file. */
-export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> & Partial<Omit<RewindFilesResult, "restored" | "errors">> & { steps?: RewindPlanStep[] };
+export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> & Partial<Omit<RewindFilesResult, "restored" | "errors">> & {
+  steps?: RewindPlanStep[];
+  /** The file changes are known, but updating the chat's record could not be confirmed. */
+  recordWarning?: string;
+};
 
 /** The draft call is given up after this long and the template is used. */
 const SKILL_DRAFT_MS = 60_000;
@@ -298,18 +308,55 @@ export class Controller {
   private chipsOf = new Map<string | undefined, ContextAttachment[]>();
   private lastQueued = "";
   private queuedWrite: Promise<void> = Promise.resolve();
+  /** Bounded LRU cache of settled chat snapshots (conv + completed runs) for sub-ms repeat chat switching. */
+  private readonly chatCache = new Map<string, { conv: Conversation; runs: Record<string, Run>; failedSend: Queued | undefined; at: number }>();
+  private readonly seenInSession = new Set<string>();
   /** Runs taken out of the queue on the Tasks page (AGT-11): the session holding each one's message, and that message. */
   private removedQueue = new Map<string, { sess: AgentSession; messageId: string }>();
+  private quietRunCheck = new WeakMap<Run, number>();
+  private async pollBackgroundOutput(run: Run, opening = false): Promise<Run | undefined> {
+    if (!run.bgTasks?.some(task => task.state === "running")) return run;
+    const bgTasks = run.bgTasks.map(task => ({ ...task }));
+    let changed = false;
+    for (const [index, task] of bgTasks.entries()) {
+      if (task.state !== "running") continue;
+      const before = run.bgTasks[index];
+      try { await refreshBg(this.platform, task); }
+      catch (e) { if (!opening) throw e; continue; }
+      if (task.state !== before.state || task.outputCursor !== before.outputCursor ||
+          task.exitCode !== before.exitCode || task.tail !== before.tail) changed = true;
+    }
+    if (!changed) {
+      // A quiet process can outlive its run in another window. Avoid fetching a large
+      // record on every Inspector tick, and leave the live session's draft alone.
+      const session = this.state.sessions[run.conversationId];
+      if (session?.running && session.runId === run.id) return run;
+      const now = performance.now();
+      if (!opening && now < (this.quietRunCheck.get(run) ?? 0)) return run;
+      const latest = await this.store.getRun(run.id);
+      if (latest) this.quietRunCheck.set(latest, now + 10_000);
+      return latest;
+    }
+    // Only output changed. A late poll must never replace a newer result or resurrect a deleted run.
+    const next = { ...run, bgTasks };
+    const kv = this.platform.store;
+    if (kv.compareExchange && !await kv.compareExchange(K.run(run.id), run, next)) return this.store.getRun(run.id);
+    return next;
+  }
+
   async refreshBackgroundTasks(run: Run, killId?: string) {
     if (killId) await this.platform.bgKill?.(killId);
-    for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task);
-    await this.store.saveRun(run);
-    this.set({ runs: { ...this.state.runs, [run.id]: run } });
+    const next = await this.pollBackgroundOutput(run);
+    if (next === run || this.state.runs[run.id] !== run) return;
+    const runs = { ...this.state.runs };
+    if (next) runs[run.id] = next;
+    else delete runs[run.id];
+    this.set({ runs });
   }
   private platform: AgentPlatform;
   private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
   private listeners = new Set<() => void>();
-  /** Who draws one run's streamed text: told of each token, while everyone else hears of tokens at most every `STREAM_NOTIFY_MS`. */
+  /** Who draws one run's streamed text: updated once per frame, while everyone else hears of tokens at most every `STREAM_NOTIFY_MS`. */
   private runListeners = new Map<string, Set<() => void>>();
   private streamNotify: ReturnType<typeof setTimeout> | undefined;
   /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts), once loaded (`loadBots`). */
@@ -445,6 +492,8 @@ export class Controller {
     platform.stainWashes = (runId) => this.stainRecord(runId);
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
+    // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
+    this.stainClipOff = setStainClipSource((text) => this.stainClipFor(text));
     // Host storage where the SDK has it; `localStorage` only without (tests, the app run on its own).
     const stainKv = typeof (mini as { kv?: { get?: unknown } }).kv?.get === "function" ? platform.store : undefined;
     const local = pageStorage();
@@ -803,12 +852,33 @@ export class Controller {
     };
   }
 
-  /** A streamed token: the run's own listeners redraw it now, and the rest of the view (the list, the composer, the
-   * inspector) catches up once per `STREAM_NOTIFY_MS` instead of once per token. Any `set` in between catches them up too. */
+  private pendingRunFrames = new Set<string>();
+  private runFrameRaf = 0;
+
+  private flushRunFrames() {
+    this.runFrameRaf = 0;
+    if (!this.pendingRunFrames.size) return;
+    const ids = [...this.pendingRunFrames];
+    this.pendingRunFrames.clear();
+    for (const id of ids) {
+      const own = this.runListeners.get(id);
+      if (own) for (const l of [...own]) l();
+    }
+  }
+
+  /** A streamed token: the run's own listeners redraw at most once per animation frame, and the rest of the view
+   * catches up once per `STREAM_NOTIFY_MS` instead of once per token. Any `set` in between catches them up too. */
   private streamed(runId: string, run: Run) {
     this.state = { ...this.state, runs: { ...this.state.runs, [runId]: run } };
     const own = this.runListeners.get(runId);
-    if (own) for (const l of [...own]) l();
+    if (own?.size && !this.disposed) {
+      if (typeof requestAnimationFrame === "function") {
+        this.pendingRunFrames.add(runId);
+        if (!this.runFrameRaf) this.runFrameRaf = requestAnimationFrame(() => this.flushRunFrames());
+      } else {
+        for (const l of [...own]) l();
+      }
+    }
     if (this.streamNotify === undefined && !this.disposed) {
       this.streamNotify = setTimeout(() => {
         this.streamNotify = undefined;
@@ -817,8 +887,15 @@ export class Controller {
     }
   }
 
-  set(patch: Partial<UiState>) {
+  private cancelStreamRedraw() {
+    if (this.runFrameRaf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.runFrameRaf);
+    this.runFrameRaf = 0;
+    this.pendingRunFrames.clear();
     if (this.streamNotify !== undefined) { clearTimeout(this.streamNotify); this.streamNotify = undefined; }
+  }
+
+  set(patch: Partial<UiState>) {
+    this.cancelStreamRedraw();
     const chips = "attachments" in patch && patch.attachments !== this.state.attachments;
     if ("failedSend" in patch) this.failedSendGen++;
     this.state = { ...this.state, ...patch };
@@ -846,7 +923,7 @@ export class Controller {
    */
   dispose(): Promise<void> {
     if (this.disposed) return Promise.resolve();
-    if (this.streamNotify !== undefined) { clearTimeout(this.streamNotify); this.streamNotify = undefined; }
+    this.cancelStreamRedraw();
     this.graphRun?.abort.abort();
     this.skillOfferAbort?.abort();
     for (const sess of this.sessionMap.values()) for (const q of sess.snapshot.queue) if (q.id.startsWith("out_")) sess.remove(q.id);
@@ -867,6 +944,7 @@ export class Controller {
     const released = Promise.all([drafts, this.unsent.close({ retain, until })]).then(() => undefined);
     clearTimeout(this.bindRetry);
     this.disposed = true;
+    this.stainClipOff?.();
     this.modelBarrier?.finish();
     this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
@@ -962,6 +1040,8 @@ export class Controller {
     if (was) await writeSelection(this.mini.kv, old, was);
     if (this.disposed || this.selWorkspace !== old) return;
     this.selWorkspace = next;
+    this.chatCache.clear();
+    this.seenInSession.clear();
     this.enterNewChat(false);
     this.set({ conv: undefined, runs: {}, convs: [], error: undefined,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
@@ -1449,6 +1529,9 @@ export class Controller {
         // Living seams (labs): the seam ledger's "Go to where it came from" names a message; only the view moves to it.
         const back = seamItemOf(args.params);
         if (back) { void this.seamGoBack(back.convId, back.item); return; }
+        // A memory row on Notes' shelf (`kept.items`): only the Memory sheet opens, at that note; nothing else is taken from it.
+        const kept = keptMemoryParam(args.params);
+        if (kept) { void this.openMemory(kept); return; }
         const id = (args.params as { conversationId?: unknown } | undefined)?.conversationId;
         // Stream's Manage: that bot's Bot Studio, over its chat
         const studio = (args.params as { studio?: unknown } | undefined)?.studio === true;
@@ -1498,6 +1581,29 @@ export class Controller {
     else this.playbookRuns.delete(id);
   }
 
+  private sessionStateFor(id: string | undefined): SessionState {
+    const s = id ? this.sessionMap.get(id) : this.draftSession;
+    return s ? s.snapshot : idleSession();
+  }
+
+  private cacheChat(id: string, conv: Conversation, runs: Record<string, Run>, failedSend: Queued | undefined) {
+    if (this.state.sessions[id]?.running || this.botEdits.has(id) || this.unclaimed.has(id)) return;
+    const chatRuns: Record<string, Run> = {};
+    for (const item of conv.items) {
+      if (item.kind !== "run") continue;
+      const run = runs[item.runId];
+      if (!run) continue;
+      if (run.status === "running" || run.status === "waiting" || run.bgTasks?.some((t) => t.state === "running")) return;
+      chatRuns[item.runId] = run;
+    }
+    if (this.chatCache.size >= 24 && !this.chatCache.has(id)) {
+      const oldest = this.chatCache.keys().next().value;
+      if (oldest !== undefined) this.chatCache.delete(oldest);
+    }
+    this.chatCache.delete(id);
+    this.chatCache.set(id, { conv, runs: chatRuns, failedSend, at: Date.now() });
+  }
+
   async open(id: string | undefined, isCurrent = () => true): Promise<boolean> {
     if (!isCurrent()) return false;
     if (!id) {
@@ -1507,6 +1613,57 @@ export class Controller {
     }
     const seq = ++this.navSeq;
     const gen = this.failedSendGen;
+    const sameBot = this.state.conv?.id === id;
+    const summary = this.state.convs.find((c) => c.id === id);
+    const cached = !sameBot ? this.chatCache.get(id) : undefined;
+    if (
+      cached &&
+      summary &&
+      summary.updatedAt === cached.conv.updatedAt &&
+      !this.state.sessions[id]?.running &&
+      !this.botEdits.has(id) &&
+      !this.unclaimed.has(id) &&
+      !this.unsent.forChat(id) &&
+      !cached.conv.bot
+    ) {
+      // Fast repeat chat switch: 0 KV reads, 1 single state update (sub-ms).
+      this.chatCache.delete(id);
+      this.chatCache.set(id, cached);
+      const activeChats = new Set(Object.entries(this.state.sessions).filter(([, session]) => session.running).map(([chat]) => chat));
+      const runs: Record<string, Run> = {};
+      for (const [runId, run] of Object.entries(this.state.runs)) {
+        if (activeChats.has(run.conversationId) || (run.rootConversationId && activeChats.has(run.rootConversationId)) ||
+            run.status === "running" || run.status === "waiting" || runId === this.state.playgroundRunId) runs[runId] = run;
+      }
+      Object.assign(runs, cached.runs);
+      const attachments = this.swapChips(id);
+      this.binding = undefined;
+      const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext(cached.conv));
+      this.set({
+        conv: cached.conv,
+        runs,
+        failedSend: cached.failedSend,
+        session: this.sessionStateFor(id),
+        ...(skillContextChanged ? { skills: [] } : {}),
+        interactionMode: cached.conv.interactionMode ?? readSettings(this.mini.settings).interactionMode,
+        ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
+        ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
+      });
+      if (skillContextChanged) void this.loadSkills();
+      this.rememberConv(id);
+      if (!this.seenInSession.has(id)) {
+        this.seenInSession.add(id);
+        void this.markSeen(cached.conv);
+      }
+      this.schedulePoll();
+      try {
+        this.mini.ui.setTitle(cached.conv.title, "Agent");
+      } catch {
+        // outside the shell
+      }
+      return true;
+    }
+
     const [conv, , , outbox, failedSendFallback] = await Promise.all([
       this.store.getConversation(id),
       this.whenClaimed(id),
@@ -1521,26 +1678,22 @@ export class Controller {
     const runIds = conv.items.filter((i) => i.kind === "run").map((i) => i.runId);
     // Compare identities at publication so events during any awaited read win over storage.
     const before = this.state.runs;
-    const loaded: Record<string, Run> = {};
+    const loaded: Record<string, Run | undefined> = {};
+    let historyUnreadable = false;
     const loadRunsP = (async () => {
       for (let i = 0; i < runIds.length; i += 8) {
         if (seq !== this.navSeq) return false;
         await Promise.all(runIds.slice(i, i + 8).map(async (r) => {
           if (this.state.sessions[id]?.runId === r && this.state.runs[r]) return;
-          const run = await this.store.getRun(r);
+          const run = await this.store.getRun(r).catch(() => {
+            historyUnreadable = true;
+            return undefined;
+          });
           if (run) {
-            let bgChanged = false;
-            for (const task of run.bgTasks ?? []) {
-              if (task.state === "running") {
-                const prevState = task.state, prevCursor = task.outputCursor, prevExit = task.exitCode, prevTailLen = task.tail.length;
-                await refreshBg(this.platform, task).catch(() => undefined);
-                if (task.state !== prevState || task.outputCursor !== prevCursor || task.exitCode !== prevExit || task.tail.length !== prevTailLen) {
-                  bgChanged = true;
-                }
-              }
-            }
-            if (bgChanged) await this.store.saveRun(run);
-            loaded[r] = run;
+            loaded[r] = await this.pollBackgroundOutput(run, true).catch(() => {
+              historyUnreadable = true;
+              return run;
+            });
           }
         }));
       }
@@ -1559,9 +1712,10 @@ export class Controller {
           run.status === "waiting" || runId === this.state.playgroundRunId || run !== before[runId]) runs[runId] = run;
     }
     for (const [runId, run] of Object.entries(loaded)) {
-      if (this.state.runs[runId] === before[runId] && !(this.state.sessions[id]?.runId === runId && this.state.runs[runId])) runs[runId] = run;
+      if (this.state.runs[runId] !== before[runId] || (this.state.sessions[id]?.runId === runId && this.state.runs[runId])) continue;
+      if (run) runs[runId] = run;
+      else delete runs[runId];
     }
-    const sameBot = this.state.conv?.id === id;
     // Reopened while on screen: an unsent message shown for it after this read began is newer than this read.
     const fresh = !sameBot || gen === this.failedSendGen;
     // The chips on screen go with the chat they belong to (the one the open new chat became, if it is still being shown).
@@ -1570,15 +1724,20 @@ export class Controller {
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext(conv));
     this.set({
       conv, runs, ...(fresh ? { failedSend } : {}),
+      session: this.sessionStateFor(id),
       ...(skillContextChanged ? { skills: [] } : {}),
       interactionMode: conv.interactionMode ?? readSettings(this.mini.settings).interactionMode,
       ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
-    this.set({ session: this.currentSessionState() });
+    if (!historyUnreadable) this.cacheChat(id, conv, runs, fresh ? failedSend : undefined);
     if (skillContextChanged) void this.loadSkills();
+    if (historyUnreadable) {
+      try { this.mini.ui.toast("Some run history could not be read. Reopen this chat to try again."); } catch { /* outside the shell */ }
+    }
     this.rememberConv(id);
     void this.restoreReview(id);
+    this.seenInSession.add(id);
     void this.markSeen(conv);
     // Its deletion stopped part way (the deleter crashed or failed): its record is kept as the way back to finish it.
     void this.store.deletionState(id).then((d) => {
@@ -1802,7 +1961,7 @@ export class Controller {
   reconcileDeadLetter(...a: Parameters<BotActions["reconcileDeadLetter"]>) { return this.bots((b) => b.reconcileDeadLetter(...a)); }
   importLegacyDeadLetters(oldWritersStopped: boolean) { return this.bots((b) => b.importLegacyDeadLetters(oldWritersStopped)); }
   listHeldKeys(convId: string) { return this.bots((b) => b.listHeldKeys(convId)); }
-  recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun") { return this.bots((b) => b.recoverHeldKey(convId, key, decision)); }
+  recoverHeldKey(...a: Parameters<BotActions["recoverHeldKey"]>) { return this.bots((b) => b.recoverHeldKey(...a)); }
 
   // ---------------------------------------------------------------- playbooks (controllerPlaybooks.ts; Prompt 42)
 
@@ -2863,6 +3022,21 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    // Stain (labs): wait for the paste's marks, but keep the send tied to the chat and draft at the press.
+    if (this.stainClipWrite) {
+      const nav = this.navSeq, workspace = this.selWorkspace;
+      const draftRevision = this.draftRevision(this.state.conv?.id), attachments = this.state.attachments;
+      await this.stainClipWrite;
+      if (this.disposed) return false;
+      if (nav !== this.navSeq || workspace !== this.selWorkspace) {
+        this.note("The chat changed before the message went out. It was not sent.");
+        return false;
+      }
+      if (opts.fromDraft && (draftRevision !== this.draftRevision(this.state.conv?.id) || attachments !== this.state.attachments)) {
+        this.note("The draft changed while Mini saved the paste’s source marks. Review it and send again.");
+        return false;
+      }
+    }
     const recoveryId = !opts.attachments || opts.fromDraft ? this.shownRec() : undefined;
     const recovery = recoveryId ? this.reviewedDrafts.get(recoveryId) : undefined;
     if (recovery && !opts.fromDraft) {
@@ -3463,14 +3637,27 @@ export class Controller {
     return { workspace: cx?.workspace, org: cx?.org, project: chat?.projectId ?? cx?.project, chatId: chat?.id, workspaceName: this.state.workspaceName, projectName: chat?.project };
   }
 
-  async openMemory() {
-    this.set({ memory: { ...this.state.memory, open: true, loading: true, error: undefined, notice: undefined } });
+  /**
+   * Open the Memory sheet. `focus`: a note to show (a row from Notes' shelf, view param `memory`): the sheet opens on the tab
+   * that lists it and brings it into view. Only a note id of the engine's shape is taken.
+   */
+  async openMemory(focus?: string) {
+    const id = keptMemoryParam({ memory: focus });
+    this.set({ memory: { ...this.state.memory, open: true, loading: true, error: undefined, notice: undefined, focus: id } });
     await this.loadMemory();
+  }
+
+  /**
+   * Memory in Notes: Notes' main view on Agent › Memory, the one place to look at kept things, with `focus` (a note id)
+   * open there when given. The sheet stays the place where memory is changed; Notes only shows it and keeps no copy.
+   */
+  openMemoryInNotes(focus?: string) {
+    try { this.mini.ui.openView(notesMemoryView(focus) as never); } catch { this.mini.ui.toast?.("Notes is not available here."); }
   }
 
   closeMemory() {
     this.memoryRead = undefined;
-    this.set({ memory: { ...this.state.memory, open: false } });
+    this.set({ memory: { ...this.state.memory, open: false, focus: undefined } });
   }
 
   async loadMemory() {
@@ -3965,6 +4152,37 @@ export class Controller {
   }
 
   /**
+   * Customs (labs), round seventy-one: does a paste into the message box carry words the wall keeps in another Room? It
+   * compares the paste with the memory notes and with this chat's turns, on this device, and asks Mini's shell about text
+   * the person selected in panes (round seventy-three), and answers with the Room's name and counts only (core/customs-paste.ts). Nothing while the lab is off or the window has no Room; it reads only, and the
+   * model never sees the paste or the answer.
+   */
+  async customsPaste(paste: string): Promise<PasteCrossing | undefined> {
+    if (!this.state.customsLab) return undefined;
+    const here = this.customsRoom();
+    if (!here.room) return undefined;
+    const probe = new PasteProbe(paste);
+    if (probe.words.length < PASTE_MIN_WORDS) return undefined;
+    const [notes, pane] = await Promise.all([
+      this.memory.pasteMatches(paste, { ...this.memoryContext(), ...here }).catch((): PasteMatches => ({ here: 0, hits: [] })),
+      this.paneAnswer(paste),
+    ]);
+    const turns = matchSources(probe, turnSources(this.state.conv?.history ?? [], here.room), "turn");
+    return pasteCrossingWithPanes([notes, turns], here.room, pane);
+  }
+
+  /**
+   * Round seventy-three: Mini's shell remembers what the person selected in panes and in which Room (`room.paste`), so a
+   * paste from a page or note the Agent never read is known too. Only the Room comes back, never the words; an older SDK
+   * or shell, or any failure, says nothing.
+   */
+  private async paneAnswer(paste: string): Promise<PaneAnswer> {
+    const ask = (this.mini.ui as { pasteRoom?: (text: string) => Promise<PaneAnswer> } | undefined)?.pasteRoom;
+    if (typeof ask !== "function") return {};
+    try { return (await ask.call(this.mini.ui, paste)) ?? {}; } catch { return {}; }
+  }
+
+  /**
    * Customs (labs): the Memory sheet's "Send it back to Client Birch" on a note the person brought into the window's Room.
    * The same as the chip's press (`MemoryEngine.sendBack`): the copy leaves this Room and the original stays in its own;
    * the sheet's Undo puts it back. Only for the Room the window is in now.
@@ -4042,6 +4260,47 @@ export class Controller {
     if (!t.trim()) return;
     const now = Date.now();
     this.stainHandedIn = [...this.stainHandedIn.filter((p) => now - p.at < WASH_KEEP_MS && p.text !== t), { text: t, at: now }].slice(-MAX_PASTED);
+  }
+
+  /** Takes the controller's flavour source off the copy helper (`setStainClipSource`). */
+  private stainClipOff?: () => void;
+  /** A paste's values still being written to the kept list; a send waits for it, so its run reads them. */
+  private stainClipWrite?: Promise<unknown>;
+
+  /**
+   * Stain (labs, round seventy-seven): the private clipboard flavour for text copied out of the Agent: the values the open
+   * chat's stain marks in it (read as a new run in that chat would start its table: the page text in its history, the
+   * values read back from Mini's apps and those pasted with the flavour), with their sites, never the text around them.
+   * Undefined at once with the lab off, so the copy is exactly as before.
+   */
+  private stainClipFor(text: string): Promise<string | undefined> | undefined {
+    if (!stainOn(this.mini.settings) || this.disposed) return undefined;
+    const history = this.state.conv?.history;
+    if (!history?.length || !String(text ?? "").trim()) return undefined;
+    const ws = this.mini.context?.workspace ?? "";
+    const now = Date.now();
+    return (async () => {
+      const carried = cleanCarried(await this.platform.store.get<unknown>(STAIN_CARRY_KEY).catch(() => undefined), now);
+      return clipFlavour(clipValues(chatStainTable(history, carried, ws), text));
+    })();
+  }
+
+  /**
+   * Stain (labs, round seventy-seven): a paste into the composer carried the private clipboard flavour. The values it names
+   * that the pasted words hold are kept as gone into the Clipboard for this workspace (./stain-carry.ts), so the run this
+   * message starts, and later runs of the chat, mark them again with their sites. Only marks more; nothing with the lab off.
+   */
+  noteClipboardStain(words: string, flavour: string): void {
+    if (!stainOn(this.mini.settings) || this.disposed) return;
+    const items = readClipFlavour(flavour, words);
+    if (!items.length) return;
+    const ws = this.mini.context?.workspace ?? "";
+    const now = Date.now();
+    const write = updateKv<unknown>(this.platform.store, STAIN_CARRY_KEY, (cur) => rememberCarried(cleanCarried(cur, now), items, CLIPBOARD_VIA, ws, now)).catch(() => undefined);
+    const mine = write.finally(() => {
+      if (this.stainClipWrite === mine) this.stainClipWrite = undefined;
+    });
+    this.stainClipWrite = mine;
   }
 
   /**
@@ -5286,29 +5545,51 @@ export class Controller {
     }
   }
 
-  /** Approve the open chat's plan and start carrying it out (in act mode, and in `modeOverride` when given). */
-  async approvePlan(modeOverride?: Mode): Promise<void> {
-    if (!this.state.conv?.activePlan) throw new Error("There is no plan to approve in this chat.");
-    await this.editConv((c) => {
-      if (!c.activePlan) return false;
-      c.activePlan = { ...c.activePlan, status: "approved", approvedAt: Date.now() };
-    });
-    this.set({ interactionMode: "act", ...(modeOverride ? { mode: modeOverride } : {}) });
-    await this.send("Execute the approved plan step by step.", { literal: true });
+  /** Decide only the draft shown on the review card, even if another pane last saved this chat. */
+  private async decidePlan(chatId: string, reviewed: PlanArtifact, status: "approved" | "revised", message: string, modeOverride?: Mode): Promise<boolean> {
+    const nav = this.navSeq, scope = this.goalWorkspaceScope();
+    const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === chatId && this.goalWorkspaceScope() === scope;
+    const changed = "The plan changed. Review the current draft before deciding.";
+    const key = stableStringify(reviewed);
+    if (!current() || reviewed.status !== "draft" || stableStringify(this.state.conv?.activePlan) !== key) {
+      this.note(changed);
+      return false;
+    }
+    let savedDecision = false;
+    await this.editConv(latest => {
+      const draft = latest.activePlan;
+      // The store calls this again with a newer chat if another pane wins the compare-and-swap.
+      savedDecision = current() && !this.state.session.running && !!draft && stableStringify(draft) === key;
+      if (!savedDecision || !draft) return false;
+      latest.activePlan = { ...draft, status, ...(status === "approved" ? { approvedAt: Date.now() } : {}) };
+    }, chatId);
+    if (!current()) {
+      if (!this.disposed) this.note(savedDecision
+        ? "The plan decision was saved in the original chat, but its message was not sent because the chat changed."
+        : "The chat changed. The plan decision was not sent.");
+      return false;
+    }
+    if (!savedDecision) {
+      this.note(changed);
+      return false;
+    }
+    if (this.state.session.running) {
+      this.note("The plan decision was saved, but another turn started before its message could be sent.");
+      return false;
+    }
+    this.set({ interactionMode: status === "approved" ? "act" : "plan", ...(modeOverride ? { mode: modeOverride } : {}) });
+    return await this.send(message, { literal: true }) === true;
   }
 
-  /** Ask for a changed plan: the chat stays in plan mode and the feedback is sent. */
-  async revisePlan(feedback: string): Promise<void> {
+  /** Approve the displayed draft and start carrying it out (in act mode, and in `modeOverride` when given). */
+  approvePlan(chatId: string, plan: PlanArtifact, modeOverride?: Mode): Promise<boolean> {
+    return this.decidePlan(chatId, plan, "approved", "Execute the approved plan step by step.", modeOverride);
+  }
+
+  /** Send feedback on the displayed draft, not on a plan that replaced it. */
+  async revisePlan(chatId: string, plan: PlanArtifact, feedback: string): Promise<boolean> {
     const text = feedback.trim();
-    if (!text) return;
-    if (this.state.conv?.activePlan && this.state.conv.activePlan.status !== "revised" && !this.state.session.running) {
-      await this.editConv((c) => {
-        if (!c.activePlan) return false;
-        c.activePlan = { ...c.activePlan, status: "revised" };
-      }).catch(() => undefined);
-    }
-    this.set({ interactionMode: "plan" });
-    await this.send(text, { literal: true });
+    return !!text && this.decidePlan(chatId, plan, "revised", text);
   }
 
   /** Have the agent fix a review finding: act mode, and the finding's fix prompt as the message. */
@@ -5825,17 +6106,25 @@ export class Controller {
   /**
    * Put the files and notes a run changed back to how its checkpoint has them, from the full copies kept out of band.
    * A file changed since the run is left alone unless its current state matches the review; `dryRun` only plans and checks;
-   * `paths` narrows it to some files. `restored` counts everything put back (files rewritten and new files removed).
+   * `paths` or `targets` narrow it to selected files. `restored` counts everything put back (rewritten or removed).
    */
-  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed"> = {}): Promise<RestoreFilesResult> {
+  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed" | "targets"> = {}): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
     const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
       const r = await rewindFiles(this.platform, conv, checkpointId, opts);
-      if (!opts.dryRun && r.changed.length) await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
-      return { ...r, restored: r.restored + r.deleted, steps: r.plan };
+      const result = { ...r, restored: r.restored + r.deleted, steps: r.plan };
+      if (!opts.dryRun && r.changed.length) {
+        try {
+          await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
+        } catch {
+          // A failed chat write or missing acknowledgement does not undo a confirmed file change.
+          return { ...result, recordWarning: "Mini could not confirm that this chat was updated. Recheck the affected files before relying on earlier Agent output." };
+        }
+      }
+      return result;
     } catch (e) {
       return none(errMessage(e));
     }
@@ -6246,6 +6535,24 @@ export class Controller {
     const out = await runInverse(this.platform, conv, scope, again, "undo");
     if (out.status === "done" && !out.unchanged) await this.replayTell(conv, { how: "again", steps: [{ title: scope.step.title, turn: scope.step.turn, appName: scope.appName }] });
     return out;
+  }
+
+  /**
+   * Replay's "Show over the note": open Notes beside the chat at the note a checked take-back would change, asking it to
+   * draw what taking the step back would do there (core/replay-note-look.ts). Only ids and a time go to Notes, never note
+   * text; Notes only draws. Nothing is taken back, written or sent; that stays on the take-back's own presses.
+   */
+  replayNoteLook(conv: Conversation, scope: StepInverse): GhostSent {
+    if (!this.replayEnabled()) return { ok: false, error: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, error: "Open this chat first." };
+    const params = noteLookOf(scope);
+    if (!params) return { ok: false, error: "Notes can't draw this way back over the note." };
+    try {
+      this.mini.ui.openView({ app: NOTES_APP_ID, view: "main", slot: "pane", params } as never);
+    } catch {
+      return { ok: false, error: "Notes could not be opened here." };
+    }
+    return { ok: true, text: NOTE_LOOK_SENT };
   }
 
   /**
@@ -7694,6 +8001,16 @@ export class Controller {
     this.announce();
   }
 
+  private async sendRemoteRunControl(runId: string, cmd: "pause" | "resume" | "takeover" | "handback"): Promise<void> {
+    const at = Date.now();
+    // A control replaces the previous control, not the steering messages queued beside it.
+    await updateKv<RemoteCommand>(this.platform.store, K.ctl(runId), (current) => {
+      const steers = remoteSteers(current);
+      return { cmd, at, ...(steers.length ? { steers } : {}) };
+    });
+    this.announce();
+  }
+
   /**
    * Pause a run at its next step. The view that owns it does so (this one, or another pane or a headless runner through a
    * flag). The run is "pausing" until it really holds at a checkpoint; only then is it "paused".
@@ -7701,20 +8018,14 @@ export class Controller {
   async requestPause(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.pause();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "pause", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "pause");
     this.markPause(runId, "pausing");
   }
 
   async requestResume(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.resumeRun();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "resume", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "resume");
     this.markPause(runId, "none");
   }
 
@@ -7782,10 +8093,7 @@ export class Controller {
   async takeOver(runId: string, conversationId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.takeOver();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "takeover", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "takeover");
     this.markPause(runId, "pausing");
     this.set({ tasks: { ...this.state.tasks, runs: this.state.tasks.runs.map((r) => (r.id === runId ? { ...r, takenOver: true } : r)) } });
     await this.open(conversationId);
@@ -7804,10 +8112,7 @@ export class Controller {
   async handBack(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.handBack();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "handback", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "handback");
     this.markPause(runId, "none");
   }
 
@@ -7926,13 +8231,17 @@ export class Controller {
     }
     const key = JSON.stringify(mine.map((m) => m.id));
     if (!mine.length && !this.lastQueued) return;
-    this.lastQueued = mine.length ? key : "";
+    // An insert can land without its reply; retain a cleanup obligation until an empty publication is confirmed.
+    if (mine.length) this.lastQueued = key;
     try {
-      const cur = await this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined);
-      const others = (Array.isArray(cur) ? cur : []).filter((q) => q.owner !== this.owner && Date.now() - q.at < QUEUED_FRESH_MS);
-      await this.mini.kv.set(K.queued, [...others, ...mine]);
+      await updateKv<QueuedTask[]>(this.platform.store, K.queued, cur => {
+        // Rebase on other panes' latest rows; a failed read is not an empty queue.
+        const others = (Array.isArray(cur) ? cur : []).filter(q => q.owner !== this.owner && Date.now() - q.at < QUEUED_FRESH_MS);
+        return [...others, ...mine];
+      });
+      if (!mine.length) this.lastQueued = "";
     } catch {
-      // the list is a convenience
+      // Leave the shared list untouched on unreadable storage and keep cleanup retryable.
     }
   }
 
@@ -8015,6 +8324,7 @@ export class Controller {
 
   private onSession(sess: AgentSession, st: SessionState) {
     const id = st.conversationId;
+    if (id) this.chatCache.delete(id);
     // A waiting new chat's session reports its chat's id: the only thing that binds a new chat to a chat (`claimFor`).
     if (id && this.pending.includes(sess) && !this.sessionMap.has(id)) this.claimFor(sess, id);
     if (id) this.settlePending(sess, st);

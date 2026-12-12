@@ -88,12 +88,12 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
 
   const pinsRef = useRef<HTMLDivElement>(null);
   const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
-    const layout = store.current, v = vpRef.current;
+    const layout = store.current, v = vpRef.current, hidden = layout.hidden;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
       for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
         const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
-        const b = p ? placedBounds(p) : layout.bounds(id);
+        const b = hidden.has(id) ? undefined : p ? placedBounds(p) : layout.bounds(id);
         el.style.visibility = b ? "" : "hidden";
         if (b) el.style.transform = `translate(${(b.x + (right ? b.w : 0) - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
       }

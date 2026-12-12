@@ -41,6 +41,7 @@ export class PageEditRelay {
   private state: "idle" | "booting" | "on" | "ended" = "idle";
   private queue: LayoutEditToApp[] = [];
   private chain: Promise<void> = Promise.resolve();
+  private boot: Promise<unknown> | null = null;
   private timer: unknown = null;
   /** Dropped page messages (tests and diagnostics). */
   dropped = 0;
@@ -59,13 +60,14 @@ export class PageEditRelay {
     try {
       const src = await this.d.runtimeSource();
       if (this.state !== "booting") return false;
-      const r = await this.d.evalPage(bootScript(this.nonce, this.d.site, src)) as { key?: unknown; ok?: unknown } | null;
+      this.boot = this.d.evalPage(bootScript(this.nonce, this.d.site, src));
+      const r = await this.boot as { key?: unknown; ok?: unknown } | null;
       if (this.state !== "booting") return false;
       if (!r || r.ok !== true || r.key !== this.d.site || this.d.currentSite() !== this.d.site) { this.end("the page did not start the editor"); return false; }
     } catch (e) {
       this.end(`the page did not start the editor: ${(e as Error)?.message ?? e}`);
       return false;
-    }
+    } finally { this.boot = null; }
     this.state = "on";
     this.d.emit({ type: "layoutEdit.ready", supported: true });
     const q = this.queue; this.queue = [];
@@ -97,8 +99,11 @@ export class PageEditRelay {
   async stop(): Promise<void> {
     if (this.state === "ended") return;
     const wasOn = this.state === "on";
+    const boot = this.boot;
     this.end(null);
-    if (wasOn) { await this.chain.catch(() => {}); await this.d.evalPage(stopScript(this.nonce)).catch(() => {}); }
+    // Boot may have installed the runtime before its reply reached the Browser. Remove that exact slot too.
+    if (boot) await boot.catch(() => {});
+    if (wasOn || boot) { await this.chain.catch(() => {}); await this.d.evalPage(stopScript(this.nonce)).catch(() => {}); }
   }
 
   private end(reason: string | null) {

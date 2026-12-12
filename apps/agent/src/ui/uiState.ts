@@ -26,7 +26,7 @@ export type { FollowUp, Queued, SessionState };
  * none, and then Undo leaves the file as it is). Memory only.
  */
 export interface StainFileSwap { path: string; from: string; to: string; before: string; writtenSha256?: string; app?: "files"; writtenRevision?: string; at: number }
-export interface MailBotView { id: string; title: string; address?: string; reason?: MailOffReason; records: BotMailRecord[]; unread: number }
+export interface MailBotView { id: string; title: string; address?: string; reason?: MailOffReason; records?: BotMailRecord[]; unread: number }
 export interface MailViewState { loading: boolean; bots: MailBotView[] }
 
 /** One bot on the Work page: its queue on the team's boards. `held`: tasks whose report waits on this device. */
@@ -176,6 +176,8 @@ export interface MemorySheetState {
   commits: Commit[];
   /** A tidy pass asked for from the sheet is running. */
   tidying?: boolean;
+  /** The note the sheet was opened at (a row from Notes' shelf): shown on its tab and brought into view. */
+  focus?: string;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */

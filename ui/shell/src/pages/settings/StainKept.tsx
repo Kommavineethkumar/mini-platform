@@ -4,6 +4,13 @@
 // and forget one, or all after a confirm (`POST /api/v1/trust/stain-origins/forget`). A card or routing number is never
 // shown by its digits: the host keeps only their hash, so it lists them masked. Forgetting changes no card already shown:
 // a card says what was marked when it was raised.
+//
+// Round eighty: a press on a Stain mark in a Notes or Editor Preview opens the same sheet over the window, focused on that
+// value (`focus`): its row is scrolled to, highlighted and given the keyboard, never its Forget, so the press forgets nothing.
+// A row's Forget also asks the Agent to forget that value for its site (the marks come from the Agent's own kept list), then
+// the relay asks again, so the mark leaves the open note or file. A marked value that is not in the list gets one "Forget this
+// mark" beside the line that says so, which asks only the Agent. Round eighty-one: Forget all also asks the Agent to forget
+// every value it kept for this workspace, so every mark leaves the open notes and files.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -12,6 +19,7 @@ import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
+import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetStainMark, stainForgot, stainKeptAsk } from "../../state/stainKeptAsk";
 
 type Kind = StainKept["kind"];
 
@@ -55,6 +63,33 @@ export function forgotSaid(e: StainKept, left: number): string {
   return `Forgot ${keptSpoken(e)}. ${left > 0 ? `Stain still keeps ${left}.` : "Stain keeps nothing now."}`;
 }
 
+/** How a row's value and a mark's value are compared: case-blind, without spaces (a card or routing number never matches). */
+const sameShown = (a: string) => a.toLowerCase().replace(/\s+/g, "");
+
+/**
+ * The entry a mark's value stands for: of its site, the one whose shown value is the mark's (case-blind, without spaces).
+ * A card or routing number is listed masked, so it is never found this way. Undefined when none is. Pure.
+ */
+export function keptRowFor(entries: readonly StainKept[], focus: { value: string; origin: string }): StainKept | undefined {
+  const want = sameShown(focus.value);
+  return entries.find((e) => e.site === focus.origin && e.display !== null && e.kind !== "card" && e.kind !== "routing" && sameShown(e.display) === want);
+}
+
+/** What the status line says when a mark's value is not in the list. */
+export const notKeptSaid = (origin: string): string => `This value from ${origin} is not in the list now. Stain keeps what the Agent read for a day.`;
+
+/** What the status line says once a mark that was not in the list is forgotten. */
+export const markForgotSaid = (origin: string): string => `Forgot this mark from ${origin}.`;
+
+/**
+ * The value to ask the Agent to forget with a row: the pressed mark's own value for its row, else the row's shown value.
+ * None for a card or routing number (listed masked) or an overflow (no value shown). Pure.
+ */
+export function markValueOf(e: StainKept, focus: { value: string; origin: string } | undefined, focusId: string | undefined): string | undefined {
+  if (focus && e.id === focusId) return focus.value;
+  return e.display !== null && e.kind !== "card" && e.kind !== "routing" ? e.display : undefined;
+}
+
 /** The entries by site, in the order the host gave them (by site, then the latest seen first). */
 export function keptBySite(entries: readonly StainKept[]): [string, StainKept[]][] {
   const out = new Map<string, StainKept[]>();
@@ -70,7 +105,7 @@ export function keptBySite(entries: readonly StainKept[]): [string, StainKept[]]
  * The sheet itself: entries by site, Forget on each row, and Forget all behind a confirm. `scrim`: dim what is under it and
  * close on a press there (over an approval card, so nothing on the card can be pressed while the sheet is up).
  */
-export function StainKeptSheet({ onClose, scrim = false }: { onClose: () => void; scrim?: boolean }) {
+export function StainKeptSheet({ onClose, scrim = false, focus }: { onClose: () => void; scrim?: boolean; focus?: { value: string; origin: string } }) {
   const load = useLoad(() => api.stainKept(), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -91,6 +126,26 @@ export function StainKeptSheet({ onClose, scrim = false }: { onClose: () => void
     (row ?? el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>("button.stain-kept-close"))?.focus();
   }, [focusReq.n]);
 
+  // A press on a mark: once the list is here, its value's row is scrolled to, highlighted and focused (the row, not its
+  // Forget, so a second press of the key that opened the sheet forgets nothing). Not in the list: the status line says so.
+  const [focusId, setFocusId] = useState<string | undefined>();
+  // The pressed value when the list does not have it: the line says so, with one Forget this mark.
+  const [unlisted, setUnlisted] = useState<{ value: string; origin: string } | undefined>();
+  const focusDone = useRef(false);
+  useEffect(() => {
+    if (!focus || focusDone.current || !load.data) return;
+    focusDone.current = true;
+    const row = keptRowFor(load.data.entries, focus);
+    if (!row) { setSaid(notKeptSaid(focus.origin)); setUnlisted(focus); return; }
+    setFocusId(row.id);
+  }, [load.data]);
+  useEffect(() => {
+    if (!focusId) return;
+    const el = box.current?.querySelector<HTMLElement>(`[data-stain-row="${CSS.escape(focusId)}"]`);
+    el?.scrollIntoView?.({ block: "nearest" });
+    el?.focus();
+  }, [focusId]);
+
   const forget = async (which: StainKept | "all") => {
     if (busy) return;
     // The row's place in the sheet's own order (by site), taken before the list changes.
@@ -99,6 +154,10 @@ export function StainKeptSheet({ onClose, scrim = false }: { onClose: () => void
     setError(undefined);
     try {
       await api.forgetStainKept(which === "all" ? "all" : { id: which.id });
+      // The marks come from the Agent's kept list: ask it to forget the value (or, for all, every value of this workspace)
+      // too, then the relay asks again. Not awaited, and its failure is not shown: what the sheet forgot stands either way.
+      if (which === "all") void forgetAllMarksThenTell();
+      else void forgetMarkThenTell(markValueOf(which, focus, focusId), which.site);
       if (which === "all") {
         load.set({ entries: [], more: 0 });
         setSaid("Forgot everything Stain kept.");
@@ -114,6 +173,24 @@ export function StainKeptSheet({ onClose, scrim = false }: { onClose: () => void
     } catch (e) {
       setError(`${which === "all" ? "Nothing was forgotten." : "It was not forgotten."} ${humanError(e)}`);
       if (which !== "all") askFocus(at);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Forget this mark: only the Agent's kept list has it, so only the Agent is asked; then the relay asks again.
+  const forgetUnlisted = async () => {
+    if (busy || !unlisted) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await forgetStainMark(unlisted.value, unlisted.origin);
+      setUnlisted(undefined);
+      setSaid(markForgotSaid(unlisted.origin));
+      stainForgot();
+      askFocus(-1);
+    } catch (e) {
+      setError(`It was not forgotten. ${humanError(e)}`);
     } finally {
       setBusy(false);
     }
@@ -135,20 +212,27 @@ export function StainKeptSheet({ onClose, scrim = false }: { onClose: () => void
           {bySite.map(([site, rows]) => (
             <section key={site} aria-label={site} data-stain-site={site}>
               <Cap>{site}</Cap>
-              {rows.map((e) => (
-                <ListRow key={e.id} title={keptTitle(e)} sub={keptSub(e, now)}
-                  right={<Button size="sm" class="stain-forget" disabled={busy} label={`Forget ${keptSpoken(e)}`} onClick={() => void forget(e)}>Forget</Button>} />
-              ))}
+              {rows.map((e) => {
+                const row = <ListRow key={e.id} title={keptTitle(e)} sub={keptSub(e, now)} selected={e.id === focusId}
+                  right={<Button size="sm" class="stain-forget" disabled={busy} label={`Forget ${keptSpoken(e)}`} onClick={() => void forget(e)}>Forget</Button>} />;
+                // The row a mark was pressed for: focusable so the keyboard lands on it (its words are read), and the current one.
+                return e.id === focusId ? <div key={e.id} data-stain-row={e.id} tabIndex={-1} aria-current="true">{row}</div> : row;
+              })}
             </section>
           ))}
           {list.more > 0 && <div class="muted">And {list.more} more not shown. Forget all forgets them too.</div>}
           {error && !confirming && <ErrorNote error={error} />}
           <div role="status" class="muted" data-stain-kept-said>{said}</div>
+          {unlisted && (
+            <div data-stain-unlisted>
+              <Button size="sm" class="stain-forget-mark" disabled={busy} label={`Forget this mark from ${unlisted.origin}`} onClick={() => void forgetUnlisted()}>Forget this mark</Button>
+            </div>
+          )}
         </div>
       </Sheet>
       {confirming && (
         <ConfirmDialog title="Forget everything Stain kept?" danger confirm="Forget all" busy={busy} error={error}
-          sub="Mini's own record forgets them. The Agent still marks values its chats read on a page. This can't be undone."
+          sub="Mini's own record forgets them, and their marks in notes and files go too. The Agent still marks values its chats read on a page. This can't be undone."
           onConfirm={() => void forget("all")} onClose={() => { setConfirming(false); setError(undefined); }} />
       )}
     </>
@@ -192,4 +276,14 @@ export function StainKeptOpener() {
  */
 export function StainKeptCardOpener({ onClose }: { onClose?: () => void }) {
   return <KeptOpener quiet onClose={onClose} />;
+}
+
+/**
+ * The sheet a press on a mark in a Notes or Editor Preview opened (frame/stainNotes.ts checked the press), over the window,
+ * focused on that value. Mounted by the window's overlays while an ask is open (frame/FrameOverlays.tsx).
+ */
+export function StainKeptAskSheet() {
+  const ask = stainKeptAsk.value;
+  if (!ask) return null;
+  return <StainKeptSheet key={ask.n} scrim focus={{ value: ask.value, origin: ask.origin }} onClose={closeStainKept} />;
 }

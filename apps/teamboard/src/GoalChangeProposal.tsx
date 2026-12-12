@@ -37,6 +37,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   };
   const [text, setText] = useState("");
   const currentText = useRef("");
+  const composing = useRef(false);
+  const [goalComposing, setGoalComposing] = useState(false);
   const changeText = (value: string) => { currentText.current = value; setText(value); };
   const [review, showReview] = useState<{ draft: Draft; preview: Preview }>();
   const activeReview = useRef<typeof review>();
@@ -88,13 +90,14 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     catch (err) { if (current()) setError(explain(err)); }
     finally { lock.current = false; if (current()) setBusy(false); }
   };
+  const loadInitial = () => void run(async () => {
+    const saved = await readPending();
+    setPending(saved); setReady(true);
+    if (!saved) await showOptions();
+  });
   useEffect(() => {
     live.current = true;
-    void run(async () => {
-      const saved = await readPending();
-      setPending(saved); setReady(true);
-      if (!saved) await showOptions();
-    });
+    loadInitial();
     return () => { live.current = false; };
   }, []);
 
@@ -120,6 +123,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     return value.proposal;
   };
   const preview = () => run(async () => {
+    if (composing.current) return;
     setReview(undefined);
     const draft = { proposedGoal: currentText.current.trim(), requestingWorkspaceId: workspace, workOrderIds: currentSelection.current.map(r => r.workOrderId).sort() };
     if (!draft.proposedGoal || !draft.workOrderIds.length) return;
@@ -140,7 +144,11 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
       setPending(await readPending());
       throw new Error("Mini could not save a private proposal check. Nothing was submitted.");
     }
-    checkScope();
+    if (!current()) {
+      // No proposal was sent; clear only this view's unused reservation in its original workspace.
+      await mini.kv.compareExchange?.(slot, receipt, undefined, ctx.workspace);
+      return;
+    }
     setPending(receipt); setReview(undefined);
     const v = await client.request<Proposal>("POST", proposals, { draft: reviewed.draft, requestId: receipt.requestId,
       reviewBinding: receipt.binding, expectedProposalRevision: reviewed.preview.latestProposalRevision });
@@ -158,6 +166,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     <p>Saving a proposal does not change the goal, pause work, or carry approvals forward.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
+    {!ready && error && <Button disabled={busy} onClick={loadInitial}>Retry saved proposal check</Button>}
     {result ? <>
         <p role="status">Proposal revision {result.proposalRevision} recorded: {result.preview.proposedGoal}</p>
         <GoalProposalSharing key={result.proposalRevision} account={account} portfolio={portfolio} workspace={workspace}
@@ -197,7 +206,14 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
               !matches(saved, { requestId: saved.requestId, binding: saved.preview.reviewBinding, revision: saved.proposalRevision })) throw new Error("Portal did not return the latest proposal for this workspace.");
           setResult(saved);
         })}>Open latest proposal</Button>
-        <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy} maxLength={1800} />
+        <div onCompositionStart={() => { composing.current = true; setGoalComposing(true); }}
+          onCompositionEnd={(e) => {
+            if (e.target instanceof HTMLTextAreaElement) changeText(e.target.value);
+            composing.current = false;
+            setGoalComposing(false);
+          }}>
+          <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy} maxLength={1800} />
+        </div>
         <p>{selected.length} selected (up to 24)</p>
         {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId}>
           <Checkbox label={`${row.label} · ${row.recipient.name} · ${row.status} · ${row.workOrderId.slice(-8)}`}
@@ -206,7 +222,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
         </li>)}</ul>}
         {options?.next && <Button disabled={busy} onClick={() => void run(() => showOptions(options.next ?? undefined))}>More work orders</Button>}
         <Button disabled={busy} onClick={() => void run(() => showOptions())}>First work-order page</Button>
-        <Button disabled={busy || !text.trim() || !selected.length} onClick={() => void preview()}>Preview goal impact</Button>
+        <Button disabled={busy || goalComposing || !text.trim() || !selected.length} onClick={() => void preview()}>Preview goal impact</Button>
       </>}
   </Dialog>;
 }

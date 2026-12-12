@@ -175,6 +175,19 @@ describe("Find a shortcut (APP-READER-12)", () => {
     expect(sections()).toEqual([{ group: "Find", rows: [{ label: "Find in PDF", keys: ["Ctrl+F"] }] }]);
   });
 
+  it("finds the same shortcut when typing its common modifier names with or without spaces", async () => {
+    await mount("windows");
+    for (const spelling of ["Ctrl F", "Ctrl + F", "Control+F"]) {
+      await type(spelling);
+      expect(labels()).toEqual(["Find in PDF"]);
+    }
+    await mount("mac");
+    for (const spelling of ["Cmd F", "Command+F", "⌘ F"]) {
+      await type(spelling);
+      expect(labels()).toEqual(["Find in PDF"]);
+    }
+  });
+
   it("shows exactly the rows findBindings keeps, group by group, for any query", async () => {
     await mount("windows");
     for (const q of ["", "page", "view", "tools", "arrow", "shift", "?", "p", "nothing-like-this"]) {

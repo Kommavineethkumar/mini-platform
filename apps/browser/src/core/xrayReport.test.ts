@@ -5,6 +5,7 @@ import { xrayOf } from "./xray";
 import { layersOf } from "./xrayLayers";
 import { NO_STOPPED } from "./xrayStopped";
 import { watchBase, watchDelta } from "./xrayWatch";
+import { loadShotOf, savedOf } from "./xrayBefore";
 
 const o = (origin: string, count: number, kinds = ["script"], failed = 0) => ({ origin, count, failed, kinds });
 const now = new Date(2026, 11, 12, 14, 5);
@@ -104,5 +105,14 @@ describe("X-ray report", () => {
     expect(text).not.toContain("q=me");
     expect(xrayReport(base({ x: later }))).not.toContain("Watching");
     expect(xrayReport(base({ x: later, watch: null }))).not.toContain("Watching");
+  });
+  it("adds what the newest cut changed when there is a comparison, and nothing else of the page's address", () => {
+    const at = (since: number, blocked: string[], urls: [string, number][]) => loadShotOf(urls.map(([url, bytes], i) => ({ seq: i, url, type: "script", ts: since + 1, bytes })), { page: "news.test", address: "https://news.test/story?id=7", since, blocked });
+    const saved = savedOf(at(1, [], [["https://news.test/app.js", 2048], ["https://ads.test/a.js", 4096]]), at(9, ["ads.test"], [["https://news.test/app.js", 2048]]));
+    const text = xrayReport(base({ saved }));
+    expect(text).toContain("\n\nWhat your cut changed\nads.test sent 1 request, 4 kB on the load before your cut. This time it sent nothing. That's 4 kB less from them.\nWhole page: 2 requests, 6 kB before; 1 request, 2 kB now.\n");
+    expect(text).not.toContain("id=7");
+    expect(text).not.toContain("a.js");
+    expect(xrayReport(base({ saved: null }))).not.toContain("What your cut changed");
   });
 });

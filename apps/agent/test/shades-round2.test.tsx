@@ -121,6 +121,37 @@ describe("Shades round two in the composer", () => {
     expect(root.querySelector(".ag-shade-crew")).toBeNull();
   });
 
+  it("keeps a replacement question answerable while the old answer settles", async () => {
+    const { c, state } = setup({ labsShades: true });
+    const parent = { postMessage: vi.fn<(message: { id: string; requestId: string }, origin: string) => void>() };
+    vi.spyOn(window, "parent", "get").mockReturnValue(parent as unknown as Window);
+    const question = (request: string, label: string) => step({
+      id: "q", virtual: "ask", status: "waiting", request,
+      ask: { prompt: label, choices: [{ id: label, label }] },
+    });
+    const draw = (request: string, label: string) => show(c, state(running(run([question(request, label)], { status: "waiting" }))));
+    const choice = (label: string) => {
+      const button = [...root.querySelectorAll<HTMLButtonElement>(".ag-shade-now button")].find((b) => b.textContent === label);
+      if (!button) throw new Error(`Missing question choice: ${label}`);
+      return button;
+    };
+    await draw("old", "Old choice");
+    await act(() => choice("Old choice").click());
+    const posted = parent.postMessage.mock.calls[0]?.[0];
+    if (!posted) throw new Error("Expected the original answer to reach the shell");
+    await draw("replacement", "New choice");
+    const wasEnabled = !choice("New choice").disabled;
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", {
+        source: parent as unknown as Window,
+        data: { mini: 1, type: "question.answer.result", re: posted.id, ok: true },
+      }));
+    });
+    expect(wasEnabled).toBe(true);
+    expect(choice("New choice").disabled).toBe(false);
+    expect(root.querySelector(".ag-shade-now")?.textContent).not.toContain("Answered.");
+  });
+
   it("offers a short question's choices on the line, answered through the shell", async () => {
     const { c, state } = setup({ labsShades: true });
     const ask = step({ id: "q", virtual: "ask", status: "waiting", request: "rq", ask: { prompt: "Which branch?", choices: [{ id: "main", label: "main" }, { id: "dev", label: "dev" }] } });

@@ -60,18 +60,20 @@ export function landedEdit(before: string, after: string): { at: number; inserte
   return { at: p, inserted, replaced: before.slice(p, before.length - q) };
 }
 
+/** A repeated passage is ambiguous even if one copy still starts at the old offset. */
+function uniqueLandingAt(draft: string, inserted: string): number {
+  if (!inserted) return -1;
+  const at = draft.indexOf(inserted);
+  return at < 0 || draft.indexOf(inserted, at + 1) >= 0 ? -1 : at;
+}
+
 /**
  * `draft` with the landing taken back out (what it replaced put back), or null when it is no longer there as it landed: at
- * its place, or else anywhere exactly once (an edit before it moved it). Twice or more, Notes cannot tell which, so null.
+ * its place or anywhere it moved, but only once. Twice or more, Notes cannot tell which, so null.
  */
 export function undoLanding(draft: string, l: Pick<Landing, "at" | "inserted" | "replaced">): string | null {
-  if (!l.inserted) return null;
-  let at = draft.slice(l.at, l.at + l.inserted.length) === l.inserted ? l.at : -1;
-  if (at < 0) {
-    const first = draft.indexOf(l.inserted);
-    if (first < 0 || draft.indexOf(l.inserted, first + 1) >= 0) return null;
-    at = first;
-  }
+  const at = uniqueLandingAt(draft, l.inserted);
+  if (at < 0) return null;
   return draft.slice(0, at) + l.replaced + draft.slice(at + l.inserted.length);
 }
 
@@ -226,16 +228,11 @@ export function createSources(onChanged: (token: string) => void, cap = SOURCES_
 
 /**
  * `draft` with what landed swapped for `text`, and where it now sits; null when what landed is no longer there as it
- * landed (at its place, or else anywhere exactly once), as for Undo.
+ * landed exactly once, as for Undo.
  */
 export function swapLanding(draft: string, l: Pick<Landing, "at" | "inserted">, text: string): { draft: string; at: number } | null {
-  if (!l.inserted) return null;
-  let at = draft.slice(l.at, l.at + l.inserted.length) === l.inserted ? l.at : -1;
-  if (at < 0) {
-    const first = draft.indexOf(l.inserted);
-    if (first < 0 || draft.indexOf(l.inserted, first + 1) >= 0) return null;
-    at = first;
-  }
+  const at = uniqueLandingAt(draft, l.inserted);
+  if (at < 0) return null;
   return { draft: draft.slice(0, at) + text + draft.slice(at + l.inserted.length), at };
 }
 
@@ -304,4 +301,38 @@ export function seamQuoteRefusal(s: { readOnly: boolean; conflict: boolean; tras
  */
 export function quoteAt(caret: { noteId: string; at: number; text: string } | null, noteId: string, draft: string): number {
   return caret && caret.noteId === noteId && caret.text === draft ? Math.min(caret.at, draft.length) : draft.length;
+}
+
+// ---------------------------------------------------------------- the note a quote names (round seventy-four)
+//
+// A quote out of Notes (the Lasso card's "Quote into Editor on the right") landed as "From Notes": a selection in a note's
+// text carries no title or address, so the person had to find the note again to say where the passage came from. The
+// Reader already names its paper and page (round seventy-two). On the person's press of that row, and only with the lab
+// on, the shell asks this pane alone `seam.cite { place }`, the place a selection here gave itself (`{ noteId }`), and
+// Notes answers one plain line: that note's title as Notes lists it. Only for a note this pane still has, and not for an
+// untitled one, where "From Notes" says as much. The line passes through the shell for that press only; Notes opens,
+// edits and keeps nothing for it.
+export { SEAM_CITE } from "@mini/types/seam";
+
+/** The longest line Notes answers with (the quote title's own limit). */
+export const NOTES_CITE_MAX = 120;
+
+export type NotesCite = { ok: true; title: string } | { ok: false; reason: string };
+
+/**
+ * Notes' answer to `seam.cite { place }`: the title of note `place.noteId`, read with `titleOf` (null when this pane does
+ * not have that note now); a reason otherwise.
+ */
+export function notesCite(input: unknown, titleOf: (noteId: string) => string | null): NotesCite {
+  const place = input && typeof input === "object" && !Array.isArray(input) ? (input as { place?: unknown }).place : undefined;
+  const id = place && typeof place === "object" && !Array.isArray(place) ? (place as { noteId?: unknown }).noteId : undefined;
+  if (typeof id !== "string" || !id) return { ok: false, reason: "That is not a place in Notes." };
+  const raw = titleOf(id);
+  if (raw === null) return { ok: false, reason: "That note is not in Notes now." };
+  const title = raw.replace(/\s+/g, " ").trim();
+  if (!title || title === "Untitled") return { ok: false, reason: "That note has no title." };
+  if (title.length <= NOTES_CITE_MAX) return { ok: true, title };
+  const cut = title.slice(0, NOTES_CITE_MAX - 3);
+  const at = cut.lastIndexOf(" ");
+  return { ok: true, title: `${(at > cut.length / 3 ? cut.slice(0, at) : cut).replace(/[\s.,;:]+$/, "")}...` };
 }

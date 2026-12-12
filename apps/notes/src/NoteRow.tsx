@@ -1,6 +1,7 @@
 import { Component } from "preact";
 import { Icon, PeerSelection, ago, type CollabPeerLike } from "@mini/kit";
-import { previewOf, words, type NoteView } from "./core";
+import { kindOf, previewOf, words, type NoteView } from "./core";
+import { KIND_ICON, KIND_LABEL } from "./kinds";
 
 /** `text` with the words of `query` marked. */
 function Highlight({ text, query }: { text: string; query: string }) {
@@ -29,11 +30,13 @@ export class NoteRow extends Component<NoteRowProps> {
   }
   render({ note: n, query, selected, inTrash, peer, onPick }: NoteRowProps) {
     const marked = inTrash ? "" : query;
+    const kind = kindOf(n);
     const item = (
       <button type="button" class="item" aria-current={selected} onClick={() => onPick(n, inTrash)}>
         <div class="top">
           <span class="title"><Highlight text={n.title} query={marked} /></span>
-          {n.pinned && <span class="pin" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
+          {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}
+          {n.pinned && <span class="pin" role="img" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
           <span class="when">{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
         </div>
         <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>

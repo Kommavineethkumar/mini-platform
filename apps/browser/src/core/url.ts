@@ -3,22 +3,40 @@ import type { SearchEngine } from "./types";
 
 export interface ParsedUrl { href: string; protocol: string; host: string; pathname: string; search: string }
 
-/**
- * `new URL()` where it exists (browsers), a small http(s) parser where it does not (the worker's QuickJS has no URL).
- * Returns null for anything that is not a well-formed http(s) URL.
- */
+// Bound both keys and normalized URLs. Escaping non-ASCII paths can greatly expand them.
+const PARSE_URL_CACHE_MAX = 2048;
+const CACHE_URL_LENGTH = 512;
+const parseUrlCache = new Map<string, ParsedUrl>();
+
+/** Use the native URL parser where available and an HTTP(S) subset in QuickJS. */
 export function parseUrl(raw: string): ParsedUrl | null {
+  const short = raw.length <= CACHE_URL_LENGTH;
+  const hit = short ? parseUrlCache.get(raw) : undefined;
+  if (hit !== undefined) return hit;
+  let parsed: ParsedUrl | null;
   const URLCtor = (globalThis as { URL?: typeof URL }).URL;
   if (URLCtor) {
-    try { const u = new URLCtor(raw); return { href: u.href, protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search }; } catch { return null; }
+    try { const u = new URLCtor(raw); parsed = { href: u.href, protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search }; } catch { parsed = null; }
+  } else {
+    const m = /^(https?):\/\/([^/?#\s]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(raw.trim());
+    if (!m) {
+      parsed = null;
+    } else {
+      const protocol = `${m[1].toLowerCase()}:`;
+      const hostStart = m[2].lastIndexOf("@") + 1;
+      const host = m[2].slice(hostStart).toLowerCase();
+      const authority = m[2].slice(0, hostStart) + host;
+      const pathname = (m[3] || "/").replace(/ /g, "%20");
+      const search = (m[4] ?? "").replace(/ /g, "%20");
+      parsed = { href: `${protocol}//${authority}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
+    }
   }
-  const m = /^(https?):\/\/([^\/?#\s]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(raw.trim());
-  if (!m) return null;
-  const protocol = m[1]!.toLowerCase() + ":";
-  const host = m[2]!.replace(/^[^@]*@/, "").toLowerCase();
-  const pathname = (m[3] || "/").replace(/ /g, "%20");
-  const search = (m[4] ?? "").replace(/ /g, "%20");
-  return { href: `${protocol}//${m[2]!.toLowerCase()}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
+  // Keep credentials, search terms and fragments out of the shared cache.
+  if (short && parsed && parsed.href.length <= CACHE_URL_LENGTH && isWebUrl(raw) && !/[?#@]/.test(raw)) {
+    if (parseUrlCache.size >= PARSE_URL_CACHE_MAX) parseUrlCache.clear();
+    parseUrlCache.set(raw, parsed);
+  }
+  return parsed;
 }
 
 export const INTERNAL_SCHEME = "mini://";
@@ -87,17 +105,19 @@ export const isInternal = (url: string) => internalPage(url) !== null;
  * Decide what the person meant by what they typed.
  * - "localhost:3000", "192.168.0.1:8080/x", "example.com", "https://x.dev" -> url
  * - "mini://history" -> internal
- * - anything with spaces, or no host shape -> search
+ * - explicit HTTP(S) URLs allow spaces after the authority. Other text with spaces is a search.
  * - javascript:, data:, file: ... -> search (never navigated to)
  */
 export function parseInput(raw: string, engine: SearchEngine = "duckduckgo"): Parsed {
-  const text = raw.trim();
-  if (!text) return { kind: "empty" };
-  const search = (): Parsed => ({ kind: "search", url: searchUrl(text, engine), query: text });
+  const query = raw.trim();
+  if (!query) return { kind: "empty" };
+  const search = (): Parsed => ({ kind: "search", url: searchUrl(query, engine), query });
+  let text = query;
 
   if (/\s/.test(text)) {
-    // "https://example.com/a b" -> still a URL if it has an http(s) scheme and no other prose
-    return search();
+    // An explicit HTTP(S) address can contain pasted spaces after the host. Keep it out of search.
+    if (!/^https?:\/\/[^\s/?#]+[/?#]/i.test(text) || /[^\S ]/.test(text)) return search();
+    text = text.replaceAll(" ", "%20");
   }
 
   const internal = internalPage(text.toLowerCase());

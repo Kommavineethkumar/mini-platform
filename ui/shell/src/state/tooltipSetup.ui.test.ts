@@ -28,6 +28,21 @@ describe("the shell's tooltip set-up", () => {
     expect(nativePageRects().map((r) => [r.left, r.top, r.width, r.height])).toEqual([[10, 80, 600, 500]]);
   });
 
+  it("avoids only visible native frames without checkVisibility", () => {
+    for (const state of ["visible", "parked", "covered", "hidden", "empty"]) {
+      const f = frame(true, { left: 20, top: 48, width: state === "empty" ? 0 : 600, height: 400 });
+      Object.defineProperty(f, "checkVisibility", { value: undefined });
+      const host = document.createElement("div");
+      host.className = "fl-host";
+      if (state === "parked") host.dataset.hidden = "1";
+      if (state === "covered") host.classList.add("fl-covered");
+      if (state === "hidden") f.style.visibility = "hidden";
+      document.body.appendChild(host);
+      host.appendChild(f);
+    }
+    expect(nativePageRects().map(r => [r.left, r.top, r.width, r.height])).toEqual([[20, 48, 600, 400]]);
+  });
+
   it("leaves out a parked native page, which keeps its last place but is not on screen", () => {
     vi.spyOn(HTMLElement.prototype, "checkVisibility").mockImplementation(function (this: HTMLElement) { return !this.closest("[data-hidden], .fl-covered"); });
     frame(true, { left: 10, top: 80, width: 600, height: 500 });

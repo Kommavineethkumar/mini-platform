@@ -173,6 +173,8 @@ struct Tab {
     /// A "loaded" is held until those are out, so the app has the document's address before it hears the load ended.
     owed: bool,
     cursor: String,
+    cursor_at: Option<Instant>,
+    cursor_busy: bool,
     muted: bool,
     audio: HashMap<(String,i64),bool>,
     /// Per session: the mute script registered for new documents, with the [`Tab::mute_seq`] of the `setMuted` that
@@ -245,10 +247,24 @@ const SHOT_BUDGET: Duration = Duration::from_millis(1500);
 const SHOT_SETTLE: Duration = Duration::from_millis(300);
 
 /// Identity of a frame's picture: Chrome encodes the same pixels the same way, so equal pictures hash equal.
+/// Samples 8 evenly spaced 64-byte windows plus byte length for large frames so fingerprinting is O(1) instead of
+/// hashing ~300 KB of base64 on every 60fps screencast frame.
 fn frame_fingerprint(params: &Value) -> u64 {
     use std::hash::{Hash, Hasher};
+    let b = params["data"].as_str().unwrap_or("").as_bytes();
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    params["data"].as_str().unwrap_or("").hash(&mut h);
+    b.len().hash(&mut h);
+    if b.len() <= 512 {
+        b.hash(&mut h);
+    } else {
+        const CHUNK: usize = 64;
+        const SAMPLES: usize = 8;
+        let span = b.len() - CHUNK;
+        for i in 0..SAMPLES {
+            let off = (span * i) / (SAMPLES - 1);
+            b[off..off + CHUNK].hash(&mut h);
+        }
+    }
     h.finish()
 }
 
@@ -263,8 +279,8 @@ impl Shot {
     }
 
     /// A frame arrives while the window is open: it is held back, only the newest is kept.
-    fn hold(&mut self, params: &Value) {
-        self.latest = Some((frame_fingerprint(params), params.clone()));
+    fn hold(&mut self, fp: u64, params: Value) {
+        self.latest = Some((fp, params));
     }
 
     /// The window closes: the held frame to send after all, if the page changed since the baseline.
@@ -409,11 +425,15 @@ impl Chromium {
         }
     }
 
-    /// Send a `webview.frame` of `t`, kept as its newest. Called under the page table's lock, as every frame is sent (see
-    /// [`Chromium::latest_frames`]).
-    fn send_frame(&self, t: &mut Tab, frame: Value) {
-        let ev = Event::new(crate::state::FRAME_EVENT, frame).for_app(&t.app_id);
-        t.sent = self.state.get().and_then(|w| w.upgrade()).and_then(|s| s.send_frame(&ev));
+    /// Encode a `webview.frame` outside the page table lock so base64 decoding never stalls other tabs.
+    fn encode_frame(&self, app_id: &str, frame: Value) -> Option<Arc<crate::state::Frame>> {
+        let ev = Event::new(crate::state::FRAME_EVENT, frame).for_app(app_id);
+        self.state.get().and_then(|w| w.upgrade()).and_then(|s| s.encode_frame(ev))
+    }
+
+    /// Publish a pre-encoded frame under the page table's lock, keeping it as `t.sent` (see [`Chromium::latest_frames`]).
+    fn publish_frame(&self, t: &mut Tab, frame: Arc<crate::state::Frame>) {
+        t.sent = self.state.get().and_then(|w| w.upgrade()).and_then(|s| s.publish_frame(frame));
     }
 
     fn page_event(&self, app: &str, id: &str, kind: &str, fields: Value) {
@@ -622,7 +642,7 @@ impl Chromium {
                         }
                         _ => return Seen::Ended,
                     },
-                    _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                    _ = tokio::time::sleep(Duration::from_millis(15)) => {
                         if let Some(u) = launchcheck::read_active_port(&user_data) {
                             return Seen::Address(u);
                         }
@@ -675,16 +695,28 @@ impl Chromium {
                 return Err(launchcheck::start_error(&issue, None, None, &e.message, os));
             }
         };
-        let product = cdp.send("Browser.getVersion", json!({}), None).await.ok().and_then(|v| v["product"].as_str().map(String::from)).unwrap_or_default();
-        let _ = cdp.send("Target.setDiscoverTargets", json!({ "discover": true }), None).await;
         let downloads_dir = downloads::directory(&launch.root);
-        match std::fs::create_dir_all(&downloads_dir) {
-            Ok(()) => {
-                if let Err(e) = cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "allowAndName", "downloadPath": downloads_dir, "eventsEnabled": true }), None).await {
-                    tracing::warn!(error = %e.message, "could not configure browser downloads");
+        let dir_ok = match std::fs::create_dir_all(&downloads_dir) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not create Downloads directory");
+                false
+            }
+        };
+        let (ver, _, dl) = tokio::join!(
+            cdp.send("Browser.getVersion", json!({}), None),
+            cdp.send("Target.setDiscoverTargets", json!({ "discover": true }), None),
+            async {
+                if dir_ok {
+                    cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "allowAndName", "downloadPath": downloads_dir, "eventsEnabled": true }), None).await
+                } else {
+                    Ok(Value::Null)
                 }
             }
-            Err(e) => tracing::warn!(error = %e, "could not create Downloads directory"),
+        );
+        let product = ver.ok().and_then(|v| v["product"].as_str().map(String::from)).unwrap_or_default();
+        if let Err(e) = dl {
+            tracing::warn!(error = %e.message, "could not configure browser downloads");
         }
         let (kill_tx, kill_rx) = oneshot::channel::<bool>();
         let (done_tx, done_rx) = watch::channel(false);
@@ -1134,6 +1166,8 @@ impl Chromium {
                         announcing: 0,
                         owed: false,
                         cursor: String::new(),
+                        cursor_at: None,
+                        cursor_busy: false,
                         muted: false,
                         audio: HashMap::new(),
                         media_scripts: HashMap::new(),
@@ -1160,11 +1194,16 @@ impl Chromium {
         }
         let setup = async {
             let s = Some(session.as_str());
-            b.cdp.send("Page.enable", json!({}), s).await?;
-            let _ = b.cdp.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }), s).await;
-            b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), s).await?;
-            self.auto_setup(b, &id, &session).await;
-            if let Ok(tree) = b.cdp.send("Page.getFrameTree", json!({}), s).await {
+            let (page_en, _, dev_metrics, tree_res, _) = tokio::join!(
+                b.cdp.send("Page.enable", json!({}), s),
+                b.cdp.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }), s),
+                b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), s),
+                b.cdp.send("Page.getFrameTree", json!({}), s),
+                self.auto_setup(b, &id, &session),
+            );
+            page_en?;
+            dev_metrics?;
+            if let Ok(tree) = tree_res {
                 if let Some(f) = tree["frameTree"]["frame"]["id"].as_str() {
                     if let Some(t) = self.tabs.lock().unwrap().get_mut(&id) {
                         t.main_frame = Some(f.to_string());
@@ -1306,22 +1345,27 @@ impl Chromium {
     /// Start the frame stream, or restart it when its size or quality changed (a resize, a scroll's start or end).
     /// `force` restarts it anyway (an explicit `show`: a fresh stream with a fresh ack window). Called under the stream lock.
     async fn start_screencast(self: &Arc<Self>, id: &str, force: bool) -> MiniResult<()> {
-        let t = self.tabs.lock().unwrap().get_mut(id).and_then(|t| {
+        let prepared = self.tabs.lock().unwrap().get_mut(id).and_then(|t| {
             // Already streaming as it should: nothing to do (and the ack window stays as it is).
             if !force && t.streaming == Some(t.stream_spec()) {
                 return None;
             }
+            let was_streaming = t.streaming.is_some();
             t.streaming = None;
             t.new_stream();
             t.restarting = true;
-            Some(t.clone())
+            // Brand-new page (`generation == 1` and never started): Chrome has no active screencast to stop.
+            let need_stop = was_streaming || t.generation > 1;
+            Some((t.clone(), need_stop))
         });
-        let Some(t) = t else { return Ok(()) };
+        let Some((t, need_stop)) = prepared else { return Ok(()) };
         let b = self.browser_of(&t)?;
         let spec = t.stream_spec();
         // Stop even after a failed/cancelled start, when host bookkeeping may no longer reflect Chrome's stream.
         let started = async {
-            b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await?;
+            if need_stop {
+                b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await?;
+            }
             b.cdp.send("Page.startScreencast", spec.screencast_params(), Some(&t.session)).await
         }.await;
         // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
@@ -1357,7 +1401,8 @@ impl Chromium {
             }
         }
         if visible {
-            let _ = b.cdp.send("Target.activateTarget", json!({ "targetId": t.target }), None).await;
+            // CDP messages on the same socket are processed in FIFO order; post activateTarget so it pipelines with startScreencast.
+            b.cdp.post("Target.activateTarget", json!({ "targetId": t.target }), None);
             self.start_screencast(id, true).await
         } else {
             let _ = b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await;
@@ -1486,7 +1531,7 @@ impl Chromium {
         }
         if let Some(frame) = deferred {
             // A change of the page that a resting capture held back and the window had no room for: it goes out now.
-            self.screencast_frame(id, &frame, None);
+            self.screencast_frame(id, frame, None);
         } else if resumed || room_again {
             // While the app was behind, no resting frame was due (see [`Chromium::resting_frame`]): the page was stalled by
             // flow control, not at rest. Now that it caught up, a page that stays still gets its resting frame after all.
@@ -1522,7 +1567,22 @@ impl Chromium {
             wait_guarded(&t, last).await?;
         }
         if let Some(e) = events.iter().rev().find(|e| e["type"] == "mouse" && e["action"] == "move") {
-            self.update_cursor(id, app, num(e, "x"), num(e, "y")).await;
+            let should_probe = {
+                let mut tabs = self.tabs.lock().unwrap();
+                match tabs.get_mut(id) {
+                    Some(t) if !t.cursor_busy && t.cursor_at.is_none_or(|at| at.elapsed() >= Duration::from_millis(33)) => {
+                        t.cursor_busy = true;
+                        true
+                    }
+                    _ => false,
+                }
+            };
+            if should_probe {
+                let (me, id, app, x, y) = (self.clone(), id.to_owned(), app.to_owned(), num(e, "x"), num(e, "y"));
+                tokio::spawn(async move {
+                    me.update_cursor(&id, &app, x, y).await;
+                });
+            }
         }
         if acts {
             // Headless Chromium reports some `document.title` changes late or not at all: look again
@@ -1643,6 +1703,16 @@ impl Chromium {
 
     // ------------------------------------------------------------ CDP events
 
+    fn tab_id_by_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<String> {
+        let s = session?;
+        self.tabs
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, t)| t.session == s && t.pack == pack && t.store == store)
+            .map(|(k, _)| k.clone())
+    }
+
     fn tab_by_session(&self, pack: &str, store: Store, session: Option<&str>) -> Option<(String, Tab)> {
         let s = session?;
         self.tabs.lock().unwrap().iter().find(|(_, t)| t.session == s && t.pack == pack && t.store == store).map(|(k, t)| (k.clone(), t.clone()))
@@ -1661,38 +1731,40 @@ impl Chromium {
     /// A frame of the page's screencast. `chrome`: where it came from (its engine and when it arrived), to be acked to
     /// Chrome now or once the app catches up; `None` for a frame held back during a resting capture and sent later, which
     /// was acked to Chrome when it arrived.
-    fn screencast_frame(self: &Arc<Self>, id: &str, p: &Value, chrome: Option<(&str, Store, Option<&str>, Instant)>) {
+    fn screencast_frame(self: &Arc<Self>, id: &str, p: Value, chrome: Option<(&str, Store, Option<&str>, Instant)>) {
         let frame_sid = p["sessionId"].clone();
+        // O(1) sampled fingerprint computed once outside the page table lock.
+        let fp = frame_fingerprint(&p);
         enum Fate {
             /// Not for the app: acked to Chrome and gone.
             Drop,
             /// Held back for the resting capture in flight.
             Held,
-            Send { seq: u64, generation: u64, ack_now: bool, scale: f64 },
+            Send { app_id: String, seq: u64, generation: u64, ack_now: bool, scale: f64, p: Value },
         }
         let fate = {
             let mut tabs = self.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(id) else { return };
             if !t.visible || t.restarting || t.streaming.is_none() || chrome.is_some_and(|(.., at)| at <= t.stream_started_at) {
                 Fate::Drop
-            } else if chrome.is_some() && (t.shot.is_some() || t.rested) && is_of_another_size(p, t.frame_size, t.width, t.height) {
+            } else if chrome.is_some() && (t.shot.is_some() || t.rested) && is_of_another_size(&p, t.frame_size, t.width, t.height) {
                 // Chrome's own resized frame of a capture: no picture of the page, whenever it arrives (the window, or long
                 // after it on a slow machine). Told by its size alone, so no real change can ever be taken for it.
                 Fate::Drop
             } else if chrome.is_some() && t.shot.is_some() {
                 if let Some(shot) = t.shot.as_mut() {
-                    shot.hold(p);
+                    shot.hold(fp, p);
                 }
                 Fate::Held
-            } else if chrome.is_some() && t.rested && t.last_frame == Some(frame_fingerprint(p)) {
+            } else if chrome.is_some() && t.rested && t.last_frame == Some(fp) {
                 // A page at rest already shows its PNG, of the picture the app was last sent: Chrome's trailing frame of the
                 // capture (it can come any time after the window closed) is that very picture, not a change. Only the
                 // picture the app has right now counts: a page that goes back to an earlier one is a change like any other.
                 Fate::Drop
             } else {
                 t.seq += 1;
-                t.last_frame = Some(frame_fingerprint(p));
-                t.frame_size = frame_css_size(p).or(t.frame_size);
+                t.last_frame = Some(fp);
+                t.frame_size = frame_css_size(&p).or(t.frame_size);
                 // Newer than a frame still waiting for room in the window.
                 t.deferred = None;
                 t.rested = false;
@@ -1701,7 +1773,7 @@ impl Chromium {
                 if !ack_now {
                     t.held_ack.push(frame_sid.clone());
                 }
-                Fate::Send { seq: t.seq, generation: t.generation, ack_now, scale: stream_scale(t.scale) }
+                Fate::Send { app_id: t.app_id.clone(), seq: t.seq, generation: t.generation, ack_now, scale: stream_scale(t.scale), p }
             }
         };
         let ack_now = match &fate {
@@ -1713,27 +1785,45 @@ impl Chromium {
                 b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": frame_sid }), session);
             }
         }
-        let Fate::Send { seq, generation, scale, .. } = fate else { return };
-        let m = &p["metadata"];
-        // `width`/`height` are the picture's own pixels and `scale` is pixels per CSS pixel, as the picture really is: a
-        // Retina Mac's browser can hand over a picture twice the size the emulated scale asked for (and Linux's, the
-        // same size), and the Browser sizes its canvas and maps the pointer from these numbers.
-        let (width, height, scale) = frame_geometry(p["data"].as_str().unwrap_or(""), m["deviceWidth"].as_f64(), m["deviceHeight"].as_f64(), scale);
-        let mut tabs = self.tabs.lock().unwrap();
-        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && t.generation == generation && t.seq == seq) else { return };
-        self.send_frame(
-            t,
+        let Fate::Send { app_id, seq, generation, scale, p: mut p_send, .. } = fate else { return };
+        let (width, height, scale) = {
+            let m = &p_send["metadata"];
+            // `width`/`height` are the picture's own pixels and `scale` is pixels per CSS pixel, as the picture really is: a
+            // Retina Mac's browser can hand over a picture twice the size the emulated scale asked for (and Linux's, the
+            // same size), and the Browser sizes its canvas and maps the pointer from these numbers.
+            frame_geometry(p_send["data"].as_str().unwrap_or(""), m["deviceWidth"].as_f64(), m["deviceHeight"].as_f64(), scale)
+        };
+        // Move the base64 picture string out of `p_send` to avoid cloning ~300 KB per frame.
+        let data = p_send.as_object_mut().and_then(|o| o.remove("data")).unwrap_or(Value::Null);
+        let (offset_top, page_scale) = match p_send.as_object_mut().and_then(|o| o.get_mut("metadata")).and_then(Value::as_object_mut) {
+            Some(m) => (m.remove("offsetTop").unwrap_or(Value::Null), m.remove("pageScaleFactor").unwrap_or(Value::Null)),
+            None => (Value::Null, Value::Null),
+        };
+        let encoded = self.encode_frame(
+            &app_id,
             json!({
-                "id": id, "seq": seq, "generation": generation, "mime": "image/jpeg", "data": p["data"],
+                "id": id, "seq": seq, "generation": generation, "mime": "image/jpeg", "data": data,
                 "width": width, "height": height, "scale": scale,
-                "offsetTop": m["offsetTop"], "pageScale": m["pageScaleFactor"],
+                "offsetTop": offset_top, "pageScale": page_scale,
             }),
         );
+        let mut tabs = self.tabs.lock().unwrap();
+        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && t.generation == generation && t.seq == seq) else { return };
+        if let Some(encoded) = encoded {
+            self.publish_frame(t, encoded);
+        } else {
+            t.sent = None;
+        }
         drop(tabs);
         self.resting_frame(id);
     }
 
     fn on_event(self: &Arc<Self>, pack: &str, store: Store, ev: CdpEvent) {
+        if ev.method == "Page.screencastFrame" {
+            let Some(id) = self.tab_id_by_session(pack, store, ev.session_id.as_deref()) else { return };
+            self.screencast_frame(&id, ev.params, Some((pack, store, ev.session_id.as_deref(), ev.received_at)));
+            return;
+        }
         if self.download_event(pack, store, &ev) { return; }
         if self.auto_event(pack, store, &ev) {
             return;
@@ -1745,12 +1835,8 @@ impl Chromium {
                     if let Ok(b)=self.browser_of(&t) { if let Some(broker)=b.inspector.lock().unwrap().as_ref() {broker.select(&t.target,node);} }
                 }
             }
-            "Page.screencastFrame" => {
-                let Some((id, _)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
-                self.screencast_frame(&id, p, Some((pack, store, ev.session_id.as_deref(), ev.received_at)));
-            }
             "Page.frameNavigated" => {
-                let Some((id, _)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
+                let Some(id) = self.tab_id_by_session(pack, store, ev.session_id.as_deref()) else { return };
                 let f = &p["frame"];
                 if f.get("parentId").is_some_and(|v| !v.is_null()) {
                     return;
@@ -2331,23 +2417,28 @@ mod tests {
         assert_eq!(frame_fingerprint(&frame("page")), before, "the same picture is the same frame");
         // Nothing arrived during the capture.
         assert!(Shot::new(1, Some(before)).finish().is_none());
+        let hold = |shot: &mut Shot, data: &str| {
+            let f = frame(data);
+            let fp = frame_fingerprint(&f);
+            shot.hold(fp, f);
+        };
         // Chrome's own frames of the capture: a transient picture, then the page again as it was.
         let mut shot = Shot::new(1, Some(before));
-        shot.hold(&frame("transient"));
-        shot.hold(&frame("page"));
+        hold(&mut shot, "transient");
+        hold(&mut shot, "page");
         assert!(shot.finish().is_none(), "the page is as the app last saw it");
         // The page changed while it was captured: only the newest picture is kept, and it goes after the PNG.
         let mut shot = Shot::new(1, Some(before));
-        shot.hold(&frame("transient"));
-        shot.hold(&frame("page, changed"));
+        hold(&mut shot, "transient");
+        hold(&mut shot, "page, changed");
         assert_eq!(shot.finish().unwrap()["data"], "page, changed");
         // Chrome left the page in its transient state (no frame restored it): that is what the page looks like now.
         let mut shot = Shot::new(1, Some(before));
-        shot.hold(&frame("transient"));
+        hold(&mut shot, "transient");
         assert_eq!(shot.finish().unwrap()["data"], "transient");
         // The app has seen no picture of the page yet: whatever arrives is news to it.
         let mut shot = Shot::new(1, None);
-        shot.hold(&frame("page"));
+        hold(&mut shot, "page");
         assert_eq!(shot.finish().unwrap()["data"], "page");
     }
 

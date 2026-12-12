@@ -50,10 +50,10 @@ export async function notePopup(e: PopupEvent, how: PopupHow, lookMs = POPUP_LOO
   if (askWhereOn.peek() && origin) {
     anchor = await within(identifyEarly({ requestId: `popup:${e.tabId}`, tabId: e.opener.id, at: e.at, origin }, how), lookMs);
   }
+  if (how.tabOpen && !how.tabOpen(e.tabId)) return;
   if (!askWhereOn.peek()) { how.toast(e.plain, e.action); return; }
   const opener = hostOf(e.opener.url);
   how.toast(popupNote({ target: hostOf(e.url), opener, anchor, agent: !!e.opener.agent, front: e.front }), e.action);
-  if (how.tabOpen && !how.tabOpen(e.tabId)) return;
   const now = how.tabAt?.(e.tabId) ?? null;
   notePopupFrom({
     tabId: e.tabId, opener, anchor, agent: !!e.opener.agent, private: !!e.opener.private, url: now?.url || e.url, openedUrl: e.url,

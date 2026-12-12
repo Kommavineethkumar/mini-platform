@@ -38,6 +38,31 @@ describe("the ring buffer", () => {
     expect(l).toHaveLength(1);
     expect(l[0]!.closedAt).toBe(9);
   });
+  it("can reopen two distinct tab copies of the same address in the same profile", () => {
+    const first = { ...e(1), tabId: "tab-first", profile: "project-work", scroll: { x: 0, y: 400 } };
+    const second = { ...first, tabId: "tab-second", closedAt: 2, scroll: { x: 0, y: 40 } };
+    const recent = readClosed(pushClosed(pushClosed([], first), second));
+    const latest = popClosed(recent);
+    expect(latest.entry).toEqual(second);
+    expect(popClosed(latest.rest).entry).toEqual(first);
+  });
+
+  it("still deduplicates repeated closes of the same identified tab and page", () => {
+    const first = { ...e(1), tabId: "tab-first" };
+    const again = { ...first, closedAt: 2 };
+    expect(pushClosed(pushClosed([], first), again)).toEqual([again]);
+  });
+
+  it("reopens the same address from each originating profile", () => {
+    const personal = e(1);
+    const work = { ...personal, closedAt: 2, profile: "project-work" };
+    const other = { ...personal, closedAt: 3, profile: "project-other" };
+    const latestWork = { ...work, closedAt: 4 };
+    const recent = [personal, work, other, latestWork].reduce<ClosedTab[]>(pushClosed, []);
+    const { entry, rest } = popClosed(readClosed(recent));
+    expect(entry).toEqual(latestWork);
+    expect(rest).toEqual([other, work, personal]);
+  });
   it("pop returns the newest and the rest; an empty list gives null", () => {
     const l = pushClosed(pushClosed([], e(1)), e(2));
     const { entry, rest } = popClosed(l);

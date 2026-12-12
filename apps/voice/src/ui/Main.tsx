@@ -18,7 +18,14 @@ import { ShortcutRecorder } from "./Recorder";
 import { useBots } from "./useBots";
 import { useVoice, type VoiceView } from "./useVoice";
 import { ClosingCountdown, HistoryList, StatusCard } from "./LiveBits";
+import { keepView } from "../core/liveBits";
 
+/** "Keep this": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
+const keepInNotes = (heard: string) => {
+  const view = keepView(heard);
+  if (!view) return;
+  try { mini.ui.openView(view); } catch { try { mini.ui.toastError("Notes could not be opened from here."); } catch { /* not hosted */ } }
+};
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
 const openAgent = async (latest = false) => {
   const conversationId = latest ? await mini.kv.get<string>("voice.lastConversation").catch(() => "") : "";
@@ -141,19 +148,48 @@ export function ModeNav({ section, onSection }: { section: "live" | "settings" |
 
 // ------------------------------------------------------------------ live
 
+const METER_BARS = 32;
+const METER_SLOTS = Array.from({ length: METER_BARS }, (_, i) => i);
+
 function Meter({ level, on }: { level: VoiceView["level"]; on: boolean }) {
-  const [bars, setBars] = useState<number[]>(() => Array(32).fill(0));
+  const hostRef = useRef<HTMLDivElement>(null);
+  const valuesRef = useRef<Float32Array>(new Float32Array(METER_BARS));
+  const headRef = useRef(0);
   useEffect(() => {
-    if (!on) { setBars(Array(32).fill(0)); return; }
+    const host = hostRef.current;
+    const vals = valuesRef.current;
+    const paint = (latest: number) => {
+      if (!host) return;
+      host.setAttribute("aria-valuenow", String(Math.round(latest * 100)));
+      const spans = host.children;
+      const head = headRef.current;
+      for (let i = 0; i < METER_BARS && i < spans.length; i++) {
+        const v = vals[(head + i) % METER_BARS] ?? 0;
+        (spans[i] as HTMLElement).style.height = `${Math.max(3, Math.round(v * 34))}px`;
+      }
+    };
+    if (!on) {
+      vals.fill(0);
+      headRef.current = 0;
+      paint(0);
+      return;
+    }
     let raf = 0, last = 0;
-    const loop = (t: number) => { raf = requestAnimationFrame(loop); if (t - last < 50) return; last = t; setBars((b) => [...b.slice(1), level.current]); };
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      if (t - last < 50) return;
+      last = t;
+      const cur = level.current;
+      vals[headRef.current] = cur;
+      headRef.current = (headRef.current + 1) % METER_BARS;
+      paint(cur);
+    };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [on]);
-  const last = bars[bars.length - 1] ?? 0;
+  }, [on, level]);
   return (
-    <div class="bars" role="meter" aria-label="Input level" data-mini-region="talk/level" data-mini-region-label="Input level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(last * 100)}>
-      {bars.map((x, i) => <span key={i} style={{ height: `${Math.max(3, Math.round(x * 34))}px`, opacity: 0.35 + 0.65 * (i / bars.length) }} />)}
+    <div ref={hostRef} class="bars" role="meter" aria-label="Input level" data-mini-region="talk/level" data-mini-region-label="Input level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}>
+      {METER_SLOTS.map((i) => <span key={i} style={{ height: "3px", opacity: 0.35 + 0.65 * (i / METER_BARS) }} />)}
     </div>
   );
 }
@@ -274,7 +310,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
         )
       )}
 
-      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} />
+      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} />
     </div>
   );
 }
@@ -381,9 +417,9 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
         <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
         <div data-voice-row="provider">
-          <SettingRow title="Recognition"
+          <SettingRow title="Speech recognition"
             sub={providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton></> : <>Currently using {v.state.engineLabel || "automatic"}. Audio goes only to the provider you pick.</>}
-            control={<Select label="Recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
+            control={<Select label="Speech recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
         </div>
         {packs && packs.items.length > 0 && (
           <section class="packs" aria-label="Speech on this device">
@@ -400,7 +436,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
           <SettingRow title="How much to say" sub={ownVoice ? <>Labs. Each step's title is sent as text to {speaker.label} to be spoken.</> : "Labs. One line when your words go to the Agent, or a short line for each step it takes."}
             control={<Select label="How much to say" width={150} value={cfg.narration} disabled={!canSpeak || !cfg.speakReplies || !cfg.narrate} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} onChange={(x) => save({ narration: x === "steps" ? "steps" : "line" })} />} />
         )}
-        <SettingRow title="Spoken replies" sub={canSpeak ? "Read confirmations aloud." : <>This browser has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={cfg.speakReplies} label="Spoken replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
+        <SettingRow title="Speak replies" sub={canSpeak ? "Read confirmations aloud." : <>This browser has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title="Speak with"
           sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : "The browser's voice works offline. A provider with a text-to-speech model can speak instead."}
           control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} />

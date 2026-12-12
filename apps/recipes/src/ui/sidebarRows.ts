@@ -26,6 +26,7 @@ export function useSidebarRows(open: (recipeId: string) => void): void {
   useEffect(() => {
     const sidebar = mini.sidebar;
     if (!sidebar) return;
+    let live = true;
     let off = () => {};
     try {
       off = sidebar.on("activate", ({ id }) => {
@@ -36,9 +37,13 @@ export function useSidebarRows(open: (recipeId: string) => void): void {
       });
     } catch { /* outside the shell */ }
     void Promise.resolve()
-      .then(() => sidebar.list())
-      .then((rows) => { const fix = settledRows(rows ?? [], Date.now()); return fix.length ? sidebar.upsert(fix) : 0; })
+      .then(() => live ? sidebar.list() : undefined)
+      .then((rows) => {
+        if (!live) return;
+        const fix = settledRows(rows ?? [], Date.now());
+        if (fix.length) return sidebar.upsert(fix);
+      })
       .catch(() => undefined);
-    return () => off();
+    return () => { live = false; off(); };
   }, []);
 }

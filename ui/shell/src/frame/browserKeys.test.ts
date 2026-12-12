@@ -27,6 +27,22 @@ describe("browserShortcutCommand", () => {
     }
     expect(browserShortcutCommand(ctrl("j"), false)).toBeNull();
   });
+  it("cycles tabs from the sidebar with Control even on Mac, leaving focus traversal alone", () => {
+    const tab = { ...key("Tab", "Tab"), ctrlKey: true, metaKey: false };
+    for (const mod of [true, false]) {
+      expect(browserShortcutCommand(tab, mod)).toBe("browser.nextTab");
+      expect(browserShortcutCommand({ ...tab, shiftKey: true }, mod)).toBe("browser.prevTab");
+    }
+    for (const extra of [{ altKey: true }, { metaKey: true }, { ctrlKey: false }, { isComposing: true }]) {
+      expect(browserShortcutCommand({ ...tab, ...extra }, false)).toBeNull();
+    }
+  });
+  it("reserves the Look panel shortcut and does not open tabs during composition", () => {
+    expect(browserShortcutCommand(key("L", "KeyL", { shift: true }), true)).toBeNull();
+    expect(browserShortcutCommand(key("l", "KeyL"), true)).toBe("browser.focusAddress");
+    expect(browserShortcutCommand({ ...key("t", "KeyT"), isComposing: true }, true)).toBeNull();
+    expect(browserShortcutCommand({ ...key("t", "KeyT"), ctrlKey: true }, true)).toBeNull();
+  });
   it("leaves the other keys where they were", () => {
     expect(browserShortcutCommand(key("T", "KeyT", { shift: true }), true)).toBe("browser.reopenClosedTab");
     expect(browserShortcutCommand(key("N", "KeyN", { shift: true }), true)).toBe("browser.newPrivateTab");

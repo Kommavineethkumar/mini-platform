@@ -184,8 +184,9 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
           const settled = await boundedHook(() => p.waitRequest(request, pendingWait.signal), pendingWait.signal, waitMs)
             .catch(() => undefined);
           if (!current()) throw personalOnly("The project hooks check was interrupted or the workspace changed.");
-          if (!settled || settled.status === "pending") throw personalOnly();
-          if (settled.status !== "allowed" || expiresAt <= now()) throw personalOnly("Reading the project hooks was not approved in time.");
+          if (settled?.status === "denied") throw personalOnly("Reading the project hooks was denied.");
+          if (settled?.status === "expired" || expiresAt <= now()) throw personalOnly("The project hooks approval expired.");
+          if (settled?.status !== "allowed") throw personalOnly("Mini couldn't confirm the project hooks approval. Check Requests before starting a new turn.");
           if (settled.result?.invocation === invocation && settled.result.status !== "pending") res = settled.result;
           else if (!settled.result && settled.execution === "not_run") {
             // The Host binds its allowance to the original action, input, task and context. Never repeat a read

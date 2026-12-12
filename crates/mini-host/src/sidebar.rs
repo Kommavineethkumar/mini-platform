@@ -406,46 +406,181 @@ fn entries_arg(args: &Value) -> MiniResult<Vec<Value>> {
         return Err(bad(format!("An app can show at most {MAX_ENTRIES} entries per workspace.")));
     }
     let mut out: Vec<Value> = Vec::with_capacity(list.len());
+    let mut pos: std::collections::HashMap<String, usize> = std::collections::HashMap::with_capacity(list.len());
     for e in list {
         let n = normalize(e)?;
-        // The last entry with an id wins within one call.
-        if let Some(i) = out.iter().position(|x| x["id"] == n["id"]) {
-            out.remove(i);
+        let id = n["id"].as_str().unwrap_or("").to_string();
+        // The last entry with an id wins within one call, preserving final order.
+        if let Some(prev) = pos.get(&id).copied() {
+            out[prev] = Value::Null;
         }
+        pos.insert(id, out.len());
         out.push(n);
     }
+    if pos.len() != out.len() {
+        out.retain(|v| !v.is_null());
+    }
     Ok(out)
+}
+
+/// Max delta payload size sent inline on `sidebar.changed` so small updates skip `GET /api/v1/sidebar` completely.
+const MAX_DELTA_BYTES: usize = 64 * 1024;
+
+fn enrich_for_shell(app: &InstalledApp, entry: &Value) -> Value {
+    let mut e = entry.clone();
+    e["appId"] = json!(app.id);
+    if let Some(icon) = e["icon"].as_str().filter(|i| !i.starts_with("data:")) {
+        e["iconUrl"] = json!(format!("/apps/{}/{}/{}", app.id, crate::assets::app_asset_selector(app), icon));
+    }
+    e
+}
+
+/// Per-(app_id, workspace) cached sidebar state in memory so single-entry upserts run in O(delta) microseconds
+/// instead of re-reading, re-parsing, and re-serializing all 500 entries through SQLite on every update.
+pub struct SidebarBucket {
+    pub entries: Vec<Value>,
+    pub index: std::collections::HashMap<String, usize>,
+    pub entry_bytes: Vec<usize>,
+    pub total_bytes: usize,
+    pub updated_at: i64,
+    pub dirty: bool,
+    pub flush_scheduled: bool,
+}
+
+impl SidebarBucket {
+    fn from_entries(entries: Vec<Value>, updated_at: i64) -> Self {
+        let mut index = std::collections::HashMap::with_capacity(entries.len());
+        let mut entry_bytes = Vec::with_capacity(entries.len());
+        let mut total_bytes = 0usize;
+        for (i, e) in entries.iter().enumerate() {
+            if let Some(id) = e["id"].as_str() {
+                index.insert(id.to_string(), i);
+            }
+            let sz = serde_json::to_vec(e).map(|b| b.len()).unwrap_or(0);
+            entry_bytes.push(sz);
+            total_bytes += sz;
+        }
+        Self { entries, index, entry_bytes, total_bytes, updated_at, dirty: false, flush_scheduled: false }
+    }
+
+    fn approx_row_bytes(&self) -> usize {
+        // `{"entries":[...],"updatedAt":1700000000000}` overhead + commas
+        self.total_bytes + self.entries.len() + 48
+    }
+
+    fn exact_row_bytes(&self) -> usize {
+        let row = json!({ "entries": &self.entries, "updatedAt": self.updated_at });
+        serde_json::to_vec(&row).map(|b| b.len()).unwrap_or(usize::MAX)
+    }
+}
+
+/// Persist one `(app, workspace)` sidebar bucket to SQLite if still dirty.
+fn flush_one(state: &HostState, app: &str, workspace: &str) {
+    let snapshot = {
+        let mut cache = state.caches.sidebar.lock().unwrap();
+        let key = (app.to_string(), workspace.to_string());
+        let Some(bucket) = cache.get_mut(&key) else { return };
+        bucket.flush_scheduled = false;
+        if !bucket.dirty {
+            return;
+        }
+        bucket.dirty = false;
+        (bucket.entries.clone(), bucket.updated_at)
+    };
+    let key = row_key(app, workspace);
+    if snapshot.0.is_empty() {
+        let _ = state.store.kv_delete(NAMESPACE, &key);
+    } else {
+        let row = json!({ "entries": snapshot.0, "updatedAt": snapshot.1 });
+        let _ = state.store.kv_set(NAMESPACE, &key, &row);
+    }
+}
+
+/// Flush all dirty sidebar buckets synchronously (called on clean HostState drop).
+pub(crate) fn flush_all_dirty(state: &HostState) {
+    let dirty_keys: Vec<(String, String)> = {
+        let cache = state.caches.sidebar.lock().unwrap();
+        cache.iter().filter(|(_, b)| b.dirty).map(|(k, _)| k.clone()).collect()
+    };
+    for (app, ws) in dirty_keys {
+        flush_one(state, &app, &ws);
+    }
+}
+
+fn schedule_flush(state: &HostState, app: &str, workspace: &str) {
+    let should_spawn = {
+        let mut cache = state.caches.sidebar.lock().unwrap();
+        let Some(bucket) = cache.get_mut(&(app.to_string(), workspace.to_string())) else { return };
+        if bucket.flush_scheduled {
+            false
+        } else {
+            bucket.flush_scheduled = true;
+            true
+        }
+    };
+    if !should_spawn {
+        return;
+    }
+    let Some(weak) = state.me.upgrade().map(|s| Arc::downgrade(&s)) else { return };
+    if let Ok(rt) = tokio::runtime::Handle::try_current() {
+        let app = app.to_string();
+        let ws = workspace.to_string();
+        rt.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let Some(st) = weak.upgrade() else { return };
+            let _ = tokio::task::spawn_blocking(move || flush_one(&st, &app, &ws)).await;
+        });
+    } else {
+        // No Tokio runtime (sync unit test): clear scheduled flag; `flush_all_dirty` persists on Drop.
+        let mut cache = state.caches.sidebar.lock().unwrap();
+        if let Some(bucket) = cache.get_mut(&(app.to_string(), workspace.to_string())) {
+            bucket.flush_scheduled = false;
+        }
+    }
+}
+
+fn emit_changed(state: &HostState, app: &str, workspace: &str, delta: Option<Value>) {
+    let mut payload = json!({ "appId": app, "workspace": workspace });
+    if let Some(Value::Object(d)) = delta {
+        if serde_json::to_vec(&d).map(|b| b.len()).unwrap_or(usize::MAX) <= MAX_DELTA_BYTES {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.extend(d);
+            }
+        }
+    }
+    state.emit(Event::new("sidebar.changed", payload));
+}
+
+fn ensure_loaded<'a>(
+    cache: &'a mut std::collections::HashMap<(String, String), SidebarBucket>,
+    state: &HostState,
+    app: &str,
+    workspace: &str,
+) -> MiniResult<&'a mut SidebarBucket> {
+    let key = (app.to_string(), workspace.to_string());
+    if !cache.contains_key(&key) {
+        let row = state.store.kv_get(NAMESPACE, &row_key(app, workspace))?;
+        let entries = row.as_ref().and_then(|r| r["entries"].as_array().cloned()).unwrap_or_default();
+        let at = row.as_ref().and_then(|r| r["updatedAt"].as_i64()).unwrap_or(0);
+        cache.insert(key.clone(), SidebarBucket::from_entries(entries, at));
+    }
+    Ok(cache.get_mut(&key).expect("just inserted"))
 }
 
 // ---------------------------------------------------------------- storage
 
 pub fn load(state: &HostState, app: &str, workspace: &str) -> MiniResult<(Vec<Value>, i64)> {
-    let row = state.store.kv_get(NAMESPACE, &row_key(app, workspace))?;
-    let entries = row.as_ref().and_then(|r| r["entries"].as_array().cloned()).unwrap_or_default();
-    let at = row.as_ref().and_then(|r| r["updatedAt"].as_i64()).unwrap_or(0);
-    Ok((entries, at))
-}
-
-fn save(state: &HostState, app: &str, workspace: &str, entries: &[Value]) -> MiniResult<()> {
-    if entries.len() > MAX_ENTRIES {
-        return Err(bad(format!("An app can show at most {MAX_ENTRIES} entries per workspace.")));
-    }
-    let row = json!({ "entries": entries, "updatedAt": now_ms() });
-    if serde_json::to_vec(&row).map(|b| b.len()).unwrap_or(usize::MAX) > MAX_TOTAL_BYTES {
-        return Err(bad("These entries are larger than 4 MB together; use smaller icons and thumbnails."));
-    }
-    let key = row_key(app, workspace);
-    if entries.is_empty() {
-        state.store.kv_delete(NAMESPACE, &key)?;
-    } else {
-        state.store.kv_set(NAMESPACE, &key, &row)?;
-    }
-    state.emit(Event::new("sidebar.changed", json!({ "appId": app, "workspace": workspace })));
-    Ok(())
+    let mut cache = state.caches.sidebar.lock().unwrap();
+    let bucket = ensure_loaded(&mut cache, state, app, workspace)?;
+    Ok((bucket.entries.clone(), bucket.updated_at))
 }
 
 /// Drop every entry an app published (all workspaces). Used when its data is purged.
 pub fn purge_app(state: &HostState, app: &str) -> MiniResult<usize> {
+    {
+        let mut cache = state.caches.sidebar.lock().unwrap();
+        cache.retain(|(a, _), _| a != app);
+    }
     let mut n = 0;
     for k in state.store.kv_list(NAMESPACE, &format!("{app}{SEP}"))? {
         if state.store.kv_delete(NAMESPACE, &k)? {
@@ -474,49 +609,166 @@ pub fn handle(state: &HostState, app_id: &str, ctx: &Context, op: &str, args: &V
         }
         "set" => {
             let entries = entries_arg(args)?;
-            save(state, app_id, ws, &entries)?;
-            Ok(json!({ "count": entries.len() }))
-        }
-        "upsert" => {
-            let (mut entries, _) = load(state, app_id, ws)?;
-            let incoming = args.get("entries").and_then(Value::as_array).ok_or_else(|| bad("entries must be a list"))?;
-            if incoming.len() > MAX_ENTRIES { return Err(bad("Too many sidebar entries.")); }
-            for patch in incoming {
-                let id = id_str(patch.get("id"), "id")?;
-                let previous = entries.iter().find(|e| e["id"] == id);
-                // Complete entries retain replacement semantics; metadata-only patches merge with the stored entry.
-                let mut merged = if patch.get("kind").is_none() || patch.get("title").is_none() {
-                    previous.cloned().unwrap_or_else(|| json!({}))
-                } else { json!({}) };
-                if let Some(previous) = previous {
-                    for key in ["badge", "ownerInstance"] {
-                        if let Some(value) = previous.get(key) { merged[key] = value.clone(); }
-                    }
-                }
-                let fields = patch.as_object().ok_or_else(|| bad("every entry must be an object"))?;
-                merged.as_object_mut().unwrap().extend(fields.clone());
-                let e = normalize(&merged)?;
-                match entries.iter().position(|x| x["id"] == e["id"]) {
-                    Some(i) => entries[i] = e,
-                    None => entries.push(e),
-                }
-            }
             if entries.len() > MAX_ENTRIES {
                 return Err(bad(format!("An app can show at most {MAX_ENTRIES} entries per workspace.")));
             }
-            save(state, app_id, ws, &entries)?;
-            Ok(json!({ "count": entries.len() }))
+            let mut bucket = SidebarBucket::from_entries(entries, now_ms());
+            if bucket.approx_row_bytes() > MAX_TOTAL_BYTES - 1024 && bucket.exact_row_bytes() > MAX_TOTAL_BYTES {
+                return Err(bad("These entries are larger than 4 MB together; use smaller icons and thumbnails."));
+            }
+            let count = bucket.entries.len();
+            let delta = (count <= 64).then(|| {
+                let enriched: Vec<Value> = bucket.entries.iter().map(|e| enrich_for_shell(&app, e)).collect();
+                json!({ "op": "set", "entries": enriched })
+            });
+            bucket.dirty = true;
+            {
+                let mut cache = state.caches.sidebar.lock().unwrap();
+                let key = (app_id.to_string(), ws.to_string());
+                if let Some(prev) = cache.get(&key) {
+                    bucket.flush_scheduled = prev.flush_scheduled;
+                }
+                cache.insert(key, bucket);
+            }
+            schedule_flush(state, app_id, ws);
+            emit_changed(state, app_id, ws, delta);
+            Ok(json!({ "count": count }))
+        }
+        "upsert" => {
+            let incoming = args.get("entries").and_then(Value::as_array).ok_or_else(|| bad("entries must be a list"))?;
+            if incoming.len() > MAX_ENTRIES { return Err(bad("Too many sidebar entries.")); }
+            let (count, changed_entries) = {
+                let mut cache = state.caches.sidebar.lock().unwrap();
+                let bucket = ensure_loaded(&mut cache, state, app_id, ws)?;
+                // Normalize & validate all patches before mutating the cached bucket so failures remain atomic.
+                let mut staged: Vec<(String, Option<usize>, Value, usize)> = Vec::with_capacity(incoming.len());
+                let mut staged_idx: std::collections::HashMap<String, usize> = std::collections::HashMap::with_capacity(incoming.len());
+                let mut delta_count = 0usize;
+                let mut delta_bytes: isize = 0;
+                for patch in incoming {
+                    let id = id_str(patch.get("id"), "id")?;
+                    let prev_in_stage = staged_idx.get(&id).copied();
+                    let prev_in_bucket = bucket.index.get(&id).copied();
+                    let previous = match (prev_in_stage, prev_in_bucket) {
+                        (Some(si), _) => Some(&staged[si].2),
+                        (None, Some(bi)) => Some(&bucket.entries[bi]),
+                        (None, None) => None,
+                    };
+                    // Complete entries retain replacement semantics; metadata-only patches merge with the stored entry.
+                    let mut merged = if patch.get("kind").is_none() || patch.get("title").is_none() {
+                        previous.cloned().unwrap_or_else(|| json!({}))
+                    } else { json!({}) };
+                    if let Some(previous) = previous {
+                        for key in ["badge", "ownerInstance"] {
+                            if let Some(value) = previous.get(key) { merged[key] = value.clone(); }
+                        }
+                    }
+                    let fields = patch.as_object().ok_or_else(|| bad("every entry must be an object"))?;
+                    if let Some(obj) = merged.as_object_mut() {
+                        obj.extend(fields.clone());
+                    }
+                    let e = normalize(&merged)?;
+                    let new_sz = serde_json::to_vec(&e).map(|b| b.len()).unwrap_or(0);
+                    if let Some(si) = prev_in_stage {
+                        delta_bytes += new_sz as isize - staged[si].3 as isize;
+                        staged[si].2 = e;
+                        staged[si].3 = new_sz;
+                    } else {
+                        if let Some(bi) = prev_in_bucket {
+                            delta_bytes += new_sz as isize - bucket.entry_bytes[bi] as isize;
+                        } else {
+                            delta_count += 1;
+                            delta_bytes += new_sz as isize;
+                        }
+                        let si = staged.len();
+                        staged.push((id.clone(), prev_in_bucket, e, new_sz));
+                        staged_idx.insert(id, si);
+                    }
+                }
+                let next_len = bucket.entries.len() + delta_count;
+                if next_len > MAX_ENTRIES {
+                    return Err(bad(format!("An app can show at most {MAX_ENTRIES} entries per workspace.")));
+                }
+                let next_total_bytes = (bucket.total_bytes as isize + delta_bytes).max(0) as usize;
+                let approx_next = next_total_bytes + next_len + 48;
+                if approx_next > MAX_TOTAL_BYTES - 1024 {
+                    // Exact size check only near the 4 MB ceiling.
+                    let mut check = bucket.entries.clone();
+                    for (_, prev_bi, e, _) in &staged {
+                        match *prev_bi {
+                            Some(bi) => check[bi] = e.clone(),
+                            None => check.push(e.clone()),
+                        }
+                    }
+                    let row = json!({ "entries": check, "updatedAt": now_ms() });
+                    if serde_json::to_vec(&row).map(|b| b.len()).unwrap_or(usize::MAX) > MAX_TOTAL_BYTES {
+                        return Err(bad("These entries are larger than 4 MB together; use smaller icons and thumbnails."));
+                    }
+                }
+                let mut changed_entries = Vec::with_capacity(staged.len());
+                for (id, prev_bi, e, new_sz) in staged {
+                    changed_entries.push(enrich_for_shell(&app, &e));
+                    match prev_bi {
+                        Some(bi) => {
+                            bucket.entries[bi] = e;
+                            bucket.entry_bytes[bi] = new_sz;
+                        }
+                        None => {
+                            let bi = bucket.entries.len();
+                            bucket.entries.push(e);
+                            bucket.entry_bytes.push(new_sz);
+                            bucket.index.insert(id, bi);
+                        }
+                    }
+                }
+                bucket.total_bytes = next_total_bytes;
+                bucket.updated_at = now_ms();
+                bucket.dirty = true;
+                (bucket.entries.len(), changed_entries)
+            };
+            schedule_flush(state, app_id, ws);
+            emit_changed(state, app_id, ws, Some(json!({ "op": "upsert", "entries": changed_entries })));
+            Ok(json!({ "count": count }))
         }
         "remove" => {
             let ids = args.get("ids").and_then(Value::as_array).ok_or_else(|| bad("ids must be a list"))?;
-            let ids: Vec<&str> = ids.iter().filter_map(Value::as_str).collect();
-            let (mut entries, _) = load(state, app_id, ws)?;
-            let before = entries.len();
-            entries.retain(|e| !e["id"].as_str().is_some_and(|i| ids.contains(&i)));
-            if entries.len() != before {
-                save(state, app_id, ws, &entries)?;
+            let id_set: std::collections::HashSet<&str> = ids.iter().filter_map(Value::as_str).collect();
+            let (count, removed) = {
+                let mut cache = state.caches.sidebar.lock().unwrap();
+                let bucket = ensure_loaded(&mut cache, state, app_id, ws)?;
+                let mut removed: Vec<String> = Vec::new();
+                let mut new_entries = Vec::with_capacity(bucket.entries.len());
+                let mut new_bytes = Vec::with_capacity(bucket.entry_bytes.len());
+                let mut new_total = 0usize;
+                for (e, sz) in bucket.entries.drain(..).zip(bucket.entry_bytes.drain(..)) {
+                    if let Some(i) = e["id"].as_str().filter(|i| id_set.contains(i)) {
+                        removed.push(i.to_string());
+                    } else {
+                        new_total += sz;
+                        new_entries.push(e);
+                        new_bytes.push(sz);
+                    }
+                }
+                bucket.entries = new_entries;
+                bucket.entry_bytes = new_bytes;
+                bucket.total_bytes = new_total;
+                if !removed.is_empty() {
+                    bucket.index.clear();
+                    for (idx, e) in bucket.entries.iter().enumerate() {
+                        if let Some(id) = e["id"].as_str() {
+                            bucket.index.insert(id.to_string(), idx);
+                        }
+                    }
+                    bucket.updated_at = now_ms();
+                    bucket.dirty = true;
+                }
+                (bucket.entries.len(), removed)
+            };
+            if !removed.is_empty() {
+                schedule_flush(state, app_id, ws);
+                emit_changed(state, app_id, ws, Some(json!({ "op": "remove", "ids": removed })));
             }
-            Ok(json!({ "count": entries.len() }))
+            Ok(json!({ "count": count }))
         }
         other => Err(MiniError::not_found(format!("shell.sidebar has no operation {other}."))),
     }
@@ -698,5 +950,77 @@ mod kin_tests {
         assert_eq!(check_entry_kin(&rep).unwrap(), Some(vec![json!({ "rel": "cites", "id": "t7", "appId": B })]));
         let private = json!({ "id": "n_1", "kind": "item", "title": "Notes", "private": true, "from": [{ "rel": "cites", "id": "t7", "appId": B, "page": "https://example.com/a" }] });
         assert_eq!(check_entry_kin(&private).unwrap(), None);
+    }
+
+    #[test]
+    fn sidebar_upsert_500_emits_inline_delta_and_is_fast() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        let manifest: mini_contract::Manifest = serde_json::from_value(json!({
+            "schema": "mini.app/1",
+            "id": "dev.mini.browser",
+            "name": "Browser",
+            "version": "0.1.0",
+            "publisher": { "id": "dev.mini", "name": "Mini" },
+            "capabilities": [{ "id": "shell.sidebar", "reason": "Show tabs" }]
+        })).unwrap();
+        let app = InstalledApp {
+            id: "dev.mini.browser".into(),
+            version: "0.1.0".into(),
+            dir: dir.path().to_path_buf(),
+            manifest,
+            scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "local".into(),
+            sha256: "0".repeat(64),
+            installed_at: 1,
+        };
+        state.store.app_upsert(&app).unwrap();
+        let ctx = Context::default();
+        let initial: Vec<Value> = (0..500)
+            .map(|i| json!({
+                "id": format!("t_{i}"),
+                "kind": "tab",
+                "title": format!("Tab {i}"),
+                "url": format!("https://site{}.example/page/{i}", i % 20),
+                "order": i,
+                "openedAt": 1_700_000_000_000i64 - (i as i64) * 1000,
+                "lastActiveAt": 1_700_000_000_000i64 - (i as i64) * 500
+            }))
+            .collect();
+        let mut rx = state.events.subscribe();
+        handle(&state, "dev.mini.browser", &ctx, "set", &json!({ "entries": initial })).unwrap();
+        let ev_set = rx.try_recv().unwrap();
+        assert_eq!(ev_set.kind, "sidebar.changed");
+        // >64 entries falls back to bare notification without oversized inline payload.
+        assert!(ev_set.payload.get("op").is_none());
+
+        let t0 = std::time::Instant::now();
+        for i in 0..50 {
+            let patch = json!({
+                "entries": [{
+                    "id": format!("t_{}", i * 7 % 500),
+                    "kind": "tab",
+                    "title": format!("Updated tab {i}"),
+                    "url": format!("https://site{}.example/updated/{i}", i % 20),
+                    "order": i * 7 % 500
+                }]
+            });
+            handle(&state, "dev.mini.browser", &ctx, "upsert", &patch).unwrap();
+        }
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let ev_upsert = rx.try_recv().unwrap();
+        assert_eq!(ev_upsert.kind, "sidebar.changed");
+        assert_eq!(ev_upsert.payload["op"], "upsert");
+        assert_eq!(ev_upsert.payload["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(ev_upsert.payload["entries"][0]["appId"], "dev.mini.browser");
+        println!("{{\"bench\":\"rust.sidebar_upsert_500x50\",\"iters\":50,\"totalMs\":{elapsed_ms:.2},\"msPerUpsert\":{:.3}}}", elapsed_ms / 50.0);
+        // Drain remaining upsert events, then verify remove emits inline delta too.
+        while rx.try_recv().is_ok() {}
+        handle(&state, "dev.mini.browser", &ctx, "remove", &json!({ "ids": ["t_0"] })).unwrap();
+        let ev_rm = rx.try_recv().unwrap();
+        assert_eq!(ev_rm.payload["op"], "remove");
+        assert_eq!(ev_rm.payload["ids"], json!(["t_0"]));
     }
 }

@@ -59,6 +59,14 @@ const put = (tabId: string, h: HoleRead | null) => {
  */
 export const READ_TRIES = 8;
 export const READ_WAIT_MS = 250;
+/** A lost renderer reply is treated like an unreadable listing, rather than an endless spinner. */
+const READ_REPLY_MS = 2000;
+function readWithin(reply: Promise<unknown>): Promise<unknown> {
+  return new Promise(resolve => {
+    const timer = setTimeout(() => resolve(null), READ_REPLY_MS);
+    reply.then(value => { clearTimeout(timer); resolve(value); }, () => { clearTimeout(timer); resolve(null); });
+  });
+}
 export async function readHole(tab: HoleTab, run: (script: string) => Promise<unknown>): Promise<HoleRead | undefined> {
   const link = holeLink(tab);
   if (!link) return undefined;
@@ -70,7 +78,7 @@ export async function readHole(tab: HoleTab, run: (script: string) => Promise<un
   const stale = () => { const now = holes.peek()[tab.id]; return !now || now.seq !== mine || !extHoleOn.peek(); };
   let raw: unknown = null;
   for (let i = 0; i < READ_TRIES; i++) {
-    try { raw = await run(LISTING_READ_SCRIPT); } catch { raw = null; }
+    try { raw = await readWithin(run(LISTING_READ_SCRIPT)); } catch { raw = null; }
     if (stale()) return undefined;
     if (!stillLoading(raw) || i === READ_TRIES - 1) break;
     await new Promise((r) => setTimeout(r, READ_WAIT_MS));

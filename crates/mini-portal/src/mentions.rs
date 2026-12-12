@@ -3,7 +3,7 @@
 //! A body mentions a person with `@{<userId>}`, `@{user:<userId>}`, `@<email>` or `@<Name>` (the name without spaces).
 //! A word may end in `,` `.` `!` `:` or `;`.
 
-use crate::model::{MemberStatus, User};
+use crate::model::User;
 use crate::store::Tx;
 use mini_contract::MiniResult;
 
@@ -21,11 +21,46 @@ pub fn mentions(body: &str, person: &User) -> bool {
 
 /// The active members of `org` that `body` mentions, leaving out `author`.
 pub fn mentioned_members(tx: &mut dyn Tx, org: &str, body: &str, author: &str) -> MiniResult<Vec<User>> {
-    Ok(tx
-        .org_members(org)?
+    if !body.contains('@') {
+        return Ok(Vec::new());
+    }
+    let mut ids: Vec<&str> = Vec::new();
+    let mut emails: Vec<&str> = Vec::new();
+    let mut compact_names: Vec<&str> = Vec::new();
+    // Extract explicit `@{<id>}` and `@{user:<id>}` mentions anywhere in body.
+    for (at, _) in body.match_indices("@{") {
+        let rest = &body[at + 2..];
+        if let Some(end) = rest.find('}') {
+            let inner = &rest[..end];
+            let id = inner.strip_prefix("user:").unwrap_or(inner);
+            if !id.is_empty() && !id.contains(':') && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    // Extract whitespace-delimited `@<email>` and `@<CompactName>` tokens.
+    for word in body.split_whitespace() {
+        let w = word.trim_end_matches([',', '.', '!', ':', ';']);
+        if let Some(rest) = w.strip_prefix('@') {
+            if rest.is_empty() || rest.starts_with('{') {
+                continue;
+            }
+            if rest.contains('@') {
+                if !emails.contains(&rest) {
+                    emails.push(rest);
+                }
+            } else if !compact_names.contains(&rest) {
+                compact_names.push(rest);
+            }
+        }
+    }
+    if ids.is_empty() && emails.is_empty() && compact_names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let candidates = tx.mentioned_org_users(org, author, &ids, &emails, &compact_names)?;
+    Ok(candidates
         .into_iter()
-        .filter(|(member, person)| member.status == MemberStatus::Active && person.id != author && mentions(body, person))
-        .map(|(_, person)| person)
+        .filter(|person| person.id != author && mentions(body, person))
         .collect())
 }
 

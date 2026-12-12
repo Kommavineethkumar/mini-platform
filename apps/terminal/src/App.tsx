@@ -1,5 +1,5 @@
 import type { ComponentType } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { FindState } from "./FindBar";
@@ -413,7 +413,7 @@ export function App() {
     if (focus) setBells((b) => { if (!b.has(focus)) return b; const n = new Set(b); n.delete(focus); return n; });
     updateSelection("");
   }, [attach, updateSelection, setHistOpen, setSnipOpen]);
-  useEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
+  useLayoutEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
   // The selected tab is always in view: scroll the strip (only the strip) to it when it changes or the strip resizes.
   useEffect(() => {
     const el = tabStripRef.current;
@@ -1021,7 +1021,7 @@ export function App() {
       }
     });
     const ro = new ResizeObserver((entries) => {
-      for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width);
+      for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width < 700 ? 0 : 9999);
       live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });
     });
     if (rootRef.current) ro.observe(rootRef.current);

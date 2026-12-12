@@ -5,6 +5,7 @@
 import {
   SIDES, attached, isBox, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
 } from "./model";
+import { TEXT_SIZE } from "./textLayout";
 import { IDENTITY, apply, applyLinear, invert, type Mat, type Pt } from "./transform";
 
 /** A resolved end: the canvas point, the side it leaves by (null for a free point) and that side's outward direction along an axis. */
@@ -172,7 +173,8 @@ export function connectorPath(c: Connector, boxAt: BoxAt, space: Mat = IDENTITY)
   const points = routeBetween(ends.from, ends.to, c.route);
   if (points.length < 2 || points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
-  const mid = midpoint(points), label = c.text ? Math.min(c.text.length, 40) * 5 : 0, pad = ARROW;
+  // Index the full label. Its visible tail can be on screen even when every segment of the connector is offscreen.
+  const mid = midpoint(points), label = c.text ? c.text.length * (TEXT_SIZE / 2) : 0, pad = ARROW;
   const lx0 = Math.min(x0, mid.x - label), lx1 = Math.max(Math.max(...xs), mid.x + label);
   return { points, ...ends, mid, bounds: { x: lx0 - pad, y: y0 - pad, w: lx1 - lx0 + pad * 2, h: Math.max(...ys) - y0 + pad * 2 } };
 }

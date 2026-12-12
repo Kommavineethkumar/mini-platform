@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const workspace = { workspace: "work-one" };
-const tab = { id: "a", url: "https://old.example/", private: false, agent: false, control: "person" as const };
+const tab = { id: "a", url: "https://old.example/", private: false, agent: false, control: "person" as "person" | "agent" };
 const tabs = signal({ tabs: [tab] });
 const pages = signal({ a: { wvId: "wv-a", loading: false, loadStart: 1, loadCompletion: 1 } });
 const saveRule = vi.fn<() => Promise<void>>();
@@ -13,13 +13,16 @@ const engine = { id: "system", label: "Built-in", family: "webkit", builtIn: tru
 vi.mock("../mini", () => ({ mini: { context: workspace } }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), reopenTab, engineOfTab: () => "system" }));
+const siteRules = signal<Record<string, string>>({});
+const engineLoad = signal<typeof engine & { download?: { error?: string } }>(engine);
 vi.mock("../engines/registry", () => ({
-  currentEngine: signal("system"), engines: signal([engine]), siteRules: signal({}), saveRule,
-  engineAction: vi.fn(), engineBusy: () => false, engineById: () => engine,
+  currentEngine: signal("system"), engines: signal([engine]), siteRules, saveRule,
+  engineAction: vi.fn(), engineBusy: () => false, engineById: () => engineLoad.value,
 }));
 vi.mock("../engines/switch", () => ({ pendingSwitches: signal({}), requestEngine: vi.fn(), cancelEngineSwitch: vi.fn(), dismissEngineProgress: vi.fn() }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
-const { EngineItems } = await import("./EngineControl");
+const { EngineItems, EngineProgress } = await import("./EngineControl");
+const switches = await import("../engines/switch");
 
 let root: HTMLDivElement;
 beforeEach(() => {
@@ -27,11 +30,17 @@ beforeEach(() => {
   document.body.append(root);
   tabs.value = { tabs: [tab] };
   workspace.workspace = "work-one";
+  engineLoad.value = engine;
+  siteRules.value = {};
   saveRule.mockReset(); reopenTab.mockReset().mockResolvedValue();
+  switches.pendingSwitches.value = {};
+  vi.mocked(switches.cancelEngineSwitch).mockReset().mockResolvedValue();
+  vi.mocked(switches.requestEngine).mockReset().mockResolvedValue();
+  vi.mocked(switches.dismissEngineProgress).mockClear();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
-it.each(["new page", "new workspace", "same page"])("reopens only the exact tab reviewed when the rule save completes (%s)", async change => {
+it.each(["new page", "new workspace", "agent takes control", "same page"])("reopens only the exact tab reviewed when the rule save completes (%s)", async change => {
   let saved!: () => void;
   saveRule.mockImplementationOnce(() => new Promise(resolve => { saved = resolve; }));
   await act(() => render(h(EngineItems, { tab, onDone: () => {} }), root));
@@ -40,7 +49,79 @@ it.each(["new page", "new workspace", "same page"])("reopens only the exact tab 
   expect(saveRule).toHaveBeenCalledExactlyOnceWith("old.example", "system");
   if (change === "new page") tabs.value = { tabs: [{ ...tab, url: "https://other.example/" }] };
   if (change === "new workspace") workspace.workspace = "work-two";
+  if (change === "agent takes control") tabs.value = { tabs: [{ ...tab, agent: true, control: "agent" }] };
   await act(async () => { saved(); });
   if (change === "same page") expect(reopenTab).toHaveBeenCalledExactlyOnceWith("a", { engine: null });
   else expect(reopenTab).not.toHaveBeenCalled();
+});
+
+it("does not clear a site rule from a tab the agent is driving", async () => {
+  siteRules.value = { "old.example": "system" };
+  const held = { ...tab, agent: true, control: "agent" as const };
+  tabs.value = { tabs: [held] };
+  const done = vi.fn();
+  await act(() => render(h(EngineItems, { tab: held, onDone: done }), root));
+  const clear = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Clear site rule");
+  if (!clear) throw new Error("Missing Clear site rule");
+  await act(() => clear.click());
+  expect(clear.disabled).toBe(true);
+  expect(saveRule).not.toHaveBeenCalled();
+  expect(reopenTab).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+});
+
+it.each([
+  { label: "Cancel", phase: "download", by: "replacement" },
+  { label: "Cancel", phase: "download", by: "same request switching" },
+  { label: "Retry", phase: "error", by: "replacement" },
+  { label: "Dismiss engine progress", phase: "download", by: "replacement" },
+] as const)("does not apply stale $label after $by", async ({ label, phase, by }) => {
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase, ...(phase === "error" ? { error: "download stopped" } : {}) } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  const button = [...root.querySelectorAll("button")].find(b => b.textContent === label || b.getAttribute("aria-label") === label);
+  if (!button) throw new Error(`Missing ${label} button`);
+  await act(() => {
+    switches.pendingSwitches.value = { a: by === "replacement"
+      ? { token: 2, engineId: "new", phase: "download" }
+      : { token: 1, engineId: "old", phase: "switching" } };
+    button.click();
+  });
+  expect(switches.cancelEngineSwitch).not.toHaveBeenCalled();
+  expect(switches.requestEngine).not.toHaveBeenCalled();
+  expect(switches.dismissEngineProgress).not.toHaveBeenCalled();
+});
+
+it("allows a current request to be cancelled", async () => {
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase: "download" } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  const cancel = [...root.querySelectorAll("button")].find(b => b.textContent === "Cancel");
+  if (!cancel) throw new Error("Missing Cancel button");
+  await act(() => cancel.click());
+  expect(switches.cancelEngineSwitch).toHaveBeenCalledExactlyOnceWith("a");
+});
+
+
+it("retries the same engine while its current request still has an error", async () => {
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase: "error", error: "download stopped" } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry");
+  if (!retry) throw new Error("Missing Retry button");
+  await act(() => retry.click());
+  expect(switches.requestEngine).toHaveBeenCalledExactlyOnceWith("a", "old");
+});
+
+
+it("does not retry after the engine recovers and the same request starts switching", async () => {
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "download" } };
+  engineLoad.value = { ...engine, download: { error: "Engine download interrupted" } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry");
+  if (!retry) throw new Error("Missing Retry button");
+  await act(() => {
+    engineLoad.value = engine;
+  siteRules.value = {};
+    switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "switching" } };
+    retry.click();
+  });
+  expect(switches.requestEngine).not.toHaveBeenCalled();
 });

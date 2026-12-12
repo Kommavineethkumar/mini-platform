@@ -71,7 +71,7 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
     bar.addEventListener("focusin", poke);
     bar.addEventListener("focusout", arm);
     const onKey = (e: KeyboardEvent) => {
-      if (leaving.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (leaving.current || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
       const { page: p, pages: n, onGo: go } = live.current;
       const to = target(e, p, n);
       if (to === undefined) return;
@@ -107,8 +107,8 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
   const onClick = (e: MouseEvent) => {
     if (leaving.current || e.button !== 0) return;
     const t = e.target as Element | null;
-    // The controls act for themselves, a link is followed, and a drag that selected text is not a page turn.
-    if (t?.closest?.(".present-controls, a, [role=link]")) return;
+    // Controls (including a failed page's Retry) and links act for themselves. Selecting text is not a page turn either.
+    if (t?.closest?.(".present-controls, button, a, [role=link]")) return;
     if (window.getSelection()?.isCollapsed === false) return;
     const { page: p, pages: n, onGo: go } = live.current;
     if (p < n) go(p + 1);

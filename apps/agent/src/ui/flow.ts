@@ -29,22 +29,52 @@ export function nextShown(text: string, shown: number): number {
 export function useFlowedText(text: string, live: boolean): string {
   const [shown, setShown] = useState(text.length);
   const seen = useRef(text);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const flowing = live && !reducedMotion();
   const target = useRef(text);
   target.current = text;
+  const rafRef = useRef(0);
 
   useEffect(() => {
     if (!flowing) {
+      if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; }
       seen.current = text;
       setShown(text.length);
       return;
     }
-    if (!text.startsWith(seen.current.slice(0, Math.min(seen.current.length, shown)))) setShown(text.length);
+    const prev = seen.current;
+    const prevLen = prev.length;
+    const checkLen = Math.min(prevLen, shownRef.current);
+    // O(1) extension check: streaming strictly appends to `prev`. Verify length and head/tail anchors before scanning.
+    const replaced = checkLen > 0 && (
+      text.length < checkLen
+      || text.charCodeAt(0) !== prev.charCodeAt(0)
+      || text.charCodeAt(checkLen - 1) !== prev.charCodeAt(checkLen - 1)
+      || (checkLen <= 64 ? !text.startsWith(prev.slice(0, checkLen)) : text.slice(0, 32) !== prev.slice(0, 32) || text.slice(checkLen - 32, checkLen) !== prev.slice(checkLen - 32, checkLen))
+    );
     seen.current = text;
-    if (shown >= text.length) return;
-    const frame = requestAnimationFrame(() => setShown((n) => nextShown(target.current, Math.min(n, target.current.length))));
-    return () => cancelAnimationFrame(frame);
-  }, [text, flowing, shown]);
+    if (replaced) {
+      if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; }
+      shownRef.current = text.length;
+      setShown(text.length);
+      return;
+    }
+    if (shownRef.current >= text.length) return;
+    if (!rafRef.current) {
+      const step = () => {
+        rafRef.current = 0;
+        const cur = target.current;
+        const next = nextShown(cur, Math.min(shownRef.current, cur.length));
+        shownRef.current = next;
+        setShown(next);
+        if (next < cur.length) rafRef.current = requestAnimationFrame(step);
+      };
+      rafRef.current = requestAnimationFrame(step);
+    }
+  }, [text, flowing]);
+
+  useEffect(() => () => { if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; } }, []);
 
   return flowing ? text.slice(0, Math.min(shown, text.length)) : text;
 }

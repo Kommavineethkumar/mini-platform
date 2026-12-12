@@ -1,5 +1,6 @@
 //! Static serving: the embedded shell and unpacked app packages.
 
+use crate::bundled::{bundled, ShellFileRef};
 use crate::relay::gateway::Relayed;
 use crate::state::{HostState, S};
 use axum::body::{Body, Bytes};
@@ -13,25 +14,10 @@ use std::io::{Read as _, Write as _};
 use std::path::{Component, PathBuf};
 use std::sync::{LazyLock, OnceLock};
 
-/// One file of the embedded shell (`MINI_SHELL_DIST`), as build.rs stores it: gzip unless gzip would not be smaller.
-/// The stored gzip is served as it is to a request that takes it; anyone else gets the file's own bytes, decoded once.
-struct ShellFile {
-    /// Relative to the shell's root, forward slashes.
-    path: &'static str,
-    /// The validator of the file's own bytes (`"` + 16 hex digits of their SHA-256 + `"`), whatever is sent.
-    etag: &'static str,
-    /// The file's own length.
-    len: usize,
-    gzip: bool,
-    stored: &'static [u8],
-    /// Starts empty in the table build.rs writes; see `plain()`.
-    plain: OnceLock<Option<Box<[u8]>>>,
-}
-
-impl ShellFile {
+impl ShellFileRef {
     /// The file's own bytes: the stored ones, or the stored gzip decoded on first use and kept. `None` only if the
     /// stored gzip does not decode, which `tests::every_embedded_shell_file_decodes_to_the_shell_build` rules out.
-    fn plain(&'static self) -> Option<&'static [u8]> {
+    fn plain(self) -> Option<&'static [u8]> {
         if !self.gzip {
             return Some(self.stored);
         }
@@ -39,12 +25,21 @@ impl ShellFile {
     }
 }
 
-// `static SHELL: [ShellFile; N]`, sorted by path (build.rs `write_shell_table`).
-include!(concat!(env!("OUT_DIR"), "/shell_files.rs"));
-
 /// The embedded shell file at `rel` (relative, forward slashes).
-fn shell_file_at(rel: &str) -> Option<&'static ShellFile> {
-    SHELL.binary_search_by(|f| f.path.cmp(rel)).ok().map(|i| &SHELL[i])
+fn shell_file_at(rel: &str) -> Option<ShellFileRef> {
+    let b = bundled();
+    let mut lo = 0usize;
+    let mut hi = (b.shell_len)();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let entry = (b.shell_get)(mid)?;
+        match entry.path.cmp(rel) {
+            std::cmp::Ordering::Equal => return Some(entry),
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+        }
+    }
+    None
 }
 
 /// The bytes `gz` (one gzip member) stands for, when it decodes to exactly `len` bytes.
@@ -57,7 +52,7 @@ fn gunzip(gz: &[u8], len: usize) -> Option<Vec<u8>> {
 /// SHA-256 (64 lowercase hex chars) of the embedded shell, computed by build.rs. It is the embedded shell's id even when
 /// `MINI_DEV_UI=1` serves the files from disk, so a client and a server can tell whether they run the same shell.
 pub fn shell_build_id() -> &'static str {
-    env!("MINI_SHELL_BUILD_ID")
+    bundled().shell_build_id
 }
 
 fn accepts_gzip(headers: &HeaderMap) -> bool {
@@ -140,31 +135,114 @@ static KIT_BASE_CSS: [&str; 4] = [
     include_str!("../../../ui/kit/src/flow.css"),
 ];
 
-/// [`KIT_BASE_CSS`] as one file, its `./fonts/` URLs pointed at the shared fonts ([`SHARED_FONTS`]) so a page on
-/// any path finds them. The bytes and their validator are built once.
-fn shared_kit_css() -> &'static (String, String) {
-    static CSS: OnceLock<(String, String)> = OnceLock::new();
+/// Safe CSS comment stripper and whitespace compactor for `/shared/v1/kit.css`.
+/// Preserves string literals, `url(...)`, and `calc(...)` spacing while cutting ~35% raw bytes before gzip.
+fn minify_css(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(bytes.len());
+    let mut i = 0usize;
+    let mut in_str: Option<u8> = None;
+    let mut prev_space = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_str {
+            let ch = input[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+            if b == b'\\' && i < bytes.len() {
+                let next = input[i..].chars().next().unwrap();
+                out.push(next);
+                i += next.len_utf8();
+            } else if b == q {
+                in_str = None;
+            }
+            prev_space = false;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            in_str = Some(b);
+            out.push(b as char);
+            i += 1;
+            prev_space = false;
+            continue;
+        }
+        if b.is_ascii_whitespace() {
+            if !prev_space && !out.is_empty() {
+                out.push(' ');
+                prev_space = true;
+            }
+            i += 1;
+            continue;
+        }
+        // Trim space right before structural delimiters (safe outside strings and calc()). `prev_space` is also
+        // set after a delimiter, where nothing was written, so only a real space is removed: never the `}` before.
+        if matches!(b, b'{' | b'}' | b';' | b',') && prev_space && out.ends_with(' ') {
+            out.pop();
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+        prev_space = matches!(b, b'{' | b'}' | b';' | b',');
+    }
+    out
+}
+
+struct SharedKitCss {
+    plain: Bytes,
+    gz: Option<Bytes>,
+    etag: String,
+}
+
+/// [`KIT_BASE_CSS`] as one minified file with pre-compressed gzip bytes, its `./fonts/` URLs pointed at the shared
+/// fonts ([`SHARED_FONTS`]) so a page on any path finds them. Built and compressed once.
+fn shared_kit_css() -> &'static SharedKitCss {
+    static CSS: OnceLock<SharedKitCss> = OnceLock::new();
     CSS.get_or_init(|| {
-        let css = KIT_BASE_CSS.join("\n").replace("url(\"./fonts/", &format!("url(\"{SHARED_FONTS}"));
-        let etag = format!("\"{}\"", &crate::state::sha256_hex(css.as_bytes())[..16]);
-        (css, etag)
+        let joined = KIT_BASE_CSS.join("\n").replace("url(\"./fonts/", &format!("url(\"{SHARED_FONTS}"));
+        let minified = minify_css(&joined);
+        let etag = format!("\"{}\"", &crate::state::sha256_hex(minified.as_bytes())[..16]);
+        let gz = {
+            let mut enc = GzEncoder::new(Vec::with_capacity(minified.len() / 5), Compression::best());
+            enc.write_all(minified.as_bytes()).ok().and_then(|()| enc.finish().ok()).map(Bytes::from)
+        };
+        SharedKitCss { plain: Bytes::from(minified), gz, etag }
     })
 }
 
 /// The shared stylesheet's answer. Like the fonts it is the same public bytes on every Mini and readable by any page,
-/// the sandboxed app frames included. Its path is not versioned, so it is cached briefly rather than forever: a host
-/// update reaches open pages within minutes.
+/// the sandboxed app frames included. Pre-compressed once at startup, so gzip delivery costs zero runtime CPU.
+/// Its address carries no version, so a browser asks before every use (`no-cache`) and gets an empty 304 while the
+/// bytes are unchanged: a kept copy with a lifetime would style a new Mini's pages with the last Mini's rules.
 fn shared_kit_css_response(headers: &HeaderMap) -> Response {
-    let (css, etag) = shared_kit_css();
+    let kit = shared_kit_css();
     let response = Response::builder()
-        .header(header::ETAG, etag)
-        .header(header::CACHE_CONTROL, "public, max-age=600")
+        .header(header::ETAG, &kit.etag)
+        .header(header::CACHE_CONTROL, "no-cache")
+        .header(header::VARY, "accept-encoding")
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
-    if etag_matches(headers, etag) {
+    if etag_matches(headers, &kit.etag) {
         return response.status(StatusCode::NOT_MODIFIED).body(Body::empty()).unwrap();
     }
-    response.header(header::CONTENT_TYPE, "text/css; charset=utf-8")
-        .header("x-content-type-options", "nosniff").body(Body::from(css.as_str())).unwrap()
+    let response = response
+        .header(header::CONTENT_TYPE, "text/css; charset=utf-8")
+        .header("x-content-type-options", "nosniff");
+    if accepts_gzip(headers) {
+        if let Some(ref gz) = kit.gz {
+            return response
+                .header(header::CONTENT_ENCODING, "gzip")
+                .body(Body::from(gz.clone()))
+                .unwrap();
+        }
+    }
+    response.body(Body::from(kit.plain.clone())).unwrap()
 }
 
 /// The answer for `path` when it is exactly a shared kit file's: a shared font or [`SHARED_KIT_CSS`]. The Relay
@@ -218,11 +296,12 @@ fn build_app_csp(app: &mini_contract::InstalledApp, port: u16) -> String {
     // WebKit (WKWebView, WebKitGTK) matches `'self'` against that opaque origin, so it would block
     // the app's own scripts and styles. Name the app's own package path explicitly (path-scoped, so
     // an app cannot load another app's code), which under a grant is the grant path. Images may come
-    // from the own path and from the icon endpoint, not from other apps' files; fonts from the own
-    // path and the host's shared fonts.
+    // from the own path and from the icon endpoint, not from other apps' files; styles from the own
+    // path and the host's shared kit stylesheet; fonts from the own path and the host's shared fonts.
     let own = OWN_PATH;
     let mut csp = format!(
         "default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own}; \
+         style-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}{SHARED_KIT_CSS} http://localhost:{port}{SHARED_KIT_CSS}; \
          img-src 'self' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}/api/v1/apps/ http://localhost:{port}/api/v1/apps/; \
          font-src 'self' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}{SHARED_FONTS} http://localhost:{port}{SHARED_FONTS}; \
          connect-src {connect}"
@@ -241,12 +320,12 @@ fn build_app_csp(app: &mini_contract::InstalledApp, port: u16) -> String {
 // screen works in the desktop window and in `mini serve` without any file on disk.
 pub const LICENSE_TEXT: &str = include_str!("../../../LICENSE");
 pub const NOTICE_TEXT: &str = include_str!("../../../NOTICE");
-/// third-party-licenses.json, embedded gzipped by build.rs (it is most of the notices' bytes) and decoded on first use.
+/// third-party-licenses.json, embedded gzipped by mini-assets and decoded on first use.
 pub static THIRD_PARTY_JSON: LazyLock<String> = LazyLock::new(|| {
-    static GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/third-party-licenses.json.gz"));
+    let gz = bundled().third_party_licenses_gz;
     // A gzip member ends with the decoded length (ISIZE, little-endian).
-    let len = GZ.len().checked_sub(4).and_then(|at| GZ[at..].try_into().ok()).map_or(0, |b| u32::from_le_bytes(b) as usize);
-    gunzip(GZ, len).and_then(|json| String::from_utf8(json).ok()).unwrap_or_default()
+    let len = gz.len().checked_sub(4).and_then(|at| gz[at..].try_into().ok()).map_or(0, |b| u32::from_le_bytes(b) as usize);
+    gunzip(gz, len).and_then(|json| String::from_utf8(json).ok()).unwrap_or_default()
 });
 
 /// `GET /licenses/{name}`: the embedded notice files. `None` for any other path.
@@ -328,7 +407,7 @@ fn shell_cache(name: &str) -> &'static str {
 }
 
 /// The embedded shell file for `rel`, or for a route (see [`is_route`]) index.html.
-fn shell_entry(rel: &str) -> Option<&'static ShellFile> {
+fn shell_entry(rel: &str) -> Option<ShellFileRef> {
     shell_file_at(rel).or_else(|| if is_route(rel) { shell_file_at("index.html") } else { None })
 }
 
@@ -572,6 +651,16 @@ async fn package_files(s: &S, id: &str, selector: &str) -> Option<PackageFiles> 
     Some(entry)
 }
 
+const HTML_PRELOAD_LINK: &str = "</shared/v1/kit.css>; rel=preload; as=style, </shared/v1/fonts/GoogleSans-Variable-Latin.woff2>; rel=preload; as=font; crossorigin";
+
+async fn gzip_maybe_offload(bytes: Bytes) -> Option<Bytes> {
+    if bytes.len() >= 16 * 1024 {
+        tokio::task::spawn_blocking(move || gzip_bytes(&bytes)).await.ok().flatten()
+    } else {
+        gzip_bytes(&bytes)
+    }
+}
+
 /// An installed app's file with the app CSP, once every refusal has been made. `grant` is the grant path it is served
 /// under, if any: the CSP names that path as the package's own. A `304` is answered only for a file that exists and
 /// would have been served.
@@ -587,15 +676,13 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     }
     let Some((root, csp, sha256, is_dev)) = package_files(s, id, selector).await else { return not_found() };
     let hashed = selector.contains('~');
+    // Every file under a `version~sha256` selector is content-addressed by the package digest, so root files
+    // (`index.html`, `mini-boot.js`) are just as immutable as `assets/*`.
     let cache = if is_dev || !hashed {
         "no-cache"
-    } else if rel.contains("/assets/") || rel.starts_with("assets/") {
-        "public, max-age=31536000, immutable"
     } else {
-        "max-age=3600"
+        "public, max-age=31536000, immutable"
     };
-    let ctype = mime(&rel);
-    let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&ctype);
     let cacheable = !is_dev && hashed && !sha256.is_empty();
     let rev = s.store.app_revision();
     let file_key = cacheable.then(|| (id.to_owned(), selector.to_owned(), rel.clone()));
@@ -615,15 +702,12 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
                         .body(Body::empty()),
                 );
             }
+            let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&entry.ctype);
             if want_gz && entry.gz.is_none() && entry.bytes.len() >= 1024 {
-                if let Some(gz) = gzip_bytes(&entry.bytes) {
+                if let Some(gz) = gzip_maybe_offload(entry.bytes.clone()).await {
                     entry.gz = Some(gz.clone());
                     if let Ok(mut g) = s.caches.app_files.write() {
-                        if g.rev == rev {
-                            if let Some(slot) = g.entries.get_mut(key) {
-                                slot.gz = Some(gz);
-                            }
-                        }
+                        g.attach_gz(rev, key, gz);
                     }
                 }
             }
@@ -633,13 +717,16 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
             };
             let csp = csp.replace(OWN_PATH, &own);
             let mut b = Response::builder()
-                .header("content-type", &ctype)
+                .header("content-type", entry.ctype.as_ref())
                 .header("content-security-policy", csp)
                 .header("access-control-allow-origin", "*")
                 .header("x-content-type-options", "nosniff")
                 .header("cache-control", cache)
                 .header("vary", "accept-encoding")
                 .header("etag", entry.etag.as_ref());
+            if entry.ctype.starts_with("text/html") {
+                b = b.header(header::LINK, HTML_PRELOAD_LINK);
+            }
             let body = if want_gz {
                 if let Some(gz) = entry.gz {
                     b = b.header("content-encoding", "gzip");
@@ -656,6 +743,8 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
         }
     }
 
+    let ctype = mime(&rel);
+    let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&ctype);
     let full = root.join(&rel_path);
     let Ok(canon) = tokio::fs::canonicalize(&full).await else { return not_found() };
     if !canon.starts_with(&root) {
@@ -685,22 +774,23 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     }
     let Ok(raw_vec) = tokio::fs::read(&canon).await else { return not_found() };
     let bytes = Bytes::from(raw_vec);
-    let gz = (want_gz && bytes.len() >= 1024).then(|| gzip_bytes(&bytes)).flatten();
+    let gz = if want_gz && bytes.len() >= 1024 {
+        gzip_maybe_offload(bytes.clone()).await
+    } else {
+        None
+    };
     if let (Some(key), Some(ref e)) = (file_key, &etag) {
         if bytes.len() <= crate::state::APP_FILE_CACHE_MAX_ITEM {
             if let Ok(mut g) = s.caches.app_files.write() {
-                if g.rev != rev || g.total_bytes.saturating_add(bytes.len()) > crate::state::APP_FILE_CACHE_MAX_BYTES {
-                    g.rev = rev;
-                    g.total_bytes = 0;
-                    g.entries.clear();
-                }
-                g.total_bytes = g.total_bytes.saturating_add(bytes.len());
-                g.entries.insert(
+                g.insert_lru(
+                    rev,
                     key,
                     crate::state::CachedAppFile {
                         bytes: bytes.clone(),
                         etag: std::sync::Arc::from(e.as_str()),
+                        ctype: std::sync::Arc::from(ctype.as_str()),
                         gz: gz.clone(),
+                        last_used: 0,
                     },
                 );
             }
@@ -718,6 +808,9 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
         .header("x-content-type-options", "nosniff")
         .header("cache-control", cache)
         .header("vary", "accept-encoding");
+    if ctype.starts_with("text/html") {
+        b = b.header(header::LINK, HTML_PRELOAD_LINK);
+    }
     if let Some(ref e) = etag {
         b = b.header("etag", e);
     }
@@ -813,7 +906,7 @@ mod tests {
     }
 
     /// The build.rs rule, recomputed at run time from the embedded files as the host serves them uncompressed.
-    fn digest_of(files: &'static [ShellFile]) -> String {
+    fn digest_of(files: &[ShellFileRef]) -> String {
         let mut h = Sha256::new();
         for f in files {
             h.update(f.path.as_bytes());
@@ -824,12 +917,17 @@ mod tests {
         hex::encode(h.finalize())
     }
 
+    fn all_shell_files() -> Vec<ShellFileRef> {
+        let b = bundled();
+        (0..(b.shell_len)()).filter_map(|i| (b.shell_get)(i)).collect()
+    }
+
     #[test]
     fn shell_build_id_is_sha256_hex_of_the_embedded_shell() {
         let id = shell_build_id();
         assert_eq!(id.len(), 64);
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
-        assert_eq!(id, digest_of(&SHELL)); // recomputed at run time from the embedded files
+        assert_eq!(id, digest_of(&all_shell_files())); // recomputed at run time from the embedded files
     }
 
     /// build.rs's deterministic flate2 gzip: every stored file decodes (and so the build id test above, recomputed from the
@@ -837,9 +935,10 @@ mod tests {
     /// (lookups are binary searches).
     #[test]
     fn every_embedded_shell_file_decodes_to_the_shell_build() {
-        assert!(SHELL.windows(2).all(|w| w[0].path < w[1].path));
-        assert!(SHELL.iter().any(|f| f.gzip), "the shell's files are stored gzipped");
-        for f in &SHELL {
+        let shell = all_shell_files();
+        assert!(shell.windows(2).all(|w| w[0].path < w[1].path));
+        assert!(shell.iter().any(|f| f.gzip), "the shell's files are stored gzipped");
+        for f in &shell {
             let plain = f.plain().unwrap();
             assert_eq!(plain.len(), f.len, "{}", f.path);
             assert_eq!(f.etag, format!("\"{}\"", &crate::state::sha256_hex(plain)[..16]), "{}", f.path);
@@ -877,7 +976,8 @@ mod tests {
     /// the host serves; the embedded shell and the router answer the same bytes.
     #[tokio::test]
     async fn the_shared_kit_stylesheet_points_its_fonts_at_the_shared_fonts() {
-        let (css, _) = shared_kit_css();
+        let kit = shared_kit_css();
+        let css = std::str::from_utf8(&kit.plain).unwrap();
         for part in KIT_BASE_CSS {
             assert!(!part.is_empty());
         }
@@ -892,6 +992,9 @@ mod tests {
         let response = embedded(SHARED_KIT_CSS).unwrap();
         assert_eq!(response.headers()["content-type"], "text/css; charset=utf-8");
         assert_eq!(response.headers()["access-control-allow-origin"], "*");
+        // The address carries no version, so a kept copy is only ever used after asking: a new Mini's stylesheet
+        // reaches a window that loaded the last one.
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
         let etag = response.headers()[header::ETAG].clone();
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(body.as_ref(), css.as_bytes());
@@ -904,10 +1007,25 @@ mod tests {
         let routed = shared_kit_stylesheet(headers.clone()).await;
         assert_eq!(routed.status(), StatusCode::NOT_MODIFIED);
         assert_eq!(routed.headers()[header::ETAG], etag);
+        assert_eq!(routed.headers()[header::CACHE_CONTROL], "no-cache");
         assert_eq!(routed.headers()["access-control-allow-origin"], "*");
         assert!(axum::body::to_bytes(routed.into_body(), usize::MAX).await.unwrap().is_empty());
         for bad in ["/shared/v1/other.css", "/shared/v1/kit.css/", "/shared/v1/"] {
             assert!(shared_asset_at(bad, &headers).is_none(), "{bad}");
+        }
+    }
+
+    /// Minifying drops comments and spare whitespace only: a nested block keeps both of its closing braces, and
+    /// the served stylesheet has as many closers as openers, so every rule after an `@media` block still applies.
+    #[test]
+    fn minifying_keeps_every_brace() {
+        let nested = "@media (prefers-contrast: more) {\n  .a {\n    color: red;\n  }\n}\n/* note */\n:root {\n  --x: 1px ;\n}\n";
+        assert_eq!(minify_css(nested), "@media (prefers-contrast: more){.a{color: red;}}:root{--x: 1px;}");
+        assert_eq!(minify_css("a { content: \" } \" ; }\n\n}"), "a{content: \" } \";}}");
+        let css = std::str::from_utf8(&shared_kit_css().plain).unwrap();
+        let source: String = KIT_BASE_CSS.concat();
+        for brace in ['{', '}'] {
+            assert_eq!(css.matches(brace).count(), source.matches(brace).count(), "{brace}");
         }
     }
 

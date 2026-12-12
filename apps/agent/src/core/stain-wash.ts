@@ -16,6 +16,7 @@
 // "Vouched by you" record in the Trust ledger, never a yes. Pure, no I/O.
 import { normalizeStain, type StainFlag, type StainMatch, type StainSource } from "./stain";
 import { amountOf, amountWashKey, amountsIn, canonNumber, sameAmount } from "./stain-amount";
+import { CLIPBOARD_VIA } from "./stain-carry";
 import type { Run } from "./types";
 
 /**
@@ -112,6 +113,22 @@ export function washKey(value: string): string | undefined {
   const money = amountOf(n);
   if (money) return amountWashKey(money);
   return isEmail(n) || HOST_WHOLE.test(n) ? n.toLowerCase() : n;
+}
+
+/**
+ * Whether two marked values are one value for saying where else a run put it (./stain-copies.ts): the same wash key, or two
+ * amounts with a currency that say the same (`sameAmount`: "$1,200" and "1200 USD", since a bare "$" can be any dollar).
+ * Wider than the wash key on purpose and used only where matching says more: a wash still covers its own key only. A value
+ * with no key (empty, cut short) matches nothing.
+ */
+export function sameMarkedValue(a: string, b: string): boolean {
+  const ka = washKey(a);
+  const kb = washKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  const ma = amountOf(normalizeStain(a));
+  const mb = amountOf(normalizeStain(b));
+  return !!ma?.cur && !!mb?.cur && sameAmount(ma, mb);
 }
 
 /**
@@ -380,8 +397,12 @@ function entryFor(rec: WashRecord | undefined, key: string, stepId: string): Was
   return undefined;
 }
 
-/** Where a value came from, in words: its page's site, and the app it came back through when it did (./stain-carry.ts). */
-export const fromWords = (m: Pick<StainMatch, "origin" | "via">): string => (m.via ? `From ${m.origin}, by way of ${m.via}` : `From ${m.origin}`);
+/**
+ * Where a value came from, in words: its page's site, and the app it came back through when it did (./stain-carry.ts), or
+ * "the clipboard" for a value pasted with the private clipboard flavour (./stain-clipboard.ts).
+ */
+export const fromWords = (m: Pick<StainMatch, "origin" | "via">): string =>
+  m.via ? `From ${m.origin}, by way of ${m.via === CLIPBOARD_VIA ? "the clipboard" : m.via}` : `From ${m.origin}`;
 
 /** What the card says about each stained value of a step, given the run's presses and what the person trusts. */
 export function viewStain(flag: StainFlag, rec: WashRecord | undefined, known: KnownRecipients, stepId: string): StainView {

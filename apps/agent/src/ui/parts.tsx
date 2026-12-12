@@ -917,8 +917,8 @@ function runActions(run: Run, c: Controller) {
 /** What the thread can do with a run's plan and review, and with the run itself. Each is optional: without it, nothing is offered. */
 export interface RunHooks {
   shareAnswer?: boolean;
-  onApprovePlan?: (run: Run, mode?: Mode) => void;
-  onRevisePlan?: (run: Run, feedback: string) => void;
+  onApprovePlan?: (run: Run, mode?: Mode) => boolean | Promise<boolean>;
+  onRevisePlan?: (run: Run, feedback: string) => boolean | Promise<boolean>;
   onApplyFix?: (run: Run, prompt: string) => void;
   /** The ⋯ menu under a finished run (Copy, Fork from here), given the run and its reply as text. */
   menu?: (run: Run, reply: string) => ComponentChildren;

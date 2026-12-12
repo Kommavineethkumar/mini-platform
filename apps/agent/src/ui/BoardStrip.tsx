@@ -5,7 +5,7 @@
 // Before a task starts, the same strip offers "Draw this on a board" and the board to use. The words and rules are in
 // boardModel.ts; the run's board state comes from core/liveboard. Spec: docs/superpowers/specs/2026-12-11-live-board-design.md.
 import { Button, Icon, Select } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Run } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { NEW_BOARD_NOTE, boardControls, boardLabOn, boardLine, boardMode, boardNotes, boardPhase, boardPicks, boardWhy, pickKey, stripShows } from "./boardModel";
@@ -54,7 +54,8 @@ export function BoardStrip({ c, s }: { c: Controller; s: UiState }) {
   const on = boardLabOn(settings);
   const run = on ? stripRun(s) : undefined;
   const phase = boardPhase(run);
-  const [busy, setBusy] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const acting = useRef(false);
   const frame = run?.liveBoard?.frame;
   const drawing = phase !== "none" && phase !== "closed" && phase !== "done";
 
@@ -64,9 +65,11 @@ export function BoardStrip({ c, s }: { c: Controller; s: UiState }) {
   }, [run?.id, drawing, frame]);
 
   if (!on) return null;
-  const act = async (name: string, fn: () => Promise<unknown>) => {
-    setBusy(name);
-    try { await fn(); } finally { setBusy(undefined); }
+  const act = async (fn: () => Promise<unknown>) => {
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(true);
+    try { await fn(); } finally { acting.current = false; setBusy(false); }
   };
 
   if (run && stripShows(run)) {
@@ -83,10 +86,10 @@ export function BoardStrip({ c, s }: { c: Controller; s: UiState }) {
         {notes.map((n) => <div key={n} class="bd-note"><Icon name="edit" size={12} />{n}</div>)}
         <div class="bd-acts">
           {ctl.open && <Button size="sm" icon="beside" onClick={() => { c.openBoard(run.id); }}>Open board</Button>}
-          {ctl.draw && <Button size="sm" icon="layers" disabled={busy === "draw"} onClick={() => act("draw", () => c.askBoard(run.id, "draw"))}>Draw this on a board</Button>}
+          {ctl.draw && <Button size="sm" icon="layers" disabled={busy} onClick={() => act(() => c.askBoard(run.id, "draw"))}>Draw this on a board</Button>}
           {ctl.draw && <BoardPicker c={c} s={s} />}
-          {ctl.close && <Button size="sm" icon="x" disabled={busy === "close"} onClick={() => act("close", () => c.askBoard(run.id, "close"))}>Close board</Button>}
-          {ctl.continueFrom && <Button size="sm" icon="right" disabled={busy === "continue"} onClick={() => act("continue", () => c.continueFromBoard(run.id))}>Continue from this board</Button>}
+          {ctl.close && <Button size="sm" icon="x" disabled={busy} onClick={() => act(() => c.askBoard(run.id, "close"))}>Close board</Button>}
+          {ctl.continueFrom && <Button size="sm" icon="right" disabled={busy} onClick={() => act(() => c.continueFromBoard(run.id))}>Continue from this board</Button>}
         </div>
       </div>
     );

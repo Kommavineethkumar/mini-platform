@@ -16,8 +16,12 @@ export function installedRuntime(
   const ready = new Promise<void>((resolve) => {
     resolveReady = resolve;
   });
-  const hello = () => parent.postMessage({ mini: 1, type: "hello" }, "*");
-  const retry = setInterval(hello, 500);
+  const applyTheme = (dark: boolean) => {
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  };
+  const hello = () => parent.postMessage({ mini: 1, type: "hello", bundle: 1 }, "*");
+  const retry = setInterval(hello, 150);
   const timeout = setTimeout(() => {
     clearInterval(retry);
     resolveReady();
@@ -46,19 +50,21 @@ export function installedRuntime(
         token: data.token,
         context: "context" in data ? data.context : undefined,
       };
-      document.documentElement.classList.toggle(
-        "dark",
-        "theme" in data && data.theme === "dark",
-      );
+      applyTheme("theme" in data && data.theme === "dark");
+      if ("visible" in data && data.visible === false)
+        document.documentElement.setAttribute("data-frame-hidden", "");
       clearInterval(retry);
       clearTimeout(timeout);
       resolveReady();
     }
     if (data.type === "theme")
-      document.documentElement.classList.toggle(
-        "dark",
-        "theme" in data && data.theme === "dark",
-      );
+      applyTheme("theme" in data && data.theme === "dark");
+    if (data.type === "visibility" && "visible" in data) {
+      if (data.visible === false) document.documentElement.setAttribute("data-frame-hidden", "");
+      else document.documentElement.removeAttribute("data-frame-hidden");
+    }
+    if (data.type === "token" && init && "token" in data && typeof data.token === "string" && data.token.length >= 8)
+      init.token = data.token;
     if (data.type === "context" && init && "context" in data)
       init.context = data.context;
   });

@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
-import type { Doc, ShapeId } from "../src/model";
+import type { Doc, Shape, ShapeId } from "../src/model";
 import { createSnapper } from "../src/snap";
 import { Layout, placedBounds } from "../src/spatial";
 import type { Mode } from "../src/tools";
@@ -169,6 +169,37 @@ describe("useDrawLoop", () => {
     expect(here.style.visibility).toBe("");
     expect(here.style.transform).toContain(`translate(${b.x + b.w}px, ${b.y}px)`);
     expect(gone.style.visibility).toBe("hidden");
+  });
+
+  it("hides both comment pins when a teammate folds their branch and restores them on unfold", () => {
+    mount();
+    const line = "a:3" as ShapeId;
+    const board = (folded: boolean): Doc => new Map<ShapeId, Shape>([
+      [A, rect({ mind: folded ? { folded: true } : {} })],
+      [B, rect({ x: 300, mind: {} })],
+      [line, { kind: "connector", parent: { id: "root", pos: "c" }, from: { shape: A, side: "right" },
+        to: { shape: B, side: "left" }, route: "straight", fromHead: "none", toHead: "none", stroke: "neutral" }],
+    ]);
+    const comment = document.createElement("div"), annotation = document.createElement("div");
+    comment.dataset.shape = B;
+    annotation.dataset.shape = B;
+    api.pinsRef.current = document.createElement("div");
+    host.annotPinsRef.current = document.createElement("div");
+    api.pinsRef.current.append(comment);
+    host.annotPinsRef.current.append(annotation);
+    const show = (folded: boolean) => {
+      host.store.current.update(board(folded));
+      api.invalidate();
+      flush();
+    };
+    const markers = () => [comment.style.visibility, annotation.style.visibility];
+    show(false);
+    expect(markers()).toEqual(["", ""]);
+    show(true);
+    expect(host.store.current.hidden.has(B)).toBe(true);
+    expect(markers()).toEqual(["hidden", "hidden"]);
+    show(false);
+    expect(markers()).toEqual(["", ""]);
   });
 
   it("unmount disconnects the observers and cancels the frame", async () => {

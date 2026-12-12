@@ -119,6 +119,28 @@ it.each(["place", "release"] as const)("keeps a cancelled goal acceptance hold %
   expect(writes().map(call => call[1])).toEqual([mode === "place" ? "POST" : "DELETE"]);
 });
 
+it.each(["place", "release"] as const)("shows the verified goal hold %s even when the review refresh fails", async mode => {
+  const { GoalReviewHolds } = await import("./sections/GoalReviewHolds");
+  const hold = { holdId: "fixture-hold", workOrderId: "fixture-order", releasedAt: null, scope: "new_acceptance_only" as const, runningWorkStopped: false as const };
+  const row = { workOrderId: hold.workOrderId, canReviewHold: mode === "place", activeHold: mode === "release" ? hold : null };
+  const refresh = vi.fn(async () => { throw new Error("Review refresh unavailable"); });
+  request.mockImplementation(async (_account, method) => method === "GET"
+    ? { ...hold, proposalRevision: 2, holdBinding: "a".repeat(64) }
+    : { ...hold, releasedAt: mode === "release" ? 1 : null });
+  setAccount("recipient-fixture");
+  await act(() => render(h(GoalReviewHolds, { account: "recipient-fixture", workspace: "support", share: "fixture-share", revision: 2, row, refresh }), root));
+  await click(mode === "place" ? "Review acceptance hold" : "Review hold release");
+  await click(mode === "place" ? "Confirm acceptance hold" : "Confirm hold release");
+  await vi.waitFor(() => expect(root.textContent).toContain("Review refresh unavailable"));
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(mode === "place"
+    ? "Acceptance held." : "Acceptance hold released. The request was not accepted automatically.");
+  expect(root.textContent).toContain("Use Refresh reviews");
+  expect(root.textContent).not.toContain("Acceptance held for goal review");
+  expect(button("Review acceptance hold")).toBeUndefined();
+  expect(button("Review hold release")).toBeUndefined();
+  expect(request.mock.calls.filter(([, method]) => method !== "GET").map(([, method]) => method)).toEqual([mode === "place" ? "POST" : "DELETE"]);
+});
+
 it.each(["cancel", "submit", "compose"] as const)("uses only the active receiving-team decision on %s", async action => {
   const workspace = "support", shareId = "fixture-share", decisionBinding = "b".repeat(64);
   const path = "/workspaces/support/goal-reviews";

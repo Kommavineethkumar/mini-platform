@@ -9,7 +9,7 @@ import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { CORE_TOOLS, MCP_CLIENTS, clientForRow, mcpHelp, type McpClient } from "./mcp";
 import { WEEK_MS, WEEK_READ_LIMIT, agentTools, callsWord, isActive, paneScopes, tokenWords, weekCalls } from "./connectedAgentModel";
-import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 const statusPill = (a: ExternalAgent) => (
   <Pill kind={isActive(a) ? "ok" : a.status === "pending" ? "warn" : "neutral"} dot>{a.status.charAt(0).toUpperCase() + a.status.slice(1)}</Pill>
@@ -41,7 +41,7 @@ export function Agents(props: PageProps) {
             : agents.loading && !agents.data ? <Loading rows={2} />
             : (
               <Table<ExternalAgent> rows={agents.data ?? []} label="Connected agents" onRowClick={(a) => setOpenId(a.id)} selected={(a) => a.id === openId}
-                empty={<Empty icon="link" title="No outside agents connected" sub="Connect Claude Code, Codex, Cursor or any MCP client below. Each new agent asks you once, in Requests." />}
+                empty={<Empty icon="link" title="No outside agents connected" sub="To connect Claude Code, Codex, Cursor or another assistant, open “Set up another agent” below. Each new agent asks you once, in Requests." />}
                 columns={[
                   { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> },
                   { key: "k", title: "Kind", render: (a) => a.kind },
@@ -53,7 +53,10 @@ export function Agents(props: PageProps) {
         </div>
       </SettingGroup>
 
-      <SettingGroup id="connect-agent" title="Connect an agent" sub="Runs on this Mac. Nothing leaves it.">
+      {/* Simple first: the copy-and-paste instructions are needed once per agent, so they wait under one disclosure. A search
+          hit or a link to one of its rows opens it (focusSetting), and so does arriving with that row named. */}
+      <MoreOptions groups name="connect-more" summary="Set up another agent · Claude Code, Codex, Cursor and others" open={!!clientForRow(row) || row === "connect-agent" || row === "connect-agent-tools"}>
+      <SettingGroup id="connect-agent" title="Connect an agent" sub="Runs on this computer. Nothing leaves it.">
         <div style={{ padding: "var(--sp-1) 0 var(--sp-2)" }}>
           <Tabs<McpClient> label="Client" value={client} onChange={setClient} items={MCP_CLIENTS} />
         </div>
@@ -61,7 +64,7 @@ export function Agents(props: PageProps) {
           <Setting id="connect-claude-code" title="Claude Code" sub="Run this once in a terminal."
             help="The first call from a new agent creates a request here. Connect it once and it gets its own token, and it lists apps only until you allow each pane. Disconnect it any time." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCode}</Code></div>
-          <Setting id="connect-claude-code-http" title="Over HTTP instead" sub="Put the agent's own token where the placeholder is." help="Mini never shows a token here. Connect the agent once with the command above, and its token is saved on this Mac for its owner only." />
+          <Setting id="connect-claude-code-http" title="Over HTTP instead" sub="Put the agent's own token where the placeholder is." help="Mini never shows a token here. Connect the agent once with the command above, and its token is saved on this computer for its owner only." />
           <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCodeHttp}</Code></div>
         </>}
         {client === "codex" && <>
@@ -93,6 +96,7 @@ export function Agents(props: PageProps) {
           </details>
         </div>
       </SettingGroup>
+      </MoreOptions>
 
       {open && <AgentDetail agent={open} catalog={catalog.data ?? []} onClose={() => setOpenId(undefined)} onRevoke={() => askRevoke(open)}
         onActivity={() => props.navigate("activity", { who: `ext:${open.id}` })} />}
@@ -138,7 +142,7 @@ function AgentDetail({ agent, catalog, onClose, onRevoke, onActivity }: { agent:
             : rules.loading && !rules.data ? "Reading…" : "No pane yet. Every call asks or follows your rules."],
         ]} />
         <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-2)" }}>
-          From this Mac's own records. Mini does not record whether the token is used over HTTP or by <span class="mono">mini mcp</span>.
+          From this computer's own records. Mini does not record whether the token is used over HTTP or by <span class="mono">mini mcp</span>.
         </div>
       </div>
     </Sheet>

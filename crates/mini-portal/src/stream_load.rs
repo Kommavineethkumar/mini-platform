@@ -26,6 +26,15 @@ async fn event(feed: &mut Feed) -> (String, Option<u64>) {
     (kind, id)
 }
 
+async fn receive_round(feed: &mut Feed, person: usize, members: usize, head: u64, started: Instant) -> u128 {
+    if person < members {
+        assert_eq!(event(feed).await, ("message.created".into(), Some(head - 1)));
+    }
+    // Nonmembers must never receive the private message, including on replay.
+    assert_eq!(event(feed).await, ("collab.ops".into(), Some(head)), "person {person}");
+    started.elapsed().as_millis()
+}
+
 async fn frame(feed: &mut Feed) -> (String, Option<u64>, String) {
     let mut data = String::new();
     let mut kind = String::new();
@@ -156,6 +165,7 @@ async fn exercise(n: usize, rounds: usize, pause: Duration) {
         }
         let started = Instant::now();
         perf_bench::send(&w, round % members, "channel-only").await;
+        let channel_ms = started.elapsed().as_millis();
         let user = w.users[n - 1 - round % n].clone();
         let room = collab::RoomPath {
             org: "o".into(),
@@ -177,36 +187,36 @@ async fn exercise(n: usize, rounds: usize, pause: Duration) {
             .unwrap();
         let head = w.store.events().head("o");
         assert_eq!(head, cursor + 2);
-        let rejoined: Vec<_> = stream::iter(
-            w.tokens[first..last]
-                .iter()
-                .map(|t| connect(addr, t, Some(cursor))),
-        )
+        let room_ms = started.elapsed().as_millis() - channel_ms;
+        // Read live sockets while the disconnected cohort rejoins. Waiting for the
+        // slowest reconnect before polling any socket inflates every live percentile.
+        let live = stream::iter(feeds.iter_mut().enumerate().map(|(i, feed)| {
+            let person = if i < first { i } else { i + resume };
+            receive_round(feed, person, members, head, started)
+        }))
+        .buffer_unordered(n)
+        .collect::<Vec<_>>();
+        let replay = stream::iter(w.tokens[first..last].iter().enumerate().map(|(i, token)| async move {
+            let mut feed = connect(addr, token, Some(cursor)).await;
+            let elapsed = receive_round(&mut feed, first + i, members, head, started).await;
+            (feed, elapsed)
+        }))
         .buffered(32)
-        .collect()
-        .await;
-        feeds.splice(first..first, rejoined);
-        let mut times: Vec<_> =
-            stream::iter(feeds.iter_mut().enumerate().map(|(i, feed)| async move {
-                if i < members {
-                    assert_eq!(
-                        event(feed).await,
-                        ("message.created".into(), Some(cursor + 1))
-                    );
-                }
-                // Nonmembers must never receive the private message, including on replay.
-                assert_eq!(
-                    event(feed).await,
-                    ("collab.ops".into(), Some(head)),
-                    "person {i}"
-                );
-                started.elapsed().as_millis()
-            }))
-            .buffer_unordered(n)
-            .collect()
-            .await;
+        .collect::<Vec<_>>();
+        let (mut times, rejoined) = tokio::join!(live, replay);
+        let mut resumed: Vec<_> = rejoined.iter().map(|(_, elapsed)| *elapsed).collect();
+        feeds.splice(first..first, rejoined.into_iter().map(|(feed, _)| feed));
         times.sort_unstable();
-        eprintln!("round={round} room={n} channel={members} resumed={resume} p50_ms={} p95_ms={} max_ms={}",times[n/2],times[n*95/100],times[n-1]);
+        resumed.sort_unstable();
+        let live_p95 = times[times.len() * 95 / 100];
+        let replay_p95 = resumed.get(resume * 95 / 100).copied().unwrap_or_default();
+        let reconnect_ms = resumed.last().copied().unwrap_or_default().saturating_sub(channel_ms + room_ms);
+        times.extend(resumed);
+        times.sort_unstable();
+        eprintln!(
+            "round={round} room={n} channel={members} resumed={resume} p50_ms={} p95_ms={} max_ms={} channel_ms={channel_ms} room_ms={room_ms} reconnect_ms={reconnect_ms} live_p95_ms={live_p95} replay_p95_ms={replay_p95}",
+            times[n / 2], times[n * 95 / 100], times[n - 1]
+        );
     }
     assert!(w.store.events().stats().buffered_events <= crate::events::REPLAY_CAPACITY);
     // Race every identity for the same unclaimed card. Exactly one wins. All other
@@ -336,6 +346,23 @@ async fn failed_replay_requires_resync_instead_of_silently_skipping_messages() {
 #[tokio::test]
 async fn a_lagged_reader_can_resume_after_a_failed_permission_check() {
     let w = perf_bench::world(2, 2).await;
+    w.store
+        .write(|tx| {
+            tx.insert_workspace(&crate::model::Workspace {
+                id: "ws".into(),
+                org_id: "o".into(),
+                slug: "ws".into(),
+                name: "WS".into(),
+                created_at: 1,
+                created_by: "u0".into(),
+                description: String::new(),
+                lead_user_id: None,
+            })?;
+            tx.set_scope_member(crate::model::MemberScope::Workspace, "ws", "u1", "member")?;
+            Ok(())
+        })
+        .await
+        .unwrap();
     let cursor = w.store.events().head("o");
     let subscribe = |since| {
         crate::events::stream(

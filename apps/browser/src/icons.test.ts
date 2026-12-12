@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fetchIcon, siteIcons } from "./icons";
+import { mini } from "./mini";
+import { fetchIcon, learnIcon, siteIcons } from "./icons";
 
-vi.mock("./mini", () => ({ mini: { kv: { set: vi.fn(async () => {}) } } }));
+vi.mock("./mini", () => ({ mini: { kv: { get: vi.fn(async () => null), set: vi.fn(async () => {}), compareExchange: vi.fn(async () => true) } } }));
 
 const origin = "https://docs.example";
 const png = "data:image/png;base64,aWNvbg==";
@@ -92,4 +93,30 @@ it("releases a host even when the view closes before replying", async () => {
   const evaluate = vi.fn(async () => false);
   await fetchIcon(origin, evaluate);
   expect(evaluate).toHaveBeenCalledTimes(1);
+});
+
+it("merges independently learned favicons instead of replacing another pane's persisted icons", async () => {
+  const key = "browser.icons";
+  const old = { "first.example": png };
+  const peer = { ...old, "peer.example": png };
+  let stored = old;
+  const get = vi.spyOn(mini.kv, "get").mockImplementation(async <T,>(): Promise<T> => stored as T);
+  const swap = vi.mocked(mini.kv.compareExchange);
+  if (!swap) throw new Error("Expected mocked compareExchange");
+  swap.mockClear().mockImplementationOnce(async () => {
+    stored = peer;
+    return false;
+  }).mockImplementationOnce(async (_key, _expected, next) => {
+    stored = next as typeof old;
+    return true;
+  });
+  const set = vi.spyOn(mini.kv, "set").mockImplementation(async (_key, next) => { stored = next as typeof old; }).mockClear();
+  try {
+    learnIcon("current.example", png);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(stored).toEqual({ ...peer, "current.example": png });
+    expect(swap).toHaveBeenNthCalledWith(1, key, old, { ...old, "current.example": png }, undefined);
+    expect(swap).toHaveBeenNthCalledWith(2, key, peer, { ...peer, "current.example": png }, undefined);
+    expect(set).not.toHaveBeenCalled();
+  } finally { get.mockRestore(); swap.mockReset().mockResolvedValue(true); set.mockRestore(); }
 });
