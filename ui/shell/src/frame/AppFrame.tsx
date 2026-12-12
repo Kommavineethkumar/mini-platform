@@ -40,6 +40,7 @@ import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
 import { showAppMenu } from "../state/appMenu";
 import { clearLassoSelection, runLassoOn, setLassoSelection, toShellRect } from "../state/lasso";
+import { selectionSeamPlace } from "../state/seamQuote";
 import { BROWSER_APP } from "../state/layoutEditSites";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
@@ -539,9 +540,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!hid && focused.value?.id === it.id) cableSelection({ app: a.id, item: it.id }, { text: msg.text, private: msg.private });
           if (msg.text === "" || msg.private) { clearLassoSelection(a.id); break; } // empty = cleared; a private selection is never acted on
           if (hid || !el || focused.value?.id !== it.id) break;
+          // Living seams: where in the app it was selected (ids only), kept only with the lab on, for a quote across a seam.
+          const place = selectionSeamPlace(msg.place);
           setLassoSelection({
             app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
             rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
+            ...(place ? { place } : {}),
           });
           break;
         }

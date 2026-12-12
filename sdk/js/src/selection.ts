@@ -1,4 +1,5 @@
 import type { Bridge } from "./bridge";
+import { parseSeamPlace, type SeamPlace } from "@mini/types/seam";
 
 /** What the person has selected in an app frame (CONTRACT § 5, "Selection report"). Empty `text` means cleared. */
 export interface SelectionReport {
@@ -45,13 +46,36 @@ export function selectionPayload(sel: SelectionReport | null | undefined): Recor
 
 const reporters = new WeakMap<Bridge, (sel: SelectionReport | null) => void>();
 
+// ---------------------------------------------------------------- where the selection is (Living seams)
+// A selection the person quotes across a seam (the Lasso card's "Quote into Notes on the right") should lead back to where it
+// was made, as a copy does. So a report of selected text also carries the app's seam place (`mini.seam.place`), read when
+// the report is made: the app's own view params for that place, ids only (`parseSeamPlace`: no words, address or path). Never
+// for a cleared or private selection. The shell keeps it only with its Living seams lab on, and hands it back to this pane
+// alone, on the person's press of "Go to where it came from".
+const placers = new WeakMap<Bridge, () => SeamPlace | null | undefined>();
+
+/** Read the app's seam place with every report of selected text on `bridge` (the SDK wires `mini.seam.placeNow`). Returns a function that stops it. */
+export function selectionPlace(bridge: Bridge, where: () => SeamPlace | null | undefined): () => void {
+  placers.set(bridge, where);
+  return () => { if (placers.get(bridge) === where) placers.delete(bridge); };
+}
+
+/** `payload` with the app's place on `bridge`, when it has selected text and the app names one; never throws. */
+function withPlace(bridge: Bridge, payload: Record<string, unknown>): Record<string, unknown> {
+  const where = placers.get(bridge);
+  if (!where || !payload.text || payload.private) return payload;
+  let place: SeamPlace | null = null;
+  try { place = parseSeamPlace(where()); } catch { place = null; }
+  return place ? { ...payload, place } : payload;
+}
+
 /** One reporter per bridge, so the DOM listener and `reportSelection` share the "same as last time" check. */
 function reporterFor(bridge: Bridge): (sel: SelectionReport | null) => void {
   let r = reporters.get(bridge);
   if (!r) {
     let last = "";
     r = (sel) => {
-      const payload = selectionPayload(sel);
+      const payload = withPlace(bridge, selectionPayload(sel));
       const key = JSON.stringify(payload);
       if (key === last) return;
       last = key;

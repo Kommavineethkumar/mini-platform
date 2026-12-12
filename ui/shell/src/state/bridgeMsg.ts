@@ -13,7 +13,7 @@ import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type Chr
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
-import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
+import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, parseSeamPlace, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointFocusedMessage, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
@@ -111,7 +111,7 @@ export type AppMessage =
   | HandTargetMessage
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
   | HandDoneMessage
-  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean; place?: SeamPlace }
   /** Flow BRW-21: the Browser's right-click menu ran one of the Lasso card's text shortcuts (the shell acts on it only from the Browser's frame). */
   | { type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
@@ -382,6 +382,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const rect = x !== undefined && y !== undefined && w !== undefined && h !== undefined && w >= 0 && h >= 0 ? { x, y, w, h } : undefined;
       let url: string | undefined;
       if (typeof d.url === "string" && d.url.length <= 2048) { try { if (/^https?:$/.test(new URL(d.url).protocol)) url = d.url; } catch { /* not a URL: dropped */ } }
+      const place = isPrivate || !d.text ? null : parseSeamPlace(d.place);
       return {
         type: "selection",
         text: isPrivate ? "" : d.text.slice(0, 4000),
@@ -390,6 +391,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ...(url ? { url } : {}),
         ...(typeof d.title === "string" ? { title: d.title.slice(0, 300) } : {}),
         ...(isPrivate ? { private: true } : {}),
+        // Living seams: where in the app the text was selected (`mini.seam.place`, ids only), never with a private selection.
+        ...(place ? { place } : {}),
       };
     }
     case "lasso.run": { // flow BRW-21: a Lasso shortcut from the Browser's right-click menu, on the text it names

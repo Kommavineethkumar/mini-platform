@@ -3,6 +3,7 @@
 // all this is frame/Lasso.tsx. Every side effect goes through `LassoDeps`, so the run logic is tested without a shell.
 import { signal } from "@preact/signals";
 import type { InvokeRequest, InvokeResponse, LassoRunAction } from "@mini/types";
+import type { SeamPlace } from "@mini/types/seam";
 import { api, explain } from "../api/client";
 import { sendIntent } from "../frame/IntentChooser";
 import {
@@ -54,6 +55,12 @@ export interface LassoSelection {
   rect: Box; url?: string; title?: string;
   /** The pane (layout item id) the selection was made in, when the shell knows it: a send records it as the seam's source (Living seams). */
   item?: string;
+  /**
+   * Living seams: where in its app the text was selected, as the app's own view params (`mini.seam.place`, ids only), kept
+   * only with the lab on (`seamQuote.ts` `selectionSeamPlace`). A quote across a seam records it, so the ledger's "Go to
+   * where it came from" hands it back to that pane alone, on the person's press.
+   */
+  place?: SeamPlace;
 }
 
 export const lassoSelection = signal<LassoSelection | null>(null);
