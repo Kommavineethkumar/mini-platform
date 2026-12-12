@@ -20,7 +20,8 @@ import { TopbarInbox } from "./Inbox";
 import { OfflineChip } from "./OfflineChip";
 import { AppUpdateBand } from "./AppUpdateBand";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
-import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
+import { bandHidesLayouts, bandView, pageCardInk, wireToolbar } from "../state/toolbar";
+import { wireCardInk } from "../state/cardInk";
 import { strip as topbarStrip } from "../state/topbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
@@ -272,6 +273,8 @@ export function TopBand() {
   const spaceRef = useRef<HTMLSpanElement>(null);
   // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
   useEffect(() => { wireToolbar(); }, []);
+  // The page's own colour in the card's strip (state/cardInk.ts): three variables on the root, only while a Browser is hosted.
+  useEffect(() => wireCardInk(document.documentElement, pageCardInk), []);
   const bv = bandView.value;
   const workspaceNamed = sidebarMode.value === "full" || (!bv && !solo && !!workspace);
   const bandRoom = useBandRooms(headerRef, !!bv);

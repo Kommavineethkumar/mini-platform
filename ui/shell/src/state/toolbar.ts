@@ -10,6 +10,8 @@ import { columns } from "./layout";
 import { lockedNow } from "./audience";
 import { FRAME_FIELD } from "./frameOptions";
 import { packFrame } from "./themePack";
+import { cardInk, hostedColor } from "./cardInk";
+import { BROWSER_APP } from "./intentTile";
 import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sidebarMode, sidebarShown, failToast, toast, winW } from "./store";
 
 /** What each view's app published, by view (item) id. */
@@ -67,6 +69,11 @@ export const bandView = computed<BandView | null>(() => {
   if (!id || !item) return null;
   return { itemId: id, appId: item.appId, state: states[id]!, tier, solo: cols.length === 1, tabChip: needsTabChip(item.appId) };
 });
+
+/** The page's own colour while a Browser is the hosted view (a string, so progress and title changes do not re-run what reads it). */
+const pageColor = computed(() => hostedColor(bandView.value, BROWSER_APP));
+/** The card strip's colour and ink from it, validated (cardInk.ts), else null. TopBand writes it to the shell root. */
+export const pageCardInk = computed(() => cardInk(pageColor.value));
 
 /**
  * Which panes' toolbars are drawn, by the field the frame reads from. `pane`: every pane with a toolbar. `focused`: the focused pane,
