@@ -190,6 +190,22 @@ describe("margin notes", () => {
     } finally { write.mockRestore(); }
   });
 
+  it("keeps the margin draft when a second pane clears the original note", async () => {
+    const item = { id: "h1", color: "green", at: 1, parts: [{ block: 7, start: 0, end: 20, text: "Most of the luxuries" }] };
+    kv.m.set(KV.highlights, { [article.url]: { ...page, updatedAt: 1, items: [{ ...item, note: "Original" }] } });
+    await show();
+    await press("Your note on “Most of the luxuries”: Original. Press to edit.");
+    const box = must(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea"), "margin note editor");
+    await act(() => { box.value = "Local revision"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    const cleared = { [article.url]: { ...page, updatedAt: 2, items: [item] } };
+    kv.m.set(KV.highlights, cleared);
+    await act(() => must([...root.querySelectorAll("button")].find(b => b.textContent === "Save note"), "save").click());
+    await settle();
+    expect(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea")?.value).toBe("Local revision");
+    expect(root.textContent).toContain("changed in another view");
+    expect(kv.m.get(KV.highlights)).toEqual(cleared);
+  });
+
   it("lights the passage while a margin note is hovered, and edits it when pressed", async () => {
     kv.m.set(KV.highlights, { "https://example.com/walden": { url: article.url, title: article.title, updatedAt: 1, items: [
       { id: "h1", color: "green", at: 1, note: "The thesis.", parts: [{ block: 7, start: 0, end: 20, text: "Most of the luxuries" }] },

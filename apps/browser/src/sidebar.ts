@@ -39,6 +39,7 @@ let sent: Map<string, SentEntry> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let inflight = false, again = false;
 let backoffUntil = 0;
+let generation = 0;
 export const publishStats = { sets: 0, upserts: 0, removes: 0, errors: 0, ownerReads: 0 };
 
 /**
@@ -54,7 +55,9 @@ async function freshOwners(now: number, force: boolean): Promise<void> {
   if (owners.value !== ownersSeen) { ownersSeen = owners.value; ownersSeenAt = now; }
   if (!force && now - ownersSeenAt < OWNERS_FRESH_MS) return;
   publishStats.ownerReads++;
+  const started = generation;
   const latest = await mini.kv.get<Owners>(KV.owners).catch(() => undefined);
+  if (generation !== started) return;
   ownersSeenAt = Date.now();
   if (latest && JSON.stringify(latest) !== JSON.stringify(owners.value)) owners.value = latest;
   ownersSeen = owners.value;
@@ -128,35 +131,46 @@ export async function publishNow(): Promise<void> {
   if (inflight) { again = true; return; }
   if (Date.now() < backoffUntil) { schedulePublish(backoffUntil - Date.now() + 50); return; }
   inflight = true;
+  const started = generation;
   try {
     do {
       again = false;
-      // A full resync (first publish, new workspace, after an error) starts from storage's owners map.
       await freshOwners(Date.now(), sent === null);
+      if (generation !== started) return;
       await freshClosed(sent === null);
+      if (generation !== started) return;
       const next = currentEntries();
-      if (sent === null) {
+      const d = diffEntries(sent ?? new Map(), next);
+      // Closing a tab can shift every following index. Publish the new order and removal together.
+      if (sent === null || (d.remove.length && d.upsert.length)) {
         await sidebarCap("set", { entries: next });
         publishStats.sets++;
-        sent = diffEntries(new Map(), next).json;
-      } else {
-        const d = diffEntries(sent, next);
-        if (d.upsert.length) { await sidebarCap("upsert", { entries: d.upsert }); publishStats.upserts++; }
-        if (d.remove.length) { await sidebarCap("remove", { ids: d.remove }); publishStats.removes++; }
-        sent = d.json;
+      } else if (d.upsert.length) {
+        await sidebarCap("upsert", { entries: d.upsert });
+        publishStats.upserts++;
+      } else if (d.remove.length) {
+        await sidebarCap("remove", { ids: d.remove });
+        publishStats.removes++;
       }
+      if (generation !== started) return;
+      sent = d.json;
     } while (again);
   } catch (e) {
+    if (generation !== started) return;
     // The host may not offer shell.sidebar yet (an older host, a plain browser): stay quiet, retry later, resync in full.
     publishStats.errors++;
     sent = null;
     backoffUntil = Date.now() + 15_000;
     if (publishStats.errors === 1) console.info("[browser] sidebar entries not published:", (e as Error).message);
-  } finally { inflight = false; }
+  } finally {
+    inflight = false;
+    if (generation !== started && again) schedulePublish(0);
+  }
 }
 
-export function schedulePublish(ms = 300) {
-  if (timer) return;
+export function schedulePublish(ms = 16) {
+  if (timer && (ms > 0 || Date.now() < backoffUntil)) return;
+  if (timer) clearTimeout(timer);
   timer = setTimeout(() => { timer = null; void publishNow(); }, ms);
 }
 
@@ -169,7 +183,7 @@ export function startSidebarPublisher(): () => void {
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
-  const offCtx = mini.on("context", () => { sent = null; schedulePublish(0); });
+  const offCtx = mini.on("context", () => { resetPublished(); schedulePublish(0); });
   return () => { stop(); offCtx(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
@@ -177,7 +191,7 @@ export function startSidebarPublisher(): () => void {
 const hasHost = () => typeof location !== "undefined" && new URLSearchParams(location.search).has("host");
 
 /** Forget what the host holds (tests, and after the host restarts). */
-export const resetPublished = () => { sent = null; backoffUntil = 0; ownersSeen = undefined; ownersSeenAt = 0; closedSeenFor = null; };
+export const resetPublished = () => { generation++; sent = null; backoffUntil = 0; ownersSeen = undefined; ownersSeenAt = 0; closedSeenFor = null; };
 
 // ---------------------------------------------------------------- snooze wake-up (headless worker + this view)
 

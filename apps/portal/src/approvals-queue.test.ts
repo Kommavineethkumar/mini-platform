@@ -30,6 +30,7 @@ vi.mock("./host", async (orig) => {
       ui: { island: () => {} },
       portal: {
         async request(_: string, method: string, path: string, body: unknown) {
+          if (path === "/orgs/acme/members/other-reviewer") return { member: { userId: "other-reviewer", name: "Casey Reviewer" } };
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
           if (method === "POST") {
             state.posts.push({ path, body });
@@ -255,7 +256,7 @@ describe("Approvals queue", () => {
     }
   });
 
-  it.each(["recorded", "still pending", "wrong organisation", "account changed"] as const)("checks the exact Agent request after a missing decision reply: %s", async outcome => {
+  it.each(["recorded once", "recorded for task", "recorded denial", "expired", "still pending", "wrong organisation", "account changed"] as const)("checks the exact Agent request after a missing decision reply: %s", async outcome => {
     state.listings = []; state.devices = [];
     const request = { id: "uncertain", orgId: "acme", userId: "u_p", summary: "Review the unsure fixture", risk: "low",
       status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 };
@@ -264,8 +265,13 @@ describe("Approvals queue", () => {
     let lose!: (error: unknown) => void;
     const reply = new Promise<never>((_, reject) => { lose = reject; });
     state.heldAgentDecision = reply;
-    const observed = outcome === "recorded" || outcome === "account changed" ? { ...request, status: "denied", decidedBy: "other-reviewer" }
-      : { ...request, orgId: outcome === "wrong organisation" ? "elsewhere" : "acme" };
+    const recorded = outcome.startsWith("recorded") || outcome === "expired" || outcome === "account changed";
+    const observed = recorded ? {
+      ...request,
+      status: outcome === "expired" ? "expired" : outcome === "recorded denial" ? "denied" : "allowed",
+      allowedFor: outcome === "recorded for task" ? "task" : "once",
+      decidedBy: outcome === "expired" ? null : "other-reviewer",
+    } : { ...request, orgId: outcome === "wrong organisation" ? "elsewhere" : "acme" };
     let finishRead!: (value: object) => void;
     const heldRead = new Promise<object>(resolve => { finishRead = resolve; });
     const read = vi.fn().mockRejectedValueOnce({ status: 503 })
@@ -291,10 +297,14 @@ describe("Approvals queue", () => {
       await act(() => render(h(Harness, { active: true, account: "replacement" }), root));
       await findText(request.summary);
       await act(async () => { finishRead({ request: observed }); await heldRead; await new Promise(resolve => setTimeout(resolve, 0)); });
-      expect(root.textContent).not.toContain("Portal records this request as denied.");
+      expect(root.textContent).not.toContain("Portal recorded:");
       expect(allow()?.disabled).toBe(false);
-    } else if (outcome === "recorded") {
-      await findText("Portal records this request as denied.");
+    } else if (recorded) {
+      const words = outcome === "recorded for task" ? "Allowed for this task" : outcome === "recorded denial" ? "Not allowed" : outcome === "expired" ? "Expired" : "Allowed once";
+      await findText(outcome === "expired" ? `Portal recorded: ${words}.` : `Portal recorded: ${words}. Reviewer: Casey Reviewer.`);
+      expect(root.textContent).not.toContain("Decided by you");
+      expect(root.textContent).not.toContain("other-reviewer");
+      if (outcome === "expired") expect(root.textContent).not.toContain("Reviewer:");
       expect(allow()?.disabled).toBe(true);
     } else if (outcome === "still pending") {
       await findText("The same request is still pending.");

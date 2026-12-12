@@ -9,7 +9,7 @@ import { visibleActions, type LassoContext } from "../state/lassoActions";
 import {
   AGENT_APP, closeLasso, lassoImmediate, lassoPanelFocused, lassoPrefs, lassoRun, lassoSelection, placePanel, resetLassoRun, runLasso, type LassoSelection, type Side,
 } from "../state/lasso";
-import { labSeams } from "../state/labs";
+import { BROWSER_APP, labSeams } from "../state/labs";
 import { quoteLabel, quoteTargetName, quoteTargets, runQuote, seamLayout } from "../state/seamQuote";
 import { openCore, openView, toast } from "../state/store";
 import "./lasso.css";
@@ -21,17 +21,19 @@ const IMAGE_TYPE = /^image\/(png|jpeg|webp|gif)$/;
 export function Lasso() {
   const sel = lassoSelection.value;
   const on = lassoPrefs.value.enabled;
-  const [shown, setShown] = useState(false);
+  // Keep page selection available to the command palette without snapshotting native pages mid-drag.
+  const immediate = lassoImmediate.value;
+  const [shownKey, setShownKey] = useState("");
   // What the person selected, not the report: the SDK repeats the same selection (keyup, mouseup) and that must not restart the wait.
-  const key = sel ? `${sel.app}|${sel.kind}|${sel.text}|${sel.image?.data.length ?? 0}` : "";
+  const key = on && sel && sel.app !== BROWSER_APP && !immediate
+    ? `${sel.app}|${sel.item}|${sel.kind}|${sel.text}|${sel.image?.data.length ?? 0}` : "";
   useEffect(() => {
-    if (!sel) { setShown(false); return; }
-    if (lassoImmediate.peek()) { setShown(true); return; }
-    setShown(false);
-    const t = setTimeout(() => setShown(true), APPEAR_MS);
+    setShownKey("");
+    if (!key) return;
+    const t = setTimeout(() => setShownKey(key), APPEAR_MS);
     return () => clearTimeout(t);
   }, [key]);
-  if (!on || !sel || !shown) return null;
+  if (!on || !sel || (!immediate && (!key || key !== shownKey))) return null;
   return <Portal><LassoPanel sel={sel} /></Portal>;
 }
 

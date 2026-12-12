@@ -21,11 +21,10 @@ function tokenMs(el: HTMLElement): number {
   return Number.isFinite(n) ? n : FALLBACK_MS;
 }
 
-function fly(el: HTMLElement, dx: number, dy: number, duration: number | undefined, landed: () => void): void {
+function fly(el: HTMLElement, dx: number, dy: number, duration: number | undefined, timeout: number, landed: () => void): void {
   const saved = { transform: el.style.transform, transition: el.style.transition };
   el.style.transition = "none";
   el.style.transform = `translate(${dx}px, ${dy}px)${saved.transform ? ` ${saved.transform}` : ""}`;
-  void el.getBoundingClientRect(); // commit the starting place, so the next change is a transition and not a jump
   let timer = 0;
   let raf = 0;
   const onEnd = (e: Event) => { if (e.target === el) finish(); };
@@ -45,7 +44,7 @@ function fly(el: HTMLElement, dx: number, dy: number, duration: number | undefin
     el.style.transform = saved.transform;
     el.addEventListener("transitionend", onEnd);
     el.addEventListener("transitioncancel", onEnd);
-    timer = window.setTimeout(finish, (duration ?? tokenMs(el)) + 120);
+    timer = window.setTimeout(finish, timeout + 120);
   });
 }
 
@@ -74,7 +73,9 @@ export function useFlip<T extends HTMLElement>(keys: readonly string[], containe
     for (const el of els) flights.get(el)?.(); // measure layout, not a place half-way through an earlier flight
     const origin = root.getBoundingClientRect();
     const next = new Map<string, Point>();
-    const moved: [HTMLElement, number, number][] = [];
+    const animate = reordered && !reducedMotion();
+    const viewportHeight = window.innerHeight;
+    const moved: [HTMLElement, number, number, number][] = [];
     els.forEach((el, i) => {
       const k = el.dataset?.flipKey ?? keys[i];
       if (k === undefined) return;
@@ -82,14 +83,19 @@ export function useFlip<T extends HTMLElement>(keys: readonly string[], containe
       const at = { x: r.left - origin.left, y: r.top - origin.top };
       next.set(k, at);
       const was = places.current.get(k);
-      if (was && (was.x !== at.x || was.y !== at.y)) moved.push([el, was.x - at.x, was.y - at.y]);
+      if (!animate || !was || (was.x === at.x && was.y === at.y)) return;
+      const dy = was.y - at.y;
+      // Keep tracking offscreen rows. Only animate paths that can enter the viewport.
+      if (Math.max(r.bottom, r.bottom + dy) <= 0 || Math.min(r.top, r.top + dy) >= viewportHeight) return;
+      moved.push([el, was.x - at.x, dy, duration ?? tokenMs(el)]);
     });
     places.current = next;
-    if (!reordered || reducedMotion()) return;
-    for (const [el, dx, dy] of moved) {
+    for (const [el, dx, dy, timeout] of moved) {
       flying.current.add(el);
-      fly(el, dx, dy, duration, () => flying.current.delete(el));
+      fly(el, dx, dy, duration, timeout, () => flying.current.delete(el));
     }
+    // Commit all starting transforms together before the animation frame.
+    if (moved.length) void root.getBoundingClientRect();
   });
 
   useLayoutEffect(() => () => { for (const el of [...flying.current]) flights.get(el)?.(); }, []);

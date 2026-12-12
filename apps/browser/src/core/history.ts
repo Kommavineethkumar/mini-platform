@@ -7,6 +7,44 @@ export interface RecordOpts { private?: boolean; by?: "you" | "agent"; cap?: num
 /** Re-visits of the same page within this window update the last entry instead of adding another. */
 const MERGE_WINDOW_MS = 30 * 60_000;
 
+/** The host stores at most one MiB of UTF-8 JSON per KV value (mini-caps/src/kv.rs).
+ * Keep the newest visits that fit. A single impossible row must not evict the entire list. */
+const HISTORY_BYTES = 1024 * 1024;
+export function historyWindow(entries: HistoryEntry[]): HistoryEntry[] {
+  const encoder = new TextEncoder();
+  let remaining = HISTORY_BYTES - 1; // one array bracket plus a comma (or the second bracket) per row
+  const first = Math.max(0, entries.length - HISTORY_CAP);
+  // Measure in batches so a full cache doesn't need a second one-MiB string and byte buffer.
+  for (let end = entries.length; end > first;) {
+    const start = Math.max(first, end - 128);
+    const bytes = encoder.encode(JSON.stringify(entries.slice(start, end))).length - 1;
+    if (bytes <= remaining) {
+      remaining -= bytes;
+      end = start;
+      continue;
+    }
+    // Only the boundary batch needs individual byte counts.
+    const kept: HistoryEntry[] = [];
+    for (let i = end - 1; i >= first; i--) {
+      const row = entries[i];
+      if (!row) continue;
+      const size = encoder.encode(JSON.stringify(row)).length + 1;
+      if (size >= HISTORY_BYTES) continue;
+      if (size > remaining) break;
+      remaining -= size;
+      kept.push(row);
+    }
+    return kept.reverse().concat(entries.slice(end));
+  }
+  return first ? entries.slice(first) : entries;
+}
+
+/** Match history_record's 300 Unicode scalar limit without splitting an astral character. */
+export const historyTitle = (title: string) => title.length <= 300 ? title : Array.from(title.slice(0, 600)).slice(0, 300).join("");
+
+export const historyScope = (v: Pick<HistoryEntry, "by" | "profile" | "run">) =>
+  JSON.stringify([v.by, v.by === "agent" ? v.run : v.profile]);
+
 /**
  * Returns the new list (oldest first). The input list is not mutated.
  * Skipped: private tabs, non-web URLs, empty URLs.
@@ -28,14 +66,15 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
 }
 
 /** A page whose title arrives after navigation: patch the latest entry for that URL. */
-export function updateTitle(list: HistoryEntry[], url: string, title: string): HistoryEntry[] {
+export function updateTitle(list: HistoryEntry[], url: string, title: string, scope?: string): HistoryEntry[] {
   if (!title) return list;
   const key = urlKey(url);
   for (let i = list.length - 1; i >= Math.max(0, list.length - 20); i--) {
-    if (urlKey(list[i]!.url) === key) {
-      if (list[i]!.title === title) return list;
+    const row = list[i];
+    if (row && urlKey(row.url) === key && (scope === undefined || historyScope(row) === scope)) {
+      if (row.title === title) return list;
       const next = list.slice();
-      next[i] = { ...list[i]!, title };
+      next[i] = { ...row, title };
       return next;
     }
   }

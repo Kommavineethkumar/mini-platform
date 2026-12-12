@@ -86,6 +86,33 @@ describe("visits are mirrored to the host", () => {
     expect(posts()[0]!.body.title).toBe("A real title");
   });
 
+  it("keeps late titles and host matches in their own profile and agent run", async () => {
+    const url = "https://same.example/page";
+    const scopes = [tab(), tab({ profile: "project-a" }), tab({ agent: true, run: { id: "one" } }), tab({ agent: true, run: { id: "two" } })];
+    for (const scope of scopes) S.noteVisit(scope, url);
+    for (const [i, scope] of scopes.entries()) S.noteTitle(scope, url, `Title ${i}`);
+    S.noteTitle(tab({ private: true }), url, "Private");
+    await S.flushHistory();
+    const titles = ["Title 0", "Title 1", "Title 2", "Title 3"];
+    expect(posts().map(p => p.body.title)).toEqual(titles);
+    expect(S.history.value.map(e => e.title)).toEqual(titles);
+    // If only one host row is available, it must not hide the other three local records.
+    S.hostHistory.value = S.hostHistory.value.slice(-1);
+    expect(S.allHistory.value.map(e => e.title).sort()).toEqual(titles);
+  });
+
+  it("bounds the live host cache to the newest 400 without losing local visits or host posts", async () => {
+    for (let i = 0; i < 405; i++) S.noteVisit(tab(), `https://example.com/${i}`);
+    await S.flushHistory();
+    expect(posts()).toHaveLength(405);
+    expect(S.hostHistory.value).toHaveLength(400);
+    expect(S.hostHistory.value[0]?.url).toBe("https://example.com/5");
+    expect(S.allHistory.value).toHaveLength(405);
+    await S.loadHostHistory();
+    expect(S.hostHistory.value).toHaveLength(400);
+    expect(S.history.value).toHaveLength(405);
+  });
+
   it("keeps working from its own list when the host cannot be reached", async () => {
     hostDown = true;
     S.noteVisit(tab(), "https://a.example/p", "A");
@@ -494,6 +521,27 @@ it.skipIf(!process.env.MINI_P192_HOST)("clears real Browser history before older
     expect(root.textContent).toContain("After deletion");
     expect(S.allHistory.value.map(row => row.url)).toEqual([fresh]);
     expect(deletes).toBe(1);
+    // Fill the local cache past the real KV byte limit, then navigate, restart and clear it.
+    await act(() => render(null, root));
+    const start = Date.now() - 60000;
+    await S.restoreHistory(Array.from({ length: 4000 }, (_, i) => ({
+      url: `https://load.fixture.invalid/${i}`, title: "本".repeat(100), by: "you", visitedAt: start + i,
+    })));
+    const newest = "https://newest.fixture.invalid/";
+    S.noteVisit(tab(), newest, "Newest");
+    S.noteVisit(tab({ private: true }), secret, "Private");
+    await S.flushHistory();
+    const saved = await read<{ url: string }[]>(key);
+    expect(saved?.at(-1)?.url).toBe(newest);
+    expect(saved?.length).toBeGreaterThan(2500);
+    expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBeLessThanOrEqual(1024 * 1024);
+    host = await fixture.restart();
+    await verify();
+    expect(await read(key)).toEqual(saved);
+    expect(await observer()).toEqual([newest, fresh]);
+    expect(await S.clearHistory()).toBe(true);
+    expect(await read(key)).toEqual([]);
+    expect(await observer()).toEqual([]);
   } finally {
     release();
     await oldRead;

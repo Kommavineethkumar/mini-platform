@@ -77,10 +77,10 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState
 }
 
 export type TabAction =
-  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
+  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
-  | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run">> }
+  | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
   /** With `now`, unpinning keeps the place a minute so it can be taken back (core/place.ts `givePlace`). */
   | { type: "pin"; id: string; pinned: boolean; now?: number }
   /** Pins as places: make the page a pinned tab is on its place; with `now`, the old place is kept a minute for Undo. */
@@ -150,7 +150,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const tab: Tab = {
         id: a.id, url: a.url, title: a.title ?? "", group: a.group ?? null, pinned: !!a.pinned,
         private: !!a.private, agent: !!a.agent, control: a.agent ? "agent" : undefined, lastActive: a.now,
-        openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
+        ...(a.peek ? { peek: true } : {}), openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
         ...(a.profile && !a.private && !a.agent ? { profile: a.profile } : {}),
         ...(a.openedBy && !a.private && !a.agent && isOpenedBy(a.openedBy) ? { openedBy: { appId: a.openedBy.appId, id: a.openedBy.id } } : {}),
         ...(a.forkedFrom && !a.private && !a.agent && a.forkedFrom !== a.id ? { forkedFrom: a.forkedFrom } : {}),
@@ -318,6 +318,6 @@ export function sections(s: TabsState) {
 }
 
 export const splitPrivate = (s: TabsState) => ({
-  shared: { ...s, tabs: s.tabs.filter((t) => !t.private), activeId: s.tabs.find((t) => t.id === s.activeId && !t.private)?.id ?? null },
-  priv: s.tabs.filter((t) => t.private),
+  shared: { ...s, tabs: s.tabs.filter((t) => !t.private && !t.peek), activeId: s.tabs.find((t) => t.id === s.activeId && !t.private && !t.peek)?.id ?? null },
+  priv: s.tabs.filter((t) => t.private && !t.peek),
 });

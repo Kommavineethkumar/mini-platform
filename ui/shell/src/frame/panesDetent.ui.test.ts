@@ -217,7 +217,7 @@ describe("a grip from the keyboard", () => {
   });
   it("Arrow moves 24px, Shift+Arrow goes to the next snap, Home/End to the ends, Escape restores", () => {
     show(two());
-    act(() => { grip().dispatchEvent(new FocusEvent("focus")); });
+    act(() => { grip().focus(); });
     key("ArrowRight");
     expect(sizes()).toEqual([624, 576]);
     key("ArrowRight", { shiftKey: true });

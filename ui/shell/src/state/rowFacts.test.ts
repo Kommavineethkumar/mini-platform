@@ -114,12 +114,19 @@ describe("rowView with the default toggles draws what rows always drew", () => {
     expect(rowView(facts(asking({ selected: true })), DEFAULT_ROW_SHOW).ask).toBeNull();
   });
 
+  it("announces a loading Browser tab without adding a second activity indicator", () => {
+    const loading = facts(tab({ state: { loading: true } }));
+    expect(rowView(loading, DEFAULT_ROW_SHOW).spinner).toBe(false);
+    expect(rowLabel(loading, DEFAULT_ROW_SHOW)).toContain("loading");
+    expect(rowView({ ...loading, appId: "another.app" }, DEFAULT_ROW_SHOW).spinner).toBe(true);
+  });
+
   it("everything else is drawn, the spinner in the Agent's colour only on an Agent row", () => {
     const e = tab({ badge: "Chromium", spark: SPARK, state: { agent: true, loading: true, audible: true } });
     expect(rowView(facts(e), DEFAULT_ROW_SHOW, "left")).toEqual({
       detail: "", engine: "Chromium", agentMark: true, spinner: true, spinnerAgent: true, audible: true, ask: null, badge: null, unreadDot: false, spark: SPARK, pane: "left",
     });
-    expect(rowView(facts(tab({ state: { loading: true } })), DEFAULT_ROW_SHOW)).toMatchObject({ spinner: true, spinnerAgent: false, agentMark: false, pane: null });
+    expect(rowView(facts(session({ state: { loading: true } })), DEFAULT_ROW_SHOW)).toMatchObject({ spinner: true, spinnerAgent: false, agentMark: false, pane: null });
     expect(rowView(facts(tab()), DEFAULT_ROW_SHOW, null).pane).toBeNull();
   });
 });

@@ -2,6 +2,7 @@
 // Kin in the Rooms sidebar (Rooms.tsx, ROOMS-SPEC.md 3.8): the kin mark, "Show kin" in the row menu and on K, the thread
 // listed under the row, and nothing at all while the Kin lab is off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseToolbarState } from "@mini/types/toolbar";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
@@ -11,6 +12,7 @@ import { __resetRoomsForTests, kinAllFor, kinShown, roomsState, saveAsRoom, togg
 import { folded, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, winW } from "../../state/store";
+import { toolbarStates } from "../../state/toolbar";
 import { sidebarCommand } from "./commands";
 import { RoomsList } from "./Rooms";
 import { EntryMenu, type MenuAt } from "./rows";
@@ -422,6 +424,58 @@ describe("Kin in Rooms: a page saved to Notes", () => {
   const rowIn = (appId: string, id: string) => root.querySelector(`[data-entry="${appId}\u001f${id}"]`) as HTMLElement;
   // apps/notes `sourceLinks`: a pinned note saved from a Browser tab cites that tab, naming the Browser.
   const saved: SbEntry = { appId: "notes", id: "n1", kind: "item", title: "Ring buffer notes", lastActiveAt: 9, from: [{ rel: "cites", id: "t1", appId: "browser" }] };
+
+  const horizontalToolbar = () => {
+    const b = parseToolbarState({ v: 1, tabStrip: "always" });
+    if (!b) throw new Error("Invalid horizontal tab toolbar fixture");
+    return { b };
+  };
+
+  it("counts only sidebar relatives in Show all while the source tab is horizontal", () => {
+    apps.value = [app("browser", "Browser"), app("notes", "Notes")];
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    const replies = Array.from({ length: 13 }, (_, i): SbEntry => ({
+      ...saved, id: `reply${i}`, title: `Note ${i}`, from: [{ rel: "cites", id: saved.id }],
+    }));
+    sidebarEntries.value = [tab("t1"), saved, ...replies];
+    folded.value = new Set(["open:rooms:hall"]);
+    const previous = toolbarStates.value;
+    try {
+      toolbarStates.value = horizontalToolbar();
+      draw();
+      act(() => { toggleKin("notes\u001fn1"); });
+      const all = root.querySelector<HTMLButtonElement>(".rm-kin-all");
+      expect(all?.textContent).toBe("Show all 13");
+      act(() => { all?.click(); });
+      expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(13);
+      expect(root.querySelector(".rm-kin-head .t")?.textContent).toBe("13 related");
+    } finally {
+      act(() => { toolbarStates.value = previous; });
+    }
+  });
+
+  it("hides horizontal tabs without treating the note's open source as closed", () => {
+    apps.value = [app("browser", "Browser"), app("notes", "Notes")];
+    sidebarEntries.value = [...THREAD, saved];
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    saveAsRoom({ name: "Research" });
+    draw();
+    act(() => { kinShown.value = "notes\u001fn1"; });
+    expect(root.querySelector(".rm-kin-item")?.textContent).toContain("Ring buffers");
+    const previous = toolbarStates.value;
+    try {
+      act(() => { toolbarStates.value = horizontalToolbar(); });
+      expect(rowOf("t1")).toBeNull();
+      expect(rowIn("notes", "n1")).toBeTruthy();
+      expect(root.querySelector(".rm-kin")).toBeNull();
+      expect(rowIn("notes", "n1").querySelector(".rm-kin-mark")).toBeNull();
+    } finally {
+      act(() => { toolbarStates.value = previous; });
+    }
+    expect(rowOf("t1")).toBeTruthy();
+    expect(root.querySelector(".rm-kin-item")?.textContent).toContain("Ring buffers");
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
 
   it("marks the tab as cited in the note, and pulling its thread lights the note with how it is related; nothing moves", () => {
     apps.value = [app("browser", "Browser"), app("notes", "Notes")];

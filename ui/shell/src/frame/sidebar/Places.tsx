@@ -13,7 +13,7 @@
 // only). It only shows; a place whose spot moved, or that the shell has no word for, draws no page.
 import { Icon } from "@mini/kit";
 import { buildArc, flatten, keyOf, type ArcModel } from "../../state/sidebarModel";
-import { appName, entries, now } from "../../state/sidebar";
+import { appName, sidebarLayoutEntries as entries, now } from "../../state/sidebar";
 import { MORE_PLACE_RESTORE, placeLabel, placesOf, placeStatus, type Place } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
 import { toast } from "../../state/store";

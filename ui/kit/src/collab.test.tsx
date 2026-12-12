@@ -33,6 +33,32 @@ const asha = peer("Asha", 0, { role: "manager", editing: "card-7" });
 const three = [asha, peer("Ben Okri", 1), peer("Chen", 2)];
 
 describe("CollabStatusPill", () => {
+  it("shortens live workspace access without losing role, presence or the dialog", () => {
+    mount(<CollabStatusPill scope={team} status="live" workspaceLabel="name" peers={three} />);
+    expect(pill().textContent).toBe("Design review");
+    expect(pill().getAttribute("aria-label")).toContain("you can edit as member, 3 people here");
+    mount(<CollabStatusPill scope={team} status="live" workspaceLabel="icon" peers={three} />);
+    expect(pill().dataset.compact).toBe("true");
+    expect(pill().title).toBe("Design review · Can edit");
+    act(() => pill().click());
+    expect(pop()?.textContent).toContain("Your role is member");
+  });
+
+  it("keeps exceptional states and project names visible when the workspace is already named", () => {
+    mount(<CollabStatusPill scope={guest} status="live" workspaceLabel="icon" />);
+    expect(pill().dataset.compact).toBeUndefined();
+    expect(pill().textContent).toContain("View only");
+    mount(<CollabStatusPill scope={team} status="offline" workspaceLabel="icon" />);
+    expect(pill().dataset.compact).toBeUndefined();
+    expect(pill().textContent).toContain("Offline");
+    mount(<CollabStatusPill scope={team} status="loading" workspaceLabel="icon" />);
+    expect(pill().dataset.compact).toBeUndefined();
+    mount(<CollabStatusPill scope={team} status="live" personalCopy workspaceLabel="icon" />);
+    expect(pill().textContent).toContain("My copy");
+    mount(<CollabStatusPill scope={{ ...team, kind: "project", label: { ...team.label, project: "Launch" } }} status="live" workspaceLabel="icon" />);
+    expect(pill().textContent).toContain("Launch");
+  });
+
   it("names each of the five states in a full sentence, and marks them with words, icon and border hooks", () => {
     mount(<CollabStatusPill scope={personal} />);
     expect(pill().getAttribute("aria-label")).toBe("Personal workspace Home, only you can see it");

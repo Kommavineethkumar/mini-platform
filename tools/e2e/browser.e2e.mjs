@@ -4,9 +4,20 @@
 import assert from "node:assert/strict";
 import { check, done, setup, snap } from "./lib.mjs";
 
+// MINI_BROWSER_CPU_RATE=4 exercises interaction after launch with Chromium CPU throttling.
+const rate = Number(process.env.MINI_BROWSER_CPU_RATE ?? 1);
+assert.ok(Number.isFinite(rate) && rate >= 1, "Expected a CPU slowdown factor of at least 1");
 const t = await setup();
 const APP = "dev.mini.browser";
-const open = async () => { const o = await t.open(APP, { w: 1100, h: 700 }); await o.frame.getByLabel("Address and search").waitFor(); return o; };
+const open = async () => {
+  const o = await t.open(APP, { w: 1100, h: 700 });
+  if (rate > 1) {
+    const cdp = await o.page.context().newCDPSession(o.frame);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+  }
+  await o.frame.getByLabel("Address and search").waitFor();
+  return o;
+};
 const invoke = async (action, input = {}) => {
   const r = await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input }) });
   return { status: r.status, body: await r.json() };
@@ -60,9 +71,9 @@ try {
   });
 
   await check("typing plain words searches the web engine", async () => {
-    await go(frame, "how do cats purr"); await settle(frame);
+    await go(frame, "cat purring sounds"); await settle(frame);
     const urls = await iframes(frame);
-    assert.equal(urls.at(-1), "https://duckduckgo.com/?q=how+do+cats+purr");
+    assert.equal(urls.at(-1), "https://duckduckgo.com/?q=cat+purring+sounds");
   });
 
   await check("javascript: and empty input never navigate", async () => {
@@ -98,7 +109,10 @@ try {
     await newTab(frame);
     await go(frame, "example.net"); await settle(frame, 500);
     await frame.getByRole("button", { name: "Bookmark this page" }).click();
-    await frame.getByRole("dialog", { name: "Add bookmark" }).getByRole("button", { name: "Save" }).click();
+    const dialog = frame.getByRole("dialog", { name: "Add bookmark" });
+    await dialog.locator("input:focus").waitFor();
+    assert.equal(await dialog.getByRole("textbox", { name: "Name" }).evaluate(el => el === document.activeElement), true);
+    await dialog.getByRole("button", { name: "Save" }).click();
     await frame.getByRole("button", { name: "Edit bookmark" }).waitFor();
     await menu(frame, "Bookmarks");
     await frame.getByRole("heading", { name: "Bookmarks" }).waitFor();
@@ -121,10 +135,15 @@ try {
     const rows = () => frame.locator("button[aria-label^='Remove '][aria-label$=' from history']").count();
     assert.ok(await rows() > 0);
     await frame.getByRole("button", { name: "Clear history" }).click();
-    await frame.getByText("Delete all history?").waitFor();
+    const chooseEverything = async () => {
+      await frame.getByRole("group", { name: "Delete history from" }).getByRole("button", { name: "Everything" }).click();
+      await frame.getByText(/^Delete all history \([1-9]\d* pages?\)\?$/).waitFor();
+    };
+    await chooseEverything();
     await frame.getByRole("button", { name: "Cancel" }).click(); await settle(frame, 300);
     assert.ok(await rows() > 0, "cancel keeps the history");
     await frame.getByRole("button", { name: "Clear history" }).click();
+    await chooseEverything();
     await frame.getByRole("button", { name: "Delete", exact: true }).click(); await settle(frame, 500);
     assert.equal(await rows(), 0);
     assert.equal(await frame.getByRole("button", { name: "Clear history" }).isDisabled(), true);

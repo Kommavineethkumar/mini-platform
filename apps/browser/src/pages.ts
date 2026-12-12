@@ -10,6 +10,7 @@ import { createProgressGate } from "./progressGate";
 import { findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScript, figuresWanted, readFigures, withFigures, type Article } from "./core/reader";
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
+import { paneBudget } from "./core/pageBudget";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
 import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
@@ -110,9 +111,6 @@ const earlyEvents = new Map<string, WebviewEvent[]>();
 let pendingCreates = 0;
 export const inspectedTabs = new Set<string>();
 export const owners = signal<Owners>({});
-let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
-/** The page box in the view's own pixels: what an off-screen engine renders into (no window offset). */
-let lastLocal: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 /** Scroll positions to put back once a reopened page has loaded. */
 /** `create`'s `project`: a tab in a project profile opens in that project's own engine store (core/identity.ts). */
 export function projectArg(tab: Pick<Tab, "private" | "agent" | "profile">): { project?: string } {
@@ -197,13 +195,18 @@ export function scheduleBounds() {
   boundsRaf = requestAnimationFrame(() => { boundsRaf = 0; void applyBounds(); });
 }
 
-async function measure(fresh = false): Promise<Bounds | null> {
-  if (!container) return null;
+async function measure(): Promise<Bounds | null> {
+  const r = standalone ? null : await iframeRect();
+  if (!container || (!standalone && !r)) return null;
   const box = container.getBoundingClientRect();
-  if (standalone) return { x: box.left, y: box.top, w: box.width, h: box.height };
-  const r = fresh ? await refreshRect() : await iframeRect();
-  if (!r) return null;
-  return { x: r.x + box.left, y: r.y + box.top, w: box.width, h: box.height };
+  if (!r) return { x: box.left, y: box.top, w: box.width, h: box.height };
+  // During a split the shell can shrink the frame before the page box has reflowed.
+  const left = Math.max(0, box.left), top = Math.max(0, box.top);
+  return {
+    x: r.x + left, y: r.y + top,
+    w: Math.max(0, Math.min(r.w, box.left + box.width) - left),
+    h: Math.max(0, Math.min(r.h, box.top + box.height) - top),
+  };
 }
 
 const boundsKey = (b: Bounds, scale?: number) => `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}${scale ? `@${scale}` : ""}`;
@@ -216,32 +219,19 @@ async function place(id: string, b: Bounds, scale?: number) {
 const isOff = (info?: PageInfo) => info?.adapter === "offscreen";
 // Visible hands (overlay.ts): the engine draws it in place on native pages; off-screen pages get the Browser's own layer.
 setEngineHandsCheck((wvId) => { const tabId = wvToTab.get(wvId); return !!tabId && pages.value[tabId]?.adapter === "native"; });
-const boundsOf = (info: PageInfo) => (isOff(info) ? lastLocal : lastBounds);
-const scaleOf = (info: PageInfo) => (isOff(info) ? dpr() : undefined);
-
 function measureBox(): Bounds | null {
   if (!container) return null;
   const box = container.getBoundingClientRect();
   return { x: 0, y: 0, w: box.width, h: box.height };
 }
 
+// Serialize placement and visibility so an old resize cannot race a new tab's first show.
+let layoutDirty = false;
 async function applyBounds(fresh = false) {
   const cur = activeTab.value && pages.value[activeTab.value.id];
-  if (cur?.wvId && isOff(cur)) {
-    // An off-screen engine renders into the box itself: its size is all that matters, not where the window is.
-    const box = measureBox();
-    if (!box || box.w < 2 || box.h < 2) return;
-    lastLocal = box;
-    await place(cur.wvId, box, dpr());
-    return;
-  }
-  if (mode.value !== "native") return;
-  const b = await measure(fresh);
-  if (!b || b.w < 2 || b.h < 2) return;
-  lastBounds = b;
-  const t = activeTab.value;
-  const id = t && pages.value[t.id]?.wvId;
-  if (id) await place(id, b);
+  if (fresh && !isOff(cur ?? undefined) && !standalone) await refreshRect();
+  layoutDirty = true;
+  await sync();
 }
 
 // ---------------------------------------------------------------- role and ownership
@@ -988,9 +978,9 @@ const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Sett
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = epochOf(tab.id);
   const off = target.kind === "offscreen";
-  let b = off ? (measureBox() ?? lastLocal) : ((await measure()) ?? lastBounds);
-  // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
-  if (b.w < 200 || b.h < 200) b = { x: 0, y: 0, w: 1000, h: 700 };
+  let b = off ? measureBox() : await measure();
+  // Hidden agent work needs a viewport even without a mounted pane. First show measures again.
+  if (!b || b.w < 2 || b.h < 2) b = { x: 0, y: 0, w: 1000, h: 700 };
   // An engine that is a program Mini has to start can take a while the first time: say so, instead of an empty page.
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
   wv.onEvent(onEvent);
@@ -1057,7 +1047,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     wvToTab.set(id, tab.id);
     sentBounds.set(id, boundsKey(b, offscreen ? dpr() : undefined));
     setPage(tab.id, { wvId: id, loading: made.loading ?? true, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
-    if (offscreen) { openSurface(id, tab.id); startFrames(); lastLocal = b; } else lastBounds = b;
+    if (offscreen) { openSurface(id, tab.id); startFrames(); }
     loads.accepts(tab.id, made.loadVersion);
     for (const event of earlyEvents.get(id) ?? []) onEvent(event);
     earlyEvents.delete(id);
@@ -1226,9 +1216,10 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   void opts;
 }
 
-export async function sleepTab(tabId: string) {
+export async function sleepTab(tabId: string, stillAllowed?: () => boolean) {
   // BRW-29: where the page was scrolled, read (briefly) before it goes, so waking it lands there instead of at the top.
   const at = pages.value[tabId]?.wvId && !isOff(pages.value[tabId]) ? await readScroll(tabId, 300) : undefined;
+  if (stillAllowed && !stillAllowed()) return;
   await dispatch({ type: "sleep", id: tabId });
   if (tabs.value.tabs.find((t) => t.id === tabId)?.sleeping) {
     await closePage(tabId);
@@ -1248,6 +1239,13 @@ function noteWaking(tabId: string) {
 
 // ---------------------------------------------------------------- visibility sync
 
+function wantedPageId() {
+  const act = activeTab.value;
+  if (!visible.value || cover.value || ownHidden || !act || isInternal(act.url)) return;
+  const info = pages.value[act.id];
+  return info && !info.failed && !info.askEngine ? info.wvId : undefined;
+}
+
 let syncing = false, syncAgain = false;
 export function scheduleSync() { void sync(); }
 async function sync() {
@@ -1256,21 +1254,25 @@ async function sync() {
   try {
     do {
       syncAgain = false;
-      const act = activeTab.value;
-      // While a pop-up of the Browser is open its page is hidden behind a still (`occludeOwnPage`).
-      const showActive = visible.value && !cover.value && !ownHidden && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed && !pages.value[act.id]?.askEngine;
+      const resize = layoutDirty;
+      layoutDirty = false;
+      const active = wantedPageId();
       for (const [tabId, info] of Object.entries(pages.value)) {
-        if (!info.wvId) continue;
-        const want = showActive && tabId === act!.id;
-        if (want) {
-          await place(info.wvId, boundsOf(info), scaleOf(info));
-          if (pages.value[tabId]?.wvId !== info.wvId) continue;
-          if (ownHidden) {
-            if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
-            continue;
-          }
-          if (sentVis.get(info.wvId) !== true) { sentVis.set(info.wvId, true); await wv.show(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
-        } else if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
+        const id = info.wvId;
+        if (!id) continue;
+        let want = active === id;
+        if (want && (resize || sentVis.get(id) !== true)) {
+          const b = isOff(info) ? measureBox() : await measure();
+          if (pages.value[tabId]?.wvId !== id) continue;
+          if (b && b.w >= 2 && b.h >= 2) {
+            await place(id, b, isOff(info) ? dpr() : undefined);
+            if (layoutDirty || pages.value[tabId]?.wvId !== id) continue;
+            want = sentBounds.has(id) && wantedPageId() === id;
+          } else want = false;
+        }
+        if (sentVis.get(id) === want) continue;
+        sentVis.set(id, want);
+        await (want ? wv.show(id) : wv.hide(id)).catch(() => { sentVis.delete(id); });
       }
     } while (syncAgain);
   } finally { syncing = false; }
@@ -1378,9 +1380,9 @@ function lifeView(): LifeView {
     hasPage: (id) => !!p[id]?.wvId || !!frames[id],
     audible: audible.value,
     // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
-    protect: (id) => {
-      const t = tabs.value.tabs.find((x) => x.id === id);
-      return !t || isInternal(t.url) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
+    protect: ({ id, url }) => {
+      if (!canPlace(owners.value, id, viewInstance(), Date.now()) || owners.value[id]?.transferring) return true;
+      return isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
         || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;
     },
   };
@@ -1414,7 +1416,6 @@ export function startPageEffects() {
       ownersChannel.onmessage = () => { void ownershipBeat().catch(() => {}); };
     }
   } catch { /* opaque-origin sandboxes may disallow BroadcastChannel; the ownership timer remains active */ }
-  const timers: ReturnType<typeof setInterval>[] = [];
   // UI-only timers run only while the shell shows this frame (`activeInterval`); the rest also work for a parked Browser.
   const uiTimers: (() => void)[] = [];
   // A mini without `activeInterval` (a test double) gets a plain timer; the callbacks below also check visibility themselves.
@@ -1425,8 +1426,10 @@ export function startPageEffects() {
     return () => clearInterval(t);
   };
   const docHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+  const documentHidden = signal(docHidden());
+  const shown = computed(() => visible.value && !documentHidden.value);
   const checkBounds = () => {
-    if (!visible.value || docHidden()) return;
+    if (!shown.value) return;
     if (mode.value === "native" || isOff((activeTab.value && pages.value[activeTab.value.id]) || undefined)) void applyBounds(true);
   };
   // Layout safety net: the shell pushes `rect` on layout changes and the container and window are observed, so this is
@@ -1434,19 +1437,25 @@ export function startPageEffects() {
   uiTimers.push(whileShown(checkBounds, BOUNDS_BACKSTOP_MS));
   // Not a poll: ownership claims are leases (OWNER_TTL) that other views and devices read, so a view that holds pages
   // renews them. With nothing held and nothing shown it stays asleep. Other views' changes arrive on `ownersChannel`.
-  timers.push(setInterval(() => {
-    if (!visible.value && docHidden() && heldTabs().length === 0 && !pendingCommits.size && !pendingTransferOwners.size && !taking.size) return;
+  const ownershipTimer = setInterval(() => {
+    if (!shown.value && heldTabs().length === 0 && !pendingCommits.size && !pendingTransferOwners.size && !taking.size) return;
     void ownershipBeat().catch(() => {});
-  }, OWNERSHIP_BEAT_MS));
+  }, OWNERSHIP_BEAT_MS);
   // Chromium reports sound with `audible` events (pageAudio.ts skips its pages); other engines are asked, but only while
   // someone can see the indicator or an agent tab may be making sound. The tab manager asks once more before a discard.
-  timers.push(setInterval(() => {
-    if ((!visible.value || docHidden()) && !tabs.value.tabs.some((t) => t.agent)) return;
+  const needsAudioPoll = computed(() => {
+    if (!shown.value && !tabs.value.tabs.some((t) => t.agent)) return false;
     const curPages = pages.value;
-    const hasUnmuted = tabs.value.tabs.some((t) => !t.muted && !!curPages[t.id]?.wvId);
-    if (!hasUnmuted && audible.value.size === 0) return;
-    void pollAudible();
-  }, AUDIO_POLL_MS));
+    return tabs.value.tabs.some((t) => {
+      const p = curPages[t.id];
+      return p?.wvId && !p.loading && p.adapter !== "offscreen" && (!t.muted || audible.value.has(t.id));
+    });
+  });
+  uiTimers.push(effect(() => {
+    if (!needsAudioPoll.value) return;
+    const timer = setInterval(() => void pollAudible(), AUDIO_POLL_MS);
+    return () => clearInterval(timer);
+  }));
   // Prompts expire at known times: one timer for the next expiry, none while there are no prompts.
   let promptTimer: ReturnType<typeof setTimeout> | undefined;
   const stopPromptTimer = () => { if (promptTimer !== undefined) clearTimeout(promptTimer); promptTimer = undefined; };
@@ -1461,14 +1470,22 @@ export function startPageEffects() {
     loadTimer = setTimeout(() => { loadTimer = undefined; void reconcileLoading().catch(() => {}).finally(armLoading); }, wait);
   };
   // Coming back to a hidden document: catch up on what the paused timers would have done.
-  const onDocVisible = () => { if (!docHidden()) { checkBounds(); sweepPrompts(); } };
+  const onDocVisible = () => {
+    documentHidden.value = docHidden();
+    if (!documentHidden.value) { checkBounds(); sweepPrompts(); }
+  };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onDocVisible);
-  let lastOpen = 0, lastMax = settings.value.maxLiveTabs;
+  let lastOpen = 0, lastPeers = 0, lastMax = settings.value.maxLiveTabs;
   const lifecycle = createTabManager({
     view: lifeView,
     settings: () => settings.value,
+    paneBudget: (max) => {
+      const local = new Set<string>();
+      for (const p of Object.values(pages.value)) if (p.wvId) local.add(p.wvId);
+      return paneBudget(max, viewInstance(), local, () => owners.value, wv.list);
+    },
     discard: sleepTab,
-    formDirty: (id) => evalIn<boolean>(id, FORM_DIRTY_SCRIPT).then((v) => v === true),
+    formDirty: (id) => evalIn<unknown>(id, FORM_DIRTY_SCRIPT).then((v) => typeof v === "boolean" ? v : undefined),
     refreshAudio: pollAudible,
     onPressure: (cb) => {
       // The host broadcasts `memoryPressure` ({ level }) from the desktop's pressure monitor. A host that does not send
@@ -1478,13 +1495,13 @@ export function startPageEffects() {
   });
   setLocalOcclusion(occludeOwnPage);
   uiTimers.push(whileShown(() => {
-    if (!visible.value || docHidden() || cover.value) return;
+    if (!shown.value || cover.value) return;
     const t = activeTab.value;
     if (t && !t.private && pages.value[t.id]?.wvId) scheduleThumb(t.id, 0);
   }, 60_000, { resume: "never" }));
   const lassoState = (): LassoState => {
     const t = activeTab.value, info = t ? pages.value[t.id] : undefined;
-    return { tab: t, appVisible: visible.value, pageShown: !!info?.wvId && !info.loading && !info.failed && !info.askEngine && !cover.value && occlusionHolders().length === 0 };
+    return { tab: t, appVisible: shown.value, pageShown: !!info?.wvId && !info.loading && !info.failed && !info.askEngine && !cover.value && occlusionHolders().length === 0 };
   };
   const lasso = createLasso({ state: lassoState, evalIn, container: () => container?.getBoundingClientRect() ?? null, report: (s, page) => {
     // Living seams: a selection in the page's own text is kept under a session id, so a quote or send made from it leads back to the passage.
@@ -1504,7 +1521,7 @@ export function startPageEffects() {
   if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
   const timersStop = () => {
     lasso.stop(); unCaptureArea?.(); setLocalOcclusion(null); ownersChannel?.close(); ownersChannel = undefined;
-    timers.forEach(clearInterval); for (const stop of uiTimers) stop();
+    clearInterval(ownershipTimer); for (const stop of uiTimers) stop();
     stopPromptTimer(); if (loadTimer !== undefined) clearTimeout(loadTimer); loadTimer = undefined; lifecycle.stop();
     if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide);
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onDocVisible);
@@ -1527,6 +1544,13 @@ export function startPageEffects() {
       });
     }),
     effect(() => { void pages.value; untracked(armLoading); }),
+    // Reuse the existing ownership beat to notice split panes. A renewed lease alone needs no budget work.
+    effect(() => {
+      const me = viewInstance();
+      const peers = Object.values(owners.value).filter((o) => o?.wvId && o.instance !== me && !o.transferring).length;
+      if (peers > lastPeers && lastOpen > 1 && lastMax > 1 && lastOpen + peers > lastMax) lifecycle.pageOpened();
+      lastPeers = peers;
+    }),
     // A new open page (any engine, or an iframe) may take the count past the budget.
     effect(() => {
       const open = Object.values(pages.value).filter((p) => p.wvId).length + Object.keys(iframeSrc.value).length;
@@ -2047,8 +2071,9 @@ export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = 
 
 // ---------------------------------------------------------------- background chores (icon, thumbnail, sound)
 
-export async function pollAudible() {
-  if (visible.value || tabs.value.tabs.some((t) => t.agent)) await pollPageAudio(() => pages.value, () => tabs.value.tabs, evalIn);
+export function pollAudible() {
+  // needsAudioPoll gates the interval. A one-time check before discarding must also run in parked panes.
+  return pollPageAudio(() => pages.value, () => tabs.value.tabs, evalIn);
 }
 
 export async function setTabMuted(tabId: string, muted?: boolean) {
@@ -2117,15 +2142,15 @@ export function scheduleThumb(tabId: string, delay = 1800) {
     if (!t || !id || t.private || tabId !== activeTab.value?.id || !visible.value || cover.value || occlusionHolders().length > 0) return;
     // An off-screen page is already a canvas here: no round trip to the host, and no full-size PNG (thumbs.ts scales the
     // canvas straight down to the small JPEG it keeps).
-    const cap = isOff(pages.value[tabId]) ? async () => ({ source: surfaceOf(id)?.canvas ?? null }) : () => wv.capture(id);
+    const cap = isOff(pages.value[tabId]) ? async () => ({ source: surfaceOf(id)?.canvas ?? null }) : () => wv.capture(id, { thumbnail: true });
     void maybeCapture(tabId, cap);
   }, delay));
 }
 
 function afterLoad(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (!t || t.private) return;
-  void fetchIcon(t.url, (s) => evalIn(tabId, s));
+  if (!t || t.private || t.peek) return;
+  if (!t.agent) void fetchIcon(t.url, (s) => evalIn(tabId, s));
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
   noteLoaded(tabId, (s) => evalIn(tabId, s), undefined, () => docCacheIn(tabId));

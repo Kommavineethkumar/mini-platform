@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { InstalledApp } from "@mini/types";
 import { presenting, widgetsWhenLocked } from "./audience";
 import { protection } from "./lock";
-import { entries, refreshSidebar, sidebarEntries, sidebarLoaded } from "./sidebar";
+import { entries, hideOptimistically, refreshSidebar, sidebarEntries, sidebarLoaded } from "./sidebar";
 import * as client from "../api/client";
 import { apps } from "./store";
 import type { SbEntry } from "./sidebarModel";
@@ -67,6 +67,28 @@ describe("the sidebar's rows while Presenting", () => {
 });
 
 describe("sidebar transport", () => {
+  it("keeps a closing tab out of stale snapshots but allows a confirmed reopen", async () => {
+    const tab = row("dev.mini.browser", { kind: "tab", id: "t1" });
+    vi.spyOn(client, "req").mockResolvedValueOnce({ entries: [tab] })
+      .mockResolvedValueOnce({ entries: [] }).mockResolvedValueOnce({ entries: [tab] });
+    hideOptimistically(tab);
+    await refreshSidebar();
+    expect(entries.value).toHaveLength(0);
+    await refreshSidebar();
+    await refreshSidebar();
+    expect(entries.value.map(e => e.id)).toEqual(["t1"]);
+  });
+
+  it("restores a tab when close fails without another event", () => {
+    vi.useFakeTimers();
+    try {
+      hideOptimistically(row("dev.mini.browser", { kind: "tab", id: "t1" }));
+      expect(entries.value.some(e => e.id === "t1")).toBe(false);
+      vi.advanceTimersByTime(1500);
+      expect(entries.value.some(e => e.id === "t1")).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("reads entries through the shared Relay-aware client", async () => {
     const expected = row("dev.mini.notes");
     const read = vi.spyOn(client, "req").mockResolvedValue({ entries: [expected] });

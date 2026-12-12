@@ -162,13 +162,30 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
 export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi; board: Board; can: BoardCan; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const choices = levelChoices(board, can);
+  const allowed = choices.length > 0;
+  const { level, workspaceId, projectId } = targetOf(board, defaultLevel(board, can, board.sources?.onboarded));
+  const scope = useMemo(() => ({ saving: false }), [api, level, workspaceId, projectId, allowed]);
+  const active = useRef<typeof scope>();
+  const [pending, setPending] = useState<typeof scope>();
+  useLayoutEffect(() => {
+    active.current = scope;
+    return () => { active.current = undefined; };
+  }, [scope]);
   const keep = async () => {
-    try {
-      await api.putConfig(targetOf(board, defaultLevel(board, can, board.sources?.onboarded)), { onboarded: true });
-      onDone();
-    } catch (e) { mini.ui.toastError(explain(e)); }
+    if (!allowed || active.current !== scope || scope.saving) return;
+    scope.saving = true;
+    setPending(scope);
+    try { await api.putConfig({ level, workspaceId, projectId }, { onboarded: true }); }
+    catch (e) {
+      if (active.current !== scope) return;
+      scope.saving = false;
+      setPending(undefined);
+      mini.ui.toastError(explain(e));
+      return;
+    }
+    if (active.current === scope) onDone();
   };
-  if (choices.length === 0) return null;
+  if (!allowed) return null;
   return (
     <section class="tpl-card" aria-label="Choose a template for your boards">
       <div class="tpl-card-head">
@@ -177,7 +194,7 @@ export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi;
           <div class="muted">Pick the columns and fields your team works with. You can change everything later in the board settings.</div>
         </div>
         <span class="grow" />
-        <Button kind="ghost" size="sm" onClick={() => void keep()}>Keep the simple default</Button>
+        <Button kind="ghost" size="sm" disabled={pending === scope} onClick={() => void keep()}>Keep the simple default</Button>
         <Button size="sm" icon={open ? "up" : "down"} onClick={() => setOpen(!open)}>{open ? "Hide templates" : "Browse templates"}</Button>
       </div>
       {open && <TemplatePicker api={api} board={board} can={can} onApplied={onDone} compact />}

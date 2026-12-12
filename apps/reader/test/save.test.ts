@@ -115,10 +115,10 @@ describe("saveCopy", () => {
 });
 
 it("fits multibyte PDF copy names in the UTF-8 filename budget", () => {
-  const cjk = copyName("界".repeat(100) + ".PDF");
-  expect(cjk).toBe("界".repeat(83) + ".PDF");
+  const cjk = copyName(`${"界".repeat(100)}.PDF`);
+  expect(cjk).toBe(`${"界".repeat(83)}.PDF`);
   const emoji = copyName("a".repeat(3) + "😀".repeat(95));
-  expect(emoji).toBe("aaa" + "😀".repeat(62) + ".pdf");
+  expect(emoji).toBe(`aaa${"😀".repeat(62)}.pdf`);
   expect(new TextEncoder().encode(emoji)).toHaveLength(255);
-  expect(copyName("界".repeat(82) + " . " + "界".repeat(10) + ".PDF")).toBe("界".repeat(82) + ".PDF");
+  expect(copyName(`${"界".repeat(82)} . ${"界".repeat(10)}.PDF`)).toBe(`${"界".repeat(82)}.PDF`);
 });

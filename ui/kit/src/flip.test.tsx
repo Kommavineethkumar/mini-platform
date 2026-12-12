@@ -40,6 +40,20 @@ const item = (id: string) => root.querySelector<HTMLElement>(`#${id}`)!;
 const runFrames = () => act(() => { for (const f of frames.splice(0)) f(0); });
 
 describe("useFlip", () => {
+  it("commits a long reorder once and animates only rows that can cross the viewport", () => {
+    vi.stubGlobal("innerHeight", ROW * 3);
+    const order = Array.from({ length: 100 }, (_, i) => `row${i}`);
+    mount(order);
+    const reads = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    reads.mockClear();
+    mount(order.slice(1));
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(99 + 2); // rows, origin, one commit
+    expect(item("row3").style.transform).toBe("translate(0px, 40px)");
+    expect(item("row99").style.transform).toBe("");
+    mount(["row99", ...order.slice(1, -1)]);
+    expect(item("row99").style.transform).toBe("translate(0px, 3920px)");
+  });
+
   it("does nothing on the first render or when the order is unchanged", () => {
     mount(["a", "b", "c"]);
     mount(["a", "b", "c"]);

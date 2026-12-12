@@ -93,6 +93,8 @@ export interface ReadOutputOptions {
   reportReadError?: boolean;
   /** A regular expression (case-insensitive; a plain substring when it is not valid) to match lines against. */
   grep?: string;
+  /** The viewer searches for the text typed, without regex or fallback widening. */
+  literalGrep?: boolean;
 }
 
 export interface ReadOutputResult {
@@ -136,7 +138,7 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
   const offset = Math.max(0, Math.min(total, Math.floor(opts.offset ?? 0)));
   const base = { ref: outputRef, total, ...(doc.truncated ? { truncated: true } : {}), ...(doc.untrusted ? { untrusted: doc.untrusted } : {}) };
   if (opts.grep?.trim()) {
-    const asked = opts.grep.trim().slice(0, 200);
+    const query = opts.grep.trim();
     const search = (test: (line: string) => boolean, from: number) => {
       const lines = doc.text.slice(from).split("\n");
       const firstLine = doc.text.slice(0, from).split("\n").length;
@@ -153,6 +155,12 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
       }
       return { text: hits.join("\n").slice(0, length), matches };
     };
+    if (opts.literalGrep) {
+      const needle = query.toLowerCase();
+      const found = search(line => line.toLowerCase().includes(needle), offset);
+      return { ...base, ...found, offset, length: found.text.length, remaining: 0 };
+    }
+    const asked = query.slice(0, 200);
     // A search that finds nothing is usually asked too narrowly (a phrase in another word order, or only from an
     // offset) and reads as "it is not there". Widen it one step at a time and say which step answered.
     const words = [...new Set(asked.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])];

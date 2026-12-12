@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLink, createReadiness, HEARTBEAT_MS, liftable, lifted, moveSnapshot, occlude, occluded, occlusionReasons, parseOcclusionMsg, receiveOcclusion, RELEASE_DELAY_MS, snapshots, snapshotSrc } from "./occlusion";
+import { backdropHeld, createLink, createReadiness, HEARTBEAT_MS, liftable, lifted, moveSnapshot, occlude, occluded, occlusionReasons, parseOcclusionMsg, receiveOcclusion, RELEASE_DELAY_MS, snapshots, snapshotSrc } from "./occlusion";
 
 function fakeTimers() {
   let now = 0; let seq = 0;
@@ -60,6 +60,29 @@ describe("desktop link", () => {
     t.advance(RELEASE_DELAY_MS * 2);
     expect(sent.filter((m) => m.on === false)).toEqual([]);
     expect(link.on).toBe(true);
+  });
+  it.each(["menu-backdrop", "dialog-backdrop", "island", "palette", "sidebar-sheet"])("allows live pages only while %s catches outside clicks", (reason) => {
+    const dismiss = occlude("menu");
+    const release = occlude(reason);
+    expect(liftable.value).toBe(true);
+    expect(backdropHeld.value).toBe(true);
+    release();
+    expect(backdropHeld.value).toBe(false);
+    dismiss();
+  });
+  it("keeps the outside-click shield in heartbeats and drops it on a handoff", () => {
+    const t = fakeTimers(); const sent: unknown[] = [];
+    const link = createLink({ ...t.deps, post: (m) => sent.push(m) });
+    const release = occlude("menu-backdrop");
+    expect(liftable.value).toBe(true);
+    link.set(true, true, true);
+    release();
+    t.advance(HEARTBEAT_MS);
+    expect(sent).toEqual(Array(2).fill({ type: "occlude", on: true, lift: true, backdrop: true }));
+    link.set(true, true, false);
+    expect(sent.at(-1)).toEqual({ type: "occlude", on: true, lift: true });
+    link.set(true, false, true);
+    expect(sent.at(-1)).toEqual({ type: "occlude", on: true });
   });
   it("asks for a lift, says so again at once when that changes, and keeps it in the heartbeat", () => {
     const t = fakeTimers(); const sent: unknown[] = [];

@@ -46,27 +46,37 @@ describe("the shell's tooltip set-up", () => {
     expect(src).toMatch(/installTooltips\(isDesktop\(\)\)/);
   });
 
-  it("desktop: a tooltip that would land on a native page becomes the OS title; elsewhere it is the kit's", () => {
+  it.each([
+    { desktop: true, x: 12, width: 1000, expected: [38, 12] },
+    { desktop: true, x: 960, width: 1000, expected: [874, 12] },
+    { desktop: true, x: 70, width: 160, expected: null },
+    { desktop: false, x: 12, width: 1000, expected: [8, 40] },
+  ])("top-bar tooltip placement at $x in a $width px window, desktop=$desktop", ({ desktop, x, width, expected }) => {
     vi.useFakeTimers();
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
     const root = document.createElement("div");
     document.body.appendChild(root);
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(80);
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(24);
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ left: 100, top: 20, width: 20, height: 20, right: 120, bottom: 40, x: 100, y: 20, toJSON() { return this; } }) as DOMRect);
-    frame(true, { left: 0, top: 44, width: 1000, height: 700 });
-    for (const desktop of [true, false]) {
-      installTooltips(desktop);
-      act(() => { render(h(IconButton, { icon: "plus", label: "Add" }), root); });
-      const b = root.querySelector("button") as HTMLButtonElement;
-      act(() => { b.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" })); });
-      act(() => { vi.advanceTimersByTime(TOOLTIP_REST_MS); });
-      if (desktop) { expect(document.querySelector(".mini-tooltip")).toBeNull(); expect(b.getAttribute("title")).toBe("Add"); }
-      else { expect(document.querySelector(".mini-tooltip")).not.toBeNull(); expect(b.hasAttribute("title")).toBe(false); }
-      act(() => { b.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" })); });
-      act(() => { render(null, root); });
-      act(() => { vi.advanceTimersByTime(1000); });
-    }
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("mini-tooltip") ? new DOMRect(0, 0, 80, 24) : new DOMRect(x, 14, 20, 20);
+    });
+    frame(true, { left: 0, top: 44, width: width / 2, height: 700 });
+    frame(true, { left: width / 2, top: 44, width: width / 2, height: 700 });
+    installTooltips(desktop);
+    act(() => { render(h(IconButton, { icon: "plus", label: "Add" }), root); });
+    const b = root.querySelector("button") as HTMLButtonElement;
+    act(() => { b.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" })); });
+    act(() => { vi.advanceTimersByTime(TOOLTIP_REST_MS); });
+    const tip = document.querySelector<HTMLElement>('[role="tooltip"]');
+    expect(tip ? [parseFloat(tip.style.left), parseFloat(tip.style.top)] : null).toEqual(expected);
+    expect(b.getAttribute("title")).toBe(expected ? null : "Add");
+    act(() => {
+      if (x === 12) b.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
+      else window.dispatchEvent(new Event("blur"));
+    });
+    expect(document.querySelector(".mini-tooltip")).toBeNull();
+    expect(b.hasAttribute("title")).toBe(false);
+    act(() => { render(null, root); });
+    act(() => { vi.advanceTimersByTime(1000); });
   });
 });

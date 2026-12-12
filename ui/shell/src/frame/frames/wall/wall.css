@@ -134,7 +134,7 @@
 :root[data-frame="wall"] .wall-hit[aria-current="true"] .wall-hint { color: #4b4d78; }
 :root[data-frame="wall"] .wall-hit[aria-current="true"] .wall-sh { fill: var(--wall-ultra); stroke: var(--wall-ultra); }
 :root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) .wall-x:is(:hover, :focus-visible)::after { background: rgba(18, 19, 58, .08); }
-:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) :focus-visible { outline-color: var(--wall-ultra); }
+:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) :where(.wall-hit, .wall-x):focus-visible { outline-color: var(--wall-ultra); }
 /* working is coral and turning; new is butter */
 :root[data-frame="wall"] .wall-row[data-st="working"] .wall-sh { fill: var(--wall-coral); stroke: var(--wall-coral); animation: var(--wall-turn); }
 :root[data-frame="wall"] .wall-row[data-st="new"] .wall-sh { fill: var(--wall-butter); stroke: var(--wall-butter); }

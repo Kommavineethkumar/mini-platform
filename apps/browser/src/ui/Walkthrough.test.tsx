@@ -1384,8 +1384,9 @@ describe("teammate", () => {
       expect(methodLog.some(({ method, path }) => method === "POST" && path.includes("/ops"))).toBe(false);
       expect(methodLog.some(({ body }) => (body as { live?: { mode: string } } | undefined)?.live?.mode === "following")).toBe(false);
       await act(async () => { press("Rejoin presenter"); });
-      await vi.waitFor(() => expect(findIn).toHaveBeenCalledExactlyOnceWith("w", "latest highlight"), { timeout: 4000 });
-      expect(openTab).toHaveBeenCalledExactlyOnceWith("https://example.test/latest", { private: false });
+      await vi.waitFor(() => expect(openTab).toHaveBeenCalledExactlyOnceWith("https://example.test/latest", { private: false }), { timeout: 4000 });
+      const rejoinedTab = await openTab.mock.results[0].value;
+      await vi.waitFor(() => expect(findIn).toHaveBeenCalledExactlyOnceWith(rejoinedTab, "latest highlight"), { timeout: 4000 });
       expect(navigate).not.toHaveBeenCalled();
 
       // The new host fixture ends the saved presentation from the rendered dialog. The older fixture still covers
@@ -1509,6 +1510,7 @@ describe("teammate", () => {
         beforeEnd = later;
         await act(async () => render(null, root));
       }
+      const lastSharedStep = beforeEnd.entries.step;
       if (process.env.MINI_P120_REQUIRE_FENCED_REMOVE === "1") {
         const revision = beforeEnd.head;
         let droppedRemoval = false;
@@ -1543,7 +1545,8 @@ describe("teammate", () => {
         const removed = await snapshot(reopenedBridge);
         expect(removed.head).toBe(beforeEnd.head + 1);
         expect(removed.entries.access?.value).toEqual({ guests: [] });
-        expect(removed.entries.step).toEqual(beforeEnd.entries.step);
+        expect(removed.entries.step).toBeUndefined();
+        expect((await snapshot(reopenedGuideBridge)).entries.step).toEqual(lastSharedStep);
         expect(removed.entries.meta).toEqual(beforeEnd.entries.meta);
         beforeEnd = removed;
         await act(async () => render(null, root));
@@ -1587,7 +1590,7 @@ describe("teammate", () => {
         const invited = await snapshot(reopenedBridge);
         expect(invited.head).toBe(revision + 1);
         expect(invited.entries.access?.value).toEqual({ guests: [guest] });
-        expect(invited.entries.step).toEqual(beforeEnd.entries.step);
+        expect(invited.entries.step).toEqual(lastSharedStep);
         expect(invited.entries.meta).toEqual(beforeEnd.entries.meta);
         beforeEnd = invited;
         await act(async () => render(null, root));

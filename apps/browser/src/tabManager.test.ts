@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tab, TabsState } from "./core/types";
 import { sections, tabsReducer } from "./core/tabs";
 import {
-  BUDGET_SETTLE_MS, FORM_CHECK_MS, LIFECYCLE_CHECK_MS, createTabManager, discardable, forPressure, lifeOf, overBudget,
+  BUDGET_SETTLE_MS, FORM_CHECK_MS, FORM_DIRTY_SCRIPT, LIFECYCLE_CHECK_MS, createTabManager, discardable, forPressure, lifeOf, overBudget,
   pressureLevelOf, type LifeView, type PressureLevel,
 } from "./tabManager";
 
@@ -15,7 +15,7 @@ const tab = (id: string, lastActive: number, extra: Partial<Tab> = {}): Tab =>
 function makeView(list: Tab[], activeId: string, open: string[] = list.map((t) => t.id)) {
   const state = { tabs: { tabs: list, groups: [], activeId, rev: 0 } as TabsState, open: new Set(open), audible: new Set<string>(), protect: new Set<string>() };
   const view = (): LifeView => ({
-    tabs: state.tabs, hasPage: (id) => state.open.has(id), audible: state.audible, protect: (id) => state.protect.has(id),
+    tabs: state.tabs, hasPage: (id) => state.open.has(id), audible: state.audible, protect: (t) => state.protect.has(t.id),
   });
   return { state, view };
 }
@@ -112,6 +112,35 @@ describe("pressureLevelOf", () => {
   });
 });
 
+it("allows an untouched single select to sleep and protects a changed selection", () => {
+  const select = document.createElement("select");
+  select.innerHTML = "<option>A</option><option>B</option>";
+  document.body.append(select);
+  try {
+    const dirty = new Function(`return ${FORM_DIRTY_SCRIPT}`);
+    select.selectedIndex = 0;
+    expect(dirty()).toBe(false);
+    select.selectedIndex = 1;
+    expect(dirty()).toBe(true);
+    select.options[1].setAttribute("selected", "");
+    expect(dirty()).toBe(false);
+    select.selectedIndex = 0;
+    expect(dirty()).toBe(true);
+  } finally { select.remove(); }
+});
+
+it("keeps a page with a selected upload even when its other inputs are untouched", () => {
+  const input = document.createElement("input");
+  input.type = "file";
+  document.body.append(input);
+  try {
+    const dirty = new Function(`return ${FORM_DIRTY_SCRIPT}`);
+    expect(dirty()).toBe(false);
+    Object.defineProperty(input, "files", { value: [new File(["draft"], "draft.txt")] });
+    expect(dirty()).toBe(true);
+  } finally { input.remove(); }
+});
+
 describe("createTabManager", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
@@ -139,6 +168,55 @@ describe("createTabManager", () => {
     m.stop();
   });
 
+  it("tries the next oldest clean page and stops at the budget, leaving no probe timers", async () => {
+    const dirty = vi.fn(async (id: string) => id === "b");
+    const { m, v } = setup({ max: 3, dirty });
+    const timers = vi.getTimerCount();
+    expect(await m.run("budget")).toEqual(["c"]);
+    expect([...v.state.open]).toEqual(["a", "b", "d"]);
+    expect(dirty.mock.calls.flat()).toEqual(["b", "c"]);
+    expect(vi.getTimerCount()).toBe(timers);
+    m.stop();
+  });
+
+  it("plans a large session once and never probes the thousands of unopened tabs", async () => {
+    const list = Array.from({ length: 4096 }, (_, i) => tab(String(i), i));
+    const { view, state } = makeView(list, "0", list.slice(0, 128).map((t) => t.id));
+    const protect = vi.fn(() => false);
+    const dirty = vi.fn(async () => false);
+    const m = createTabManager({
+      view: () => ({ ...view(), protect }), settings: () => ({ maxLiveTabs: 8, sleepAfterMinutes: 0 }),
+      discard: async (id) => { state.open.delete(id); }, formDirty: dirty,
+    });
+    expect(await m.run("budget")).toHaveLength(120);
+    expect(state.open.size).toBe(8);
+    expect(dirty).toHaveBeenCalledTimes(120);
+    expect(protect.mock.calls.length).toBeLessThan(4 * 128);
+    m.stop();
+  });
+
+  it("does not count a failed close toward the budget", async () => {
+    const { m, discard } = setup({ max: 3 });
+    discard.mockRejectedValueOnce(new Error("busy"));
+    expect(await m.run("budget")).toEqual(["c"]);
+    m.stop();
+  });
+
+  it.each(["stop", "close", "disable"])("rechecks a pending budget decision after %s", async (change) => {
+    let release: (dirty: boolean) => void = () => {};
+    const opts = { max: 3, dirty: () => new Promise<boolean>((resolve) => { release = resolve; }) };
+    const { m, v, discard } = setup(opts);
+    const run = m.run("budget");
+    await vi.advanceTimersByTimeAsync(0);
+    if (change === "stop") m.stop();
+    if (change === "close") v.state.open.delete("d");
+    if (change === "disable") opts.max = 0;
+    release(false);
+    expect(await run).toEqual([]);
+    expect(discard).not.toHaveBeenCalled();
+    m.stop();
+  });
+
   it("sleeps idle tabs on the periodic check", async () => {
     const { m, discard } = setup({ minutes: 30 });
     await vi.advanceTimersByTimeAsync(LIFECYCLE_CHECK_MS);
@@ -158,7 +236,7 @@ describe("createTabManager", () => {
     expect(off).toHaveBeenCalled();
   });
 
-  it("keeps a page with typed-in input; an unanswered check keeps it too, except under critical pressure", async () => {
+  it("keeps unverified and edited pages even under critical pressure", async () => {
     const dirty = vi.fn((id: string) => id === "b" ? Promise.resolve(true) : new Promise<boolean | undefined>(() => {}));
     const warn = setup({ dirty });
     const pw = warn.m.run("warning");
@@ -169,7 +247,7 @@ describe("createTabManager", () => {
     const crit = setup({ dirty });
     const pc = crit.m.run("critical");
     await vi.advanceTimersByTimeAsync(FORM_CHECK_MS * 3);
-    expect((await pc).sort()).toEqual(["c", "d"]);
+    expect(await pc).toEqual([]);
     crit.m.stop();
   });
 

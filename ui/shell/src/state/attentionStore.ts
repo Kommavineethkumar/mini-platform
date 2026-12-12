@@ -10,7 +10,7 @@ import {
 } from "./attention";
 import { audienceContext, lockedNow } from "./audience";
 import { labAttention } from "./labSignals";
-import { entries, rowShow, sidebarLoaded } from "./sidebar";
+import { entries, rowShow, sidebarLayoutEntries, sidebarLoaded } from "./sidebar";
 import { keyOf } from "./sidebarModel";
 import { focusedId, layout, pendingRequests, windowAttended } from "./store";
 import { onScreenKeys } from "./threadModel";
@@ -172,7 +172,7 @@ export const attentionLookup = computed<AttentionLookup>(() => {
   return (e) => map.get(keyOf(e)) ?? IDLE_ATTENTION;
 });
 /** The sidebar's rows with the shell's own unread mark laid over them; the rows themselves when the classes are not shown. */
-export const attendedEntries = computed(() => (attentionShown.value ? withUnseen(entries.value, ledger.value) : entries.value));
+export const attendedEntries = computed(() => (attentionShown.value ? withUnseen(sidebarLayoutEntries.value, ledger.value) : sidebarLayoutEntries.value));
 
 /** Test hook: an empty ledger, nothing stored, nobody at the list or the window. */
 export function __resetAttentionForTests(): void {

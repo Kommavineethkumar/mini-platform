@@ -960,7 +960,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 tracing::debug!("could not open a link: {}", e.message);
                             }
                         }
-                        ShellIpc::Occlude { on, lift } => native.occlude(&win, on, lift),
+                        ShellIpc::Occlude { on, lift, backdrop } => native.occlude(&win, on, lift, backdrop),
                         ShellIpc::OcclusionPainted { seq } => native.occlusion_painted(&win, seq),
                         ShellIpc::OverlayRects { seq, region } => native.overlay_region(&win, seq, region),
                         ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),

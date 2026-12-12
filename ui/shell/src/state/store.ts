@@ -45,7 +45,7 @@ import { agentPanelStep, agentShown, sidePanelRoom } from "./agentPanel";
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
-import { startTarget } from "./startPage";
+import { BROWSER_APP_ID, startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
@@ -187,8 +187,9 @@ export const sidebarHoverReveal = signal<boolean>(ls.get("mini.sidebarHoverRevea
 export const topbarSearchEntry = signal<boolean>(ls.get("mini.topbar.search", false));
 export const topbarRelayChip = signal<boolean>(ls.get("mini.topbar.relay", true));
 export const topbarVoiceButton = signal<boolean>(ls.get("mini.topbar.voice", true));
-/** The "Restored N panes" strip under the top bar (Settings / palette: "Resume strip"). On by default. */
-export const resumeStripEnabled = signal<boolean>(ls.get("mini.resumeStrip", true));
+// Earlier builds wrote mini.resumeStrip=true on every first launch, even without a user choice.
+const resumePreference = "mini.resumeStrip.optIn";
+export const resumeStripEnabled = signal(ls.get<boolean>(resumePreference, false) === true);
 /** What came back at launch, when a previous session was restored; null otherwise. The strip reads it. */
 export const resumeInfo = signal<ResumeInfo | null>(null);
 /** True on the very first run (nothing saved, nothing opened before): the Browser / Editor / Agent choice shows instead of an app. */
@@ -897,6 +898,11 @@ export function openView(req: OpenRequest): string | null {
   }
   if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
   if (isRuntimeWindow && slot === "sidebar-panel") slot = "pane";
+  // The empty-column picker and Open beside both create a new Browser instance. Without a target
+  // it would select the tab already owned by the original pane.
+  if (req.newInstance && slot === "pane" && req.appId === BROWSER_APP_ID && viewId === "main" && req.params === undefined) {
+    req = { ...req, params: { fresh: true } };
+  }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
   const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
   const r = lOpen(
@@ -1175,7 +1181,10 @@ export const lastAbsorbed = signal<{ ids: string[]; from: "left" | "right" | "do
 export const peerWindows = signal<RuntimePeer[]>([]);
 export function openBeside(id: string) {
   const it = findItem(layout.value, id);
-  if (it) openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params: it.params });
+  if (!it) return;
+  // A Browser pane's launch params can transfer ownership of a live tab. Never replay that transfer.
+  const params = it.appId === BROWSER_APP_ID && it.viewId === "main" ? undefined : it.params;
+  openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params });
 }
 /**
  * The Agent button (flow SHL-07): open the Agent's panel view as the sidebar panel when the sidebar shows in full and the
@@ -1665,7 +1674,8 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     const initialLayout = isRuntimeWindow
       ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout(reopen))
       : fromLayout(reopen ? chosenRawLayout : null);
-    let l = prune(initialLayout, available);
+    const restored = prune(initialLayout, available);
+    let l = restored;
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
     else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
@@ -1687,9 +1697,9 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     }
     if (!isRuntimeWindow && !isAuxiliaryWindow && !firstRunHandled) {
       firstRunHandled = true;
-      const panes = l.items.filter((i) => i.slot === "pane");
+      if (columns(l).length) ls.set("mini.firstRunSeen", true);
+      const panes = columns(restored);
       if (panes.length) {
-        ls.set("mini.firstRunSeen", true);
         const names = panes.map((i) => (i.appId === CORE ? pageTitle(i.viewId) : appById.peek().get(i.appId)?.manifest.name ?? i.appId));
         const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length, appIds: [...new Set(panes.map((i) => i.appId).filter((id) => id !== CORE))] };
         resumeInfo.value = info;
@@ -2154,7 +2164,7 @@ effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
-effect(() => { ls.set("mini.resumeStrip", resumeStripEnabled.value); });
+effect(() => { ls.set(resumePreference, resumeStripEnabled.value); });
 effect(() => { ls.set("mini.topbar.search", topbarSearchEntry.value); });
 effect(() => { ls.set("mini.topbar.relay", topbarRelayChip.value); });
 effect(() => { ls.set("mini.topbar.voice", topbarVoiceButton.value); });

@@ -86,13 +86,14 @@ fn opt_bool(o: &Map<String, Value>, k: &str) -> MiniResult<Option<bool>> {
 }
 
 /// A `data:` image URL of an allowed type, at most `max` bytes.
-fn data_image(s: &str, max: usize, svg: bool) -> bool {
+fn data_image(s: &str, max: usize, icon: bool) -> bool {
     if s.len() > max {
         return false;
     }
     let Some(rest) = s.strip_prefix("data:") else { return false };
     let mime = rest.split([';', ',']).next().unwrap_or("").to_ascii_lowercase();
-    matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/webp" | "image/gif") || (svg && mime == "image/svg+xml")
+    matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/webp" | "image/gif")
+        || (icon && matches!(mime.as_str(), "image/svg+xml" | "image/x-icon" | "image/vnd.microsoft.icon"))
 }
 
 /// A relative path inside the package: no scheme, no leading `/`, no `..`, no backslashes.
@@ -589,6 +590,20 @@ impl Capability for SidebarCap {
 #[cfg(test)]
 mod kin_tests {
     use super::*;
+
+    #[test]
+    fn ico_favicons_are_allowed_only_as_bounded_icons() {
+        for mime in ["image/x-icon", "image/vnd.microsoft.icon"] {
+            let icon = format!("data:{mime};base64,AAABAA==");
+            let mut tab = json!({"id":"web", "kind":"tab", "title":"Web", "icon":icon});
+            assert_eq!(normalize(&tab).unwrap()["icon"], icon);
+            tab["thumbnail"] = json!(icon);
+            assert!(normalize(&tab).is_err());
+            tab["thumbnail"] = Value::Null;
+            tab["icon"] = json!(format!("{icon}{}", "A".repeat(MAX_ICON_BYTES)));
+            assert!(normalize(&tab).is_err());
+        }
+    }
 
     /// Every case in sdk/js/contract/sidebar-kin.cases.json, which the shell's `checkEntryKin` runs too.
     #[test]

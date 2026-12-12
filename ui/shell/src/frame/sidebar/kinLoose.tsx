@@ -15,7 +15,7 @@ import { kinTidyLines, looseThreadWords, looseThreads, type LooseThread } from "
 import { labKin } from "../../state/labs";
 import { kinGraph } from "../../state/rooms";
 import { kinShown, rooms, toggleKin } from "../../state/roomsStore";
-import { entries, now } from "../../state/sidebar";
+import { entries, now, sidebarLayoutEntries } from "../../state/sidebar";
 import { keyOf, pilesOf, present, type SbEntry } from "../../state/sidebarModel";
 import { toast } from "../../state/store";
 import { STACK_UNDO_MS, stackTabs } from "./kinStack";
@@ -42,7 +42,7 @@ export const looseOfferLabel = (t: LooseThread) => `Stack ${looseThreadWords(t)}
  */
 export function looseOffersNow(): LooseThread[] {
   if (!labKin.value) return [];
-  const { loose } = pilesOf(present(entries.value, now.value));
+  const { loose } = pilesOf(present(sidebarLayoutEntries.value, now.value));
   if (loose.length < 2) return [];
   const hidden = looseNotNow.value;
   return looseThreads(loose, kinGraph(entries.value, rooms.value)).filter((t) => !hidden.has(t.id));

@@ -95,9 +95,12 @@ function setStatus(page: string, tabId: string, status: MuteStatus | undefined, 
   if (takeOver) { dropTabPage(tabId, page); tabPages.set(tabId, [...(tabPages.get(tabId) ?? []), page]); }
   showStatus(tabId);
 }
-function dropAudible(tabId: string) {
-  if (!audible.value.has(tabId)) return;
-  const next = new Set(audible.value); next.delete(tabId); audible.value = next;
+function setAudible(tabId: string, hears: boolean) {
+  // A new set publishes every live tab's owner, so only notify on a transition.
+  if (audible.value.has(tabId) === hears) return;
+  const next = new Set(audible.value);
+  if (hears) next.add(tabId); else next.delete(tabId);
+  audible.value = next;
 }
 const current = (id: string, op: MuteOp) => ops.get(id)?.seq === op.seq;
 /** Update the page's op (same request) and stop its confirmation timer. */
@@ -126,7 +129,7 @@ export function forgetPageAudio(id: string) {
     showStatus(had.tabId);
     const restored = tabPages.get(had.tabId)?.at(-1);
     const applied = restored === undefined ? undefined : ops.get(restored);
-    if (wasCurrent && applied?.confirmed && applied.muted) dropAudible(had.tabId);
+    if (wasCurrent && applied?.confirmed && applied.muted) setAudible(had.tabId, false);
   }
 }
 
@@ -138,7 +141,7 @@ export function syncPageAudio(pages: Record<string, PageInfo>, tabs: Tab[]) {
   for (const t of tabs) {
     const id = pages[t.id]?.wvId;
     // Without a page there is nothing to hear; with one, audibility drops when its mute is confirmed, not before.
-    if (t.muted && !id) dropAudible(t.id);
+    if (t.muted && !id) setAudible(t.id, false);
     if (id && t.muted !== undefined) void mutePage(id, t.muted, t.id, { ask: t.muteAsk ?? 0, ifChanged: true });
   }
 }
@@ -146,7 +149,7 @@ export function syncPageAudio(pages: Record<string, PageInfo>, tabs: Tab[]) {
 function confirm(id: string, op: MuteOp) {
   settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined, confirmed: true });
   setStatus(id, op.tabId, undefined);
-  if (op.muted && tabPages.get(op.tabId)?.at(-1) === id) dropAudible(op.tabId);
+  if (op.muted && tabPages.get(op.tabId)?.at(-1) === id) setAudible(op.tabId, false);
 }
 
 function fail(id: string, op: MuteOp, error: string) {
@@ -292,11 +295,7 @@ export function handleMuteState(id: string, e: MuteStateEvent) {
 export function handleAudible(id: string, tabId: string, e: { audible?: boolean; muted?: boolean }, tabMuted: boolean | undefined) {
   authoritativeAudio.add(id);
   const hears = typeof e.muted === "boolean" ? !!e.audible : !!e.audible && !(tabMuted && muteSettled(tabId));
-  const has = audible.value.has(tabId);
-  if (hears === has) return;
-  const next = new Set(audible.value);
-  if (hears) next.add(tabId); else next.delete(tabId);
-  audible.value = next;
+  setAudible(tabId, hears);
 }
 
 export async function pollPageAudio(getPages: () => Record<string, PageInfo>, getTabs: () => Tab[], evaluate: <T>(id: string, script: string) => Promise<T>) {
@@ -306,9 +305,8 @@ export async function pollPageAudio(getPages: () => Record<string, PageInfo>, ge
       const playing = await evaluate<boolean>(id, audibleScript);
       // An event can arrive during eval; merge into the latest state instead of replacing other tabs' reports.
       if (authoritativeAudio.has(info.wvId) || getPages()[id]?.wvId !== info.wvId) continue;
-      const next = new Set(audible.value);
-      if (playing && !(getTabs().find((t) => t.id === id)?.muted && muteSettled(id))) next.add(id); else next.delete(id);
-      audible.value = next;
+      const hears = !!playing && !(getTabs().find((t) => t.id === id)?.muted && muteSettled(id));
+      setAudible(id, hears);
     } catch { /* keep the last known state */ }
   }
 }

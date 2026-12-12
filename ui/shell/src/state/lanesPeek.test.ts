@@ -33,6 +33,12 @@ describe("sortKeysIntoLanes", () => {
 });
 
 describe("peekLanes", () => {
+  it("never relabels a tab on the horizontal strip as closed", () => {
+    const p = peekLanes(room(), [tab("Spec")], [], new Set([B]));
+    expect(p.groups.flatMap(g => g.items.map(i => i.key))).toEqual([K("Queues"), K("Doc", "editor"), K("n1", "notes")]);
+    expect([p.open, p.closed]).toEqual([0, 3]);
+  });
+
   it("lists open items from the live rows and the others by the title the room saved, in the room's own lanes", () => {
     const r = room({ lanes: lanes([[], [K("n1", "notes"), K("Spec")], [K("Doc", "editor")]], false) });
     const p = peekLanes(r, [tab("Spec", { state: { active: true } }), tab("Lunch")], []);

@@ -160,7 +160,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
     const current = () => live && alive.current && !gone.current && !composing.current && searchInput.current?.value.trim() === q;
     const t = setTimeout(() => {
       if (!current()) return;
-      void readStepOutput(store, outputRef, { grep: q, length: OUTPUT_PAGE_CHARS, reportReadError: true }).then((r) => {
+      void readStepOutput(store, outputRef, { grep: q, literalGrep: true, length: OUTPUT_PAGE_CHARS, reportReadError: true }).then((r) => {
         if (!current()) return;
         if (!r) {
           markGone();

@@ -435,7 +435,7 @@ button { -webkit-tap-highlight-color: transparent; }
   .set-layout .set-row .tx { flex-basis: 100%; }
 }
 .set-layout > nav { background: var(--fill); }
-.set-layout > nav:has(.set-hits) > div:last-child { display: none; }
+.set-layout > nav:has(.set-hits) > .mini-subnav-items { display: none; }
 .set-layout > nav:has(.set-hits) .set-search { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
@@ -650,10 +650,10 @@ body { overscroll-behavior: none; }
 :root[data-filter="greyscale"][data-vision] { filter: grayscale(1); }
 
 /* Resume strip (frame/ResumeStrip.tsx): sits in the strip of height --resume-h that .main gives up under the top bar. */
-.main.has-resume { top: calc(var(--band-h) + var(--resume-h, 36px)); }
+.main.has-resume { top: calc(var(--band-h) + var(--safe-top) + var(--resume-h, 36px)); }
 /* A view docked under the top bar (frame/BandDock.tsx): the strip takes --bdock-h from the main area, above the panes. */
 .main.has-banddock { top: calc(var(--band-h) + var(--bdock-h)); }
-.main.has-banddock.has-resume { top: calc(var(--band-h) + var(--resume-h, 36px) + var(--bdock-h)); }
+.main.has-banddock.has-resume { top: calc(var(--band-h) + var(--safe-top) + var(--resume-h, 36px) + var(--bdock-h)); }
 /* No z-index: the docked frame is a pane-level host (z 1, frame/layer/geometry.ts) and must draw over the strip's body. */
 .band-dock { position: absolute; left: 0; right: 0; top: calc(-1 * var(--bdock-h)); height: var(--bdock-h); display: flex; flex-direction: column; box-sizing: border-box; background: var(--side); border-bottom: 1px solid var(--hair); }
 .band-dock-bar { flex: none; height: 32px; display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-15) 0 var(--sp-35); color: var(--ink2); font-size: var(--fs-body, 13px); min-width: 0; }
@@ -670,7 +670,7 @@ body { overscroll-behavior: none; }
 .shell:not(.nosb):not([data-skin="immersive"]) .main > .resume-strip { border-top-left-radius: var(--stage-r); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .main.has-banddock .resume-strip { top: calc(-1 * (var(--resume-h, 36px) + var(--bdock-h))); }
-.resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-btn-r, var(--r-sm)); cursor: default; }
+.resume-off { min-width: 0; max-width: 32%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-btn-r, var(--r-sm)); cursor: default; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }
 .resume-off:focus-visible, .first-run-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .first-run { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); text-align: center; padding: var(--sp-6); }

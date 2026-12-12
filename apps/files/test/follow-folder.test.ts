@@ -89,3 +89,35 @@ it("tries a watch that could not start once more, and not after it was stopped",
   await vi.advanceTimersByTimeAsync(FOLLOW_RETRY_MS * 2);
   expect(g.io.watch).toHaveBeenCalledTimes(1);
 });
+
+it("ignores stale notifications from a failed watch before and after its retry", async () => {
+  const h = host();
+  let stale!: (changes: FsChange[]) => void;
+  let fail!: (error: Error) => void;
+  h.io.watch.mockImplementationOnce((_path, cb) => {
+    stale = cb;
+    return new Promise<never>((_, reject) => { fail = reject; });
+  });
+  const stop = followFolder("src", h.io);
+  const changes: FsChange[] = [{ kind: "created", name: "fixture" }];
+  try {
+    stale(changes);
+    fail(new Error("Watch unavailable"));
+    await vi.advanceTimersByTimeAsync(0);
+    stale(changes);
+    await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS);
+    expect(h.io.refresh).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(FOLLOW_RETRY_MS - FOLLOW_SETTLE_MS);
+    expect(h.io.watch).toHaveBeenCalledTimes(2);
+    h.fire(changes);
+    await vi.advanceTimersByTimeAsync(FOLLOW_SETTLE_MS - 1);
+    stale(changes);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.io.refresh).toHaveBeenCalledTimes(1);
+    stop();
+    stale(changes);
+    h.fire(changes);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { stop(); }
+});

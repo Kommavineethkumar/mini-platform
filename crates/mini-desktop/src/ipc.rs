@@ -419,8 +419,8 @@ pub enum ShellIpc {
     OpenExternal(String),
     /// CONTRACT § 5 "Pop-ups over native pages": hold (`on`, repeated as a heartbeat) or release occlusion. `lift`:
     /// every open overlay can be drawn over live pages, so the window may lift its shell instead of taking snapshots
-    /// (absent from older shells: snapshots).
-    Occlude { on: bool, lift: bool },
+    /// (absent from older shells: snapshots). `backdrop` means the overlay catches clicks outside its own bounds.
+    Occlude { on: bool, lift: bool, backdrop: bool },
     /// The shell painted the snapshots of generation `seq`.
     OcclusionPainted { seq: u64 },
     /// `{type:"overlayRects", seq, rects:[{x,y,w,h,r}], modal, keyboard}`: where the overlays of lifted generation
@@ -896,15 +896,18 @@ fn parse_glass(v: &Value) -> MiniResult<GlassIpc> {
 /// The most overlay boxes one `overlayRects` may carry.
 pub const MAX_OVERLAY_BOXES: usize = 64;
 
+fn overlay_flag(v: &Value, k: &str) -> MiniResult<bool> {
+    match v.get(k) {
+        None => Ok(false),
+        Some(o) => o.as_bool().ok_or_else(|| MiniError::invalid(format!("{k} must be true or false."))),
+    }
+}
+
 /// `{type:"overlayRects", seq, rects:[{x,y,w,h,r?}], modal, keyboard}`. Strict: a lifted shell's mask and hit region
 /// come from it, so a bad box is refused rather than guessed.
 fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
     let seq = v.get("seq").and_then(|o| o.as_u64()).ok_or_else(|| MiniError::invalid("seq must be a whole number."))?;
-    let flag = |k: &str| match v.get(k) {
-        None => Ok(false),
-        Some(o) => o.as_bool().ok_or_else(|| MiniError::invalid(format!("{k} must be true or false."))),
-    };
-    let (modal, keyboard) = (flag("modal")?, flag("keyboard")?);
+    let (modal, keyboard) = (overlay_flag(v, "modal")?, overlay_flag(v, "keyboard")?);
     let rects = v.get("rects").and_then(|o| o.as_array()).ok_or_else(|| MiniError::invalid("rects must be a list."))?;
     if rects.len() > MAX_OVERLAY_BOXES {
         return Err(MiniError::invalid(format!("At most {MAX_OVERLAY_BOXES} overlay boxes.")));
@@ -929,7 +932,7 @@ fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
 /// `{"type":"window","op":"title","value":"…"}`, `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}`,
 /// `{"type":"window","op":"appearance","value":"system|light|dark"}`, `{"type":"openExternal","url":"https://…"}`,
-/// `{"type":"occlude","on":bool}`, `{"type":"occlusionPainted","seq":n}` or `{"type":"viewport","w":n,"h":n}`;
+/// `{"type":"occlude","on":bool,"lift"?:bool,"backdrop"?:bool}`, `{"type":"occlusionPainted","seq":n}` or `{"type":"viewport","w":n,"h":n}`;
 /// `{"type":"window","op":"showMain"}`, `{"type":"window","op":"stage","value":"strip"|"full","width"?:n}`,
 /// `{"type":"window","op":"grow","edge":"right","by":n}`; and the runtime messages `runtime.views`, `runtime.send`,
 /// `runtime.absorbed`, `runtime.focus` and `runtime.pull`; and `glass` (see [`ShellIpc`]).
@@ -1029,12 +1032,11 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("runtime.pull") => Ok(ShellIpc::RuntimePull { window_id: parse_window_id(&v, "windowId")?, edge: parse_edge(&v, Some(AbsorbEdge::Auto))? }),
         Some("view.closed") => Ok(ShellIpc::ViewClosed { view_instance: parse_instance_id(&v, "viewInstance")? }),
         Some("app.stopped") => Ok(ShellIpc::AppStopped { app_id: parse_app_id(&v, "appId")? }),
-        Some("occlude") => match (v.get("on").and_then(|o| o.as_bool()), v.get("lift").map(|o| o.as_bool())) {
-            (Some(on), None) => Ok(ShellIpc::Occlude { on, lift: false }),
-            (Some(on), Some(Some(lift))) => Ok(ShellIpc::Occlude { on, lift }),
-            (None, _) => Err(MiniError::invalid("on must be true or false.")),
-            (Some(_), Some(None)) => Err(MiniError::invalid("lift must be true or false.")),
-        },
+        Some("occlude") => Ok(ShellIpc::Occlude {
+            on: v.get("on").and_then(Value::as_bool).ok_or_else(|| MiniError::invalid("on must be true or false."))?,
+            lift: overlay_flag(&v, "lift")?,
+            backdrop: overlay_flag(&v, "backdrop")?,
+        }),
         Some("overlayRects") => parse_overlay_rects(&v),
         Some("occlusionPainted") => match v.get("seq").and_then(|o| o.as_u64()) {
             Some(seq) => Ok(ShellIpc::OcclusionPainted { seq }),
@@ -1319,12 +1321,18 @@ mod tests {
 
     #[test]
     fn occlusion_and_viewport_messages_parse() {
-        assert_eq!(parse(r#"{"type":"occlude","on":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: false });
-        assert_eq!(parse(r#"{"type":"occlude","on":false}"#).unwrap(), ShellIpc::Occlude { on: false, lift: false });
+        assert_eq!(parse(r#"{"type":"occlude","on":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: false, backdrop: false });
+        assert_eq!(parse(r#"{"type":"occlude","on":false}"#).unwrap(), ShellIpc::Occlude { on: false, lift: false, backdrop: false });
         assert!(parse(r#"{"type":"occlude","on":"yes"}"#).is_err());
         assert!(parse(r#"{"type":"occlude"}"#).is_err());
-        assert_eq!(parse(r#"{"type":"occlude","on":true,"lift":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: true });
+        assert_eq!(parse(r#"{"type":"occlude","on":true,"lift":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: true, backdrop: false });
         assert!(parse(r#"{"type":"occlude","on":true,"lift":1}"#).is_err());
+        assert_eq!(parse(r#"{"type":"occlude","on":true,"backdrop":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: false, backdrop: true });
+        assert_eq!(parse(r#"{"type":"occlude","on":true,"lift":true,"backdrop":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: true, backdrop: true });
+        assert_eq!(parse(r#"{"type":"occlude","on":false,"backdrop":false}"#).unwrap(), ShellIpc::Occlude { on: false, lift: false, backdrop: false });
+        for invalid in ["null", "1", r#""true""#, "[]", "{}"] {
+            assert!(parse(&format!(r#"{{"type":"occlude","on":true,"backdrop":{invalid}}}"#)).is_err());
+        }
         let msg = parse(r#"{"type":"overlayRects","seq":2,"rects":[{"x":-4,"y":10,"w":200,"h":80.5,"r":12},{"x":0,"y":0,"w":10,"h":10}],"modal":true,"keyboard":true}"#).unwrap();
         let boxes = vec![OverlayBox { rect: Rect { x: -4.0, y: 10.0, w: 200.0, h: 80.5 }, radius: 12.0 }, OverlayBox { rect: Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, radius: 0.0 }];
         assert_eq!(msg, ShellIpc::OverlayRects { seq: 2, region: Region { boxes, modal: true, keyboard: true } });
@@ -1883,7 +1891,7 @@ mod tests {
             ShellIpc::Window(WindowOp::Close),
             ShellIpc::Window(WindowOp::Title("t".into())),
             ShellIpc::Windows,
-            ShellIpc::Occlude { on: true, lift: true },
+            ShellIpc::Occlude { on: true, lift: true, backdrop: false },
             ShellIpc::OverlayRects { seq: 1, region: Region::default() },
             ShellIpc::Viewport { w: 10.0, h: 10.0 },
             ShellIpc::Log { error: false, text: "x".into() },
@@ -1960,7 +1968,7 @@ mod tests {
             ShellIpc::AppStopped { app_id: "notes".into() },
             ShellIpc::Windows,
             ShellIpc::OpenExternal("https://example.com/".into()),
-            ShellIpc::Occlude { on: true, lift: false },
+            ShellIpc::Occlude { on: true, lift: false, backdrop: false },
             ShellIpc::OverlayRects { seq: 1, region: Region::default() },
             ShellIpc::OcclusionPainted { seq: 1 },
             ShellIpc::Viewport { w: 10.0, h: 10.0 },
