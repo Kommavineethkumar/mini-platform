@@ -129,12 +129,16 @@ export type CommitResult = "ok" | "lost" | "unknown";
 /** The record a send goes out from, as it was when the send began (before anything was awaited). */
 export type Fence = { id: string; seq: number };
 /** What goes out, and the durable attempt to write for it (`attempt.id`; `fromConv`: the chat it goes to, once known). */
-export type SendReservation = { text: string; attachments: ContextAttachment[]; attempt?: { id: string; fromConv?: string } };
+export type SendReservation = { text: string; attachments: ContextAttachment[]; attempt?: { id: string; fromConv?: string; reviewedModelRoute?: string } };
 
 /** Nothing worth keeping: no words, no chips, and no notice of images that must be attached again. */
 export const isEmpty = (c: Pick<UnsentContent, "text" | "attachments" | "lostImages">) => !c.text.trim() && !c.attachments.length && !(c.lostImages! > 0);
+/** Recovery metadata is a label, not an instruction or an approval. */
+const reviewedRoute = (value: unknown) =>
+  typeof value === "string" && value.length <= 512 && /^[^\s:]+::\S+$/.test(value) ? { reviewedModelRoute: value } : {};
 const valid = (v: unknown): RecoveredDraft[] =>
-  Array.isArray(v) ? v.filter((r): r is RecoveredDraft => !!r && typeof r.id === "string" && typeof r.text === "string" && Array.isArray(r.attachments)) : [];
+  Array.isArray(v) ? v.filter((r): r is RecoveredDraft => !!r && typeof r.id === "string" && typeof r.text === "string" && Array.isArray(r.attachments))
+    .map(({ reviewedModelRoute, ...r }) => ({ ...r, ...reviewedRoute(reviewedModelRoute) })) : [];
 const imageData = (list: ContextAttachment[]) => list.filter((a) => a.kind === "image" && a.data).length;
 const withoutImageData = (list: ContextAttachment[]) => list.map(({ data, ...a }) => (a.kind === "image" ? a : { ...a, ...(data !== undefined ? { data } : {}) }));
 /** A record without its image data (its chips stay), counting what it lost in `lostImages` so a restore says so. */
@@ -816,7 +820,7 @@ export class UnsentStore {
           if (attempt) {
             next = [...next.filter((x) => x.id !== attempt.id), {
               id: attempt.id, kind: "sending", text: send.text, attachments: send.attachments, at, gen: 1, owner: this.me, leaseUntil: at + LEASE_MS,
-              ...(attempt.fromConv ? { fromConv: attempt.fromConv } : {}),
+              ...(attempt.fromConv ? { fromConv: attempt.fromConv } : {}), ...reviewedRoute(attempt.reviewedModelRoute),
             }];
           }
           // One value holds every view's records: images too large for it are not a reason to refuse the send. The
@@ -1106,6 +1110,7 @@ export class UnsentStore {
       const recOf = (id: string, c: UnsentContent, cur: RecoveredDraft | undefined, gen: number, owner: boolean): RecoveredDraft => ({
         id, kind: c.kind, text: c.text, attachments: c.attachments, at: cur?.at ?? at, gen,
         ...(c.convId ? { convId: c.convId } : {}), ...(c.fromConv ? { fromConv: c.fromConv } : {}), ...(c.lostImages ? { lostImages: c.lostImages } : {}),
+        ...(c.kind !== "draft" ? reviewedRoute(cur?.reviewedModelRoute) : {}),
         ...(owner ? { owner: this.me, leaseUntil: lease } : {}),
         // An admitted attempt stays marked as on its way through every later write of it (renewed or let go of) while
         // its outcome is unknown (`sending`). Only the view that still holds it (`put` writes nothing it lost) can say

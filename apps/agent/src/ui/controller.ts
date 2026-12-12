@@ -2928,7 +2928,9 @@ export class Controller {
     // so a crash from here on leaves it to restore. Nothing here trusts a lease or a clock: the session admits the attempt
     // (`commit`) right before the message joins a run, and a view that lost it meanwhile (suspended, stale) never sends it.
     // A bot's message needs no attempt: its journal is its durable copy, and its run delivers only what is still there.
-    const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}) };
+    const queuedModel = opts.how === "queue" ? reviewedModel : undefined;
+    const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}),
+      ...(queuedModel ? { reviewedModelRoute: queuedModel } : {}) };
     const r = await this.unsent.reserve(fenced, { text: t, attachments, attempt });
     // Closed while it was reserved, or after (before this continuation ran): `dispose` already released the composer's
     // draft whole, with these words and chips, and the store drops the attempt (`UnsentStore.close`, `reserve`). Sending
@@ -2944,7 +2946,6 @@ export class Controller {
       else this.set({ error: `${what}: storage could not confirm that no other view has taken it over. Try again.` });
       return;
     }
-    const queuedModel = opts.how === "queue" ? reviewedModel : undefined;
     const admit = r.attempt ? this.admitter(sess, r.attempt, queuedModel) : journalId ? this.botAdmitter(journalId) : undefined;
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).

@@ -2866,7 +2866,7 @@ describe("Sending before the model list arrives", () => {
   });
 
   it.each(["available","removed"])("keeps the chosen model of a queued draft when the composer later changes providers (%s)", async (route) => {
-    const { c, mini, requests } = fresh();
+    const { c, mini, requests, data } = fresh();
     const stream = mini.capStream;
     mini.model.models = async () => [
       { id:"first",provider:"fixture-a",default:true },
@@ -2892,6 +2892,9 @@ describe("Sending before the model list arrives", () => {
       c.set({ attachments:[attachment] });
       expect(await c.send("Queued with provider A",{ fromDraft:true,how:"queue" })).toBe(true);
       expect(c.session.snapshot.queue[0]?.reviewedModelRoute).toBe("fixture-a::first");
+      expect(data.get(UNSENT_KEY)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ text:"Queued with provider A", reviewedModelRoute:"fixture-a::first" }),
+      ]));
       c.setModel("fixture-b::second");
       if (route === "removed") {
         mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true }];
@@ -2906,7 +2909,17 @@ describe("Sending before the model list arrives", () => {
       } else {
         expect(requests).toHaveLength(1);
         const kept = () => c.state.recovered.find(r=>r.text==="Queued with provider A");
-        await vi.waitFor(() => expect(kept()).toMatchObject({ kind:"failed", attachments:[attachment] }));
+        await vi.waitFor(() => expect(kept()).toMatchObject({ kind:"failed", attachments:[attachment], reviewedModelRoute:"fixture-a::first" }));
+        // A new Controller reads the durable value, not shared view state or the first controller's queued object.
+        const reopened = fresh();
+        try {
+          for (const [key,value] of data) reopened.data.set(key,structuredClone(value));
+          reopened.mini.model.models = mini.model.models;
+          await reopened.c.load({ openLast:false });
+          const saved = reopened.c.state.recovered.find(r => r.id === kept()!.id);
+          expect(saved).toMatchObject({ kind:"failed", reviewedModelRoute:"fixture-a::first", attachments:[attachment] });
+          expect(reopened.requests).toEqual([]);
+        } finally { await reopened.c.dispose(); }
         await c.restoreRecovered(kept()!.id);
         expect(c.state.prefill?.text).toBe("Queued with provider A");
         expect(c.state.attachments).toEqual([attachment]);

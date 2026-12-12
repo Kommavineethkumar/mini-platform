@@ -102,6 +102,8 @@ export interface RecoveredDraft {
   /** The chat an unsent message was kept from when that chat already had a different draft or chips of its own: it is
    *  offered under Unsent messages (never put into a new chat on its own) and restoring it puts it back in that chat. */
   fromConv?: string;
+  /** Original explicit route of a queued attempt, for recovery review only. */
+  reviewedModelRoute?: string;
   /** When this attempt's session admitted its message into a run (`UnsentStore.commit`); kept through every later write
    *  of it. Still there once no view holds it: the message may have gone out, so it is offered as possibly sent. No lease
    *  or clock lets another view claim or discard it then: only the person resolving its outcome does (`Resolve`), and
