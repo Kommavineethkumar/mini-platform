@@ -284,11 +284,12 @@ export function App() {
     const request = ++previewRequest.current;
     closeDiskReview();
     setPreviewError(undefined);
-    setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); setShowPreview(true); setEdit(false); setError(""); setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
+    setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); setShowPreview(true); setEdit(false); setError("");
     try {
       const value = await api.read(file);
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
       openedWorkspace.current = workspace;
+      setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
     } catch (e) {
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
