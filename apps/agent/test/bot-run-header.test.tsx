@@ -221,3 +221,25 @@ it("keeps one Agent recipe save with the run that started it", async () => {
     await pending;
   }
 });
+
+it("retries reading an Agent run instead of calling it deleted", async () => {
+  const { c, id } = await setup();
+  const fixture = run("run_retry", id, { title: "Recovered Agent run" });
+  const get = vi.spyOn(c.store, "getRun").mockRejectedValueOnce(new Error("Synthetic run read unavailable"))
+    .mockResolvedValueOnce(fixture).mockResolvedValue(undefined);
+  const resume = vi.spyOn(c, "resumeInterrupted");
+  const stop = vi.spyOn(c, "requestStop");
+  await act(() => render(<RunView c={c} runId={fixture.id} />, root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not read this run"));
+  expect(root.textContent).not.toContain("This run is gone");
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry run details");
+  if (!retry) throw new Error("Missing read-only Retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain(fixture.title));
+  expect(get.mock.calls).toEqual([[fixture.id], [fixture.id]]);
+  expect(resume).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+  await act(() => render(<RunView c={c} runId="really-missing" />, root));
+  await vi.waitFor(() => expect(root.textContent).toContain("This run is gone"));
+  expect(root.textContent).not.toContain("Could not read this run");
+});
