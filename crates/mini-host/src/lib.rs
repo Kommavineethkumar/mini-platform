@@ -17,7 +17,9 @@ pub mod app_update; // Mini's own update check: a notice and a link
 pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready (the swap is the desktop's)
 pub mod apps;
 mod assets;
+pub mod bundled;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
+pub use bundled::{register_bundled_assets, BundledAssets, ShellFileRef};
 pub mod auth;
 pub mod background;
 pub mod biometric; // Touch ID as an extra confirmation (macOS); the desktop installs the gate
@@ -164,11 +166,16 @@ impl HostBuilder {
     pub fn new(profile_dir: impl Into<PathBuf>) -> Self {
         let ui_dir = std::env::var("MINI_DEV_UI").ok().filter(|v| !v.is_empty()).map(|v| {
             if v == "1" {
-                #[cfg(debug_assertions)]
-                let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/shell/dist");
-                #[cfg(not(debug_assertions))]
-                let path = "ui/shell/dist";
-                PathBuf::from(path)
+                let cwd_dist = PathBuf::from("ui/shell/dist");
+                if cwd_dist.is_dir() {
+                    cwd_dist
+                } else {
+                    #[cfg(debug_assertions)]
+                    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/shell/dist");
+                    #[cfg(not(debug_assertions))]
+                    let path = "ui/shell/dist";
+                    PathBuf::from(path)
+                }
             } else {
                 PathBuf::from(v)
             }
