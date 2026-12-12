@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { ready as init } from "../mini";
 import { activeTab, boot, dispatch, settings, tabs } from "../state";
-import { fetchArticle, pages } from "../pages";
+import { ensurePage, fetchArticle, pages } from "../pages";
 import { KV } from "../core/types";
 import { resetHighlightsForTests } from "../highlights";
 
@@ -24,7 +24,10 @@ let root: HTMLElement;
 let tabId: string;
 let m: Map<string, unknown>;
 let sequence = 0;
-const loaded = (id: string) => act(async () => { pages.value = { ...pages.peek(), [id]: { ...pages.peek()[id], loading: false, elsewhere: false, loadStart: 10 } }; });
+const loaded = (id: string) => act(async () => {
+  await ensurePage(must(tabs.peek().tabs.find(t => t.id === id), "Tab to load"));
+  pages.value = { ...pages.peek(), [id]: { ...pages.peek()[id], loading: false, loadStart: 10 } };
+});
 const button = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 const must = <T>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 const press = (el: HTMLButtonElement | null | undefined, what: string) => act(async () => { must(el, what).click(); });
