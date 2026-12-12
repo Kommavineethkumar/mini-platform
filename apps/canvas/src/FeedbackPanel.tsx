@@ -190,7 +190,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         </span>
       </header>
       <ErrorNote error={p.error ?? problem} />
-      {room && p.tagBots?.on && <BoardBotsBar view={p.tagBots} readOnly={readOnly} />}
+      {room && p.tagBots?.on && <BoardBotsBar view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
       {!room && !p.error && <p class="chat-note"><Spinner /> Opening comments</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {room && state.status !== "loading" && (

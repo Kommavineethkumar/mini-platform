@@ -6,7 +6,7 @@ import { Button, ErrorNote, IconButton } from "@mini/kit";
 import { MAX_PURPOSE, botLabel, botUnavailable, suggestBots, tagQuery, type BoardBot, type MyBot } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
 
-export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly: boolean }) {
+export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView; readOnly: boolean; canEdit?(): boolean }) {
   const [adding, setAdding] = useState(false);
   const [pick, setPick] = useState("");
   const [purpose, setPurpose] = useState("");
@@ -21,11 +21,12 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
   const editing = useRef(false);
   const bot = useRef<HTMLSelectElement>(null);
   const reason = useRef<HTMLInputElement>(null);
-  const open = () => { if (currentReadOnly.current || writing.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
+  const canWrite = () => !currentReadOnly.current && (canEdit?.() ?? true);
+  const open = () => { if (!canWrite() || writing.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
   const close = () => { compose(false); editing.current = false; setAdding(false); setProblem(null); };
   const chosen = view.mine?.find((b) => b.id === pick) ?? view.mine?.find((b) => !botUnavailable(b));
   const add = async () => {
-    if (currentReadOnly.current || !editing.current || writing.current || liveComposition.current) return;
+    if (!canWrite() || !editing.current || writing.current || liveComposition.current) return;
     const selected = view.mine?.find(b => b.id === bot.current?.value);
     if (!selected || botUnavailable(selected)) return;
     const submittedPurpose = reason.current?.value ?? "";
@@ -33,18 +34,19 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
     setPending(true); setProblem(null);
     try {
       const why = await view.add(selected, submittedPurpose);
+      if (!canWrite()) return;
       if (why) { setProblem(why); return; }
       setPurpose(""); close();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      if (canWrite()) setProblem(error instanceof Error ? error.message : String(error));
     } finally { writing.current = false; setPending(false); }
   };
   const remove = async (key: string) => {
-    if (currentReadOnly.current || writing.current) return;
+    if (!canWrite() || writing.current) return;
     writing.current = true;
     setPending(true); setProblem(null);
     try { await view.remove(key); }
-    catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
+    catch (error) { if (canWrite()) setProblem(error instanceof Error ? error.message : String(error)); }
     finally { writing.current = false; setPending(false); }
   };
   return (

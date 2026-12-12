@@ -204,6 +204,34 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.textContent).not.toContain("This thread is no longer open for replies.");
   });
 
+  it("blocks old bot add and remove controls after closing Comments", async () => {
+    const crit = { id: "bot_crit", title: "Critic" };
+    const add = vi.fn(async () => null);
+    const remove = vi.fn(async () => {});
+    const v = view({ mine: [crit], add, remove });
+    const el = mount(v);
+    const button = (parent: HTMLElement, label: string) => must([...parent.querySelectorAll("button")].find(b => b.textContent === label));
+    const submit = (parent: HTMLElement) => must(parent.querySelector("form.fb-bots-add"))
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const removeButton = (parent: HTMLElement) => must(parent.querySelector<HTMLButtonElement>('[aria-label="Remove Reviewer from this board"]'));
+    await act(() => button(el, "Add a bot").click());
+    await act(() => {
+      must(el.querySelector<HTMLButtonElement>('[aria-label="Close comments"]')).click();
+    });
+    await act(async () => removeButton(el).click());
+    await act(async () => { submit(el); });
+    expect(add).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    await act(() => render(null, el));
+    el.remove();
+    const fresh = mount(v);
+    await act(() => button(fresh, "Add a bot").click());
+    await act(async () => { submit(fresh); });
+    expect(add).toHaveBeenCalledExactlyOnceWith(crit, "");
+    await act(async () => removeButton(fresh).click());
+    expect(remove).toHaveBeenCalledExactlyOnceWith("k1");
+  });
+
   it("asks for my bots when adding one, and removes one", async () => {
     const v = view();
     const el = mount(v);
