@@ -118,6 +118,29 @@ describe("with the switch on", () => {
     expect(compareExchange).toHaveBeenCalledTimes(2);
   });
 
+  it("explains a failed History site preference change and permits only one deliberate retry", async () => {
+    const key = "browser.lookAgainNever";
+    await kv.set(key, { v: 1, hosts: ["fern.example", "private.example"] });
+    const write = vi.spyOn(kv, "set").mockRejectedValueOnce(new Error("save unavailable"));
+    await show();
+    const remove = () => root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from fern.example again']");
+    const original = remove();
+    if (!original) throw new Error("Missing site choice");
+    await act(() => { original.click(); original.click(); });
+    await settle();
+    expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain("fern.example");
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["fern.example", "private.example"] });
+    const retry = remove();
+    if (!retry) throw new Error("Missing site retry");
+    await act(() => { retry.click(); retry.click(); });
+    await settle();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["private.example"] });
+    expect(remove()).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("does not forget after Cancel and claims a fresh confirmation only once", async () => {
     const forget = vi.spyOn(L.snapshots(), "forgetAll");
     try {
