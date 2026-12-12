@@ -206,3 +206,27 @@ it("dismisses a Knowledge repository disconnect review when the account changes"
     await act(() => [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Cancel")?.click());
   }
 });
+
+it("does not show the contents of a different Knowledge entry", async () => {
+  const path = "org/exact-approved.md";
+  fx.trees = [tree([entry(path, 1)])];
+  const reply = (file: string, text: string) => ({
+    entry: normEntry({ entry: { ...entry(file, 1), text } }),
+    stamp: { commit: "synthetic", syncedAt: Date.now() },
+  });
+  fx.readEntry.mockResolvedValueOnce(reply("org/other.md", "Body of an unrelated note."))
+    .mockResolvedValueOnce(reply(path, "Body of the exact note."));
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  const row = [...root.querySelectorAll("button")].find(b => b.textContent?.includes(path));
+  if (!row) throw new Error("Missing selected Knowledge entry");
+  await act(() => row.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not return the selected Knowledge entry."));
+  expect(root.textContent).not.toContain("Body of an unrelated note.");
+
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Try again");
+  if (!retry) throw new Error("Missing read-only retry button");
+  await act(() => retry.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Body of the exact note."));
+  expect(fx.readEntry.mock.calls).toEqual([["org-1", path], ["org-1", path]]);
+});
