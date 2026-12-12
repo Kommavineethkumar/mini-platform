@@ -17190,3 +17190,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep an edited name when an unrelated saved colour changes in the same account and organisation. A new saved name or account change still takes precedence.
 
 **Verification:** 585a464b8; reproduced lost unsaved name, four synthetic tests and strict scoped Portal TypeScript passed. No live writes.
+
+## Prompt 2001: Reader sidebar Escape leaves Find open
+
+**Status:** Verified on main (873cbc101). Not deployed.
+
+**Prompt:** Leave the sidebar open during text composition. A deliberate Escape from inside the sidebar closes only that surface and does not close Find.
+
+**Verification:** 873cbc101; intended baseline failure, 90 focused tests, full Reader TypeScript and unchanged lint diagnostics. No native input test.
