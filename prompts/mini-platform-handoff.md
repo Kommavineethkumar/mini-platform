@@ -16134,3 +16134,51 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not display stale copied confirmation or the old link after navigating to another document. This does not cancel an OS clipboard operation already handed off.
 
 **Verification:** 226 Reader tests and TypeScript passed. No live clipboard access.
+
+## Prompt 1870: Ignore stale Browser retry after engine switching recovers
+
+**Status:** Verified on main (bc789d924). Not deployed.
+
+**Prompt:** Retry only while the current request is still in its error state. Do not restart engine switching from an old control.
+
+**Verification:** 96 focused Browser tests and TypeScript passed after exact upstream refresh.
+
+## Prompt 1871: Keep teammates’ unrelated Board Settings changes
+
+**Status:** Verified on main (6a4bce46a). Not deployed.
+
+**Prompt:** Save only locally edited sections and retain the draft if the same section diverged. Preserve latest values in sections the user did not edit.
+
+**Verification:** 98 Team Board tests and TypeScript passed; two opt-ins skipped. This guards changes the client has observed.
+
+## Prompt 1872: Retire the Files folder rows from the previous workspace
+
+**Status:** Verified on main (80bd34a9c). Not deployed.
+
+**Prompt:** Dispatch actions only for the newest accepted visible listing. A workspace switch clears old rows, keeps any draft, and loads the new root without automatically opening a file.
+
+**Verification:** 87 Files tests and TypeScript passed.
+
+## Prompt 1873: Use finalized text when opening Recipes routine setup
+
+**Status:** Verified on main (7cb7b5174). Not deployed.
+
+**Prompt:** Wait for composition to finish and open setup only once from the current recipe. Do not open a setup from a closed sheet.
+
+**Verification:** 56 Recipes tests and TypeScript passed; no routine scheduled.
+
+## Prompt 1874: Suggest a Windows-safe PDF copy name
+
+**Status:** Verified on main (7a2e38e0e). Not deployed.
+
+**Prompt:** Prefix only Windows-reserved device names while keeping extension case and ordinary filenames.
+
+**Verification:** 69 Reader tests and TypeScript passed. No native Windows download run.
+
+## Prompt 1875: Keep Browser Peek temporary if its source tab closes
+
+**Status:** Verified on main (c355c621d). Not deployed.
+
+**Prompt:** Confirm the original source tab still exists before promoting the preview into a split.
+
+**Verification:** 62 focused Browser tests and TypeScript passed after exact upstream reproof.
