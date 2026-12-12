@@ -710,7 +710,9 @@ function ExactDeliveryDecision({ account, opened, onBlocked, onSaved }: {
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const choose = (next: DeliveryDecision) => {
     if (!lock.current && !exactReview.current) {
-      showReview(exactReview.current = { decision: next });
+      const opened = { decision: next };
+      exactReview.current = opened;
+      showReview(opened);
       setReason("");
     }
   };
