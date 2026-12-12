@@ -89,14 +89,42 @@ Choice of Linux crate: `secret-service` (MIT/Apache-2.0, stable 5.2.0 published 
 `security-framework` carries a `looking-for-maintainer` badge but is the de facto binding (about 440 million
 downloads, release 3.7.0 in 2026-02); only `passwords`, the `SecAccess` type and two FFI declarations are used.
 
+### Local macOS rebuilds
+
+On macOS 12 or later, `git config --local mini.localSigningIdentity <certificate-SHA-1>`
+enables the development helper for the repository, including linked worktrees. Use a
+trusted code-signing identity, which can be self-signed. Run `Run Mini.command` or
+`scripts/build.sh` after each login to register the on-demand XPC service for that GUI
+session. This does not support unattended startup before login. Direct Cargo builds skip
+these signing checks. Distribution packaging uses its own signing path.
+
+To opt out, run `git config --local --unset mini.localSigningIdentity` and rebuild with
+`scripts/build.sh` or `Run Mini.command`. This replaces a cached locally signed executable.
+It does not revoke other signed copies, unregister the current session's helper, delete
+the signing key or cached helper files, or change access to existing Keychain items.
+A new item created by an ad-hoc build has Standard protection.
+
+Keychain can check the executable's code hash even when two builds have the same self-signed
+designated requirement. The helper in `~/Library/Application Support/Mini Local Build`
+stays unchanged across normal rebuilds. Mini and the helper verify each other's identifiers
+and signing certificate. If verification fails, the local client refuses the operation.
+The helper exits after 30 idle seconds. Existing items, including the Relay
+credential, may prompt separately on first access. Choose **Always Allow** only if you
+trust the helper and want to grant persistent access to that item. Changing the helper
+or its certificate can require approval again. Keep the private signing key protected
+and sign only trusted code.
+
+Run `MINI_TEST_LOCAL_KEYCHAIN=1 node --test tools/local-sign.test.mjs` from the repository
+root to check two different builds and an unauthorized client using a temporary item.
+
 ### What needs verification on a real Mac and a real Windows machine
 
-macOS (none of this was run; `cargo check --target aarch64-apple-darwin` only):
+macOS checks:
 
 1. `SecItemAdd` without `kSecAttrAccess` leaves an item whose ACL trusts only the creating app (Keychain
    Access > item > Access Control), and a second program (`security find-generic-password -s dev.mini.Mini.seal -a <account> -w`) is prompted.
 2. `SecAccessCreate(label, NULL, …)` passed as `kSecAttrAccess` really gives "allow all applications" (compare with an item made by `security add-generic-password -A`).
-3. D12: `codesign -d -r-` is identical for two releases signed with the self-signed identity, and the item stays readable without a prompt after updating from the first to the second. With an ad-hoc build, the open-to-any-app item also survives a rebuild.
+3. Verify a second local build can read the first build's item after the helper exits. Compare the actual Keychain prompts and the helper's code hash across launches.
 4. The parsed `codesign -dv --verbose=4` output of the real signed and ad-hoc binaries (the parser is tested on sample text, not on the real tool).
 5. Behaviour with a locked login keychain or over SSH: expected `errSecInteractionNotAllowed`, mapped to `OsAccessDenied`; and that Deny in the prompt (`errSecUserCanceled`) lands on the Locked screen.
 
