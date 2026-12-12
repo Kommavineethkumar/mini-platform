@@ -16286,3 +16286,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Run the existing boolean unsent-form check inside open shadow roots as well, without returning draft text.
 
 **Verification:** 55 Browser tests and TypeScript passed after the exact reproof. Closed roots, embedded frames and native Safari/WebKit were not tested.
+
+## Prompt 1889: Recheck a Team Board merge receipt before dismissing it
+
+**Status:** Verified on main (4c01f9385). Not deployed.
+
+**Prompt:** Read the exact merge request status again. Open the recorded result if confirmed; clear the check only after confirmed absence. Never reapply the old merge.
+
+**Verification:** 63 Team Board tests and TypeScript passed; two opt-ins skipped.
+
+## Prompt 1890: Show incomplete Library listing reads honestly
+
+**Status:** Verified on main (d02cef860). Not deployed.
+
+**Prompt:** Keep available results and offer a GET-only retry if some workspaces could not be checked. Do not claim no published apps when results are incomplete.
+
+**Verification:** 17 rendered Shell tests and strict TypeScript passed; no real listing checked or published.
