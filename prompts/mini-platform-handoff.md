@@ -15985,8 +15985,40 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1851: Open and review a shared Canvas frame on a teammate’s own Mini
 
-**Status:** Planned. Exact packaged acceptance has not run. A source-level routing hypothesis is not an observed product failure.
+**Status:** Reproduced using the checked-in Canvas encoder and Shell resolver at `73b385d07` with two synthetic local accounts in the same fixture project. The unchanged link resolved for the author and returned the workspace refusal for the teammate, including after refreshing the workspace list. No Portal calls, installed packages, or native UI were involved. Recipient-safe implementation and packaged acceptance remain open.
 
 **Prompt:** In an isolated loopback fixture, invite two ordinary members into the same Portal project with independent Mini profiles. Install exact Canvas and Portal packages through the normal workspace flow. On the recipient, start in a different allowed project with a same-named frame. From the author’s Canvas, copy the original frame link and send it once in Portal Messages. Paste its unchanged text into the recipient’s Mini Search, then verify that Mini stays in the recipient’s own account, opens the exact shared workspace, project and frame, and records one anchored comment. Confirm no comment appears on the decoy. After the happy path works, interrupt the recipient’s first read for that target room and verify that reopening the same unchanged link recovers without a duplicate comment or a false acknowledgement. Do not rewrite the link, share a profile, weaken membership checks, or claim native OS link coverage from browser testing.
 
 **Verification needed:** Use a verified sandbox-enabled, loopback-only browser environment with exact Host, Portal, Shell and app package fingerprints. Record the installed bytes and scope, one delivery, exact comment and interruption recovery. If the unchanged link is refused, capture that outcome before changing product behavior. Do not retry the blocked Mac Chrome setup.
+
+## Prompt 1852: Keep unsent Team Board replies when closing a task
+
+**Status:** Verified on main (1df03b317). Not deployed.
+
+**Prompt:** Guard leaving the task if the user has an unsent reply. Keep editing restores the exact draft and thread; explicit Post sends it once.
+
+**Verification:** 92 Team Board tests and TypeScript passed; four opt-ins skipped.
+
+## Prompt 1853: Show PDF bookmarks before Reader extracts text
+
+**Status:** Verified on main (e4d64bb2d). Not deployed.
+
+**Prompt:** Publish the verified embedded outline once it is known, and keep bookmarks available if text extraction fails.
+
+**Verification:** 109 focused Reader tests and TypeScript passed.
+
+## Prompt 1854: Use finalized text when picking Terminal history
+
+**Status:** Verified on main (a83bb468a). Not deployed.
+
+**Prompt:** Do not insert a history entry while the input method is composing. A later Enter uses the finalized query.
+
+**Verification:** 3 rendered Terminal UI tests and scoped TypeScript passed. No real commands sent.
+
+## Prompt 1855: Keep site zoom updates from two Browser panes
+
+**Status:** Verified on main (35e0d8c9c). Not deployed.
+
+**Prompt:** Update only the chosen site with bounded conflict retries on supported storage so simultaneous changes no longer overwrite each other.
+
+**Verification:** 151 Browser tests and TypeScript passed. Native Browser was not launched.
