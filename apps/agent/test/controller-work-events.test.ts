@@ -3,6 +3,7 @@ import { ControllerWork, type WorkUiHost } from "../src/ui/controllerWork";
 import type { WorkViewState } from "../src/ui/uiState";
 
 const assigned = { id: "brief", title: "Check the launch brief", assignee: "bot:usr_asha/scout", assignedBy: "user:usr_bea" };
+const failed = { ...assigned, work: { state: "failed" } };
 function team() {
   const scope = { kind: "workspace", workspaceId: "ws/support", orgId: "org", account: "A", role: "member", capabilities: { canRead: true }, self: { id: "usr_asha" } };
   const events = new Map<string, () => void>();
@@ -92,12 +93,40 @@ it("keeps revoked rows hidden when a queued refresh goes offline", async () => {
   expect(state.work).toMatchObject({ error: "Offline", loading: false, bots: [] });
 });
 
-it("does not retry a teammate's task after switching users while obtaining the host identity", async () => {
-  const { work, scope, emit, move } = team();
+it("does not retry a teammate's task after switching users before submission", async () => {
+  const { work, scope, emit, move, queue } = team();
+  queue.mockResolvedValueOnce({ tasks: [failed] });
   await work.load();
   const pending = work.act("retry", { id: assigned.id });
   scope.self.id = "usr_bea";
   emit("scope");
   await expect(pending).rejects.toThrow(/changed/i);
+  expect(move).not.toHaveBeenCalled();
+});
+
+it("retries a failed task once when its owner and queue are unchanged", async () => {
+  const { work, queue, move } = team();
+  queue.mockResolvedValueOnce({ tasks: [failed] });
+  await work.load();
+  await expect(work.act("retry", failed)).resolves.toEqual({ outcome: "retried" });
+  expect(move).toHaveBeenCalledTimes(1);
+});
+
+it("waits for a pending refresh and drops the retry if the task left the queue", async () => {
+  const { work, queue, move } = team();
+  queue.mockResolvedValueOnce({ tasks: [failed] }).mockResolvedValueOnce({ tasks: [] });
+  await work.load();
+  const refresh = work.load();
+  await expect(work.act("retry", failed)).rejects.toThrow(/changed/i);
+  await refresh;
+  expect(move).not.toHaveBeenCalled();
+});
+
+it("rejects a same-owner retry when the workspace changed before the queue notification", async () => {
+  const { work, queue, move, scope } = team();
+  queue.mockResolvedValueOnce({ tasks: [failed] });
+  await work.load();
+  scope.workspaceId = "ws/other";
+  await expect(work.act("retry", failed)).rejects.toThrow(/changed/i);
   expect(move).not.toHaveBeenCalled();
 });

@@ -170,6 +170,14 @@ export class ControllerWork {
     const wh = this.workHost(sc);
     try {
       if (op === "retry") {
+        // Let a pending queue refresh settle. A scope change or a completed task retires the old Retry button.
+        await this.loading?.request;
+        const queue = this.h.state.work;
+        if (!queue?.team || queue.loading || queue.error ||
+            this.displayedKey !== this.loadKey(sc, this.h.state.convs.filter(c => c.bot)) ||
+            !queue.bots.some(b => b.tasks.some(t => t.id === task.id && t.work?.state === "failed"))) {
+          throw new Error("The work queue changed. Check the task before retrying.");
+        }
         await wh.portal.move(task.id, { from: "failed", to: "queued", host });
         return { outcome: "retried" };
       }
