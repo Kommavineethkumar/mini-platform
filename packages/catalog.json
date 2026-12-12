@@ -7332,8 +7332,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "b619017a2c623fb21f2db21dc5d2e964865caf897c2801db190426d6e185f132",
-    "size": 316719,
+    "sha256": "d19702eec7b075187be49e936d56f7da22d6bcd0d49061adff377093849bd4ce",
+    "size": 316755,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -12020,8 +12020,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.5.0",
-    "sha256": "79b4ebc487917ac64430ee0b4af94478e8393654982739db3e0585fae18cfc05",
-    "size": 258998,
+    "sha256": "a97fe1c46daedb8ea1a4b32eed276369cd7337acd037bcca15a716e67915d965",
+    "size": 263690,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -12884,6 +12884,14 @@
           "id": "shell.sidebar",
           "reason": "Show your pinned and recently edited notes in Mini's sidebar",
           "privacy": "private"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Show what your other apps keep about a page or chat beside your notes, in Kept about this. Read only, nothing is copied into Notes",
+          "actions": [
+            "*.kept.list.v1",
+            "*.kept.about.v1"
+          ]
         }
       ],
       "settings": [
@@ -12902,7 +12910,14 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.1-beta.2"
+      "minHost": "0.1.1-beta.2",
+      "consumes": [
+        {
+          "id": "kept.items",
+          "range": "^1.0.0",
+          "optional": true
+        }
+      ]
     },
     "listing": {
       "summary": "A fast, private notes app that lives in Mini.",
@@ -12923,8 +12938,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "5457851e209561c5b4d73849d88c4a3b8c858a0fa4430641cff0b4506bef1961",
-    "size": 562517,
+    "sha256": "ab93a0cc7bc393d6105f55f011b0e5b5785b7f8e5250e56271eccff1bea3e0f1",
+    "size": 562512,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
