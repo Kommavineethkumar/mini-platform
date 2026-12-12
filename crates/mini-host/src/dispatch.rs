@@ -1538,11 +1538,12 @@ pub fn grant_constraints(state: &HostState, app: &InstalledApp, capability: &str
 
 /// `actions.invoke` narrowed with `actions` (mini_contract::invoke_scope): the action must match what the manifest declares
 /// AND what was granted, so neither an older, wider grant nor a newer, wider manifest reaches further than both allow.
-pub(crate) fn check_invoke_scope(caller: &InstalledApp, granted: &Value, action: &str) -> MiniResult<()> {
+pub(crate) fn check_invoke_scope(caller: &InstalledApp, granted: &Value, action: &str, reads_only: bool) -> MiniResult<()> {
     let empty = serde_json::Map::new();
     let declared = caller.manifest.declares("actions.invoke").map(|c| &c.constraints).unwrap_or(&empty);
     let granted = granted.as_object().unwrap_or(&empty);
-    if mini_contract::invoke_scope::allows(declared, action) && mini_contract::invoke_scope::allows(granted, action) {
+    // A `*.` pattern reaches only actions that change nothing; one that changes something must be named exactly.
+    if mini_contract::invoke_scope::allows_call(declared, action, reads_only) && mini_contract::invoke_scope::allows_call(granted, action, reads_only) {
         return Ok(());
     }
     Err(MiniError::forbidden(format!("{} may only use some actions of other apps, and {action} is not one of them.", caller.manifest.name))
@@ -1732,7 +1733,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 }
             };
             let granted = grant_constraints(state, caller, "actions.invoke")?;
-            check_invoke_scope(caller, &granted, &def.id)?;
+            check_invoke_scope(caller, &granted, &def.id, def.side_effect == SideEffect::None)?;
         }
     }
     validate_input(&def, &req.input)?;

@@ -81,6 +81,20 @@ pub fn allows(constraints: &Map<String, Value>, action: &str) -> bool {
     }
 }
 
+/// As [`allows`], for a call whose target is known: a `*.` pattern names an interface by its tail, in whatever app
+/// provides it, so it reaches only actions that change nothing (`reads_only`: `sideEffect: none`). An action that
+/// changes something must be named by its exact id, which the person saw in the review.
+pub fn allows_call(constraints: &Map<String, Value>, action: &str, reads_only: bool) -> bool {
+    match constraints.get(KEY) {
+        None => true,
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|p| pattern_ok(p) && matches(p, action) && (reads_only || !p.starts_with('*'))),
+        Some(_) => false,
+    }
+}
+
 /// Whether pattern `wide` covers everything pattern `narrow` matches.
 fn covers(wide: &str, narrow: &str) -> bool {
     match (wide.strip_prefix('*'), narrow.strip_prefix('*')) {
@@ -116,6 +130,17 @@ pub fn review_label(constraints: &Map<String, Value>) -> Option<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_tail_pattern_reaches_only_actions_that_change_nothing() {
+        let c = json!({ "actions": ["*.kept.item.v1", "recipes.note.run.v1"] });
+        let c = c.as_object().unwrap();
+        assert!(allows_call(c, "probe.kept.item.v1", true));
+        assert!(!allows_call(c, "probe.kept.item.v1", false));
+        assert!(allows_call(c, "recipes.note.run.v1", false));
+        assert!(!allows_call(c, "recipes.note.stop.v1", true));
+        assert!(allows_call(&Map::new(), "anything.at.all.v1", false));
+    }
 
     fn map(v: Value) -> Map<String, Value> {
         v.as_object().cloned().unwrap_or_default()
