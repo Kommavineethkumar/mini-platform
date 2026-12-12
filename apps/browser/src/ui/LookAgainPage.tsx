@@ -3,7 +3,7 @@
 // site". Shown only with the switch on, in a tab that is neither private nor the Agent's, and only while this device keeps a copy of
 // the page: one local read when the panel opens, never a request to the site. The words are core/lookAgainForgetPage.ts; the
 // forget itself is src/lookAgain.ts `forgetKeptPage`.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { mayKeep, normalisePageUrl, siteOf } from "../core/lookAgain";
 import { FORGET_PAGE_PROBLEM, FORGOT_PAGE_TEXT, NEVER_SITE_PROBLEM, forgetPageQuestion, keptPageFacts, keptPageLine, type KeptPageFacts } from "../core/lookAgainForgetPage";
@@ -15,11 +15,19 @@ type PanelTab = { id: string; url: string; private: boolean; agent: boolean; pro
 /** The page the question was asked about: a press only forgets that page, in that profile. */
 interface Asked { url: string; profile: string }
 
-export function LookAgainPage({ tab, now = Date.now, onDone }: { tab: PanelTab; now?: () => number; onDone?: () => void }) {
-  const on = lookAgainOn.value;
+type PageProps = { tab: PanelTab; now?: () => number; onDone?: () => void };
+
+export function LookAgainPage(props: PageProps) {
+  const { tab } = props;
   const url = normalisePageUrl(tab.url);
+  if (!lookAgainOn.value || tab.private || tab.agent || !url) return null;
+  // The panel can stay open during navigation, but its facts, confirmation and result belong to one page.
+  return <KeptPage key={JSON.stringify([tab.id, url, tab.profile ?? ""])} {...props} url={url} />;
+}
+
+function KeptPage({ tab, url, now = Date.now, onDone }: PageProps & { url: string }) {
   const profile = tab.profile ?? "";
-  const allowed = on && !tab.private && !tab.agent && !!url && mayKeep(tab, true, neverHosts.value);
+  const allowed = mayKeep(tab, true, neverHosts.value);
   // A reading kept while the panel is open (the 2.5 s after a load) brings the section in.
   const keptNow = keptPages.value[tab.id];
   const [facts, setFacts] = useState<KeptPageFacts | null>(null);
@@ -29,7 +37,7 @@ export function LookAgainPage({ tab, now = Date.now, onDone }: { tab: PanelTab; 
   const [round, setRound] = useState(0);
   const working = useRef(false);
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  useLayoutEffect(() => () => { mounted.current = false; }, []);
   useEffect(() => {
     setAsked(null);
     if (!allowed || !url) { setFacts(null); return; }
@@ -40,10 +48,6 @@ export function LookAgainPage({ tab, now = Date.now, onDone }: { tab: PanelTab; 
     );
     return () => { live = false; };
   }, [allowed, url, profile, keptNow?.url, round]);
-  // Another page, profile or the switch: what was said about the last one goes.
-  useEffect(() => { setNote(""); }, [url, profile, on]);
-
-  if (!on || tab.private || tab.agent) return null;
   if (!facts && !note) return null;
 
   const stillAsked = (a: Asked): boolean => {
@@ -70,7 +74,7 @@ export function LookAgainPage({ tab, now = Date.now, onDone }: { tab: PanelTab; 
     if (working.current || !siteOf(tab.url)) return;
     working.current = true;
     setBusy(true);
-    try { await neverKeepSite(tab.id, tab.url); onDone?.(); }
+    try { await neverKeepSite(tab.id, tab.url); if (mounted.current) onDone?.(); }
     catch { if (mounted.current) setNote("never-problem"); }
     finally { working.current = false; if (mounted.current) setBusy(false); }
   };

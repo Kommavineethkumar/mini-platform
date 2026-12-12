@@ -99,6 +99,32 @@ describe("a kept page", () => {
     expect(await L.snapshots().read(URL1)).toBeDefined();
   });
 
+  it("keeps the current page panel after forgetting a different page", async () => {
+    const next = tab({ url: "https://other.example/story" });
+    await L.snapshots().record({ url: next.url, text: "other kept page" });
+    const originalForget = L.snapshots().forgetPage;
+    let resume = () => {};
+    const hold = new Promise<void>((resolve) => { resume = resolve; });
+    const forget = vi.spyOn(L.snapshots(), "forgetPage").mockImplementation(async (url, profile) => {
+      await hold;
+      return originalForget(url, profile);
+    });
+    try {
+      await show();
+      await press("Forget this page");
+      await press("Forget");
+      expect(forget).toHaveBeenCalledWith(URL1, undefined);
+      tabs.value = { tabs: [next], groups: [], activeId: "t1", rev: 2 };
+      await show(next);
+      await act(async () => { resume(); await hold; });
+      await settle();
+      expect(await L.snapshots().read(URL1)).toBeUndefined();
+      expect(await L.snapshots().read(next.url)).toBeDefined();
+      expect(root.textContent).not.toContain("Mini forgot this page's text.");
+      expect(button("Forget this page")?.disabled).toBe(false);
+    } finally { resume(); forget.mockRestore(); }
+  });
+
   it("names the changes not looked at yet in the question", async () => {
     const words = (s: string) => `${s} ${"lorem ipsum dolor sit amet ".repeat(3)}`.trim();
     await L.snapshots().record({ url: URL1, text: [words("One"), words("Two")].join("\n\n") });
