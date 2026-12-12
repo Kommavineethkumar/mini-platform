@@ -20,7 +20,7 @@ import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
-import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
 import { notePopup } from "./askPopup";
@@ -422,7 +422,7 @@ function commitPending(tabId: string) {
     const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
     const oldId = p.replacing.wvId;
     if (oldId) {
-      wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       void wv.close(oldId).catch(() => {});
       dropTabPrompts(tabId);
       for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
@@ -1028,7 +1028,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
         (timer as unknown as { unref?: () => void }).unref?.();
         pendingCommits.set(tab.id, { kind: "switch", destWvId: id, replacing, nextEngineOpt: optsEngine, targetInfo: target.info, timer });
       } else if (replacing.wvId) {
-        wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+        failDownloadsFor(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
         await wv.close(replacing.wvId).catch(() => {});
         dropTabPrompts(tab.id);
         for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
@@ -1198,7 +1198,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     clearTimeout(pending.timer);
     if (pending.kind === "switch" && pending.replacing.wvId) {
       const oldId = pending.replacing.wvId;
-      wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       await wv.close(oldId).catch(() => {});
     }
   }
@@ -1210,7 +1210,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     if (owner?.wvId === info.wvId && owner.instance !== viewInstance() && Date.now() - owner.at < OWNER_TTL) { detachPage(tabId); return; }
   }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
-  if (info?.wvId) { wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { failDownloadsFor(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
@@ -1624,7 +1624,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     } catch (e) {
       endLoad(info.wvId, pending);
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) {
-        setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress });
+        setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed: (e as Error).message || "The page could not load." });
       }
       throw e;
     }
@@ -2243,6 +2243,7 @@ function onEvent(e: WebviewEvent) {
     case "loadError": setPage(tabId, { loading: false, failed: e.error || e.message || "The page could not load." }); break;
     case "closed": {
       forgetPageAudio(e.id);
+      failDownloadsFor(e.id);
       closeSurface(e.id);
       wvToTab.delete(e.id);
       loadVersion.delete(e.id);

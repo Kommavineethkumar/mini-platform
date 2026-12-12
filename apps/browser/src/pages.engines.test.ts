@@ -668,6 +668,49 @@ it("preserves and restores the live source when async destination navigation fai
   expect(tab("a").engine).toBe(chr.id);
 });
 
+describe("downloads of a replaced page", () => {
+  const fire = (e: unknown) => { if (!evHandler) throw new Error("no webview handler"); evHandler(e); };
+  const oldPageId = () => { const id = P.pages.value.a?.wvId; if (!id) throw new Error("page a has no webview"); return id; };
+  const firstDownload = (live: typeof import("./live")) => { const d = live.downloads.value[0]; if (!d) throw new Error("no download row"); return d; };
+  const started = (wvId: string) => [{ id: "d1", wvId, state: "started" as const, name: "f.bin", url: "https://a.example/f.bin", startedAt: 1 }];
+
+  it("fail when a deferred switch commits and closes the old page", async () => {
+    const live = await import("./live");
+    useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+    const old = oldPageId();
+    live.downloads.value = started(old);
+    wv.create.mockResolvedValueOnce({ id: "dl_dest", loading: true, kind: "offscreen" });
+    await P.reopenTab("a", { engine: chr.id });
+    expect(firstDownload(live).state).toBe("started");
+    fire({ id: "dl_dest", event: "loaded" });
+    await flush();
+    expect(wv.close).toHaveBeenCalledWith(old);
+    expect(firstDownload(live).state).toBe("failed");
+  });
+
+  it("fail when an immediate switch closes the old page", async () => {
+    const live = await import("./live");
+    useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+    const old = oldPageId();
+    live.downloads.value = started(old);
+    await P.reopenTab("a", { engine: chr.id });
+    expect(wv.close).toHaveBeenCalledWith(old);
+    expect(firstDownload(live).state).toBe("failed");
+  });
+
+  it("fail when the tab closes while a switch is pending", async () => {
+    const live = await import("./live");
+    useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
+    const old = oldPageId();
+    live.downloads.value = started(old);
+    wv.create.mockResolvedValueOnce({ id: "dl_dest2", loading: true, kind: "offscreen" });
+    await P.reopenTab("a", { engine: chr.id });
+    await P.closePage("a");
+    expect(wv.close).toHaveBeenCalledWith(old);
+    expect(firstDownload(live).state).toBe("failed");
+  });
+});
+
 it.each([
   { state: "confirmed" as const, expected: undefined },
   { state: "failed" as const, expected: { muted: true, state: "failed", error: "Frame refused." } },
