@@ -4,7 +4,7 @@
  * consumed record, never re-derived).
  */
 import { Button, ErrorNote, Pill } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { attachmentKey, attachmentRevision, contextItemId,
   type ConsumedContext, type ContextItem, type ContextItemKind, type ContextProblem, type LeftOutReason } from "../core/context-review";
 import { redactSecrets } from "../core/memory/safety";
@@ -88,8 +88,8 @@ function useCapturePreviews(review: UiState["contextReview"]) {
   return result?.review === review ? result?.captures : undefined;
 }
 
-function ItemRow({ toggle, item, removed, state, capture }: {
-  toggle: (id: string) => void; item: ContextItem; removed: boolean; state?: DraftItemState; capture?: CapturePreview;
+function ItemRow({ toggle, item, removed, state, capture, disabled }: {
+  toggle: (id: string) => void; item: ContextItem; removed: boolean; state?: DraftItemState; capture?: CapturePreview; disabled?: boolean;
 }) {
   const bad = state && state !== "unchanged";
   const labelId = `ctx-review-${item.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
@@ -113,7 +113,7 @@ function ItemRow({ toggle, item, removed, state, capture }: {
           </pre> : <p>No excerpt was attached.</p>}
         </details>}
       </div>
-      <Button size="sm" kind="ghost" describedBy={labelId} pressed={removed} onClick={() => toggle(item.id)}>
+      <Button size="sm" kind="ghost" describedBy={labelId} pressed={removed} disabled={disabled} onClick={() => toggle(item.id)}>
         {removed ? "Put back" : "Remove"}
       </Button>
     </li>
@@ -131,7 +131,19 @@ export function sizeText(bytes: number): string {
 export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiState; onLaunched?: (text: string) => void }) {
   const r = s.contextReview;
   const captures = useCapturePreviews(r);
+  const pending = useRef<UiState["contextReview"]>();
+  const [sending, setSending] = useState<UiState["contextReview"]>();
   if (!r) return null;
+  const launching = sending === r;
+  const launch = async () => {
+    if (pending.current === r) return;
+    pending.current = r;
+    setSending(r);
+    try { if (await c.launchReview(undefined, r)) onLaunched?.(r.text); }
+    finally {
+      if (pending.current === r) { pending.current = undefined; setSending(undefined); }
+    }
+  };
   const rows = reviewRows(r);
   const sum = runSummary(r);
   const { kept, stale } = sum;
@@ -151,7 +163,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
       {rows.length === 0
         ? <p class="muted" style={{ margin: "var(--sp-15) 0" }}>This run reads nothing beyond your message.</p>
         : <ul aria-label="Items" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {rows.map((x) => <ItemRow key={x.item.id} toggle={(id) => void c.toggleReviewItem(id, r)} item={x.item} removed={x.removed} state={x.state} capture={captures?.get(x.item.id)} />)}
+            {rows.map((x) => <ItemRow key={x.item.id} toggle={(id) => void c.toggleReviewItem(id, r)} item={x.item} disabled={launching} removed={x.removed} state={x.state} capture={captures?.get(x.item.id)} />)}
           </ul>}
       {sum.removed > 0 && <p class="muted" style={{ margin: "var(--sp-15) 0 0", fontSize: "var(--fs-sm)" }}>Removed items are not sent. Saved memory, notes and files are unchanged.</p>}
       {r.preview.denied.length > 0 && (
@@ -162,9 +174,10 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
           </ul>
         </div>
       )}
+      {launching && <p role="status">Sending this reviewed run…</p>}
       <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-        <Button size="sm" kind="primary" disabled={stale} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void c.launchReview(undefined, r).then((ok) => { if (ok) onLaunched?.(r.text); })}>Launch</Button>
-        {stale && <Button size="sm" onClick={() => void c.refreshReview(r)}>Review again</Button>}
+        <Button size="sm" kind="primary" disabled={stale || launching} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
+        {stale && <Button size="sm" disabled={launching} onClick={() => void c.refreshReview(r)}>Review again</Button>}
         <Button size="sm" kind="ghost" onClick={() => void c.discardReview(r)}>Cancel review</Button>
       </footer>
     </section>

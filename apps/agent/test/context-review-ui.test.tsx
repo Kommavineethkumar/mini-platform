@@ -73,6 +73,25 @@ describe("context review panel (Prompt 35)", () => {
     expect(launched).toHaveBeenCalledWith("go");
   });
 
+  it("shows when the reviewed Agent run is sending and restores the controls after refusal", async () => {
+    const c = controller();
+    const current = review();
+    let finish!: (accepted: boolean) => void;
+    c.launchReview.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: current } as never} />, root); });
+    const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    try {
+      await act(() => { const launch = button("Launch"); launch.click(); launch.click(); });
+      expect(root.textContent).toContain("Sending this reviewed run");
+      expect(button("Launch").disabled).toBe(true);
+      expect(button("Remove").disabled).toBe(true);
+      expect(c.launchReview).toHaveBeenCalledTimes(1);
+    } finally { await act(async () => { finish?.(false); await Promise.resolve(); }); }
+    expect(root.textContent).not.toContain("Sending this reviewed run");
+    expect(button("Launch").disabled).toBe(false);
+    expect(button("Remove").disabled).toBe(false);
+  });
+
   it("lets a reviewer identify captures with the same title and URL without leaking them to consumption history", async () => {
     const c = controller();
     const prefix = "A shared introductory paragraph that is longer than the attachment chip preview. ";
