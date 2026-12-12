@@ -178,6 +178,31 @@ describe("useReflowScroll", () => {
     expect(offsetOf("150")).toBe(-16);
   });
 
+  it.each(["Home", "End", " "])("keeps a Find jump anchored when %j is typed in its input", key => {
+    const input = document.createElement("input");
+    input.setAttribute("aria-label", "Find in PDF");
+    document.body.append(input);
+    try {
+      input.focus();
+      blockRef.current = "b151";
+      show({ seq: 1, page: 151 });
+      expect(offsetOf("b151")).toBe(READING_LINE);
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      shift(-300);
+      resize();
+      expect(offsetOf("b151")).toBe(READING_LINE);
+      expect(watching()).toBe(true);
+    } finally { input.remove(); }
+  });
+
+  it("does not treat a composition key as a manual scroll", () => {
+    show({ seq: 1, page: 151 });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", isComposing: true }));
+    shift(-300);
+    resize();
+    expect(offsetOf("151")).toBe(READING_LINE);
+  });
+
   it("lets go when focus moves inside the article, not when the pane itself takes focus", () => {
     show({ seq: 1, page: 150 });
     scroller.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
