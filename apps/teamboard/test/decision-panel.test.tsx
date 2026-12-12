@@ -233,3 +233,43 @@ describe("decisions on ordinary work", () => {
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Decisions could not be loaded");
   });
 });
+
+it("retries an unreadable Team Board decision without recording one", async () => {
+  const get = vi.fn<(id: string) => Promise<DecisionRecord>>()
+    .mockRejectedValueOnce(new Error("Synthetic decision read unavailable"))
+    .mockResolvedValue(record());
+  const a = api({ decision: get });
+  await showRecord(a);
+  expect(text()).toContain("Synthetic decision read unavailable");
+  expect(text()).not.toContain("No version has been approved");
+  expect(btn("Suggest a change")).toBeUndefined();
+  const retry = btn("Retry decision record");
+  if (!retry) throw new Error("Missing read-only Retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(text()).toContain("Use SQLite with WAL"));
+  expect(get.mock.calls).toEqual([["dec"], ["dec"]]);
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  expect(a.decideDecision).not.toHaveBeenCalled();
+});
+
+it("blocks decisions from a last-confirmed record until the exact read recovers", async () => {
+  const proposal = ver(3, { status: "suggested", canDecide: true });
+  const get = vi.fn<(id: string) => Promise<DecisionRecord>>()
+    .mockResolvedValueOnce(record({ versions: [proposal, v2] }))
+    .mockRejectedValueOnce(new Error("Synthetic refresh unavailable"))
+    .mockResolvedValue(record());
+  const a = api({ decision: get });
+  await showRecord(a);
+  await click(btn("Approve"));
+  await vi.waitFor(() => expect(text()).toContain("Last confirmed decision record"));
+  expect(btn("Approve")?.disabled).toBe(true);
+  expect(btn("Decline")?.disabled).toBe(true);
+  expect(btn("Suggest a change")?.disabled).toBe(true);
+  await act(() => { btn("Approve")?.click(); btn("Decline")?.click(); });
+  expect(a.decideDecision).toHaveBeenCalledExactlyOnceWith("dec", 3, "approve");
+  await click(btn("Retry decision record"));
+  expect(get.mock.calls).toEqual([["dec"], ["dec"], ["dec"]]);
+  expect(btn("Approve")).toBeUndefined();
+  expect(text()).not.toContain("Last confirmed decision record");
+  expect(a.decideDecision).toHaveBeenCalledTimes(1);
+});
