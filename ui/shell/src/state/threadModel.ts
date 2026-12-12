@@ -24,8 +24,9 @@ const hourOf = (t: number, h: number) => { const d = new Date(t); d.setHours(h, 
 
 export type Lens = "day" | "stacks" | "tabs";
 export const LENSES: { id: Lens; label: string; hint: string }[] = [
-  { id: "day", label: "Day", hint: "Stacks on today's timeline" },
-  { id: "stacks", label: "Stacks", hint: "Groups in your own order" },
+  { id: "day", label: "Day", hint: "Your groups on today's timeline" },
+  // Shown as "Groups": a plain word for what this lens lists. The id stays "stacks" so saved choices keep working.
+  { id: "stacks", label: "Groups", hint: "Groups in your own order" },
   { id: "tabs", label: "Tabs", hint: "One list, newest first" },
 ];
 export const isLens = (v: unknown): v is Lens => LENSES.some((l) => l.id === v);
