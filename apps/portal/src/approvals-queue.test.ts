@@ -52,10 +52,10 @@ const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const buttons = (label: string) => [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent?.trim() === label);
 const press = (label: string) => act(() => { buttons(label).at(-1)?.click(); });
-function Harness() {
+function Harness({ active = true }: { active?: boolean }) {
   const { boot } = useBoot("acct", "acme", { section: "approvals", params: {} }, () => {});
   if (boot.state !== "ready") return null;
-  return h(SessionProvider, { session: boot.session }, h(Approvals, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+  return h(SessionProvider, { session: boot.session }, active ? h(Approvals, {}) : null, h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const listing = (id: string, name: string) => ({
   id, packageId: `pkg_${id}`, version: "0.1.0", name, status: "pending", availability: "available", requestedAt: Date.now() - 60_000,
@@ -71,7 +71,7 @@ beforeEach(() => {
   document.body.append(root);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
-const mount = () => act(() => render(h(Harness, {}), root));
+const mount = () => act(() => render(h(Harness, { active: true }), root));
 
 describe("Approvals queue", () => {
   it("BLD-15: shows what changed since the version before, read from the two manifests", async () => {
@@ -201,6 +201,30 @@ describe("Approvals queue", () => {
     expect(root.textContent).not.toMatch(/Always for|Allow always/);
     press("Allow for this task, ops@acme.test only");
     await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/ar3/decide", body: { decision: "allow_task" } }]));
+  });
+
+  it.each(["leave the page", "stay on the page"] as const)("ties a high-risk confirmation to its approval page when you %s", async action => {
+    state.listings = []; state.devices = [];
+    state.agent = [{ id: "held", userId: "u_p", summary: "Review fixture change", risk: "high", status: "pending",
+      createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
+    const show = (active: boolean) => act(() => render(h(Harness, { active }), root));
+    await show(true);
+    await findText("Review fixture change");
+    await press("Allow once");
+    await findText("Allow a high-risk action once?");
+    expect(state.posts).toHaveLength(0);
+    try {
+      if (action === "leave the page") {
+        await show(false);
+        expect(root.textContent).not.toContain("Allow a high-risk action once?");
+        expect(state.posts).toHaveLength(0);
+      } else {
+        await press("Allow once");
+        await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/held/decide", body: { decision: "allow" } }]));
+      }
+    } finally {
+      await press("Cancel");
+    }
   });
 
   it("says a decided request was allowed for the task", async () => {
