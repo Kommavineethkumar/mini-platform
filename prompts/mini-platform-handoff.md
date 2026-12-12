@@ -17302,3 +17302,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After text preparation, pair the actual selection with its current page, label, chapter, and text even if the user switched pages while waiting.
 
 **Verification:** 8d1131ba6; reproduced the old page paired with new selection, then 39 focused tests, Reader TypeScript and lint delta passed. No live Agent request.
+
+## Prompt 2015: Team Board resolves milestone edit conflicts without losing the draft
+
+**Status:** Proposed. Not implemented.
+
+**Prompt:** When a teammate changes a field you’re editing, show the original, your draft, and the latest value. Let the user choose what to keep for each conflicting field while retaining nonconflicting edits. Apply only after an explicit Save; use a version-checked write so a newer change returns to review rather than being overwritten.
+
+**Acceptance checks:** With two synthetic users, cover disjoint edits, same-field conflicts, a second remote edit during review, Cancel retaining the draft, keyboard-only resolution, and permission loss blocking Save. Verify exact resulting fields and that opening review or making choices issues no write.
