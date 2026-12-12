@@ -1,6 +1,6 @@
 // X-ray (Labs), Watch: each new read of the page's counts is compared with the read taken at the press.
 import { describe, expect, it } from "vitest";
-import { afterWords, firstSeenOf, grewFor, noteFirstSeen, watchBase, watchClock, watchDelta, watchHeard, watchLine, watchMarkOf, watchReportLines } from "./xrayWatch";
+import { afterWords, firstSeenOf, grewFor, keptFits, keptWatchOf, noteFirstSeen, watchBase, watchClock, watchDelta, watchHeard, watchLine, watchMarkOf, watchReportLines, watchedLine } from "./xrayWatch";
 import type { Xray } from "./xray";
 
 const x = (sites: [string, number][]): Xray => ({ sites: sites.map(([site, count]) => ({ site, count, failed: 0, kinds: ["script"], origins: [] })), requests: sites.reduce((n, [, c]) => n + c, 0), more: 0, complete: true });
@@ -77,5 +77,25 @@ describe("X-ray watch", () => {
     expect(lines.slice(5)).toEqual(["More requests to sites it had already reached:", "- doubleclick.net (Google, ads): 6 more"]);
     const quiet = watchReportLines({ forMs: 2000, delta: watchDelta(base, x([["doubleclick.net", 3]])), seen: {}, restarted: true });
     expect(quiet).toEqual(["Watching, for 2 seconds since the page loaded again", "Nothing new while watching."]);
+  });
+
+  it("keeps a stopped watch's summary for the same page view and document, and says how long it watched", () => {
+    const base = watchBase(x([["ads.test", 3]]), 7);
+    const d = watchDelta(base, x([["ads.test", 9], ["hotjar.com", 2]]));
+    const k = keptWatchOf({ wvId: "w1", since: 7, forMs: 192_000, delta: d, seen: { "hotjar.com": 4000 }, restarted: false });
+    expect(k).toEqual({ wvId: "w1", since: 7, forMs: 192_000, delta: d, seen: { "hotjar.com": 4000 }, restarted: false, stopped: true });
+    expect(keptWatchOf({ wvId: "w1", since: 7, forMs: -5, delta: d, seen: {}, restarted: false }).forMs, "never negative").toBe(0);
+    expect(watchedLine(k)).toBe("Watched for 3 minutes 12 seconds: 1 new site and 8 more requests.");
+    expect(watchedLine({ forMs: 1000, delta: watchDelta(base, x([["ads.test", 4]])) })).toBe("Watched for 1 second: 1 more request.");
+    expect(watchedLine({ forMs: 40_000, delta: watchDelta(base, x([["ads.test", 3]])) })).toBe("Watched for 40 seconds: nothing new.");
+    expect(keptFits(k, "w1", 7)).toBe(true);
+    expect(keptFits(k, "w1", 8), "a new page load").toBe(false);
+    expect(keptFits(k, "w2", 7), "another page view").toBe(false);
+    expect(keptFits(k, "w1", undefined), "not read yet").toBe(false);
+    expect(keptFits(undefined, "w1", 7)).toBe(false);
+    const lines = watchReportLines(k);
+    expect(lines[0]).toBe("Watched, for 3 minutes 12 seconds, then stopped");
+    expect(lines[1]).toBe("1 new site and 8 more requests while watching.");
+    expect(watchReportLines({ ...k, restarted: true })[0]).toBe("Watched, for 3 minutes 12 seconds since the page loaded again, then stopped");
   });
 });

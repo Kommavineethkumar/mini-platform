@@ -6,6 +6,11 @@
 // Round sixty-five: when each new site first turned up, so the person sees the order the page reached out in. The time is
 // noted at the read that first found it (every 2 seconds, so "about"), shown on its row and its thread, and carried into
 // Copy report while watching. Only the site and the seconds; kept in memory for the watch and dropped when it stops.
+// Round sixty-seven: what a watch saw is kept once it stops (a second press, the 10 minute limit, a failed read, or site
+// information closing), so a long watch is not lost the moment it ends. `KeptWatch` is that summary: how long it watched,
+// what changed and when each new site turned up, for the same document only. The panel says "Watched for 3 minutes: ...",
+// keeps the rows' marks and puts it in Copy report, until Clear, Watch again, a new page load, the tab closing or the
+// switch going off (xrayWatchKept.ts). In memory only, never stored or sent.
 import type { Xray } from "./xray";
 import { ownerNote } from "./xrayOwners";
 
@@ -132,14 +137,42 @@ export interface ReportWatch {
   seen: FirstSeen;
   /** The page loaded again while watching, so the counts start from then. */
   restarted: boolean;
+  /** The watch has stopped, and this is what it saw (round sixty-seven). */
+  stopped?: boolean;
 }
+
+/** What a watch saw, kept after it stops: for this page view and document only. */
+export interface KeptWatch extends ReportWatch {
+  /** The page view it watched. */
+  wvId: string;
+  /** The document it watched (`origins` `since`); a new load drops it. */
+  since: number;
+}
+
+/** The summary kept when a watch stops. */
+export function keptWatchOf(w: { wvId: string; since: number; forMs: number; delta: WatchDelta; seen: FirstSeen; restarted: boolean }): KeptWatch {
+  return { wvId: w.wvId, since: w.since, forMs: Math.max(0, w.forMs), delta: w.delta, seen: w.seen, restarted: w.restarted, stopped: true };
+}
+
+/** Whether a kept summary still belongs to what the panel shows: the same page view and the same document. */
+export const keptFits = (k: KeptWatch | undefined, wvId: string, since: number | undefined): k is KeptWatch => !!k && k.wvId === wvId && since !== undefined && k.since === since;
+
+/** The line once a watch stops: "Watched for 3 minutes: 2 new sites and 41 more requests." */
+export function watchedLine(k: Pick<ReportWatch, "forMs" | "delta">): string {
+  const rest = watchLine(k.delta).replace(/^Watching: /, "").replace(/ since you started\.$/, ".");
+  return `Watched for ${afterWords(k.forMs)}: ${rest}`;
+}
+
+/** The Clear button beside it. */
+export const WATCHED_CLEAR = "Clear";
+export const WATCHED_CLEAR_TITLE = "Forget what this watch saw. Nothing else changes.";
 
 const named = (site: string) => (ownerNote(site) ? `${site} (${ownerNote(site)})` : site);
 
 /** The report's Watching part: how long, what changed, the new sites in the order they turned up, and the busier ones. */
 export function watchReportLines(w: ReportWatch): string[] {
   const d = w.delta;
-  const out = [`Watching, for ${afterWords(w.forMs)}${w.restarted ? " since the page loaded again" : ""}`];
+  const out = [`${w.stopped ? "Watched" : "Watching"}, for ${afterWords(w.forMs)}${w.restarted ? " since the page loaded again" : ""}${w.stopped ? ", then stopped" : ""}`];
   out.push(watchLine(d).replace(/^Watching: (.)/, (_m, c: string) => c.toUpperCase()).replace(/ since you started\.$/, " while watching."));
   if (d.fresh.length) {
     out.push("New sites, in the order they turned up:");
