@@ -14998,3 +14998,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Prevent an older copied-board lookup from replacing a newer shared link, including while a dialog is open or after a workspace switch.
 
 **Verification:** c16d2be56: 85 focused tests including rendered Canvas and Agent-to-Canvas handoff, full Canvas TypeScript and lint. Unrelated local App edits preserved; no native or deployment.
+
+## Prompt 1728: Confirm the intended offboarding recipient and schedule
+
+**Status:** Verified on main (33f505928). Not deployed.
+
+**Prompt:** Use the latest recipient and deadline for review, and submit exactly what was confirmed.
+
+**Verification:** 33f505928: 5 mocked Portal UI tests and focused TypeScript; no real access changes.
+
+## Prompt 1729: Preserve scoped Agent-to-Canvas links
+
+**Status:** Verified on main (28754cd96). Not deployed.
+
+**Prompt:** Keep the complete workspace identifier in project-scoped Canvas links and select the exact target frame.
+
+**Verification:** 28754cd96: 69 Canvas and 18 Agent tests, both typechecks; isolated rendered handoff, no deployment.
+
+## Prompt 1730: Keep newer teammate edits after delayed blocker actions
+
+**Status:** Verified on main (ab8bd7e99). Not deployed.
+
+**Prompt:** Ignore older full-task replies to blocker changes if a newer task is already displayed.
+
+**Verification:** ab8bd7e99: 56 focused tests and full Team Board TypeScript; no live records.
+
+## Prompt 1731: Recover Reader when PDF parser startup fails
+
+**Status:** Verified on main (d02818487). Not deployed.
+
+**Prompt:** Share one fallback across concurrent opens and retry it after a failed initialization.
+
+**Verification:** d02818487: 32 focused Reader tests and full TypeScript; no native launch.
+
+## Prompt 1732: Report unknown outcomes for stopped local tools
+
+**Status:** Verified on main (64c1af3f4). Not deployed.
+
+**Prompt:** Do not claim that nothing changed if a stopped local tool never sent its final report; keep known read-only results definitive.
+
+**Verification:** 64c1af3f4: 29 focused Agent tests and full TypeScript; no live provider.
