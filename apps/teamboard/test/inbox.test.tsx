@@ -358,3 +358,26 @@ it.each(["resolve", "reject"] as const)("keeps the latest inbox list after an ol
     expect(host.textContent).not.toContain("Earlier refresh failed");
   } finally { settle(); read.mockRestore(); }
 });
+
+it("keeps an in-flight channel preview when a list refresh returns the same message head", async () => {
+  seedTeam();
+  let finish!: () => void;
+  const held = new Promise<typeof fake.hist.c1>(resolve => { finish = () => resolve([need(fake.hist.c1?.at(-1))]); });
+  const open = sdk.mini.messages.open;
+  const read = vi.fn(() => held);
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const handle = open(id);
+    return id === "c1" ? { ...handle, history: read } : handle;
+  });
+  try {
+    await mount(TEAM);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(need(rows()[0]).textContent).not.toContain("Thoughts?");
+    await emitHost("visibility", true);
+    await flush();
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => expect(need(rows()[0]).textContent).toContain("Priya Raman: Thoughts?"));
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally { finish(); spy.mockRestore(); }
+});
