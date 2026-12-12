@@ -206,3 +206,30 @@ it("does not overwrite newer shared columns that changed while the local draft w
   expect(rename.value).toBe("My review label");
   expect(root.textContent).toContain("Columns changed since you opened settings.");
 });
+
+it("does not reinstate the old reviewer when saving an unrelated column label", async () => {
+  const { put, update } = mount(data(board));
+  const column = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]');
+  if (!column) throw new Error("Missing editable review column");
+  await act(() => {
+    column.value = "Ready to review";
+    column.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => update(data({ ...board, reviewWorkflow: { ...board.reviewWorkflow, reviewerId: "bea", revision: "rw2" } })));
+  await submit();
+  expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project" }), {
+    onboarded: true, columns: [{ id: "review", name: "Ready to review" }, { id: "done", name: "Done" }],
+  });
+});
+
+it("keeps a workflow draft without overwriting a teammate's newly assigned reviewer", async () => {
+  const supported: BoardData["board"] = { ...board, exactReviewVersion: 1 };
+  const { put, close, update } = mount(data(supported));
+  await check();
+  await act(() => update(data({ ...supported, reviewWorkflow: { ...board.reviewWorkflow, reviewerId: "bea", revision: "rw2" } })));
+  await submit();
+  expect(put).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(expectControl().checked).toBe(true);
+  expect(root.textContent).toContain("The review workflow changed since you opened settings.");
+});

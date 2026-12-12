@@ -25,7 +25,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const [columns, setColumns] = useState<Column[]>(board.columns);
   const [reviewEnabled, setReviewEnabled] = useState(!!board.reviewWorkflow);
   const [exactReviewDraft, setExactReviewDraft] = useState<boolean>();
-  const [reviewRevision] = useState(board.reviewWorkflow?.revision ?? "none");
+  const [originalRule] = useState(board.reviewWorkflow);
+  const reviewRevision = originalRule?.revision ?? "none";
   const [reviewColumn, setReviewColumn] = useState(board.reviewWorkflow?.reviewColumn ?? "");
   const [doneColumn, setDoneColumn] = useState(board.reviewWorkflow?.doneColumn ?? "");
   const [reviewerId, setReviewerId] = useState(board.reviewWorkflow?.reviewerId ?? "");
@@ -61,11 +62,17 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const hasReviewSetting = level === "project" && !!board.project && !board.personal;
   const supportsExactReview = board.exactReviewVersion === 1;
   const savedExactReview = board.reviewWorkflow?.requireExactReview === true;
-  const exactReviewChanged = supportsExactReview && exactReviewDraft !== undefined && exactReviewDraft !== savedExactReview;
-  const ruleChanged = hasReviewSetting && (reviewEnabled !== !!board.reviewWorkflow ||
-    (reviewEnabled && (reviewColumn !== board.reviewWorkflow?.reviewColumn || doneColumn !== board.reviewWorkflow?.doneColumn || reviewerId !== board.reviewWorkflow?.reviewerId || exactReviewChanged)));
-  const reviewInvalid = hasReviewSetting && reviewEnabled && (reviewColumn === doneColumn ||
-    !columns.some((c) => c.id === reviewColumn) || !columns.some((c) => c.id === doneColumn) || !reviewerId);
+  const exactReviewChanged = reviewEnabled && supportsExactReview && exactReviewDraft !== undefined && exactReviewDraft !== savedExactReview;
+  const draftRule = reviewEnabled ? { reviewColumn, doneColumn, reviewerId } : undefined;
+  const sameRule = (a: typeof draftRule | null, b: typeof draftRule | null) => a?.reviewColumn === b?.reviewColumn &&
+    a?.doneColumn === b?.doneColumn && a?.reviewerId === b?.reviewerId && !!a === !!b;
+  const ruleChanged = hasReviewSetting && (exactReviewChanged ||
+    (!sameRule(draftRule, originalRule) && !sameRule(draftRule, board.reviewWorkflow)));
+  const ruleConflict = ruleChanged && (!sameRule(originalRule, board.reviewWorkflow) ||
+    originalRule?.revision !== board.reviewWorkflow?.revision);
+  const effectiveRule = ruleChanged ? draftRule : board.reviewWorkflow;
+  const reviewInvalid = hasReviewSetting && !!effectiveRule && (effectiveRule.reviewColumn === effectiveRule.doneColumn ||
+    !columns.some((c) => c.id === effectiveRule.reviewColumn) || !columns.some((c) => c.id === effectiveRule.doneColumn) || !effectiveRule.reviewerId);
   const clean = cleanSetup(draft);
   const latestSetup = cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] });
   const setupKeys = ["columns", "fields", "cardFields"] as const;
@@ -76,6 +83,10 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
   const save = async () => {
     if (closed.current || !levelAllowed || selectedLevel.current !== level || discardReview.current || !dirty || problems.length || reviewInvalid || savingNow.current) return;
+    if (ruleConflict) {
+      setError("The review workflow changed since you opened settings. Your draft is still here. Reopen settings to review the current workflow before saving.");
+      return;
+    }
     const conflicting = changes.find(key => different(originalSetup[key], latestSetup[key]));
     if (conflicting) {
       const label = { columns: "Columns", fields: "Fields", cardFields: "Card fields" }[conflicting];
