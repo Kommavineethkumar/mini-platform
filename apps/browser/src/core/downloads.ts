@@ -54,7 +54,17 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
     ...(state !== "started" ? { endedAt: ctx.now } : {}), ...(e.path ? { path: e.path } : {}),
     ...(ctx.private ? { private: true } : {}), ...(ctx.tabId ? { tabId: ctx.tabId } : {}), ...(ctx.blocked ? { blocked: true } : {}),
   };
-  if (i < 0) return [row, ...list].slice(0, MAX_DOWNLOADS);
+  if (i < 0) {
+    const rows = [row, ...list];
+    if (rows.length <= MAX_DOWNLOADS) return rows;
+    // An older running download still needs its progress and Cancel control; discard history first.
+    for (let at = rows.length - 1; at > 0; at--) {
+      if (rows[at]?.state === "started") continue;
+      rows.splice(at, 1);
+      break;
+    }
+    return rows.slice(0, MAX_DOWNLOADS);
+  }
   return list.map((d, index) => index === i ? row : d);
 }
 
