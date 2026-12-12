@@ -81,12 +81,14 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
   const receiptSequence = sequence.current;
   if (receipt) {
     const instructions = `In Mini Agent, open Plan, enter ${receipt}, and choose Check saved status.`;
+    const current = () => sequence.current === receiptSequence && c.canPreviewTaskGraphProgress();
     return <section aria-label="Saved progress handoff">
       <RevokeAgentProgressAccess key={receipt} c={c} checkpointId={receipt} current={() => sequence.current === receiptSequence}>
         <p role="status">Portal confirmed the exact saved progress.</p>
         <p>{instructions}</p>
-        <Button size="sm" onClick={() => void copyText(instructions).then(ok =>
-          setCopyResult(ok ? "Checkpoint instructions copied." : "Select the checkpoint instructions to copy them."))}>Copy checkpoint instructions</Button>
+        <Button size="sm" onClick={() => void copyText(instructions, current).then(ok => {
+          if (current()) setCopyResult(ok ? "Checkpoint instructions copied." : "Select the checkpoint instructions to copy them.");
+        })}>Copy checkpoint instructions</Button>
         {copyResult && <p role="status">{copyResult}</p>}
       </RevokeAgentProgressAccess>
     </section>;
