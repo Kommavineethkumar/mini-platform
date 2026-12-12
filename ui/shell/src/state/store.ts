@@ -870,6 +870,9 @@ export function openView(req: OpenRequest): string | null {
       const inSplit = layout.value.mode > 1 || req.placement === "beside" || (isRuntimeWindow && columns(layout.value).length > 0);
       slot = !req.slot && def === "full-page" && inSplit ? "pane" : def;
     }
+    // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
+    // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
+    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
   } else {
     viewId = viewId ?? "settings";
     slot = slot ?? "pane";
