@@ -549,3 +549,19 @@ describe("Kin's kin:kept question (labs.kin): which closed tabs Reopen could sti
     expect(await ask([5, null, "<x>"])).toEqual({ ok: true, kept: [] });
   });
 });
+
+it("clears the sidebar speaker when a remote view's ownership expires", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    await open("playing");
+    const { OWNER_TTL } = await import("./core/ownership");
+    store.set("browser.owners", { playing: { instance: "other", at: Date.now(), loading: true, audible: true } });
+    await B.publishNow();
+    expect(sidebarCalls()[0]!.args.entries[0].state).toMatchObject({ loading: true, audible: true });
+    vi.setSystemTime(Date.now() + OWNER_TTL);
+    await B.publishNow();
+    expect(sidebarCalls()).toHaveLength(2);
+    expect(sidebarCalls()[1]!.args.entries[0].state.loading).not.toBe(true);
+    expect(sidebarCalls()[1]!.args.entries[0].state.audible).not.toBe(true);
+  } finally { vi.useRealTimers(); }
+});
