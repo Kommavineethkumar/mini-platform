@@ -5,6 +5,7 @@ import { approveRun, listChecks, previewCheck, removeCheck, runCheck, saveCheckF
 import type { CheckFilters } from "./projectcheck";
 export function clientFor(ctx: WorkerCtx): Client {
   return {
+    history: (op, args) => ctx.cap("storage.kv", op, args),
     get: async <T>(key: string) => (await ctx.cap<{ value?: T }>("storage.kv", "get", { key })).value ?? null,
     set: async (key, value) => { await ctx.cap("storage.kv", "set", { key, value }); },
     request: async <T>(method: "GET" | "POST", path: string, body?: unknown) => {

@@ -1,5 +1,11 @@
 import { boardCandidates, runCandidates, focusCandidates, noteCandidates, type Candidate, type SourceId, bare, draft, markdown, personal, scopeKey, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
-export interface Client { get<T>(key: string): Promise<T | null>; set(key: string, value: unknown): Promise<void>; request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T>; invoke<T>(action: string, input: unknown): Promise<T> }
+export interface Client {
+  get<T>(key: string): Promise<T | null>;
+  set(key: string, value: unknown): Promise<void>;
+  history?(op: "getMany" | "compareExchange", args: Record<string, unknown>): Promise<{ values?: Record<string, unknown>; swapped?: boolean }>;
+  request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T>;
+  invoke<T>(action: string, input: unknown): Promise<T>;
+}
 const enc = encodeURIComponent;
 /**
  * Another app's action, called only when an installed app provides it. Calling one nobody provides is a failed request (a 404 the
@@ -40,16 +46,41 @@ export async function board(client: Client, c: Context, mine = false): Promise<{
   return { tasks: r.tasks, doneColumn: r.board.columns.at(-1)?.id ?? "done" };
 }
 export async function makeDraft(client: Client, c: Context): Promise<Draft> { const b = await board(client, c, true); return draft(b.tasks, b.doneColumn); }
+const healthValues: Health[] = ["on_track", "at_risk", "off_track"];
+function checkedHistory(value: unknown): Update[] {
+  if (!Array.isArray(value) || !value.every(item => item && typeof item.id === "string" && typeof item.body === "string"
+    && Number.isFinite(item.createdAt) && healthValues.includes(item.health)
+    && (item.title == null || typeof item.title === "string") && (item.author == null || typeof item.author.name === "string"))) {
+    throw new Error("The saved check-in history is invalid. Nothing was changed.");
+  }
+  return value;
+}
 export async function updates(client: Client, c: Context): Promise<Update[]> {
   if (!personal(c) && c.project) return (await client.request<{ updates: Update[] }>("GET", `${base(c)}/updates`)).updates;
-  return (await client.get<Update[]>(key(c, "updates"))) ?? [];
+  return checkedHistory((await client.get(key(c, "updates"))) ?? []);
 }
 export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health }): Promise<Update> {
-  if (!["on_track", "at_risk", "off_track"].includes(d.health)) throw new Error("Choose a health status.");
+  if (!healthValues.includes(d.health)) throw new Error("Choose a health status.");
   const body = markdown(d);
   if (!personal(c) && c.project) return (await client.request<{ update: Update }>("POST", `${base(c)}/updates`, { health: d.health, body, syncProjectHealth: false })).update;
   const u: Update = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, health: d.health, body, createdAt: Date.now(), author: { name: "You" } };
-  await client.set(key(c, "updates"), [u, ...await updates(client, c)].slice(0, 200)); return u;
+  const k = key(c, "updates"), expectedWorkspace = c.workspace;
+  if (!client.history || !expectedWorkspace) throw new Error("Could not open check-in history in this workspace.");
+  // A concurrent post can change the history between read and write. Only a confirmed conflict is safe to retry.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const read = await client.history("getMany", { keys: [k], expectedWorkspace }).catch(() => null);
+    const values = read?.values;
+    if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Could not read check-in history. Check the workspace and try again.");
+    const present = Object.hasOwn(values, k);
+    const previous = present ? checkedHistory(values[k]) : [];
+    const result = await client.history("compareExchange", {
+      key: k, expectedWorkspace, expected: present ? { present, value: previous } : { present },
+      replacement: { present: true, value: [u, ...previous.slice(0, 199)] },
+    }).catch(() => null);
+    if (result?.swapped === true) return u;
+    if (result?.swapped !== false) throw new Error("Could not confirm the check-in. Review recent posts before trying again.");
+  }
+  throw new Error("Check-ins changed while posting. Please try again.");
 }
 export async function milestones(client: Client, c: Context): Promise<Milestone[]> {
   if (personal(c)) return (await client.get<Milestone[]>(key(c, "milestones"))) ?? [];

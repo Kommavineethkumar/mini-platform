@@ -9,6 +9,7 @@ import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones
 
 function clientFor(account?: string): Client {
   return {
+    history: (op, args) => mini.cap("storage.kv", op, args),
     get: async <T,>(key: string) => (await mini.cap<{ value?: T }>("storage.kv", "get", { key })).value ?? null,
     set: async (key, value) => { await mini.cap("storage.kv", "set", { key, value }); },
     request: (method, path, body) => mini.portal.request(account ?? "", method, path, body) as Promise<any>,
