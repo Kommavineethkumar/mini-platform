@@ -8,8 +8,8 @@ import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
-import type { ViewItem } from "../state/layout";
-import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
+import { findItem, type ViewItem } from "../state/layout";
+import { activeContext, closeView, connection, contexts, expectQuietOpen, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
 import { answerInPlace } from "../pages/requests/route";
 import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
@@ -399,6 +399,17 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const params = stampKinSource(msg.params, a.id);
           // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
           const open = (req: Parameters<typeof openView>[0]) => (msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req));
+          // "Only if open" (CONTRACT § 5): new params for a view that is open, never an open or a focus change. Nothing open: nothing.
+          if (msg.ifOpen) {
+            const appId = msg.app ?? a.id;
+            if (appId === "core" || msg.context || msg.newInstance) break;
+            if (appId === a.id) { retargetOpenView(a.id, msg.view, params); break; }
+            if (!expectQuietOpen(appId, msg.view)) break;
+            void tokenR.then((initial) => {
+              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...(msg.slot ? { slot: msg.slot } : {}) });
+            }).catch((e) => failToast(e));
+            break;
+          }
           if (!msg.app || msg.app === a.id) open({ appId: a.id, viewId: msg.view, params, ...routing });
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
           else if (msg.app === "core") {
@@ -422,6 +433,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "focus":
           if (!hid) focusView(it.id);
+          break;
+        case "closeView":
+          // An app may close only its own view, the one this frame shows, and only while it is on screen (a parked frame's
+          // view is not in front of the person). Like Close view (Mod+W): the layout decides what fills the space.
+          if (!hid && findItem(layout.peek(), it.id)) closeView(it.id);
           break;
         case "events.sub":
           reg.ctx.eventSubs = new Set(msg.types);
