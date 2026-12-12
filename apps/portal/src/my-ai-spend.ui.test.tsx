@@ -36,6 +36,8 @@ it("says there is no daily limit when none is set", async () => {
   world.reply = view(true, 0, 0);
   await show();
   expect(root.textContent).toContain("no daily limit");
+  expect(root.querySelector('[role="progressbar"]')).toBeNull();
+  expect(root.querySelector(".portal-meter")?.getAttribute("aria-hidden")).toBe("true");
 });
 
 it("shows nothing when the gateway is off or cannot be read", async () => {
