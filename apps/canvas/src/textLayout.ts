@@ -20,9 +20,13 @@ export function wrapLines(text: string, width: number, measure: (text: string) =
   const lines: string[] = [];
   for (const para of text.split("\n")) {
     let line = "";
-    for (const word of para.split(/(\s+)/)) {
+    for (const word of para.trimEnd().split(/(\s+)/)) {
       const next = line + word;
-      if (line && measure(next) > width) { lines.push(line.trimEnd()); line = word.trimStart(); } else line = next;
+      if (line && measure(next) > width) {
+        // Soft wrapping must not turn indentation into a blank row; explicit newline paragraphs still do.
+        if (line.trim()) lines.push(line.trimEnd());
+        line = word.trimStart();
+      } else line = next;
     }
     lines.push(line);
   }
