@@ -710,6 +710,29 @@ it("restores a checkpoint once on repeated confirmation before repaint", async (
   await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenLastCalledWith("Checkpoint restored"));
 });
 
+it("will not confirm an old Files checkpoint after the preview changes", async () => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  const before = apiMocks.restore.mock.calls.length;
+  await mount();
+  await act(() => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click());
+  await vi.waitFor(() => expect(host.querySelector(".checkpoint-card")).not.toBeNull());
+  const restore = host.querySelector(".checkpoint-card")?.querySelectorAll("button")[1];
+  await act(() => restore?.click());
+  const confirm = () => [...host.querySelectorAll("button")].find(b => b.textContent === "Restore file");
+  await vi.waitFor(() => expect(confirm()?.disabled).toBe(false));
+  const old = confirm();
+  await act(async () => {
+    sdkMocks.command?.({ name: "view.params", args: { path: "another/current.md" } });
+    old?.click();
+  });
+  expect(apiMocks.restore.mock.calls).toHaveLength(before);
+  expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md");
+  expect(confirm()).toBeUndefined();
+  const diffCalls = apiMocks.diff.mock.calls.length;
+  await act(() => restore?.click());
+  expect(apiMocks.diff.mock.calls).toHaveLength(diffCalls);
+});
+
 it("leaves the newer Files preview alone after an older checkpoint restore finishes", async () => {
   apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
   let finish!: (result: Awaited<ReturnType<typeof apiMocks.restore>>) => void;

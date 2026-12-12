@@ -17,7 +17,8 @@ import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
 
-type RestoreChoice = { checkpoint: Checkpoint; review: RestoreReview; diff: string; workspace: string | undefined };
+type CheckpointScope = { workspace?: string; preview?: number; list: number };
+type RestoreChoice = CheckpointScope & { checkpoint: Checkpoint; review: RestoreReview; diff: string };
 
 type NameMode = "create" | "rename" | "copy";
 
@@ -206,6 +207,10 @@ export function App() {
   const readerKey = (file: string) => JSON.stringify([mini.context?.workspace, file]);
   const diffRequest = useRef(0);
   const checkpointListRequest = useRef(0);
+  const checkpointScope = useRef<CheckpointScope>();
+  const currentCheckpointScope = (scope: CheckpointScope | undefined) => !!scope &&
+    scope.workspace === mini.context?.workspace && (scope.preview === undefined || scope.preview === previewRequest.current) &&
+    scope.list === checkpointListRequest.current;
   const narrow = isNarrowWidth || mini.view.slot === "sidebar-panel";
 
   const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
@@ -312,7 +317,9 @@ export function App() {
   const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
     const workspace = mini.context?.workspace, preview = previewRequest.current;
-    const current = () => mounted.current && request === checkpointListRequest.current && workspace === mini.context?.workspace && relevant();
+    const scope = { workspace, preview: filePath ? preview : undefined, list: request };
+    checkpointScope.current = scope;
+    const current = () => mounted.current && currentCheckpointScope(scope) && relevant();
     setCheckpointList("loading");
     diffRequest.current++;
     restoreComparison.current = null;
@@ -466,8 +473,9 @@ export function App() {
     setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : "");
     setNameError("");
   };
-  const restoreNow = async ({ checkpoint: target, review, workspace }: RestoreChoice) => {
-    if (!mounted.current || restoreFlight.current || workspace !== mini.context?.workspace) return;
+  const restoreNow = async (choice: RestoreChoice) => {
+    const { checkpoint: target, review, workspace } = choice;
+    if (!mounted.current || restoreFlight.current || !currentCheckpointScope(choice)) return;
     restoreFlight.current = true;
     setRestoring(true);
     const view = previewRequest.current, list = checkpointListRequest.current;
@@ -497,6 +505,13 @@ export function App() {
       restoreComparison.current = null;
       setRestoreTarget(null);
       setError("The workspace changed. Reopen checkpoints and review the file again.");
+      return;
+    }
+    if (!currentCheckpointScope(target)) {
+      restoreComparison.current = null;
+      setRestoreTarget(null);
+      setDiffText("");
+      setError("The file changed. Reopen checkpoints and review the file again.");
       return;
     }
     if (dirtyRef.current) {
@@ -657,31 +672,34 @@ export function App() {
     }
   };
   const inspectCheckpoint = async (id: string, forRestore = false) => {
-    const request = ++diffRequest.current, workspace = mini.context?.workspace;
+    const listScope = checkpointScope.current;
+    if (!listScope || !currentCheckpointScope(listScope)) return;
+    const scope = { ...listScope, preview: previewRequest.current };
+    const request = ++diffRequest.current;
     restoreComparison.current = null;
     setInspectId(id);
     setDiffText("");
     if (id === CURRENT_ID) return;
     try {
       const result = await api.diff(id);
-      if (request !== diffRequest.current || workspace !== mini.context?.workspace) return;
+      if (request !== diffRequest.current || !currentCheckpointScope(scope)) return;
       setDiffText(result.diff);
       const checkpoint = checkpointRows.find(row => row.id === id);
       if (checkpoint && result.review?.path === checkpoint.path) {
-        const choice = { checkpoint, review: result.review, diff: result.diff, workspace };
+        const choice = { ...scope, checkpoint, review: result.review, diff: result.diff };
         restoreComparison.current = choice;
         if (forRestore) setRestoreTarget(choice);
       } else if (forRestore) {
         setError("This comparison could not be verified. Refresh checkpoints before restoring.");
       }
     } catch (e) {
-      if (request === diffRequest.current && workspace === mini.context?.workspace) setError(explain(e));
+      if (request === diffRequest.current && currentCheckpointScope(scope)) setError(explain(e));
     }
   };
   const askRestore = (id: string) => {
-    if (restoreFlight.current || !checkpointRows.some(row => row.id === id)) return;
+    if (restoreFlight.current || !currentCheckpointScope(checkpointScope.current) || !checkpointRows.some(row => row.id === id)) return;
     const compared = restoreComparison.current;
-    if (compared?.checkpoint.id === id && compared.workspace === mini.context?.workspace) setRestoreTarget(compared);
+    if (compared?.checkpoint.id === id && currentCheckpointScope(compared)) setRestoreTarget(compared);
     else void inspectCheckpoint(id, true);
   };
   const timeline = useMemo(() => rewindItems(checkpointRows, selection), [checkpointRows, selection]);
