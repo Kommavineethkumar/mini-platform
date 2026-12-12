@@ -87,16 +87,24 @@ export function Messages() {
   }, [directory, extraNames, me]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
+  const listRead = useRef(0);
   const load = useCallback(async () => {
+    const read = ++listRead.current;
     try {
       const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      if (read !== listRead.current) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
       setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
       setState("ready");
       setError("");
-    } catch (e) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
+    } catch (e) {
+      if (read === listRead.current) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
+    }
   }, [msgs]);
-  useEffect(() => { setState("loading"); void load(); }, [load]);
+  useEffect(() => {
+    setState("loading"); void load();
+    return () => { listRead.current++; };
+  }, [load]);
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
@@ -137,7 +145,12 @@ export function Messages() {
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const soon = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => { timer = null; void load(); }, 400); };
+    const soon = () => {
+      // A live change is newer than any snapshot already in flight, even before the debounced read begins.
+      listRead.current++;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; void load(); }, 400);
+    };
     const ours = (e: any) => (!e?.account || e.account === s.account) && bare(e?.orgId) === org;
     const offs: (() => void)[] = [];
     try {

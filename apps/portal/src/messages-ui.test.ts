@@ -23,6 +23,7 @@ const world = vi.hoisted(() => ({
   sendResult: null as null | ((body: any) => unknown),
   linkHistoryGate: null as Promise<void> | null,
   listError: null as null | Error,
+  blockedList: null as Promise<void> | null,
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
@@ -44,7 +45,15 @@ vi.mock("./host", async (orig) => {
   const call = (...a: unknown[]) => world.calls.push(a);
   const convOf = (id: string) => world.convs.find((c) => c.id === id);
   const messages: any = {
-    async conversations() { call("conversations"); if (world.listError) throw world.listError; return world.convs.map((c) => ({ ...c, last: undefined })); },
+    async conversations() {
+      call("conversations");
+      const value = world.convs.map((c) => ({ ...c, last: undefined }));
+      const blocked = world.blockedList;
+      world.blockedList = null;
+      if (blocked) await blocked;
+      if (world.listError) throw world.listError;
+      return value;
+    },
     async get(id: string) { call("get", id); const c = convOf(id); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
     async create(o: any) {
       call("create", o);
@@ -109,7 +118,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.blockedList = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -198,6 +207,27 @@ describe("the list", () => {
     // another org's event changes nothing
     await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org2", data: { conversation: "c2", seq: 2, kind: "dm", message: stored("c2", 2, { at: 99999 }) } })));
     expect(rows()[0]!.querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
+  });
+
+  it.each(["stale list","stale error"])("keeps the current message list when a superseded refresh returns (%s)", async (outcome) => {
+    let reply!: () => void, fail!: (error: Error) => void;
+    world.blockedList = new Promise<void>((resolve,reject) => { reply=resolve; fail=reject; });
+    await mount();
+    expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(1);
+    world.convs[0] = { ...world.convs[0], title:"Latest design decisions" };
+    await act(async () => {
+      world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+      await new Promise(resolve => setTimeout(resolve,430));
+    });
+    await settle();
+    expect(rowFor(/^Channel: Latest design decisions/)).toBeTruthy();
+    await act(async () => {
+      if (outcome === "stale error") fail(new Error("Old network result"));
+      else reply();
+    });
+    await settle();
+    expect(rowFor(/^Channel: Latest design decisions/)).toBeTruthy();
+    expect(root.textContent).not.toContain("Old network result");
   });
 
   it("says which grant is missing when Portal may not use team messages, and tries again", async () => {
