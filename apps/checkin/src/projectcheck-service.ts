@@ -279,18 +279,23 @@ async function publish(env: CheckEnv, c: ProjectCheck, run: CheckRun, finish: (p
 /** The owner approves a run that waits for them (the first publication, or a grown audience), as themselves. */
 export async function approveRun(env: CheckEnv, input: { checkId: string; period: string; reviewedScopeHash?: string }, actor: Actor) {
   if (!isPerson(actor)) throw PERSON_ONLY("approve a publication");
-  const c = await loadCheck(env, input.checkId);
-  if (!c) throw new Error("No such check.");
-  const readStamp = async () => (await loadRuns(env, c.id)).find(r => r.period === input.period);
+  const before = await loadCheck(env, input.checkId);
+  if (!before) throw new Error("No such check.");
+  const readStamp = async () => (await loadRuns(env, before.id)).find(r => r.period === input.period);
   const run = await readStamp();
   if (!run || !["awaiting_approval", "held_scope"].includes(run.status) || !run.digest) throw Object.assign(new Error("That run is not waiting for approval."), { code: "not_waiting" });
   const staleReview = () => Object.assign(new Error("The audience shown in this pane is out of date. Review the current audience before approving."), { code: "approval_stale" });
   const reviewed = input.reviewedScopeHash;
   if (reviewed !== undefined && (!reviewed || reviewed !== run.scopeHash)) throw staleReview();
-  const live = await readProject(env.client, c.scope.project, false);
+  const live = await readProject(env.client, before.scope.project, false);
   if (reviewed !== undefined) {
     const latest = await readStamp();
     if (latest?.scopeHash !== reviewed || latest.status !== run.status || latest.attempts !== run.attempts) throw staleReview();
+  }
+  // A pause, removal, or edit while Portal loads the audience invalidates the review.
+  const c = await loadCheck(env, before.id);
+  if (!c || c.updatedAt !== before.updatedAt || c.status !== before.status || c.pausedReason !== before.pausedReason) {
+    throw Object.assign(new Error("This check changed. Refresh it before approving."), { code: "approval_stale" });
   }
   if (live.owner.userId !== c.owner.userId) throw Object.assign(new Error(`Only ${c.owner.name} can approve this check.`), { code: "not_owner" });
   const hash = scopeHash({ ...c.scope, audience: live.audience });
