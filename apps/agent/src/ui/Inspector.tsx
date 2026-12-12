@@ -37,9 +37,20 @@ const IMODE = { act: "Act", plan: "Plan", review: "Review" } as const;
 const empty = (text: string) => <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
 const head = (text: string) => <div class="cap">{text}</div>;
 
-function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; conv?: Conversation }) {
+const inspectorRunId = (s: UiState) =>
+  (s.session.conversationId === s.conv?.id ? s.session.runId : undefined) ?? s.conv?.lastRunId;
+const checkpointScope = (c: Controller) => {
+  const { account, workspace, org, project } = c.mini.context;
+  return JSON.stringify([account, workspace, org, project]);
+};
+
+function RunTab({ c, s, run, conv, visitCurrent }: { c: Controller; s: UiState; run?: Run; conv?: Conversation; visitCurrent: () => boolean }) {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
+  const restoring = useRef(false);
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const scope = checkpointScope(c);
   if (!run) return empty("No run yet. Send a message and its steps, cost and checkpoints show here.");
   const [label, kind] = RUN_STATUS[run.status] ?? [run.status, "neutral"];
   const tools = run.steps.filter((x) => x.kind === "tool");
@@ -54,14 +65,21 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
   ];
   const cps = (conv?.checkpoints ?? []).slice().reverse();
   const restore = async (id: string) => {
+    const current = () => mounted.current && visitCurrent() && c.state.inspectorOpen && c.state.inspectorTab === "run"
+      && c.state.conv?.id === conv?.id && inspectorRunId(c.state) === run.id && checkpointScope(c) === scope;
+    if (restoring.current || !current() || c.state.session.running || !c.state.conv?.checkpoints?.some(cp => cp.id === id)) return;
+    restoring.current = true;
     setBusy(id);
+    setNote("");
     try {
       const r = await c.restoreCheckpointFiles(id);
-      setNote(r.errors.length ? `Restored ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Restored ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed restoring.");
+      if (current()) setNote(r.errors.length ? `Restored ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Restored ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed restoring.");
     } catch (e) {
-      setNote(errText(e));
+      if (current()) setNote(errText(e));
+    } finally {
+      restoring.current = false;
+      if (mounted.current) setBusy("");
     }
-    setBusy("");
   };
   return (
     <>
@@ -664,26 +682,29 @@ function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; l
 
 /** The inspector: a column beside the thread, or (`sheet`) a panel over it on a narrow screen. */
 export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: boolean }) {
+  const visit = useRef(0);
   if (!s.inspectorOpen) return null;
   const conv = s.conv;
-  const runId = (s.session.conversationId === conv?.id ? s.session.runId : undefined) ?? conv?.lastRunId;
+  const runId = inspectorRunId(s);
   const run = runId ? s.runs[runId] : undefined;
   // The tab is there whenever the controller has run health, on or off: the off tab carries the Clear action.
   const hasHealth = typeof c.healthOn === "function";
   const open = s.health?.on === false ? 0 : (s.health?.issues.filter((i) => i.group === "open").length ?? 0);
   const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
+  const visitId = visit.current;
+  const close = () => { visit.current++; c.toggleInspector(false); };
   return (
     <>
-      {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={() => c.toggleInspector(false)} />}
-      <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); c.toggleInspector(false); } }}>
+      {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={close} />}
+      <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
         <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
-          <InspectorTabs tabs={tabs} tab={tab} onChange={(t) => c.toggleInspector(true, t)} />
-          <IconButton icon="x" size={13} label="Close inspector" onClick={() => c.toggleInspector(false)} />
+          <InspectorTabs tabs={tabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
+          <IconButton icon="x" size={13} label="Close inspector" onClick={close} />
         </div>
         <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
-          {tab === "run" ? <><RunTab c={c} s={s} run={run} conv={conv} /><ChildJobCards run={run} c={c} /></> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
+          {tab === "run" ? <><RunTab key={JSON.stringify([conv?.id, run?.id])} c={c} s={s} run={run} conv={conv} visitCurrent={() => visit.current === visitId} /><ChildJobCards run={run} c={c} /></> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
             // One place for what changed: the repository as git sees it (staged, unstaged, against the base), then the edits of this run.
             <>
               {c.mini.git ? <ChangesPane c={c} s={s} /> : null}

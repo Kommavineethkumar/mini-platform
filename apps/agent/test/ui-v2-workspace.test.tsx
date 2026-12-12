@@ -549,6 +549,28 @@ describe("6 · Inspector", () => {
     expect(root.querySelector(".ag-inspector")).toBeNull();
   });
 
+  it("Run: claims one checkpoint restore before repaint", async () => {
+    const { c } = await openOn();
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
+    const button = byLabel("Restore files of checkpoint Before the edit", pane())!;
+    await act(() => { button.click(); button.click(); });
+    await settle();
+    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
+    expect(pane().textContent).toContain("Restored 1 file.");
+  });
+
+  it("Run: a checkpoint button is retired as soon as Inspector closes", async () => {
+    const { c } = await openOn();
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
+    const close = byLabel("Close inspector", pane())!;
+    const stale = byLabel("Restore files of checkpoint Before the edit", pane())!;
+    await act(() => { close.click(); stale.click(); });
+    expect(restore).not.toHaveBeenCalled();
+    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    await click(byLabel("Restore files of checkpoint Before the edit", pane()));
+    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
+  });
+
   it("Plan and Files: the chat's plan with its actions, and what the run changed", async () => {
     const { c } = await openOn();
     await click(tab("Plan"));
