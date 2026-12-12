@@ -1,7 +1,7 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
 import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
@@ -39,6 +39,11 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   }, [presetInputs]);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const visible = useRef(false);
+  useLayoutEffect(() => {
+    visible.current = true;
+    return () => { visible.current = false; };
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
   const [background, setBackground] = useState(false);
@@ -58,7 +63,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const activeReview = useRef<symbol | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
   const run = async (confirmed?: number[], token?: symbol) => {
-    if (running.current || (confirmed ? token !== activeReview.current : activeReview.current !== null)) return;
+    if (!visible.current || running.current || (confirmed ? token !== activeReview.current : activeReview.current !== null)) return;
     setError(null); setResult(null);
     const reviewed = draft.current;
     try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
@@ -80,7 +85,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   };
 
   return (
-    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { closeReview(); onClose(); }} label={`Recipe ${recipe.title}`}
+    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (visible.current) { visible.current = false; closeReview(); onClose(); } }} label={`Recipe ${recipe.title}`}
       footer={<>
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
         <span style={{ flex: 1 }} />
