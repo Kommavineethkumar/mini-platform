@@ -86,6 +86,31 @@ describe("useBoardRoom", () => {
     expect(host.setToast).toHaveBeenCalledWith("Error: offline");
   });
 
+  it("retires writes and late errors from the old Canvas while a different room opens", async () => {
+    const old = stubRoom(), next = stubRoom();
+    const opening = deferred<Stub>();
+    collab?.room.mockResolvedValueOnce(old).mockReturnValueOnce(opening.promise);
+    await mount();
+    let fail!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { fail = reject; });
+    old.batch.mockReturnValueOnce(held);
+    const before = sized(1), after = new Map(before).set(id(2), rect());
+    const ops: DocOp[] = [{ op: "create", id: id(2), shape: rect() }];
+    try {
+      api.write(before, after, ops);
+      await act(async () => { rescope({ ...scope, key: "ws:2" }); });
+      api.write(before, after, ops);
+      await act(async () => { fail(new Error("Old Canvas write refused")); });
+      expect(old.batch).toHaveBeenCalledTimes(1);
+      expect(host.setToast).not.toHaveBeenCalled();
+    } finally {
+      fail(new Error("Old Canvas write refused"));
+      await act(async () => { opening.resolve(next); });
+    }
+    api.write(before, after, ops);
+    expect(next.batch).toHaveBeenCalledTimes(1);
+  });
+
   it("a read-only room is never converted", async () => {
     await mount();
     const room = stubRoom([{ id: id(1), value: rect(), seq: 1 }]);

@@ -63,10 +63,14 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
   const hostRef = useRef(host);
   hostRef.current = host;
 
-  const failed = (e: unknown) => { if (!(e instanceof CollabConflictError)) hostRef.current.setToast(hostRef.current.explain(e)); };
   const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[], restore = false) => {
-    const r = roomRef.current;
-    if (r && ops.length) r.batch(roomOps(before, after, ops.map((o) => o.id), restore)).catch(failed);
+    const r = roomRef.current, generation = openGen.current;
+    if (!r || !ops.length) return;
+    r.batch(roomOps(before, after, ops.map((o) => o.id), restore)).catch(e => {
+      if (generation === openGen.current && roomRef.current === r && !(e instanceof CollabConflictError)) {
+        hostRef.current.setToast(hostRef.current.explain(e));
+      }
+    });
   };
   const reread = (r: CanvasRoom) => {
     const v = readRoom(r);
@@ -96,7 +100,9 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       const gen = ++openGen.current;
       const h = hostRef.current;
       if (!c) { h.setError("This version of Mini cannot open a shared canvas. Update Mini and try again."); return; }
-      roomRef.current?.close();
+      const old = roomRef.current;
+      roomRef.current = null;
+      old?.close();
       h.setRoom(null);
       try {
         // A copy board is the person's own room on this device, whatever scope the pane is in.
