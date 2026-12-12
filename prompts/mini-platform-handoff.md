@@ -16302,3 +16302,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep available results and offer a GET-only retry if some workspaces could not be checked. Do not claim no published apps when results are incomplete.
 
 **Verification:** 17 rendered Shell tests and strict TypeScript passed; no real listing checked or published.
+
+## Prompt 1891: Report when Files folder bookmark slots are full
+
+**Status:** Verified on main (55a966768). Not deployed.
+
+**Prompt:** Explain the 30-folder limit rather than silently ignoring a new bookmark. Keep earlier bookmarks and handle duplicate requests without rewriting.
+
+**Verification:** 116 Files tests and TypeScript passed.
+
+## Prompt 1892: Close only the Browser Preview the user sees
+
+**Status:** Verified on main (e889e6743). Not deployed.
+
+**Prompt:** Bind the Close button to its rendered preview so it cannot close a newer replacement preview.
+
+**Verification:** 53 focused Browser tests and TypeScript passed.
