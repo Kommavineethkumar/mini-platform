@@ -338,3 +338,51 @@ it("clears only an unused proposal reservation when the view is left before Port
     root.remove();
   }
 });
+
+it("removes previously confirmed portfolio details when Portal confirms access is gone", async () => {
+  const data: PortfolioData = { portfolio: { id: "first", name: "Private release review", leadUserId: "lead" },
+    view: "lead", projects: [{ id: "p", name: "Release", workspaceName: "Workspace" }],
+    items: [{ shareId: "share", projectId: "p", kind: "task", itemId: "card", title: "Private fixture commitment",
+      due: null, done: false, late: false }], dependencies: [], reviewVersion: "reviewed-v1" };
+  let mode: "available" | "offline" | "denied" = "available";
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method !== "GET") throw new Error("Nothing should be recorded");
+    if (path === "orgs/org/portfolios") return { portfolios: [{ id: "first", name: data.portfolio.name, role: "lead" }] };
+    if (path === "portfolios/first") {
+      if (mode === "offline") throw new Error("Fixture is temporarily offline");
+      if (mode === "denied") throw Object.assign(new Error("Portfolio not found."), { code: "not_found", status: 404 });
+      return data;
+    }
+    throw new Error("Unexpected fixture request");
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  const refresh = () => act(() => { window.dispatchEvent(new Event("focus")); });
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Private fixture commitment"));
+    mode = "offline";
+    await refresh();
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture is temporarily offline"));
+    expect(root.textContent).toContain("Private fixture commitment");
+
+    mode = "denied";
+    await refresh();
+    await vi.waitFor(() => expect(root.textContent).toContain("Portfolio not found."));
+    expect(root.textContent).not.toContain("Private fixture commitment");
+    expect(root.textContent).not.toContain(data.portfolio.name);
+    expect(button("Mark reviewed")).toBeUndefined();
+    expect(button("Propose goal change")).toBeUndefined();
+
+    mode = "available";
+    const retry = button("Retry portfolio access");
+    if (!retry) throw new Error("Missing portfolio retry");
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Private fixture commitment"));
+    expect(button("Mark reviewed")).toBeDefined();
+    expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

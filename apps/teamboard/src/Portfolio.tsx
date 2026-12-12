@@ -9,6 +9,12 @@ import { buildPortfolioTimeline, buildRows, portfolioApi, summarize } from "./po
 import type { PortfolioData, PortfolioListing, PortfolioRow, PortfolioTimeline } from "./portfolio-model";
 import { shortDay } from "./plan";
 
+const accessUnavailable = (error: unknown) => {
+  const failure = error as { code?: string; status?: number } | null;
+  return failure?.code === "not_found" || failure?.code === "forbidden" || failure?.code === "unauthenticated"
+    || failure?.status === 404 || failure?.status === 403 || failure?.status === 401;
+};
+
 const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 /** The portfolio view: a lead sees every shared commitment across the projects, what changed since the last review and
@@ -26,6 +32,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const busy = reviewing.has(id);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const readGeneration = useRef(0);
+  const denied = useMemo(() => new Set<string>(), [api]);
   const current = useRef({ api, id });
   current.current = { api, id };
   const [goalFor, setGoalFor] = useState<string>();
@@ -36,7 +43,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     setId(next);
   };
   const openGoal = () => {
-    if (current.current.api === api && current.current.id === id) setGoalFor(id);
+    if (current.current.api === api && current.current.id === id && !denied.has(id)) setGoalFor(id);
   };
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -45,9 +52,18 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     const isCurrent = () => request === readGeneration.current && current.current.api === api && current.current.id === portfolio;
     try {
       const fresh = await api.read(portfolio);
-      if (isCurrent()) { setData(fresh); setError(null); setNeedsRefresh(false); }
-    } catch (e) { if (isCurrent()) setError(explain(e)); }
-  }, [api]);
+      if (isCurrent()) { denied.delete(portfolio); setData(fresh); setError(null); setNeedsRefresh(false); }
+    } catch (e) {
+      if (!isCurrent()) return;
+      if (accessUnavailable(e)) {
+        denied.add(portfolio);
+        setData(null);
+        setGoalFor(undefined);
+        setSelected(null);
+      }
+      setError(explain(e));
+    }
+  }, [api, denied]);
 
   const loadListing = useCallback(async () => {
     if (!listScope.active || listScope.reading) return;
@@ -85,7 +101,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const markReviewed = async () => {
     const version = data?.reviewVersion;
     const stillHere = () => current.current.api === api && current.current.id === id;
-    if (!id || reviewing.has(id) || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
+    if (!id || denied.has(id) || reviewing.has(id) || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
     reviewing.add(id);
     updateReviewStatus(n => n + 1);
     try {
@@ -105,9 +121,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
         <div class="tb-head-row">
           {listing && listing.length > 1 ? (
             <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => selectPortfolio(e.currentTarget.value)}>
-              {listing.map((p) => <option value={p.id}>{p.name}</option>)}
+              {listing.map((p) => <option value={p.id}>{denied.has(p.id) ? "Unavailable portfolio" : p.name}</option>)}
             </select>
-          ) : <h1 class="pf-title">{data?.portfolio.name ?? <Skeleton width={160} height={16} />}</h1>}
+          ) : <h1 class="pf-title">{data?.portfolio.name ?? (error ? "Portfolio" : <Skeleton width={160} height={16} />)}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
           {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
@@ -128,6 +144,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
           ctx={ctx} portfolio={id} owner={data.portfolio.leadUserId} onClose={() => setGoalFor(undefined)} />}
       <div class="pf-body">
         <ErrorNote error={error} />
+        {id && denied.has(id) && <Button onClick={() => void load(id)}>Retry portfolio access</Button>}
         {listError && <><ErrorNote error={listError} /><Button onClick={() => void loadListing()}>Retry portfolio list</Button></>}
         {!data && !error && !listError && <Skeleton width={320} height={120} />}
         {data && timeline && <PortfolioTimelineView timeline={timeline} selected={selected} onSelect={setSelected} />}
