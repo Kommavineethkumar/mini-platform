@@ -1,4 +1,4 @@
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton } from "@mini/kit";
 import { explain } from "./core";
 import type { BlockedBy, Task } from "./core";
@@ -39,7 +39,8 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
 }) {
   const onBoard = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks]);
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const blockers = task.blockedBy ?? [];
   const open = openBlockers(task);
@@ -47,18 +48,20 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
   const full = blockers.length >= MAX_DEPENDENCIES;
 
   const add = async (other: Task) => {
-    if (busy) return;
-    setBusy(other.id); setError(null);
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true); setError(null);
     try { const t = await api.addDependency(task.id, other.id); if (t) onChanged(t); setQuery(""); }
     catch (e) { setError(explain(e)); }
-    finally { setBusy(null); }
+    finally { pending.current = false; setBusy(false); }
   };
   const remove = async (b: BlockedBy) => {
-    if (busy) return;
-    setBusy(b.id); setError(null);
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true); setError(null);
     try { const t = await api.removeDependency(task.id, b.id); if (t) onChanged(t); }
     catch (e) { setError(explain(e)); }
-    finally { setBusy(null); }
+    finally { pending.current = false; setBusy(false); }
   };
 
   if (!canEdit && blockers.length === 0) return null;
@@ -73,7 +76,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
               {onOpenTask && onBoard.has(b.id)
                 ? <button type="button" class="dep-t dep-open" title={`Open ${b.title}`} onClick={() => onOpenTask(b.id)}>{b.title}{b.done ? <span class="muted"> · done</span> : null}</button>
                 : <span class="dep-t">{b.title}{b.done ? <span class="muted"> · done</span> : null}</span>}
-              {canEdit && <IconButton icon="x" label={`Remove blocker ${b.title}`} size={12} disabled={busy === b.id} onClick={() => void remove(b)} />}
+              {canEdit && <IconButton icon="x" label={`Remove blocker ${b.title}`} size={12} disabled={busy} onClick={() => void remove(b)} />}
             </li>
           ))}
         </ul>
@@ -88,7 +91,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           {query.trim() && (
             matches.length > 0
               ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
-                  <li key={m.id}><button type="button" class="dep-opt" disabled={busy === m.id} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
+                  <li key={m.id}><button type="button" class="dep-opt" disabled={busy} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
                 ))}</ul>
               : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches." />
           )}
