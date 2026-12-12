@@ -410,3 +410,35 @@ it("reloads the exact Weekly Check run after a publication reply is lost", async
     ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "reviewed-scope" }],
   ]);
 });
+
+it.each(["Run this week now", "Retry"] as const)("checks the saved Weekly Check run when %s loses its reply", async (action) => {
+  const retry = action === "Retry";
+  const week = retry ? "2026-W46" : "2026-W48";
+  let runStarted = false;
+  let reads = 0;
+  mocks.call.mockImplementation(async (op: string) => {
+    if (op === "checkin.check.list.v1") {
+      reads++;
+      if (!runStarted) return listed;
+      const row = listed.checks[0];
+      if (!row) throw new Error("Missing run fixture");
+      return { checks: [{ ...row, runs: row.runs.map(run => run.period === week
+        ? { ...run, failure: undefined, status: "running" }
+        : run) }] };
+    }
+    if (op === "checkin.check.run.v1") { runStarted = true; throw new Error("The run reply was lost"); }
+    throw new Error(`Unexpected call: ${op}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => { const control = button(action); control.click(); control.click(); });
+  await flush();
+  expect(reads).toBe(2);
+  expect(host.textContent).toContain("Could not confirm the run from the reply");
+  const exactRun = [...host.querySelectorAll("details")].find(row => row.querySelector("summary")?.textContent?.includes(week));
+  expect(exactRun?.querySelector("summary")?.textContent).toContain("Running");
+  if (retry) expect(button("Retry")).toBeUndefined();
+  expect(mocks.call.mock.calls.filter(([op]) => op === "checkin.check.run.v1")).toEqual([
+    ["checkin.check.run.v1", { checkId: "chk1", ...(retry ? { trigger: "retry", retryPeriod: week } : { trigger: "manual" }) }],
+  ]);
+});

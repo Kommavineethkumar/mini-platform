@@ -101,6 +101,17 @@ function ScopedCheckPanel({ project }: { project: string }) {
     } catch (e) { if (active.current) setError(explain(e)); }
     finally { inFlight.current = false; if (active.current) setBusy(false); }
   };
+  const startRun = (checkId: string, retryPeriod?: string) => run(async () => {
+    try {
+      const result = await call<RunResult>("checkin.check.run.v1", {
+        checkId, ...(retryPeriod === undefined ? { trigger: "manual" } : { trigger: "retry", retryPeriod }),
+      });
+      return runMessage(result, retryPeriod);
+    } catch (e) {
+      await reload();
+      throw new Error(`Could not confirm the run from the reply. ${explain(e)}`);
+    }
+  });
   const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
   const mine = schedules.state === "ready" ? schedules.checks.filter(l => l.check.scope.project === project.split("/").pop()) : [];
@@ -122,7 +133,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
             throw new Error(`Could not confirm ${paused ? "pausing" : "resuming"} the check. ${explain(e)}`);
           }
         })}>{c.status === "active" ? "Pause" : "Resume"}</Button>
-        <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" })))}>Run this week now</Button>
+        <Button disabled={busy} onClick={() => void startRun(c.id)}>Run this week now</Button>
         <Button disabled={busy} onClick={() => {
           if (active.current && !inFlight.current) reviewRemoval({ checkId: c.id });
         }}>Remove</Button>
@@ -177,7 +188,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
             return "Could not confirm publication for this run.";
           })}>Approve and publish</Button>
         </div> : null}
-        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry", retryPeriod: r.period }), r.period))}>Retry</Button> : null}
+        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void startRun(c.id, r.period)}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
       </details>; })}
     </article>)}
