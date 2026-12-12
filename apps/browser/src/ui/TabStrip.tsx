@@ -12,13 +12,14 @@ import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, newTab } from "../tabActions";
 import { closeTabWithUndo } from "../closeUndo";
-import { Popup, SiteTile, titleOf } from "./common";
+import { anchorBelow, Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripMenu = { id: string; x: number; y: number };
+const TAB_MENU_WIDTH = 220;
 
 function shownInStrip(tab: Tab, held: Owners, instance: string, current: string | null | undefined) {
   return !tab.peek && !tab.snoozedUntil && (tab.id === current || canPlace(held, tab.id, instance, Date.now()));
@@ -77,7 +78,7 @@ export const TabStrip = memo(function TabStrip() {
       </div>
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
       {menu && mt && (
-        <Popup label="Tab options" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
+        <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => setMenu(null)}>
           {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined).map((a, i, all) => (
             <div key={a.id}>
               {(a.id === "close" || (i > 0 && all[i - 1]!.id.startsWith("snooze:") && !a.id.startsWith("snooze:")) || (a.id.startsWith("snooze:") && !all[i - 1]!.id.startsWith("snooze:") && i > 0)) && <MenuSep />}
@@ -92,11 +93,18 @@ export const TabStrip = memo(function TabStrip() {
 
 const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMenu }: { tab: Tab; selected: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
   return (
-    <div role="tab" data-tab-id={t.id} aria-selected={selected} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} tabIndex={0} draggable={true}
+    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activateStripTab(t.id)} tabIndex={0} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {
-        if (e.target !== e.currentTarget || e.isComposing || e.keyCode === 229 || (e.key !== "Enter" && e.key !== " ")) return;
+        if (e.target !== e.currentTarget || e.isComposing || e.keyCode === 229) return;
+        if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+          if (!currentStripTab(t.id)) return;
+          e.preventDefault();
+          if (!e.repeat) onMenu({ id: t.id, ...anchorBelow(e.currentTarget, TAB_MENU_WIDTH) });
+          return;
+        }
+        if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
         if (!e.repeat) activateStripTab(t.id);
       }}

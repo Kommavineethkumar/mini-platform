@@ -74,6 +74,37 @@ describe("TabStrip keyboard activation", () => {
 });
 
 describe("TabStrip options", () => {
+  it.each([
+    { key: "F10", shiftKey: true },
+    { key: "ContextMenu", shiftKey: false },
+  ])("opens a focused background tab's options with $key without switching tabs", async ({ key, shiftKey }) => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    const target = chip("b");
+    const menu = () => document.querySelector('[aria-label="Tab options"]');
+    const send = async (el: HTMLElement, extra: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true, ...extra });
+      await act(() => { el.dispatchEvent(event); });
+      return event;
+    };
+    const close = target.querySelector<HTMLButtonElement>('[aria-label="Close B"]');
+    if (!close) throw new Error("Missing nested Close tab button");
+    close.focus();
+    expect((await send(close)).defaultPrevented).toBe(false);
+    expect(menu()).toBeNull();
+    target.focus();
+    expect((await send(target, { isComposing: true })).defaultPrevented).toBe(false);
+    expect(menu()).toBeNull();
+    expect((await send(target)).defaultPrevented).toBe(true);
+    const opened = menu();
+    expect(opened?.textContent).toContain("Close tab");
+    expect((await send(target, { repeat: true })).defaultPrevented).toBe(true);
+    expect(menu()).toBe(opened);
+    expect(activate).not.toHaveBeenCalled();
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
+  });
+
   it("retires a menu when its tab moves to another Browser pane", async () => {
     tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
     activeTab.value = tabs.value.tabs[0];
