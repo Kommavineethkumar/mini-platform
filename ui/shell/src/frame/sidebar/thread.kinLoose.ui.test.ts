@@ -13,7 +13,7 @@ import { __resetRoomsForTests, kinShown } from "../../state/roomsStore";
 import { folded, lensByApp, now, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, paletteOpen, toasts, winW } from "../../state/store";
-import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinStackTarget } from "../roomsCommands";
+import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinLoosePaletteCommands, kinStackTarget, runKinLooseCommand } from "../roomsCommands";
 import { sidebarCommand } from "./commands";
 import { looseNotNow } from "./kinLoose";
 import { closeTidy } from "./tidyApply";
@@ -223,20 +223,23 @@ describe("Kin beside Tidy, lab on", () => {
 
 describe("the palette", () => {
   const cmd = (name: string) => must(ROOMS_PALETTE_COMMANDS.find((c) => c.name === name), name);
-  const loose = () => cmd("rooms.kinLoose");
-  const run = () => act(() => must(ROOMS_COMMANDS["rooms.kinLoose"], "rooms.kinLoose")());
+  // One row per loose set, named by the set's key; these tests have one set (the Ring buffers thread).
+  const rows = () => kinLoosePaletteCommands();
+  const offered = () => rows().length > 0 && rows().every((r) => r.available());
+  const title = () => must(rows()[0], "row").title;
+  const run = () => act(() => { runKinLooseCommand(must(rows()[0], "row").name); });
   // The editor in front: no "Stack N tabs from this thread" for the tab in front, so the loose set is the palette's own row.
   beforeEach(() => { focusedId.value = "e"; });
 
   it("offers nothing with Kin off", () => {
-    expect(loose().available()).toBe(false);
-    expect(loose().title).toBe("Stack loose tabs from one thread");
+    expect(rows()).toEqual([]);
+    expect(ROOMS_PALETTE_COMMANDS.some((c) => c.name.startsWith("rooms.kinLoose"))).toBe(false);
   });
 
   it("offers the set the tray lists first, and stacks it with the tray's ids-only message and Undo", async () => {
     labKin.value = true;
-    expect(loose().available()).toBe(true);
-    expect(loose().title).toBe("Stack 3 tabs from the Ring buffers thread");
+    expect(offered()).toBe(true);
+    expect(title()).toBe("Stack 3 tabs from the Ring buffers thread");
     expect(kinStackTarget()).toBeNull();
     paletteOpen.value = true;
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_p", ids: ["t1", "t2", "t3"] });
@@ -259,29 +262,29 @@ describe("the palette", () => {
     labKin.value = true;
     draw();
     act(() => btn(must(offers()[0]), ".kin-loose-not").click());
-    expect(loose().available()).toBe(false);
+    expect(offered()).toBe(false);
   });
 
   it("is offered again after Undo on Not now", () => {
     labKin.value = true;
     draw();
     act(() => btn(must(offers()[0]), ".kin-loose-not").click());
-    expect(loose().available()).toBe(false);
+    expect(offered()).toBe(false);
     act(() => must(must(toasts.value.at(-1), "toast").onAction, "undo")());
-    expect(loose().available()).toBe(true);
-    expect(loose().title).toBe("Stack 3 tabs from the Ring buffers thread");
+    expect(offered()).toBe(true);
+    expect(title()).toBe("Stack 3 tabs from the Ring buffers thread");
   });
 
   it("is not offered for a thread through a private tab", () => {
     labKin.value = true;
     sidebarEntries.value = [tab("p", { private: true }), tab("a", { from: [{ rel: "opened", id: "p" }] }), tab("b", { from: [{ rel: "opened", id: "p" }] })];
-    expect(loose().available()).toBe(false);
+    expect(offered()).toBe(false);
   });
 
   it("is not offered for fewer than two tabs that can stack", () => {
     labKin.value = true;
     sidebarEntries.value = [tab("t1", { title: "Ring buffers" }), tab("t2", { from: [{ rel: "opened", id: "t1" }], pinned: true }), tab("t9")];
-    expect(loose().available()).toBe(false);
+    expect(offered()).toBe(false);
   });
 
   it("leaves the row to Stack N tabs from this thread when that gathers the same tabs", () => {
@@ -289,20 +292,20 @@ describe("the palette", () => {
     focusedId.value = "b";
     // Different tabs: both rows, each with its own words.
     expect(must(kinStackTarget(), "front plan").tabs.map((x) => x.id)).toEqual(["t1", "t2"]);
-    expect([cmd("rooms.kinStack").available(), loose().available()]).toEqual([true, true]);
-    expect(loose().title).toBe("Stack 3 tabs from the Ring buffers thread");
+    expect([cmd("rooms.kinStack").available(), offered()]).toEqual([true, true]);
+    expect(title()).toBe("Stack 3 tabs from the Ring buffers thread");
     // The same tabs: only Stack N tabs from this thread.
     sidebarEntries.value = [must(ROWS[0]), must(ROWS[1]), must(ROWS[3])];
     expect(must(kinStackTarget(), "front plan").tabs.map((x) => x.id)).toEqual(["t1", "t2"]);
     expect(cmd("rooms.kinStack").available()).toBe(true);
-    expect(loose().available()).toBe(false);
+    expect(offered()).toBe(false);
   });
 
   it("is offered in the Rooms layout too", () => {
     labKin.value = true;
     setSidebarLayout("rooms", "window");
-    expect(loose().available()).toBe(true);
-    expect(loose().title).toBe("Stack 3 tabs from the Ring buffers thread");
+    expect(offered()).toBe(true);
+    expect(title()).toBe("Stack 3 tabs from the Ring buffers thread");
   });
 
   it("says so when the Browser makes no stack", async () => {
@@ -311,5 +314,14 @@ describe("the palette", () => {
     run();
     await flush();
     expect(politeText.value).toBe("No stack was made.");
+  });
+
+  it("still runs the old name for the first set, for a menu or shortcut that sends it", async () => {
+    labKin.value = true;
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_o", ids: ["t1", "t2", "t3"] });
+    act(() => must(ROOMS_COMMANDS["rooms.kinLoose"], "rooms.kinLoose")());
+    await flush();
+    const [e, , extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    expect([(e as SbEntry).id, extra]).toEqual(["t1", { action: "kin:stack", with: ["t2", "t3"] }]);
   });
 });
