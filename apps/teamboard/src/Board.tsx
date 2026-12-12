@@ -28,7 +28,7 @@ import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, 
 import type { Quick } from "./triage";
 import { DEFAULT_PREFS, nextSort, nextView, parsePrefs, prefsKey } from "./table";
 import type { Sort, ViewMode, ViewPrefs } from "./table";
-import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoMessage } from "./undo";
+import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoLive, undoMessage } from "./undo";
 import type { UndoMove } from "./undo";
 import { keyIntent, stepIndex } from "./keys";
 import { BlockedMoveDialog } from "./Blocked";
@@ -212,7 +212,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => ro.disconnect();
   }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
-  const [undo, setUndo] = useState<UndoMove | null>(null);
+  const [undo, paintUndo] = useState<UndoMove | null>(null);
+  const activeUndo = useRef<UndoMove | null>(null);
+  const setUndo = (next: UndoMove | null) => { activeUndo.current = next; paintUndo(next); };
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [milestones, setMilestones] = useState<Milestone[]>([]);
@@ -822,15 +824,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const undoMove = () => {
     const u = undo;
-    if (!u) return;
+    if (!u || activeUndo.current !== u) return;
     setUndo(null);
+    if (!undoLive(u, Date.now())) return;
+    // A refresh already showed that the task has left the column this move put it in.
+    if (tasks.find((t) => t.id === u.id)?.column !== u.toColumn) {
+      mini.ui.toast("This task has moved again. The earlier move was not undone.");
+      return;
+    }
     say(undoAnnouncement(u));
     void applyMove(u.id, u.fromColumn, u.fromIndex, false);
   };
   // the undo bar goes by itself after eight seconds
   useEffect(() => {
     if (!undo) return;
-    const t = window.setTimeout(() => setUndo(null), Math.max(0, undo.expires - Date.now()));
+    const t = window.setTimeout(() => { if (activeUndo.current === undo) setUndo(null); }, Math.max(0, undo.expires - Date.now()));
     return () => window.clearTimeout(t);
   }, [undo]);
 

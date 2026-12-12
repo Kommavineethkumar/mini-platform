@@ -576,6 +576,33 @@ describe("the blocked-move gate", () => {
     expect(must(host.querySelector(".tb-undo"), "host.querySelector(\".tb-undo\")").textContent).toContain("Moved to Doing");
   });
 
+  it("does not undo over a teammate move that the Board has already shown", async () => {
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="a4"]'), "Loose task"), { altKey: true });
+    await flush();
+    expect(sent("POST", /^tasks\/a4\/move$/)).toHaveLength(1);
+    expect(host.querySelector(".tb-undo")).not.toBeNull();
+    must(tasks.find(t => t.id === "a4"), "fixture task").column = "review";
+    await click(byLabel("Refresh board", host));
+    expect(host.querySelector('.tb-cols .col:nth-child(3) [data-task="a4"]')).not.toBeNull();
+    await click(host.querySelector(".tb-undo-btn"));
+    expect(sent("POST", /^tasks\/a4\/move$/)).toHaveLength(1);
+    expect(host.querySelector('.tb-cols .col:nth-child(3) [data-task="a4"]')).not.toBeNull();
+    expect(host.querySelector(".tb-undo")).toBeNull();
+  });
+
+  it("undoes a still-current move only once on rapid repeated activation", async () => {
+    await mount();
+    await key("ArrowRight", must(host.querySelector('[data-task="a4"]'), "Loose task"), { altKey: true });
+    await flush();
+    const undo = must(host.querySelector<HTMLButtonElement>(".tb-undo-btn"), "Undo move");
+    await act(async () => { undo.click(); undo.click(); });
+    await flush();
+    const moves = sent("POST", /^tasks\/a4\/move$/);
+    expect(moves.map(move => move.body.column)).toEqual(["doing", "todo"]);
+    expect(host.querySelector('.tb-cols .col:nth-child(1) [data-task="a4"]')).not.toBeNull();
+  });
+
   it("asks from the table's status select too", async () => {
     await mount();
     await key("v");
