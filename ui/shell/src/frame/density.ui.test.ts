@@ -105,8 +105,8 @@ describe("density in the shell (NU4)", () => {
     expect(small).toEqual([]);
   });
 
-  it("keeps the design's mouse sizes: 32 px sidebar rows, a 30 px island, 24 px pane-header buttons", () => {
-    expect(px(decls("sidebar.css", ".sb-item").get("min-height")!, FINE)).toBe(32);
+  it("keeps the design's mouse sizes: 36 px sidebar rows, a 30 px island, 24 px pane-header buttons", () => {
+    expect(px(decls("sidebar.css", ".sb-item").get("min-height")!, FINE)).toBe(36);
     expect(px(decls("styles.css", ".island").get("min-height")!, band(FINE))).toBe(30);
     expect(px(decls("frame/native.css", ".phead .ib").get("width")!, FINE)).toBe(24);
     const phead = tokens.find((r) => r.selector === ".phead" && r.decls.has("min-height"))!.decls.get("min-height")!;

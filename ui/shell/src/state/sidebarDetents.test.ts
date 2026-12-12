@@ -6,12 +6,12 @@ describe("sidebar width detents", () => {
     expect(SNAP_RADIUS).toBe(6);
     expect(snapWidth(215)).toEqual({ width: 212, detent: DETENTS[1] });
     expect(snapWidth(220)).toEqual({ width: 220, detent: null });
-    expect(snapWidth(246).width).toBe(252);
-    expect(snapWidth(258).width).toBe(252);
-    expect(snapWidth(245).detent).toBeNull();
-    expect(snapWidth(259).detent).toBeNull();
+    expect(snapWidth(268).width).toBe(274);
+    expect(snapWidth(280).width).toBe(274);
+    expect(snapWidth(267).detent).toBeNull();
+    expect(snapWidth(281).detent).toBeNull();
     expect(snapWidth(297)).toEqual({ width: 300, detent: DETENTS[3] });
-    expect(snapWidth(249).detent?.id).toBe("default");
+    expect(snapWidth(271).detent?.id).toBe("default");
   });
 
   it("clamps to 200–320 and never snaps a drag to the rail", () => {
@@ -24,12 +24,12 @@ describe("sidebar width detents", () => {
   it("hides strictly below 160", () => {
     expect(releaseAction(159)).toBe("hide");
     expect(releaseAction(160)).toBe("keep");
-    expect(releaseAction(252)).toBe("keep");
+    expect(releaseAction(274)).toBe("keep");
   });
 
   it("steps detents in both directions, including the rail", () => {
-    expect(stepDetent(252, 1)?.id).toBe("comfortable");
-    expect(stepDetent(252, -1)?.id).toBe("compact");
+    expect(stepDetent(274, 1)?.id).toBe("comfortable");
+    expect(stepDetent(274, -1)?.id).toBe("compact");
     expect(stepDetent(212, -1)?.id).toBe("rail");
     expect(stepDetent(200, -1)?.id).toBe("rail");
     expect(stepDetent(68, 1)?.id).toBe("compact");
@@ -41,7 +41,7 @@ describe("sidebar width detents", () => {
   });
 
   it("names the width for assistive technology", () => {
-    expect(widthText(252)).toBe("252 pixels, Default");
+    expect(widthText(274)).toBe("274 pixels, Default");
     expect(widthText(220)).toBe("220 pixels");
     expect(detentAt(300)?.label).toBe("Comfortable");
   });

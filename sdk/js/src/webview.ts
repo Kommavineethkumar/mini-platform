@@ -3,6 +3,14 @@ import { MiniApiError } from "./errors";
 import type { CapCaller } from "./caps";
 
 export interface Bounds { x: number; y: number; w: number; h: number }
+/** The iframe's rectangle as the shell reports it; `radius` (shell CSS px) is the frame's bottom-corner radius, absent from older shells. */
+export interface FrameRect extends Bounds { radius?: number }
+/** Read a shell `rect` message; a missing or non-finite `radius` stays absent (never 0), so callers can tell an older shell from a square frame. */
+export function frameRect(m: Record<string, unknown>): FrameRect {
+  const r: FrameRect = { x: Number(m.x), y: Number(m.y), w: Number(m.w), h: Number(m.h) };
+  if (typeof m.radius === "number" && Number.isFinite(m.radius)) r.radius = Math.max(0, m.radius);
+  return r;
+}
 
 /**
  * What the host sends as `webview.event` (CONTRACT § 3.1): `event` names it (`navigated`, `title`, `loading`, `loaded`,
@@ -53,7 +61,8 @@ export interface Webview {
   readonly native: boolean;
   readonly iframe?: HTMLIFrameElement;
   navigate(url: string): Promise<void>;
-  setBounds(b: Bounds): Promise<void>;
+  /** `radius`: bottom-corner radius of the page in shell CSS px (0 or absent: square; hosts that cannot round ignore it). */
+  setBounds(b: Bounds, radius?: number): Promise<void>;
   show(): Promise<void>;
   hide(): Promise<void>;
   back(): Promise<void>;
@@ -83,9 +92,9 @@ export interface WebviewDeps extends CapCaller {
   /** Subscribe to host events (`webview.event`). */
   hostEvent(type: string, cb: (e: MiniEvent) => void): () => void;
   /** The iframe's rectangle in window coordinates as reported by the shell. */
-  rect(): Promise<Bounds>;
+  rect(): Promise<FrameRect>;
   /** Subscribe to shell `rect` pushes. */
-  onRect(cb: (r: Bounds) => void): () => void;
+  onRect(cb: (r: FrameRect) => void): () => void;
   getDocument?: () => Document | undefined;
   /** This view's instance id (`init.view.instance`), passed as `viewInstance` unless the caller gives one. */
   viewInstance?: () => string | undefined;
@@ -134,7 +143,7 @@ export function makeWebview(d: WebviewDeps) {
     return {
       id, native: true,
       navigate: (url) => call("navigate", { url }),
-      setBounds: (bounds) => call("setBounds", { bounds }),
+      setBounds: (bounds, radius) => call("setBounds", { bounds, ...(radius !== undefined ? { radius } : {}) }),
       show: () => call("show"), hide: () => call("hide"),
       back: () => call("back"), forward: () => call("forward"), reload: () => call("reload"), stop: () => call("stop"),
       zoom: (factor) => call("zoom", { factor }),

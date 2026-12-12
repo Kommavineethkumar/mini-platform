@@ -30,12 +30,18 @@ describe("readPageColor: untrusted text", () => {
     expect(cardInk(`rgb(${"1,".repeat(5000)}1)`)).toBeNull();
   });
 
-  it("accepts hex and rgb() and drops alpha", () => {
+  it("accepts opaque hex and rgb()", () => {
     expect(readPageColor("#fff")).toEqual([1, 1, 1]);
     expect(readPageColor(" #1A2B3C ")).toEqual(readPageColor("rgb(26, 43, 60)"));
-    expect(readPageColor("rgba(26, 43, 60, 0.4)")).toEqual(readPageColor("rgb(26 43 60)"));
-    expect(readPageColor("#1a2b3c80")).toEqual(readPageColor("#1a2b3c"));
-    expect(readPageColor("rgb(26 43 60 / 50%)")).toEqual(readPageColor("#1a2b3c"));
+    expect(readPageColor("rgba(26, 43, 60, 1)")).toEqual(readPageColor("rgb(26 43 60)"));
+    expect(readPageColor("#1a2b3cff")).toEqual(readPageColor("#1a2b3c"));
+  });
+
+  it("turns away a see-through colour instead of painting its solid hue: 5% black is not a black strip", () => {
+    for (const faint of ["rgba(0, 0, 0, 0.05)", "rgba(26, 43, 60, 0.4)", "#1a2b3c80", "rgb(26 43 60 / 50%)", "rgba(0, 0, 0, 0.999)"]) {
+      expect(readPageColor(faint)).toBeNull();
+      expect(cardInk(faint)).toBeNull();
+    }
   });
 
   it("never echoes the input: the output is rebuilt from numbers", () => {

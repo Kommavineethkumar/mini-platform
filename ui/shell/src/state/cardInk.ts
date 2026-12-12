@@ -1,5 +1,5 @@
 // The page's own colour in the card's top strip (design brief D3). A Browser publishes the colour its page paints itself
-// (`toolbar.state.color`); this module treats it as untrusted text: it is parsed with `parseColor`, its alpha dropped,
+// (`toolbar.state.color`); this module treats it as untrusted text: it is parsed with `parseColor`, turned away unless opaque,
 // and only a colour this file re-serialised from numbers is ever written to the shell root. It also picks the strip's ink
 // (dark or light, by contrast against the colour, >= TEXT_RATIO) and a muted ink that holds the same ratio. Where
 // neither ink reaches it on the raw colour (a mid grey), the strip colour is nudged until one does.
@@ -29,13 +29,17 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] 
 const css = (c: Rgb) => `rgb(${byte(c[0])}, ${byte(c[1])}, ${byte(c[2])})`; // style-ok: writes a measured colour, not a literal
 const ratio = (fg: Rgb, bg: Rgb) => contrastRatio(snap(fg), snap(bg));
 
-/** The opaque colour in untrusted text, or null: anything but a hex or rgb() colour, anything transparent, anything long. */
+/**
+ * The opaque colour in untrusted text, or null: anything but a hex or rgb() colour, anything see-through, anything long. A colour
+ * with alpha is not what the page looks like (a 5% black over white is near white, not black), and the shell cannot know what is
+ * under it, so the Browser sends it already painted (`pageColorScript`) and one that still carries alpha is turned away.
+ */
 export function readPageColor(raw: unknown): Rgb | null {
   if (typeof raw !== "string" || raw.length > TOOLBAR_LIMITS.color) return null;
   const text = raw.trim();
   if (!text || !PLAIN.test(text)) return null;
   const parsed = parseColor(text);
-  if (!parsed || parsed.alpha <= 0) return null;
+  if (!parsed || !(parsed.alpha >= 1)) return null;
   const rgb = parsed.rgb;
   if (!rgb.every((c) => Number.isFinite(c))) return null;
   return snap(rgb);

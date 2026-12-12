@@ -36,19 +36,19 @@ it("coalesces 121 pointer moves into one width update per frame and persists the
     expect(widths).toEqual([]);
     act(() => { vi.advanceTimersToNextFrame(); });
     expect(widths).toEqual([287]);
-    act(() => { pointer(grip, "pointermove", 150); pointer(grip, "pointermove", 249); });
+    act(() => { pointer(grip, "pointermove", 150); pointer(grip, "pointermove", 277); });
     expect(widths).toEqual([287]);
     act(() => { vi.advanceTimersToNextFrame(); });
-    expect(widths).toEqual([287, 252]);
+    expect(widths).toEqual([287, 274]);
     expect(grip.getAttribute("data-detent")).toBe("default");
     expect(grip.hasAttribute("data-release")).toBe(false);
     expect(writes.mock.calls.filter(([key]) => key === "mini.sidebarWidth")).toHaveLength(0);
     act(() => { pointer(grip, "pointermove", 280); pointer(grip, "pointerup", 230); });
-    expect(widths).toEqual([287, 252, 230]);
+    expect(widths).toEqual([287, 274, 230]);
     expect(sidebarWidth.value).toBe(230);
     expect(writes.mock.calls.filter(([key]) => key === "mini.sidebarWidth")).toEqual([["mini.sidebarWidth", "230"]]);
     act(() => { vi.advanceTimersToNextFrame(); });
-    expect(widths).toEqual([287, 252, 230]);
+    expect(widths).toEqual([287, 274, 230]);
   } finally { stop(); }
 });
 

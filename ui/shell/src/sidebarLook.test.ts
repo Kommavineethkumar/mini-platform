@@ -27,7 +27,7 @@ const SHARED_HEAD = "html.mini-inactive .sidebar :is(.sb-pin.sel,";
 
 describe("sidebar rules read the look", () => {
   it("each hook carries the fallback of spec section 6", () => {
-    expect(rule(sidebar, ".sb-item")).toContain("border-radius: var(--c-row-r, var(--r-md))");
+    expect(rule(sidebar, ".sb-item")).toContain("border-radius: var(--c-row-r, var(--r-lg))");
     expect(rule(sidebar, ".sb-item:hover")).toContain("background: var(--c-row-hov-c, var(--sb-fill))");
     expect(rule(sidebar, ".sb-item.sel")).toContain("background: var(--c-row-sel-c, var(--sb-sel))");
     expect(rule(sidebar, ".search-pill")).toContain("border-radius: min(var(--c-field-r, var(--r-md)), 16px)");
@@ -83,7 +83,8 @@ describe("sidebar rules read the look", () => {
       const MOVED_TO_SCALE = [".search-pill { border-radius }", ".sb-item { border-radius }", ".sb-pilerow { border-radius }", ".set-layout > nav .row { border-radius }"];
       const mismatches = compared.filter((r) => {
         const now = r.now.replace(/^min\((\S+), 16px\)$/, "$1");
-        return MOVED_TO_SCALE.includes(where(r.d)) ? now !== "var(--r-md)" : !r.base.includes(now);
+        // D6 rounds the row pill to the large step on purpose.
+        return MOVED_TO_SCALE.includes(where(r.d)) ? now !== (where(r.d) === ".sb-item { border-radius }" ? "var(--r-lg)" : "var(--r-md)") : !r.base.includes(now);
       }).map((r) =>
         `${where(r.d)}: base ${r.base.map((v) => JSON.stringify(v)).join(" | ")}, current with fallbacks restored ${JSON.stringify(r.now)} (written ${JSON.stringify(r.d.value)})`);
       expect(mismatches, "a hooked fallback differs from what the base had").toEqual([]);
@@ -104,5 +105,24 @@ describe("sidebar rules read the look", () => {
     }
     // piles and the rail: no rule that mentions them reads the look
     for (const m of sidebar.matchAll(/(^|\})\s*([^{}]*\.(?:sb-pile\w*|rail)[^{}]*)\{([^}]*)\}/g)) { if (!/\.sb-pilerow/.test(m[2])) expect(m[3], m[2]).not.toContain("--c-"); }
+  });
+});
+
+describe("sidebar section labels and header icons stay legible", () => {
+  const lum = (h: string) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const mix = (ink: string, bg: string, pct: number) => `#${[1, 3, 5].map((i) => Math.round(parseInt(ink.slice(i, i + 2), 16) * pct + parseInt(bg.slice(i, i + 2), 16) * (1 - pct)).toString(16).padStart(2, "0")).join("")}`;
+  const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const pct = (css: string) => Number(/--sb-dim: color-mix\(in srgb, var\(--sb-label\) (\d+)%/.exec(css)?.[1]) / 100;
+  const light = sidebar.slice(0, sidebar.indexOf(".dark .sidebar {"));
+  const dark = sidebar.slice(sidebar.indexOf(".dark .sidebar {"));
+
+  it("section labels reach 4.5:1 on the sidebar in both themes (tokens: --ink/--side)", () => {
+    expect(ratio(mix("#111216", "#f2f2f3", pct(light)), "#f2f2f3")).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(mix("#f5f5f7", "#111112", pct(dark)), "#111112")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("header icons and section labels read one muted ink, not their own mix", () => {
+    expect(rule(sidebar, ".sb-ib")).toContain("color: var(--muted");
+    expect(rule(sidebar, ".sb-sechead")).toContain("color: var(--sb-dim)");
   });
 });

@@ -68,6 +68,9 @@ const Acc = await import("./access");
 const call = (action: string, input: any = {}) => handlers.get(action)!(input);
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
 const agentTab = () => S.tabs.value.tabs.find((t) => t.agent);
+// The shell reads each loaded page's own colour for its strip with the same evaluate call; that read is not an agent read.
+const isColourRead = (script: unknown) => typeof script === "string" && script.includes("theme-color");
+const agentEvals = () => wv.eval.mock.calls.filter(([, script]) => !isColourRead(script));
 
 let stop: (() => void)[] = [];
 beforeEach(async () => {
@@ -187,7 +190,7 @@ describe("browser.read / click / type", () => {
     // nobody answers the question about "mine": the agent is told so, and nothing was read
     Acc.accessTuning.waitMs = 20;
     await expect(call("browser.read.v1", { tabId: "mine" })).rejects.toMatchObject({ code: "request_expired" });
-    expect(wv.eval).not.toHaveBeenCalled();
+    expect(agentEvals()).toEqual([]);
   });
 });
 
@@ -298,7 +301,7 @@ describe("hidden view (no window open)", () => {
     await P.closePage(agentTab()!.id);
     P.visible.value = false;
     wv.create.mockClear();
-    wv.eval.mockResolvedValueOnce({ url: "https://a.example/", title: "A", text: "again", links: [] });
+    wv.eval.mockImplementation(async (_id, script) => (isColourRead(script) ? null : { url: "https://a.example/", title: "A", text: "again", links: [] }));
     expect(await call("browser.read.v1", {})).toMatchObject({ text: "again" });
     expect(wv.create).toHaveBeenCalledTimes(1);
   });

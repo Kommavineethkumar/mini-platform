@@ -143,7 +143,8 @@ export const wv = {
   },
   hitTest: (id: string, x: number, y: number) => call<HitTest>("hitTest", { id, x, y }),
   edit: (id: string, action: "copy" | "cut") => call<{ text?: string }>("edit", { id, command: action, action }),
-  setBounds: (id: string, b: Bounds, scale?: number) => call("setBounds", { id, bounds: toBounds(b), ...(scale ? { scale } : {}) }),
+  /** `radius`: bottom-corner radius of the page in shell CSS px (macOS rounds the page container; other hosts ignore it). Omitted when unknown, so an older host sees the same message as before. */
+  setBounds: (id: string, b: Bounds, scale?: number, radius?: number) => call("setBounds", { id, bounds: toBounds(b), ...(scale ? { scale } : {}), ...(radius !== undefined ? { radius } : {}) }),
   show: (id: string) => call("show", { id }),
   hide: (id: string) => call("hide", { id }),
   back: (id: string) => call<NavigationResult>("back", { id }),

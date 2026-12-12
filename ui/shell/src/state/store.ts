@@ -202,9 +202,9 @@ export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
 export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && firstRunOffer.value.length > 0);
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
-export const SIDEBAR_WIDTH_DEFAULT = 252;
+export const SIDEBAR_WIDTH_DEFAULT = 274;
 const storedSidebarWidth = ls.get<number>("mini.sidebarWidth", SIDEBAR_WIDTH_DEFAULT);
-export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, storedSidebarWidth === 238 && !ls.get("mini.sidebarWidthExplicit", false) ? SIDEBAR_WIDTH_DEFAULT : storedSidebarWidth)));
+export const sidebarWidth = signal<number>(Math.max(200, Math.min(320, (storedSidebarWidth === 238 || storedSidebarWidth === 252) && !ls.get("mini.sidebarWidthExplicit", false) ? SIDEBAR_WIDTH_DEFAULT : storedSidebarWidth)));
 export const sidebarResizing = signal(false);
 export const winW = signal(window.innerWidth);
 export const winH = signal(window.innerHeight);

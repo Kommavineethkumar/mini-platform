@@ -35,8 +35,8 @@ for (const mode of ["bar", "stage"] as const) {
     expect(band().dataset.voice).toBe("up");
     expect(band().getAttribute("aria-hidden")).toBe("true");
     expect(band().hasAttribute("inert")).toBe(true);
-    // The sidebar button sits under the band too: it is inside the inert bar, not a live control behind the glass.
-    expect(band().querySelector('[aria-label="Hide sidebar"]')!.closest("[inert]")).toBe(band());
+    // With the sidebar full its toggle lives in the sidebar's own row, not under the inert bar.
+    expect(band().querySelector('[aria-label$="sidebar"]')).toBeNull();
     act(() => { takeover.value = "rest"; });
     expect(band().hasAttribute("inert")).toBe(false);
     expect(band().dataset.voice).toBeUndefined();

@@ -29,7 +29,7 @@ import { roomFor, roomWire } from "./customsRoom";
 import { appearanceMessage, lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
-import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
+import { bottomRadius, sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
@@ -325,14 +325,20 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const glass = registerGlassFrame(iframe, () => !live.current.hidden);
 
     // Rect pushes (native pages follow them): measured once per animation frame, sent only when they changed.
-    let lastRect: Rect | null = null;
+    let lastRect: (Rect & { radius: number }) | null = null;
     let followUntil = 0; // keep measuring every frame until then (CSS transitions, drags, live resizes)
-    const measure = (): Rect | null => { const el = ref.current; return el ? toWindowRect(el.getBoundingClientRect(), shellZoom()) : null; };
+    // `radius`: the frame's bottom-corner radius (its host box wears the pane's corners), so a native page can round the same way.
+    const measure = (): (Rect & { radius: number }) | null => {
+      const el = ref.current;
+      if (!el) return null;
+      const z = shellZoom();
+      return { ...toWindowRect(el.getBoundingClientRect(), z), radius: el.parentElement ? bottomRadius(getComputedStyle(el.parentElement), z) : 0 };
+    };
     const pushRect = () => {
       raf = 0;
       if (!rectOn) return;
       const r = measure();
-      if (r && !sameRect(r, lastRect)) { lastRect = r; post(reg.ctx, { type: "rect", ...r }); }
+      if (r && !(sameRect(r, lastRect) && r.radius === lastRect?.radius)) { lastRect = r; post(reg.ctx, { type: "rect", ...r }); }
       if (performance.now() < followUntil || dragging.value !== null || document.querySelector(".shell.is-resizing, .shell.is-dragging")) raf = requestAnimationFrame(pushRect);
     };
     const schedule = () => { glass.changed(); if (rectOn && !raf) raf = requestAnimationFrame(pushRect); };

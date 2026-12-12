@@ -1922,3 +1922,15 @@ button.todo-strip:hover { background: var(--hover); }
 .research-report-sources { margin: 0; padding-inline-start: var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .research-report-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .research-report-note { margin: 0; font-size: var(--fs-micro); }
+
+/* On the plane (shell frame/agentPlane.ts, design brief D5): the Agent panel as the rightmost column sits clear on the window's
+   material. The shell sets `data-plane` only where that material keeps text at 4.5:1; otherwise the solid ground above stays. */
+:root[data-plane] body, :root[data-plane] #app { background: transparent; }
+:root[data-plane] .ag-panel .ag-head, :root[data-plane] .ag-panel .ag-head.hosted { background: transparent; border-bottom: 0; }
+/* Your message: a rounded, slightly lighter translucent bubble. The answer is plain text on the material. */
+:root[data-plane] .ag-panel .msg-user { background: color-mix(in srgb, var(--ink) 9%, transparent); box-shadow: none; border-radius: var(--r-2xl); }
+/* The composer: one rounded translucent block, with a filled round send button. */
+:root[data-plane] .ag-panel .composer { background: color-mix(in srgb, var(--ink) 7%, transparent); box-shadow: 0 0 0 0.5px var(--hair); }
+:root[data-plane] .ag-panel .composer:focus-within { outline: 2px solid var(--progress); outline-offset: 0; }
+:root[data-plane] .ag-panel .send:not(:disabled):not(.stop) { background: var(--ink); color: var(--ground); border-radius: var(--r-round); }
+:root[data-plane] .ag-panel .send { border-radius: var(--r-round); }

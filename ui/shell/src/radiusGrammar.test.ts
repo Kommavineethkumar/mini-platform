@@ -23,7 +23,7 @@ const GRAMMAR: [file: string, selector: string, token: string][] = [
   ["kit/tokens.css", ".btn.lg", "--r-md"],
   ["kit/tokens.css", ".inp", "--r-md"],
   ["shell/sidebar.css", ".search-pill", "--r-md"],
-  ["shell/sidebar.css", ".sb-item", "--r-md"],
+  ["shell/sidebar.css", ".sb-item", "--r-lg"],
   ["shell/sidebar.css", ".sb-r", "--r-md"],
   ["shell/sidebar.css", ".sb-lay", "--r-md"],
   ["shell/sidebar.css", ".sb-lay-go", "--r-md"],

@@ -1354,3 +1354,19 @@ describe("capturePageRect", () => {
     expect(drawn).toEqual([]);
   });
 });
+
+describe("page corner radius", () => {
+  const frame = { x: 100, y: 50, w: 900, h: 700, radius: 16 };
+  it("is the frame's radius where the page reaches both bottom corners", () => {
+    expect(P.pageRadius({ x: 100, y: 90, w: 900, h: 660 }, frame)).toBe(16);
+  });
+  it("is 0 when the page stops short of a side or of the bottom", () => {
+    expect(P.pageRadius({ x: 130, y: 90, w: 870, h: 660 }, frame)).toBe(0);
+    expect(P.pageRadius({ x: 100, y: 90, w: 800, h: 660 }, frame)).toBe(0);
+    expect(P.pageRadius({ x: 100, y: 90, w: 900, h: 600 }, frame)).toBe(0);
+  });
+  it("never exceeds half the page, and stays absent when an older shell sent none", () => {
+    expect(P.pageRadius({ x: 100, y: 740, w: 900, h: 10 }, frame)).toBe(5);
+    expect(P.pageRadius({ x: 100, y: 90, w: 900, h: 660 }, { x: 100, y: 50, w: 900, h: 700 })).toBeUndefined();
+  });
+});

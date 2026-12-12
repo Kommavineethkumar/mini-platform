@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { clickScript, findCountScript, pageColorScript, readScript, typeScript } from "./scripts";
 
 const run = <T = any>(script: string): T => (0, eval)(script) as T;
@@ -104,14 +104,13 @@ describe("pageColorScript", () => {
   const meta = (content: string, media?: string) => { const m = document.createElement("meta"); m.setAttribute("name", "theme-color"); m.setAttribute("content", content); if (media) m.setAttribute("media", media); document.head.appendChild(m); };
   beforeEach(() => { document.head.innerHTML = ""; document.documentElement.removeAttribute("style"); document.body.removeAttribute("style"); });
 
-  afterEach(() => vi.unstubAllGlobals());
   it("prefers a theme-color meta", () => {
     document.body.style.backgroundColor = "rgb(1, 2, 3)";
     meta("rgb(10, 20, 30)");
     expect(read()).toBe("rgb(10, 20, 30)");
   });
   it("skips a meta whose media does not match and takes the next", () => {
-    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(prefers-color-scheme: light)" }));
+    Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: (q: string) => ({ matches: q === "(prefers-color-scheme: light)" }) });
     meta("rgb(0, 0, 0)", "(prefers-color-scheme: dark)");
     meta("rgb(250, 250, 250)", "(prefers-color-scheme: light)");
     expect(read()).toBe("rgb(250, 250, 250)");
@@ -134,6 +133,24 @@ describe("pageColorScript", () => {
     meta("url(https://example.com/x.png); x");
     meta("var(--x)");
     expect(read()).toBeNull();
+  });
+  it("gives a see-through colour as it looks painted, never as its solid hue", () => {
+    // 5% black over a white html element is near white, not black.
+    document.documentElement.style.backgroundColor = "rgb(255, 255, 255)";
+    document.body.style.backgroundColor = "rgba(0, 0, 0, 0.05)";
+    expect(read()).toBe("rgb(242, 242, 242)");
+    // Over a coloured html element it mixes with that colour.
+    document.documentElement.style.backgroundColor = "rgb(0, 0, 200)";
+    document.body.style.backgroundColor = "rgba(200, 0, 0, 0.5)";
+    expect(read()).toBe("rgb(100, 0, 100)");
+    // With nothing opaque under it, it is painted over the page's canvas colour (white where the engine names none).
+    document.documentElement.removeAttribute("style");
+    const painted = read();
+    expect(painted).toMatch(/^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/);
+    document.body.removeAttribute("style");
+    meta("rgba(10, 20, 30, 0.5)");
+    expect(read()).toMatch(/^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/);
+    expect(read()).not.toBe("rgb(10, 20, 30)");
   });
   it("gives nothing when the page is no longer on the origin asked for", () => {
     meta("rgb(10, 20, 30)");

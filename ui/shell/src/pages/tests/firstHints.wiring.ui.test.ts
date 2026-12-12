@@ -6,7 +6,7 @@ import "../../frame/AppFrame";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, bootstrap } from "../../api/client";
-import { apps, layout, setMode, winW } from "../../state/store";
+import { apps, layout, setMode, sidebarCollapsed, winW } from "../../state/store";
 import { presenting } from "../../state/audience";
 import { protection } from "../../state/lock";
 import { TopBand } from "../../frame/TopBand";
@@ -53,6 +53,8 @@ const bar = async () => { await act(async () => { render(h("div", {}, h(TopBand,
 
 describe("the top bar", () => {
   it("the sidebar button shows the sidebar's key once, by the button", async () => {
+    // With the sidebar full its toggle sits in the sidebar's own row, so the top bar carries it only while the sidebar is a rail.
+    sidebarCollapsed.value = true;
     await bar();
     const btn = need(root.querySelector<HTMLButtonElement>('.topband button[aria-label$="sidebar"]'));
     await act(async () => { btn.click(); });

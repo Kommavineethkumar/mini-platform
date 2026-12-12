@@ -7,6 +7,7 @@ import { attachStage, enterStrip, openOnStage } from "../../state/stageMode";
 import { visibleFrames } from "../../state/frames";
 import type { ViewItem } from "../../state/layout";
 import { FrameLayer, FrameSlot, syncFrameLayerNow } from "./FrameLayer";
+import { onPlaced } from "./placed";
 
 vi.mock("../AppFrame", () => ({ AppFrame: ({ item }: { item: { id: string } }) => h("iframe", { "data-item": item.id }) }));
 
@@ -145,4 +146,26 @@ it("does not mount an incompatible app and shows why in its kept slot", () => {
   });
   expect(root.querySelector("iframe")).toBeNull();
   expect(root.querySelector('[role="status"]')?.textContent).toBe("Update Mini to open Test.");
+});
+
+it("tells the frame when only its corner radius changed", () => {
+  root.className = "main pane";
+  const corners = (r: string) => { for (const c of ["TopLeft", "TopRight", "BottomLeft", "BottomRight"]) root.style.setProperty(`border-${c.replace(/([a-z])([A-Z])/, "$1-$2").toLowerCase()}-radius`, r); };
+  // A measured radius is kept until something that can change it happens; a window resize is one such moment, and it
+  // leaves the rect as it was, so only the radius differs between the passes below.
+  const remeasure = () => act(() => { window.dispatchEvent(new Event("resize")); syncFrameLayerNow(); });
+  const host = () => frame().closest<HTMLElement>(".fl-host")?.style.borderRadius;
+  corners("12px");
+  remeasure();
+  const rounded = host();
+  expect(rounded).toContain("12px");
+  const placed = vi.fn();
+  const off = onPlaced(item.id, placed);
+  remeasure();
+  expect(placed).not.toHaveBeenCalled();
+  corners("0px");
+  remeasure();
+  off();
+  expect(host()).not.toBe(rounded);
+  expect(placed).toHaveBeenCalledTimes(1);
 });

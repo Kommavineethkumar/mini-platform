@@ -146,7 +146,9 @@ for (const engine of ["webkit", "chromium"] as const) {
       expect(r.error.message).toContain("Do not retry");
       expect(r.prompts).toHaveLength(1);
       expect(r.untrusted.fields).toEqual(expect.arrayContaining(["prompts", "dialog"]));
-      for (const op of [wv.snapshot, wv.overlay, wv.perform, wv.eval]) expect(op).not.toHaveBeenCalled();
+      for (const op of [wv.snapshot, wv.overlay, wv.perform]) expect(op).not.toHaveBeenCalled();
+      // the strip's page-colour read is the shell's own evaluate call, not an agent op
+      expect(wv.eval.mock.calls.filter(([, script]: [string, unknown]) => !(typeof script === "string" && script.includes("theme-color")))).toEqual([]);
     });
 
     it("every kind of action is blocked the same way (read, selector click, type, fill, press, scroll, wait_for, navigate)", async () => {

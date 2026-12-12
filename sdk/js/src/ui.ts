@@ -1,6 +1,6 @@
 import { ROOM_PASTE_TEXT_MAX, type Context, type Slot, type EngineActionRequest, type EngineActionResult, type RoomAskRefusal, type RoomPasteAnswer, type TabDragState } from "@mini/types";
 import type { Bridge } from "./bridge";
-import type { Bounds } from "./webview";
+import { frameRect, type FrameRect } from "./webview";
 import { makeOcclude, type OccludeUi } from "./occlude";
 import { makeSelection, type SelectionUi } from "./selection";
 
@@ -51,7 +51,7 @@ export interface MiniUi extends OccludeUi, SelectionUi {
   /** Native-style context menu; resolves with the chosen item id or null when dismissed. */
   contextMenu(items: ContextMenuItem[], at?: { x: number; y: number }): Promise<string | null>;
   /** The iframe's rectangle in window coordinates. */
-  rect(): Promise<Bounds>;
+  rect(): Promise<FrameRect>;
   /**
    * Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer
    * mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can
@@ -165,7 +165,7 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
     },
     async rect() {
       const r = (await bridge.request("requestRect")) as any;
-      return { x: Number(r.x), y: Number(r.y), w: Number(r.w), h: Number(r.h) };
+      return frameRect(r);
     },
   };
 }

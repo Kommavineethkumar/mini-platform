@@ -22,7 +22,7 @@ import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { makeSurface } from "./oneSurface";
-import { type Bounds, makeWebview } from "./webview";
+import { type FrameRect, frameRect, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
@@ -53,7 +53,7 @@ export interface MiniEventMap {
   theme: Theme;
   context: Context;
   visibility: boolean;
-  rect: Bounds;
+  rect: FrameRect;
   settings: Record<string, unknown>;
   command: { name: string; args?: unknown };
   params: Record<string, unknown>;
@@ -588,7 +588,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     });
     b.on("audience", (m) => { if (setAudience(m.audience)) emit("audience", audience); });
     b.on("room", (m) => { if (setRoom(m.room)) emit("room", room); });
-    b.on("rect", (m) => emit("rect", { x: Number(m.x), y: Number(m.y), w: Number(m.w), h: Number(m.h) }));
+    b.on("rect", (m) => emit("rect", frameRect(m)));
     b.on("settings", (m) => { if (isRecord(m.settings)) { settingsRevision++; need().settings = m.settings; emit("settings", m.settings); } });
     b.on("command", (m) => void onCommand(b, m));
     b.on("slot", (m) => {

@@ -47,8 +47,8 @@ it("marks the docked sidebar, the band's capsules and the stage as glass", () =>
   // The stage holds pages and apps, so it carries the content floor (glassBridge.ts floorTint); the chrome gets the chrome floor.
   expect(root.querySelector<HTMLElement>("main.main")!.dataset.glassTint).toBe("content");
   expect(root.querySelector<HTMLElement>(".shell > .sidebar:not(.sheet)")!.dataset.glassTint).toBeUndefined();
-  // The leading capsule groups the sidebar button with the title; under Classic it has no box (styles.css).
-  expect(root.querySelector(".tb-lead > button.ib[aria-label$=\"sidebar\"]")).not.toBeNull();
+  // With the sidebar full its toggle sits in the sidebar's own top row; the leading capsule groups the title; under Classic it has no box (styles.css).
+  expect(root.querySelector(".sidebar .drag button.ib[aria-label$=\"sidebar\"]")).not.toBeNull();
 });
 
 it("lifts the chrome off the desktop with a shadow and leaves the stage flat", () => {
