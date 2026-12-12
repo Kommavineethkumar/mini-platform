@@ -1,11 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./mini", () => ({ mini: { kv: { get: async () => undefined, set: vi.fn(async () => {}) } }, standalone: true }));
+const store = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("./mini", () => ({ mini: { kv: {
+  get: async (key: string) => store.get(key),
+  set: vi.fn(async (key: string, value: unknown) => { store.set(key, value); }),
+  compareExchange: vi.fn(async (key: string, expected: unknown, value: unknown) => {
+    if (store.get(key) !== expected) return false;
+    store.set(key, value);
+    return true;
+  }),
+} }, standalone: true }));
 const T = await import("./thumbs");
 type ThumbSource = import("./thumbs").ThumbSource;
 const png = "iVBORw0KGgo=";
 
-beforeEach(() => T.resetThumbs());
+beforeEach(() => { T.resetThumbs(); store.clear(); });
 
 it("persists the newest thumbnails without exceeding the host's one-MiB KV limit", async () => {
   const { mini } = await import("./mini");
@@ -53,6 +62,30 @@ it("accepts a thumbnail payload exactly at the serialized storage limit", async 
     const saved = set.mock.calls[0]?.[1];
     expect(saved).toEqual(newest);
     expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBe(max);
+  } finally { vi.useRealTimers(); }
+});
+
+it("prunes a closed tab's saved thumbnail without discarding newer previews from another pane", async () => {
+  const { mini } = await import("./mini");
+  const { KV } = await import("./core/types");
+  const swap = vi.mocked(mini.kv.compareExchange);
+  if (!swap) throw new Error("Mock KV compareExchange is unavailable");
+  swap.mockClear();
+  vi.useFakeTimers();
+  try {
+    T.setThumb("closing", "data:image/jpeg;base64,AAA=");
+    T.setThumb("open", "data:image/jpeg;base64,BBB=");
+    await vi.advanceTimersByTimeAsync(3000);
+    const initial = { closing: "data:image/jpeg;base64,AAA=", open: "data:image/jpeg;base64,BBB=" };
+    expect(store.get(KV.thumbs)).toEqual(initial);
+    swap.mockImplementationOnce(async () => {
+      store.set(KV.thumbs, { ...initial, otherPane: "data:image/jpeg;base64,CCC=" });
+      return false;
+    });
+    T.dropThumbs(new Set(["open", "otherPane"]));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(store.get(KV.thumbs)).toEqual({ open: initial.open, otherPane: "data:image/jpeg;base64,CCC=" });
+    expect(swap).toHaveBeenCalledTimes(2);
   } finally { vi.useRealTimers(); }
 });
 

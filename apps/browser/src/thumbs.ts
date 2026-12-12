@@ -18,6 +18,10 @@ let failures = 0;
 const lastAt = new Map<string, { at: number }>();
 let lastAny = 0;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let thumbWrites: Promise<unknown> = Promise.resolve();
+function writeThumbs(write: () => Promise<unknown>) {
+  thumbWrites = thumbWrites.then(write).catch(() => {});
+}
 
 export const captureSupported = () => supported;
 export const resetThumbs = () => { supported = null; failures = 0; lastAt.clear(); lastAny = 0; thumbs.value = {}; };
@@ -174,7 +178,13 @@ export function setThumb(tabId: string, dataUrl: string) {
   const keys = Object.keys(cur).filter((k) => k !== tabId);
   const keep = keys.slice(-(KEEP - 1));
   thumbs.value = { ...Object.fromEntries(keep.map((k) => [k, cur[k]!])), [tabId]: dataUrl };
-  if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.thumbs, thumbsForStorage(thumbs.value)).catch(() => {}); }, 3000);
+  const workspace = mini.context?.workspace;
+  if (!saveTimer) saveTimer = setTimeout(() => {
+    saveTimer = null;
+    writeThumbs(async () => {
+      if (mini.context?.workspace === workspace) await mini.kv.set(KV.thumbs, thumbsForStorage(thumbs.peek()), workspace);
+    });
+  }, 3000);
 }
 
 export function dropThumbs(live: ReadonlySet<string>) {
@@ -182,6 +192,21 @@ export function dropThumbs(live: ReadonlySet<string>) {
   const gone = Object.keys(thumbs.value).filter((k) => !live.has(k));
   if (!gone.length) return;
   thumbs.value = Object.fromEntries(Object.entries(thumbs.value).filter(([k]) => live.has(k)));
+  const workspace = mini.context?.workspace;
+  const swap = mini.kv.compareExchange?.bind(mini.kv);
+  if (!swap) return;
+  writeThumbs(async () => {
+    // Prune only closed IDs from storage; another pane may have saved previews not in this view's cache.
+    for (let attempt = 0; attempt < 3 && mini.context?.workspace === workspace; attempt++) {
+      const stored = await mini.kv.get<Record<string, string>>(KV.thumbs, workspace);
+      if (!stored || typeof stored !== "object" || mini.context?.workspace !== workspace) return;
+      const remove = gone.filter(id => Object.hasOwn(stored, id) && !Object.hasOwn(thumbs.peek(), id));
+      if (!remove.length) return;
+      const next = { ...stored };
+      for (const id of remove) delete next[id];
+      if (await swap(KV.thumbs, stored, next, workspace)) return;
+    }
+  });
 }
 
 export async function loadThumbs() {
