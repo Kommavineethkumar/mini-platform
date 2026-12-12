@@ -89,6 +89,29 @@ describe("the board view", () => {
     expect(normalise(el.innerHTML)).toMatchSnapshot();
   });
 
+  it("does not leave Canvas shapes or layers visible when the room closes", async () => {
+    const collab = mocks.collab as MiniCollab;
+    const original = collab.room;
+    let active: CanvasRoom | undefined;
+    collab.room = (async (name: string, opts: CollabRoomOptions<unknown>) => {
+      const room = await original(name, opts);
+      if (name === "canvas") active = room as CanvasRoom;
+      return room;
+    }) as MiniCollab["room"];
+    await open({ "me1:1": rect() });
+    await act(() => el.querySelector<HTMLButtonElement>('button[aria-label="Layers"]')?.click());
+    await tick();
+    expect(el.querySelector("canvas")?.getAttribute("aria-label")).toContain("1 shape");
+    expect(el.querySelectorAll("ul.layers > li")).toHaveLength(1);
+    if (!active) throw new Error("Missing open Canvas room");
+    const room = active;
+    await act(() => room.close());
+    await vi.waitFor(() => expect(el.textContent).toContain("This canvas is no longer available."));
+    expect(el.querySelector("canvas")?.hidden).toBe(true);
+    expect(el.querySelector("ul.layers")).toBeNull();
+    expect(el.textContent).not.toContain("Nothing on this canvas yet.");
+  });
+
   it("draws a board with shapes, one selected and the layer list open, as it always has", async () => {
     await open({
       "me1:1": rect(),
