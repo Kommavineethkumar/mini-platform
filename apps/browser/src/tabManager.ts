@@ -54,7 +54,10 @@ export const FORM_DIRTY_SCRIPT = `(() => {
     if (!s.multiple && s.selectedIndex !== initial) return true;
   }
   const a = document.activeElement;
-  return !!(a && a.isContentEditable && (a.textContent || "").trim());
+  if (a?.isContentEditable && (a.textContent || "").trim()) return true;
+  // Editable regions expose no saved baseline; a nonempty one may hold an unsent draft even after blur.
+  return Array.from(document.querySelectorAll("[contenteditable]"))
+    .some(e => e.isContentEditable && (e.textContent || "").trim());
 })()`;
 
 export interface LifeView {

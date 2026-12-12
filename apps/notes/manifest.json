@@ -317,6 +317,11 @@
           "id": {
             "type": "string"
           },
+          "expectedTrashedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For Undo, restore only the note moved to Trash at this timestamp"
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "Reject the write if the active workspace has changed"

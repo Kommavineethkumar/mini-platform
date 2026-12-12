@@ -84,20 +84,24 @@ export function BotRun({ taskId }: { taskId: string }) {
   const [run, setRun] = useState<RunSnap | null>(null);
   useEffect(() => {
     let live = true;
+    let loadGeneration = 0;
     let timer = 0;
     let active = false; // the last status we saw is still moving, so a poll is owed
     let miniShown = true; // the shell reports changes; the document covers a pane that starts hidden
     const isShown = () => miniShown && document.visibilityState === "visible";
     let shown = isShown();
     const load = async (force = false) => {
+      const ticket = ++loadGeneration;
+      const current = () => live && ticket === loadGeneration;
       window.clearTimeout(timer);
       active = false;
       try {
         const saved = await mini.kv.get(`bot-run:${taskId}`) as { runId?: string } | null;
-        if (!saved?.runId) { if (live) setRun(null); return; }
+        if (!current()) return;
+        if (!saved?.runId) { setRun(null); return; }
         const runs = await listAgentRuns(force);
         const next = runs.find((r) => r.id === saved.runId) ?? { id: saved.runId, status: "unknown" };
-        if (!live) return;
+        if (!current()) return;
         setRun(next);
         active = isActiveRun(next.status);
         // a hidden view does not poll: it refreshes once when it is shown again

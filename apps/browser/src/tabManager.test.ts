@@ -141,6 +141,23 @@ it("keeps a page with a selected upload even when its other inputs are untouched
   } finally { input.remove(); }
 });
 
+it("protects an editable draft after the person moves focus away", () => {
+  const draft = document.createElement("div");
+  draft.setAttribute("contenteditable", "true");
+  const outside = document.createElement("button");
+  document.body.append(draft, outside);
+  try {
+    const dirty = new Function(`return ${FORM_DIRTY_SCRIPT}`);
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+    expect(dirty()).toBe(false);
+    draft.textContent = "An unsent draft";
+    expect(dirty()).toBe(true);
+    draft.setAttribute("contenteditable", "false");
+    expect(dirty()).toBe(false);
+  } finally { draft.remove(); outside.remove(); }
+});
+
 describe("createTabManager", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });

@@ -547,10 +547,11 @@ export default defineWorker<NotesActions>({
     if (input.permanent !== true) {
       // Deleting moves the note to Trash. A note already there is not deleted again: only `permanent` removes it for good.
       if (isTrashed(cur)) return { deleted: false };
-      await kv.set(ctx, { ...cur, trashedAt: Date.now() }, input.expectedWorkspace);
+      const trashedAt = Date.now();
+      await kv.set(ctx, { ...cur, trashedAt }, input.expectedWorkspace);
       ctx.log("trashed", id);
       await publishSidebar(ctx);
-      return { deleted: true, undo: undoTrash(cur) };
+      return { deleted: true, undo: undoTrash(cur, trashedAt) };
     }
     await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: KEY_PREFIX + id, expectedWorkspace: input.expectedWorkspace });
     try { await ctx.cap("storage.kv", input.expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key: REV_PREFIX + id, expectedWorkspace: input.expectedWorkspace }); }
@@ -570,7 +571,23 @@ export default defineWorker<NotesActions>({
     if (!isTrashed(cur)) return { note: view(cur), restored: false };
     // Everything else comes back as it was: text, pin, history and the time it was last edited.
     const { trashedAt: _trashedAt, ...next } = cur;
-    await kv.set(ctx, next, input.expectedWorkspace);
+    const expected = input.expectedTrashedAt;
+    if (expected !== undefined) {
+      const changed = () => new Error("This note changed in Trash after that action. Review it in Trash before restoring.");
+      if (!Number.isSafeInteger(expected) || expected < 0 || cur.trashedAt !== expected) throw changed();
+      const key = KEY_PREFIX + id;
+      const result = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", {
+        expectedWorkspace: input.expectedWorkspace ?? ctx.context.workspace,
+        checks: { [key]: { present: true, value: cur } },
+        entries: { [key]: next },
+      }).catch(e => {
+        if (unsupported(e)) throw new Error("Update Mini to use Undo here, or review the note in Trash and restore it manually.");
+        throw e;
+      });
+      if (result?.swapped !== true) throw changed();
+    } else {
+      await kv.set(ctx, next, input.expectedWorkspace);
+    }
     ctx.log("restored", id);
     await publishSidebar(ctx);
     return { note: view(next), restored: true, undo: undoRestore(next) };

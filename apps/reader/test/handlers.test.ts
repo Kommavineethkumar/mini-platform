@@ -107,7 +107,9 @@ describe("agent actions on a real PDF", async () => {
       f.session.state = { ...f.state, generation: 2 }; // even reopening the same path makes a new PDF instance
       return structured;
     };
-    await expect(f.h["reader.goto.v1"]({ blockId: structured.blocks[0]!.id })).rejects.toThrow(/open PDF changed/i);
+    const [block] = structured.blocks;
+    if (!block) throw new Error("Expected a passage in the structured PDF");
+    await expect(f.h["reader.goto.v1"]({ blockId: block.id })).rejects.toThrow(/open PDF changed/i);
     expect(f.calls).toEqual([]);
     expect(f.ui.gotoBlock).not.toHaveBeenCalled();
   });

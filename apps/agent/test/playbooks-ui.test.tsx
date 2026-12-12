@@ -116,6 +116,31 @@ async function click(r: Element, text: string) {
   await flush();
 }
 
+it("does not start a checked playbook after an input changes in the same turn", async () => {
+  const { kv, rev } = await seeded();
+  const { c, started } = host({ role: "member", kv });
+  const index = { id: rev.id, projectId: rev.projectId, latest: rev.revision, title: rev.title, updatedAt: 1 };
+  const r = await mount(<PlaybookRunForm c={c} index={index} />);
+  await fillBrief(r, "First brief", TEAM_BRIEF_A);
+  await fillBrief(r, "Second brief", TEAM_BRIEF_B);
+  await click(r, "Check");
+  const staleStart = button(r, "Start run");
+  const first = [...r.querySelectorAll("fieldset")].find(f => f.querySelector("legend")?.textContent?.includes("First brief"));
+  const input = first?.querySelector("textarea");
+  if (!staleStart || !input) throw new Error("Missing checked playbook form");
+  await act(async () => {
+    input.value = "Use the latest scope and ask before preparing a build.";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    staleStart.click();
+  });
+  expect(started).toEqual([]);
+  await click(r, "Check");
+  await click(r, "Start run");
+  expect(started).toHaveLength(1);
+  expect(started[0]?.prompt).toContain("Use the latest scope");
+  expect(started[0]?.prompt).not.toContain(TEAM_BRIEF_A.body);
+});
+
 // Opt-in adapter for the disposable Portal. It never runs unless the loopback fixture supplies synthetic tokens.
 const fixture = <T = unknown,>(method: string, path: string, token: string, body?: unknown, base = process.env.MINI_P83_PORTAL_BASE): Promise<T> => new Promise((resolve, reject) => {
   const url = new URL(`/portal/v1/${path}`, base);

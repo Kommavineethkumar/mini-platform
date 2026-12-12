@@ -116,20 +116,34 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   tl: ReturnType<typeof buildTimeline>; alsoOn: (taskId: string) => string; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void;
 }) {
-  // a bar being dragged: where the pointer went down, a day's width, and how many days it has moved so far
-  const [drag, setDrag] = useState<{ id: string; x: number; dayPx: number; days: number; moved: boolean } | null>(null);
+  // The pointer and task that began a drag own it until release or cancellation.
+  type Drag = { id: string; pointerId: number; x: number; dayPx: number; days: number; moved: boolean };
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const liveDrag = useRef<Drag | null>(null);
+  const updateDrag = (next: Drag | null) => {
+    liveDrag.current = next;
+    setDrag(next);
+  };
   const down = (e: PointerEvent, t: Task) => {
-    if (!onReschedule || !isDay(t.due) || e.button !== 0) return;
+    if (liveDrag.current || !onReschedule || !isDay(t.due) || e.button !== 0) return;
     const track = (e.currentTarget as HTMLElement).parentElement;
     const dayPx = track ? track.getBoundingClientRect().width / Math.max(1, tl.days) : 0;
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    setDrag({ id: t.id, x: e.clientX, dayPx, days: 0, moved: false });
+    updateDrag({ id: t.id, pointerId: e.pointerId, x: e.clientX, dayPx, days: 0, moved: false });
   };
-  const move = (e: PointerEvent) => { if (drag) setDrag({ ...drag, days: dragDays(e.clientX - drag.x, drag.dayPx), moved: drag.moved || Math.abs(e.clientX - drag.x) > 3 }); };
-  const up = (t: Task) => {
-    if (!drag) return;
-    if (drag.days !== 0 && isDay(t.due)) onReschedule?.(t, addDays(t.due!, drag.days));
-    window.setTimeout(() => setDrag(null), 0); // after the click that ends the press, so a drag does not also open the task
+  const move = (e: PointerEvent, t: Task) => {
+    const held = liveDrag.current;
+    if (!held || held.pointerId !== e.pointerId || held.id !== t.id) return;
+    updateDrag({ ...held, days: dragDays(e.clientX - held.x, held.dayPx), moved: held.moved || Math.abs(e.clientX - held.x) > 3 });
+  };
+  const finish = (e: PointerEvent, t: Task, commit: boolean) => {
+    const held = liveDrag.current;
+    if (!held || held.pointerId !== e.pointerId || held.id !== t.id) return;
+    if (!commit) { updateDrag(null); return; }
+    liveDrag.current = null;
+    if (held.days !== 0 && isDay(t.due)) onReschedule?.(t, addDays(t.due!, held.days));
+    // Keep the visual drag through the click that ends it, without clearing a newer drag.
+    window.setTimeout(() => setDrag(current => current === held ? null : current), 0);
   };
   // The schedule scrolls sideways; the edge that hides more days fades (CSS), as the board's columns do.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -193,7 +207,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                       style={{ left: `calc(${it.offset + (dragged?.days ?? 0)} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
                       title={dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : `${it.task.title}${due ? `. ${due.label}` : ""}${also ? `. ${also}` : ""}`}
                       aria-label={said}
-                      onPointerDown={(e) => down(e, it.task)} onPointerMove={move} onPointerUp={() => up(it.task)} onPointerCancel={() => setDrag(null)}
+                      onPointerDown={(e) => down(e, it.task)} onPointerMove={(e) => move(e, it.task)} onPointerUp={(e) => finish(e, it.task, true)} onPointerCancel={(e) => finish(e, it.task, false)}
                       onClick={() => { if (!dragged?.moved) onOpen(it.task); }}>
                       {also && <Icon name="link" size={11} />}<span class="ell">{it.task.title}</span>
                     </button>

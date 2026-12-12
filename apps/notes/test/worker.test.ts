@@ -39,7 +39,7 @@ describe("notes worker actions", () => {
     expect(upd.note.text).toContain("tea");
     expect(upd.note.updatedAt).toBeGreaterThanOrEqual(a.note.updatedAt);
 
-    expect(await worker["notes.delete.v1"]({ id: a.id }, ctx)).toEqual({ deleted: true, undo: { action: "notes.restore.v1", input: { id: a.id }, title: "Take “Groceries” out of Trash" } });
+    expect(await worker["notes.delete.v1"]({ id: a.id }, ctx)).toEqual({ deleted: true, undo: { action: "notes.restore.v1", input: { id: a.id, expectedTrashedAt: expect.any(Number) }, title: "Take “Groceries” out of Trash" } });
     expect(await worker["notes.delete.v1"]({ id: a.id }, ctx)).toEqual({ deleted: false });
     expect((await worker["notes.list.v1"](undefined, ctx)).notes.map((n) => n.id)).toEqual([b.id]);
   });
