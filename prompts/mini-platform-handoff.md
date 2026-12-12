@@ -15985,7 +15985,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1851: Open and review a shared Canvas frame on a teammate’s own Mini
 
-**Status:** Reproduced using the checked-in Canvas encoder and Shell resolver at `73b385d07` with two synthetic local accounts in the same fixture project. The unchanged link resolved for the author and returned the workspace refusal for the teammate, including after refreshing the workspace list. No Portal calls, installed packages, or native UI were involved. The separate team-frame locator codec is now on main (`5c7019bea`): 52 source-level tests passed, including unchanged local-link behavior. It does not open links or change permissions. Recipient resolution, opening the shared frame, and packaged acceptance remain open.
+**Status:** Reproduced using the checked-in Canvas encoder and Shell resolver at `73b385d07` with two synthetic local accounts in the same fixture project. The unchanged link resolved for the author and returned the workspace refusal for the teammate, including after refreshing the workspace list. No Portal calls, installed packages, or native UI were involved. The separate team-frame locator codec is now on main (`5c7019bea`): 52 source-level tests passed, including unchanged local-link behavior. It does not open links or change permissions. A separate recipient resolver is now on main (`931929fdb`): 86 source-level tests passed using the normal project-read contract with a mock adapter. It requires one exact enrolled account and a matching project receipt. No live requests or app opening occurred. Sender sharing, Search dispatch into the live shared room, and packaged acceptance remain open.
 
 **Prompt:** In an isolated loopback fixture, invite two ordinary members into the same Portal project with independent Mini profiles. Install exact Canvas and Portal packages through the normal workspace flow. On the recipient, start in a different allowed project with a same-named frame. From the author’s Canvas, copy the original frame link and send it once in Portal Messages. Paste its unchanged text into the recipient’s Mini Search, then verify that Mini stays in the recipient’s own account, opens the exact shared workspace, project and frame, and records one anchored comment. Confirm no comment appears on the decoy. After the happy path works, interrupt the recipient’s first read for that target room and verify that reopening the same unchanged link recovers without a duplicate comment or a false acknowledgement. Do not rewrite the link, share a profile, weaken membership checks, or claim native OS link coverage from browser testing.
 
@@ -16182,3 +16182,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Confirm the original source tab still exists before promoting the preview into a split.
 
 **Verification:** 62 focused Browser tests and TypeScript passed after exact upstream reproof.
+
+## Prompt 1876: Save the finalized Browser bookmark title
+
+**Status:** Verified on main (e96865eda). Not deployed.
+
+**Prompt:** When title composition ends, use its final value for Save even if a later input event has not arrived.
+
+**Verification:** 84 focused Browser tests and TypeScript passed.
+
+## Prompt 1877: Apply Agent supervision decisions only to the exact reviewed draft
+
+**Status:** Verified on main (4eb50fafc). Not deployed.
+
+**Prompt:** Bind approval and feedback to the shown chat and full plan. When the user navigates during save, do not send a follow-up to the replacement chat.
+
+**Verification:** 191 focused Agent tests and TypeScript passed, including four rendered regressions. No real provider.
+
+## Prompt 1878: Confirm each Library install review once
+
+**Status:** Verified on main (7ba91c073). Not deployed.
+
+**Prompt:** Synchronously block duplicate confirmations for the exact review and ignore an old completion after it closes. A fresh review can still confirm.
+
+**Verification:** 19 focused UI tests passed, one opt-in skipped, and strict focused Shell TypeScript passed. No actual installation.
