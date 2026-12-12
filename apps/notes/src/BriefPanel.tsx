@@ -214,7 +214,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     } catch (e) { setError(msg(e)); } finally { recovering.current = false; setBusy(false); }
   }
 
-  const shareProblem = useMemo(() => share ? briefShareProblem(splitSections(share.text).length) : null, [share]);
+  const shareProblem = useMemo(() => share ? briefShareProblem(splitSections(share.text)) : null, [share]);
   const activeShare = useRef(share);
   const shareReviewGeneration = useRef(0);
   useLayoutEffect(() => {

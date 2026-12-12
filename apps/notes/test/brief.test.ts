@@ -2,7 +2,7 @@
 // The rooms are the SDK's real `mini.collab` rooms; only the portal is a stand-in (`brief-portal.ts`) that keeps the
 // portal's compare-and-set, merge and permission rules.
 import { describe, expect, it } from "vitest";
-import { briefSession, diffLines, MAX_SECTIONS, draftStore, joinSections, orderedSections, shareAsBrief, splitSections, validSection, type BriefRoom } from "../src/brief";
+import { briefSession, diffLines, MAX_HEADING, MAX_SECTIONS, draftStore, joinSections, orderedSections, shareAsBrief, splitSections, validSection, type BriefRoom } from "../src/brief";
 import { briefPortal } from "./brief-portal";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -62,6 +62,18 @@ describe("making a note shared", () => {
       await expect(shareAsBrief(room, long)).rejects.toThrow(/too many sections/);
       expect(portal.log).toEqual([]);
       expect(orderedSections(room)).toEqual([]);
+    } finally { room.close(); }
+  });
+
+  it("does not silently shorten a heading in a shared Notes brief", async () => {
+    const portal = briefPortal();
+    const room = await portal.user("usr_ada", "Ada", "member").open();
+    const heading = "z".repeat(MAX_HEADING);
+    try {
+      await expect(shareAsBrief(room, "# " + heading + "x\nExact draft")).rejects.toThrow(/heading is too long/);
+      expect(portal.log).toEqual([]);
+      expect(await shareAsBrief(room, "# " + heading + "\nExact draft")).toMatchObject({ count: 1, confirmed: true });
+      expect(orderedSections(room)[0]).toMatchObject({ heading, body: "Exact draft" });
     } finally { room.close(); }
   });
 

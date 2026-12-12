@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { createCollabRoom, MiniApiError, type CollabHost } from "@mini/sdk";
 import { capabilitiesFor, collabScopeKey, type CollabScope } from "@mini/types";
 import { BriefPanel } from "../src/BriefPanel";
-import { BRIEF_ROOM, MAX_SECTIONS, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
+import { BRIEF_ROOM, MAX_HEADING, MAX_SECTIONS, orderedSections, shareAsBrief, type BriefRoom, type BriefArrangement, type Section } from "../src/brief";
 import { briefPortal } from "./brief-portal";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -636,6 +636,15 @@ describe("brief screen", () => {
     const goal = need(host.querySelector<HTMLElement>("[data-section]"), "host.querySelector<HTMLElement>('[data-section]')");
     await key(goal, "Enter");
     expect(host.querySelector(".brief-editor")).toBeNull();
+  });
+
+  it("identifies the section with an overlong heading before a Notes share", async () => {
+    const portal = briefPortal(), ada = portal.user("usr_ada", "Ada", "member");
+    const text = "# Valid\nText.\n# " + "z".repeat(MAX_HEADING + 1) + "\nSecond section.";
+    const { host } = await mount(ada, { share: { title: "Keep this personal note whole", text } });
+    expect(button(host, "Share with Launch").disabled).toBe(true);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Section 2’s heading is too long");
+    expect(portal.log).toEqual([]);
   });
 
   it("explains an oversized Notes brief rather than silently dropping its last section", async () => {
