@@ -218,7 +218,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   const store = async (next: BotTestCase[], done: string): Promise<boolean> => {
     setError("");
     try {
-      await saveBotTestCases(c, conv.id, next);
+      await saveBotTestCases(c, conv.id, next, cases);
       setResults((r) => Object.fromEntries(Object.entries(r).filter(([id]) => {
         const was = cases.find((t) => t.id === id);
         const now = next.find((t) => t.id === id);

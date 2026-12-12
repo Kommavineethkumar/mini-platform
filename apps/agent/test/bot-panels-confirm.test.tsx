@@ -172,7 +172,7 @@ describe("deleting a test case", () => {
     await vi.waitFor(() => expect((byLabel("Delete test case: Quick check") as HTMLButtonElement | null)?.disabled).toBe(false));
     await click(byLabel("Delete test case: Quick check"));
     await click(byText("Delete test"));
-    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", []);
+    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", [], [edited]);
   });
 
   it("removes the case only after the dangerous button is pressed", async () => {
@@ -180,8 +180,34 @@ describe("deleting a test case", () => {
     await open();
     await click(byText("Delete test"));
     await tick();
-    expect(mocked.saveBotTestCases).toHaveBeenCalledWith(C, "b1", []);
+    expect(mocked.saveBotTestCases).toHaveBeenCalledWith(C, "b1", [], [kase]);
   });
+});
+
+it("refuses a stale Agent Test Bench write after another view changes the stored suite", async () => {
+  const { saveBotTestCases } = await vi.importActual<typeof actions>("../src/ui/bots/actions");
+  const prior: BotTestCase[] = [{ id: "original", label: "Original", event: "old.event" }];
+  const newer = [...prior, { id: "teammate", label: "Newer", event: "other.event" }];
+  let current = conv(prior);
+  let locked = false, changed = true;
+  const getConversation = vi.fn(async () => { expect(locked).toBe(true); return current; });
+  const updateConversation = vi.fn(async (_id: string, patch: Pick<Conversation, "botTestCases">) => {
+    expect(locked).toBe(true);
+    current = { ...current, ...patch };
+    return current;
+  });
+  const c = { state: {}, set() {}, store: { getConversation, updateConversation, listConversations: async () => [],
+    withBotLock: async (_id: string, fn: () => Promise<unknown>) => {
+      if (changed) { current = conv(newer); changed = false; }
+      locked = true;
+      try { return await fn(); } finally { locked = false; }
+    } } } as unknown as Controller;
+  const save = saveBotTestCases;
+  await expect(save(c, "b1", [], prior)).rejects.toThrow("changed");
+  expect(updateConversation).not.toHaveBeenCalled();
+  expect(current.botTestCases).toEqual(newer);
+  await expect(save(c, "b1", [newer[1]], newer)).resolves.toEqual([newer[1]]);
+  expect(updateConversation).toHaveBeenCalledExactlyOnceWith("b1", { botTestCases: [newer[1]] });
 });
 
 describe("saving a test case", () => {
@@ -221,7 +247,7 @@ describe("saving a test case", () => {
     expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", [
       expect.objectContaining({ label: "Reviewed deployment check", event: "deploy.finished",
         expect: { contains: ["rollback"], notContains: ["all clear"], maxSteps: 3, noMutations: true } }),
-    ]);
+    ], []);
     expect(mocked.runSandbox).not.toHaveBeenCalled();
   });
 

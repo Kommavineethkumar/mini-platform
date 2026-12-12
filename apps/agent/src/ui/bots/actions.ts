@@ -271,9 +271,18 @@ export async function runSandbox(c: Controller, conv: Conversation, input: Omit<
 }
 
 /** Store a bot's test cases (at most 20) under its claim, and in the open chat's copy. */
-export async function saveBotTestCases(c: Controller, botId: string, cases: BotTestCase[]): Promise<BotTestCase[]> {
+export async function saveBotTestCases(c: Controller, botId: string, cases: BotTestCase[], reviewed: readonly BotTestCase[]): Promise<BotTestCase[]> {
   const next = cases.slice(0, MAX_BOT_TEST_CASES);
-  await c.store.withBotLock(botId, () => c.store.updateConversation(botId, { botTestCases: next.length ? next : undefined }), true);
+  await c.store.withBotLock(botId, async () => {
+    const current = await c.store.getConversation(botId);
+    if (!current?.bot) throw new Error("This bot is no longer available.");
+    if (JSON.stringify(current.botTestCases ?? []) !== JSON.stringify(reviewed)) {
+      throw new Error("The saved test cases changed. Reopen Test Bench and review them before making this change.");
+    }
+    if (!await c.store.updateConversation(botId, { botTestCases: next.length ? next : undefined })) {
+      throw new Error("This bot is no longer available.");
+    }
+  }, true);
   patchOpen(c, botId, { botTestCases: next.length ? next : undefined });
   await refreshList(c);
   return next;
