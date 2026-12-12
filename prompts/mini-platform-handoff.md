@@ -15422,3 +15422,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Restore the last visited page and the original pinned passage independently.
 
 **Verification:** 68 focused Browser tests and full TypeScript; no native UI run.
+
+## Prompt 1781: Keep Canvas annotation drafts and Agent replies on their own board
+
+**Status:** Verified on main (7020784d1). Not deployed.
+
+**Prompt:** Separate named copy-room storage without changing existing default-board keys. A copy must not show or overwrite the original board’s draft or answer.
+
+**Verification:** 85 focused Canvas tests and full TypeScript.
+
+## Prompt 1782: Close a fully resolved Team Board draft without posting
+
+**Status:** Verified on main (3141e365b). Not deployed.
+
+**Prompt:** When all conflicts keep saved versions and no edits remain, offer an explicit no-write close. Keep Apply if a nonconflicting edit remains.
+
+**Verification:** 56 Team Board tests, two opt-ins skipped, full TypeScript.
+
+## Prompt 1783: Show Files recovery location when a rename cannot roll back
+
+**Status:** Verified on main (c6e019aa1). Not deployed.
+
+**Prompt:** If rollback fails and original bytes may remain under the temporary name, show that workspace-relative location without blindly retrying.
+
+**Verification:** 103 focused Files tests and full TypeScript.
+
+## Prompt 1784: Open Recent Pages in the visit’s Browser profile
+
+**Status:** Verified on main (cd3435eb9). Not deployed.
+
+**Prompt:** Use recorded profile identity, not URL alone, to pick or open a tab; leave unrelated handoffs alone.
+
+**Verification:** 59 focused Browser tests and full TypeScript.
+
+## Prompt 1785: Bind stale Portal access notices to their original account
+
+**Status:** Verified on main (3d9b42bdc). Not deployed.
+
+**Prompt:** Block old request, withdraw, and dismiss actions and their follow-up UI after the active account changes.
+
+**Verification:** 11 mocked Portal tests and focused TypeScript; no real access changed.
