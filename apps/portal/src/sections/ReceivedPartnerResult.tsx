@@ -43,28 +43,35 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const [changes, setChanges] = useState<api.PartnerResultChangeRequest>();
   const [originalFeedback, setOriginalFeedback] = useState<api.PartnerResultChangeRequest>();
   const [dismissibleChange, setDismissibleChange] = useState<string>();
+  const retryOriginal = useRef<() => void>();
   const retryRevision = useRef<() => void>();
   const sameWorkspace = () => !!workspace && mini.context?.workspace === workspace;
   useLayoutEffect(() => {
-    let active = true, readingRevision = false;
-    void receipt.read().then(saved => { if (active) setPending(saved); },
-      () => { if (active) setPending("unavailable"); });
-    const readRevision = async () => {
-      if (!active || readingRevision || !sameWorkspace()) return;
-      readingRevision = true;
-      setRevisionPending("loading");
-      try {
-        const saved = await revisionReceipt.read();
-        if (active) setRevisionPending(sameWorkspace() ? saved : "unavailable");
-      } catch {
-        if (active) setRevisionPending("unavailable");
-      } finally {
-        readingRevision = false;
-      }
+    let active = true;
+    const reader = <T,>(read: () => Promise<T>, show: (state: T | "loading" | "unavailable") => void) => {
+      let reading = false;
+      return async () => {
+        if (!active || reading) return;
+        if (!sameWorkspace()) { show("unavailable"); return; }
+        reading = true;
+        show("loading");
+        try {
+          const saved = await read();
+          if (active) show(sameWorkspace() ? saved : "unavailable");
+        } catch {
+          if (active) show("unavailable");
+        } finally {
+          reading = false;
+        }
+      };
     };
-    if (sameWorkspace()) void readRevision(); else setRevisionPending("unavailable");
-    retryRevision.current = () => { void readRevision(); };
-    return () => { active = false; retryRevision.current = undefined; version.current++; };
+    const readOriginal = reader(receipt.read, setPending);
+    const readRevision = reader(revisionReceipt.read, setRevisionPending);
+    void readOriginal();
+    void readRevision();
+    retryOriginal.current = readOriginal;
+    retryRevision.current = readRevision;
+    return () => { active = false; retryOriginal.current = undefined; retryRevision.current = undefined; version.current++; };
   }, []);
 
 
@@ -341,7 +348,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (local) setProblem("Portal did not confirm acceptance. Check the recorded approval without submitting again.");
       else {
         setPending("unavailable");
-        setProblem("Mini could not save a private approval check. No approval was sent. Reopen the proposal to check again.");
+        setProblem("Mini could not save a private approval check. No approval was sent. Retry the saved result check.");
       }
     } finally {
       actionLock.current = false;
@@ -542,7 +549,10 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{shownFeedback.note}</p>
     </Section>}
     {stored && !decision && <p role="status">A previous result approval is unconfirmed. Check the recorded approval before deciding again.</p>}
-    {pending === "unavailable" && !decision && <p role="status">The private approval check is unavailable. You can still check if Portal recorded an approval.</p>}
+    {pending === "unavailable" && !decision && <div role="status">
+      The private approval check is unavailable.{" "}
+      <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryOriginal.current?.()}>Retry saved result check</Button>
+    </div>}
     {stored && canDismiss && !decision && <Button size="sm" disabled={deciding || busy || opening} onClick={() => void readDecision(true)}>Dismiss local approval check</Button>}
     {problem && <p role="status">{problem}</p>}
     {decision && <p role="status">{seenRevision.current ? "Original result approval" : "Result approval"} recorded for agreement revision {decision.agreement.revision}. No work started.</p>}
