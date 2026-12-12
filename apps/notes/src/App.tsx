@@ -8,6 +8,7 @@ import { CURRENT_REVISION, KEY_PREFIX, type Note, type NoteView, type PlaceState
 import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
+import { stainLab, stainLine, stainsIn } from "./stainMarks";
 import { addMorePlace, forgetMorePlace, isSpot, placeStateOf, MAX_MORE_PLACES, morePlacesIn, morePlaceStates, placesKey, resolveSpot, restoreMorePlace, sameSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
 import { caretTop, readSpotPosition, showSpot } from "./placeView";
 import { lightPlace, placeLights } from "./placeLight";
@@ -1834,6 +1835,10 @@ export function App() {
     return () => clearTimeout(t);
   }, [draft, sel.kind, selId, mode]);
   const previewDraft = mode === "preview" ? draft : deferredDraft;
+  // Stain (labs): the values the Agent wrote into Notes from web pages, as the shell said (stainMarks.ts). Marks only show.
+  const [stainMarks, setStainMarks] = useState(stainLab.marks);
+  useEffect(() => stainLab.subscribe(setStainMarks), []);
+  const stainHere = useMemo(() => (mode === "write" && stainMarks.length ? stainLine(stainsIn(deferredDraft, stainMarks)) : undefined), [mode, stainMarks, deferredDraft]);
   const actionItems = useMemo(() => extractActionItems(deferredDraft), [deferredDraft]);
   const wordsCount = useMemo(() => wordCount(deferredDraft), [deferredDraft]);
   const handOff = () => {
@@ -2096,6 +2101,7 @@ export function App() {
                     onUndo={batonUndoTake} onClose={() => setBatonReview(false)} />
                 )}
                 {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} readOnly={readOnly} />}
+                {stainHere && !conflict && !(batonShown && batonReview) && <p class="stain-here" title="The Agent wrote these here from web pages. Switch to Preview to see each one.">{stainHere}</p>}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
                   {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite}
                     onCompositionStart={e => {
@@ -2112,7 +2118,7 @@ export function App() {
                     onInput={e => { if (!readOnlyRef.current) { batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
                   {showPreview && (
                     <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                      <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} />
+                      <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} stain={stainMarks.length ? stainMarks : undefined} />
                     </div>
                   )}
                 </div>

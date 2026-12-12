@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "c2d495b7f9ff7ef141b45fc10c66aaaaced1d9393e0e11f5f01a30bf027dce4f",
-    "size": 1266391,
+    "sha256": "ff6b1ff443ac3a36673d702c45509e5cfcf553ea713993af53e06caa54337e3e",
+    "size": 1320247,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3213,6 +3213,47 @@
                 "description": "A PNG, JPEG, WebP or GIF data URL of at most 64 KiB decoded. Absent when the bot has no picture."
               }
             }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "agent.stain.notes.v1",
+          "title": "Values in Notes from web pages",
+          "description": "Labs (Stain): the values the agent wrote into Notes from web pages in this workspace, each with its page's site, so Mini can mark them in an open note. Only Mini's own window may read it; none while Stain is off. Reads only.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "values": {
+                "type": "array",
+                "maxItems": 300,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "origin": {
+                      "type": "string",
+                      "maxLength": 253
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "origin"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "values"
+            ]
           },
           "sideEffect": "none",
           "handler": "worker"
