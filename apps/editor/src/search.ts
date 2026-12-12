@@ -17,14 +17,15 @@ export const MAX_SCAN_BYTES = 6 * 1024 * 1024;
 const SNIPPET = 180, LEAD = 40;
 
 /** The line shortened to fit a result row, with the match positions moved to fit. */
-export function snippet(lineText: string, starts: number[], len: number): { text: string; ranges: [number, number][] } {
+export function snippet(lineText: string, matches: [number, number][]): { text: string; ranges: [number, number][] } {
   const indent = lineText.length - lineText.trimStart().length;
   let from = indent, lead = "";
-  if (starts[0]! - indent > LEAD && lineText.length - indent > SNIPPET) { from = starts[0]! - LEAD; lead = "…"; }
+  const first = matches[0]![0];
+  if (first - indent > LEAD && lineText.length - indent > SNIPPET) { from = first - LEAD; lead = "…"; }
   const to = Math.min(lineText.length, from + SNIPPET);
   const text = lead + lineText.slice(from, to).trimEnd() + (to < lineText.length ? "…" : "");
   const ranges: [number, number][] = [];
-  for (const s of starts) if (s >= from && s + len <= to) ranges.push([s - from + lead.length, s - from + lead.length + len]);
+  for (const [s, e] of matches) if (s >= from && e <= to) ranges.push([s - from + lead.length, e - from + lead.length]);
   return { text, ranges };
 }
 
@@ -40,12 +41,27 @@ export function findInText(text: string, query: string, opts: SearchOptions = {}
     for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) starts.push(at);
     if (!starts.length) continue;
     if (hits.length >= max) return { hits, more: true };
-    hits.push({ line: n + 1, col: starts[0]! + 1, ...snippet(line, starts, needle.length) });
+    const matches: [number, number][] = starts.map(at => [at, at + needle.length]);
+    if (hay.length !== line.length) {
+      // Search offsets refer to the lowercased string; an expanding character (İ → i + dot) still occupies one original span.
+      const offsets: number[] = [], ends: number[] = [];
+      let at = 0;
+      for (const char of line) {
+        const end = at + char.length;
+        for (let i = 0; i < char.toLowerCase().length; i++) { offsets.push(at); ends.push(end); }
+        at = end;
+      }
+      for (const match of matches) { match[0] = offsets[match[0]]!; match[1] = ends[match[1] - 1]!; }
+    }
+    hits.push({ line: n + 1, col: matches[0]![0] + 1, ...snippet(line, matches) });
   }
   return { hits, more: false };
 }
 
-const nameMatches = (path: string, query: string): boolean => path.slice(path.lastIndexOf("/") + 1).toLowerCase().includes(query.toLowerCase());
+const nameMatches = (path: string, query: string, caseSensitive: boolean): boolean => {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return caseSensitive ? name.includes(query) : name.toLowerCase().includes(query.toLowerCase());
+};
 
 /** Matches grouped by file, files in path order, lines in file order. A file whose name matches is listed even without a matching line. */
 export function groupResults(files: { path: string; text: string | null }[], query: string, opts: SearchOptions = {}): { groups: FileGroup[]; total: number; truncated: boolean } {
@@ -59,7 +75,7 @@ export function groupResults(files: { path: string; text: string | null }[], que
     const r = f.text === null || f.text.includes("\0") ? { hits: [], more: false } : findInText(f.text, query, opts, Math.min(MAX_HITS_PER_FILE, Math.max(0, room)));
     if (r.more && room <= MAX_HITS_PER_FILE) truncated = true;
     if (r.hits.length) { groups.push({ path: f.path, hits: r.hits, nameOnly: false, more: r.more }); total += r.hits.length; }
-    else if (!r.more && nameMatches(f.path, query)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
+    else if (!r.more && nameMatches(f.path, query, opts.caseSensitive === true)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
   }
   return { groups, total, truncated };
 }
@@ -94,7 +110,7 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
     const w = await deps.walk();
     truncated = w.truncated;
     const ok = w.files.filter((f) => f.size <= MAX_SCAN_FILE_BYTES);
-    if (ok.length > MAX_SCAN_FILES) truncated = true;
+    if (ok.length > MAX_SCAN_FILES || w.files.some(f => f.size > MAX_SCAN_FILE_BYTES && !deps.buffers.has(f.path))) truncated = true;
     let bytes = 0;
     paths = [];
     for (const f of ok.slice(0, MAX_SCAN_FILES)) { if (bytes + f.size > MAX_SCAN_BYTES) { truncated = true; break; } bytes += f.size; paths.push(f.path); }
@@ -105,6 +121,7 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
   for (let i = 0; i < todo.length; i += 8) {
     const batch = await Promise.all(todo.slice(i, i + 8).map(async (path) => ({ path, text: deps.buffers.get(path) ?? await deps.read(path).catch(() => null) })));
     if (cancelled()) return null;
+    if (batch.some(f => f.text === null)) truncated = true;
     files.push(...batch);
   }
   const g = groupResults(files, q, opts);

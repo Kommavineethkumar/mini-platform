@@ -1,5 +1,5 @@
 import { Button, Checkbox, Icon, Pill, Popover } from "@mini/kit";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunCheckpoint } from "../core/types";
 import { runReceipt } from "../core/rewind-files";
 import type { Controller, RestoreFilesResult } from "./controller";
@@ -75,7 +75,13 @@ const undoNote = (r: RestoreFilesResult): string => {
  */
 export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const [armed, setArmed] = useState(false);
+  const [review, setReview] = useState<{ id: string; controller: Controller } | null>(null);
+  const consent = useRef<typeof review>(null);
+  const active = useRef({ id: cp.id, controller: c, locked });
+  active.current = { id: cp.id, controller: c, locked };
+  const restoring = useRef(false);
+  useLayoutEffect(() => () => { consent.current = null; }, [cp.id, c]);
+  const armed = review?.id === cp.id && review.controller === c;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [undone, setUndone] = useState(false);
@@ -93,21 +99,28 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
     setPlan(undefined);
     void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); }, () => {});
     return () => { live = false; };
-  }, [armed, cp.id]);
+  }, [armed, review, cp.id, c]);
   const disarm = () => {
-    setArmed(false);
+    if (!review || consent.current !== review) return;
+    consent.current = null;
+    setReview(null);
     // Back to where the question was asked from.
     queueMicrotask(() => row.current?.querySelector<HTMLElement>("button")?.focus());
   };
   const undo = async () => {
+    if (!review || consent.current !== review || restoring.current || active.current.locked
+      || active.current.id !== review.id || active.current.controller !== review.controller) return;
+    consent.current = null;
+    restoring.current = true;
     setBusy(true);
     try {
       const r = await c.restoreCheckpointFiles(cp.id);
       setNote(undoNote(r));
       if (r.restored && !r.errors.length) setUndone(true);
     } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
+    restoring.current = false;
     setBusy(false);
-    setArmed(false);
+    setReview(null);
   };
   const doable = (plan?.steps ?? []).filter((x) => x.op !== "skip").length;
   const edited = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run").length;
@@ -130,7 +143,11 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
         </span>
       ) : (
         <>
-          <Button size="sm" kind="ghost" icon="history" disabled={locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => { setNote(""); setAt(null); setArmed(true); }}>Undo</Button>
+          <Button size="sm" kind="ghost" icon="history" disabled={busy || locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => {
+            if (active.current.locked || active.current.id !== cp.id || active.current.controller !== c || consent.current || restoring.current) return;
+            const next = { id: cp.id, controller: c };
+            consent.current = next; setNote(""); setAt(null); setReview(next);
+          }}>Undo</Button>
           <Button size="sm" kind="ghost" haspopup="dialog" label={`Review what undoing would do: ${cp.label}`}
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Review</Button>
         </>

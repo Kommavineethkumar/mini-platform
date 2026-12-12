@@ -102,6 +102,20 @@ describe("Inspect", () => {
     expect(writes).toEqual([[{ op:"update", id:R, patch:{ w:255 } }]]);
   });
 
+  it("retires Fill and Clip controls after Inspect closes", async () => {
+    const { el, writes, props } = mount({ selection: [F] });
+    const fill = () => must(el.querySelector<HTMLButtonElement>('[aria-label="Fill"] [data-fill="danger"]'));
+    const clip = () => must([...el.querySelectorAll("button")].find(button => button.textContent?.trim() === "Clip to frame"));
+    const close = must(el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]'));
+    const oldFill = fill(), oldClip = clip();
+    await act(() => { close.click(); oldFill.click(); oldClip.click(); });
+    expect(writes).toEqual([]);
+    await act(() => render(null, el));
+    await act(() => render(<ReviewPanel {...props} />, el));
+    await act(() => { fill().click(); clip().click(); });
+    expect(writes).toEqual([[{ op: "update", id: F, patch: { fill: "danger" } }], [{ op: "update", id: F, patch: { clip: true } }]]);
+  });
+
   it("writes a typed width once on Enter, not again on the blur that follows", async () => {
     const { el, writes } = mount();
     const w = input(el, "Width in pixels") as HTMLInputElement;

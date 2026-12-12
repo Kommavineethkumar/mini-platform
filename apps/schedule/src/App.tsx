@@ -26,7 +26,12 @@ import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, ta
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type Open = { mode: "new"; draft: Draft } | { mode: "edit"; reviewed: Stored; day: string; seq: number };
+type NewEvent = { mode: "new"; id: string; draft: Draft };
+type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number };
+
+const eventFingerprint = (event: ScheduleEvent): string =>
+  JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 
 const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" }, { value: "day", label: "Day" }, { value: "agenda", label: "Agenda" }];
 /** With the River lab on, a fourth view shows one day as a river. */
@@ -124,6 +129,7 @@ export function App() {
   const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open | null>(null);
+  const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
   const [weekStart] = useState(localeWeekStart);
   const [shownSources, setShownSources] = useState<Shown>(DEFAULT_SHOWN);
@@ -390,10 +396,18 @@ export function App() {
     });
   };
 
-  const saveNew = async (value: ScheduleEvent, visibility: Visibility) => {
+  const saveNew = async (request: NewEvent, value: ScheduleEvent, visibility: Visibility) => {
     const target = roomFor(visibility === "me" && chooseVisibility);
     if (!target) throw new Error("Your Only me events are not available right now.");
-    await target.update(crypto.randomUUID(), value);
+    const first = createAttempts.current.get(request);
+    if (first && first !== target) throw new Error("The event may already be saved for the original audience. Check it there before changing who can see it.");
+    const existing = target.get(request.id);
+    if (existing) {
+      if (!existing.pending && eventFingerprint(existing.value) === eventFingerprint(value)) return;
+      throw new Error("This event already exists or is waiting to sync. Check it in the schedule before changing it.");
+    }
+    createAttempts.current.set(request, target);
+    await target.update(request.id, value, { ifSeq: 0 });
   };
 
   const reviewedRoom = (s: Stored, seq: number) => {
@@ -413,7 +427,12 @@ export function App() {
     if (toPrivate === s.private) { await source.update(s.id, value, { ifSeq: seq }); return; }
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
-    await destination.update(s.id, value);
+    if (destination.get(s.id)) throw new Error("That audience already has a copy of this event. Check both copies before moving it.");
+    const written = await destination.update(s.id, value, { ifSeq: 0 });
+    const delivered = destination.get(s.id);
+    if (!delivered || delivered.pending || delivered.seq !== written.seq || roomFor(toPrivate) !== destination || roomFor(s.private) !== source) {
+      throw new Error("The destination copy could not be confirmed. The original event was kept.");
+    }
     try { await source.remove(s.id, { ifSeq: seq }); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
   };
 
@@ -574,7 +593,7 @@ export function App() {
         <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={setView} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
-        <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", draft: newDraft(now, undefined, defaultVisibility) })}>New event</Button>
+        <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility) })}>New event</Button>
       </header>
 
       {/* Only the apps that are here are offered, and nothing until that is known: a chip that appears and goes is noise. */}
@@ -713,7 +732,7 @@ export function App() {
             readOnly={!canCreate}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
-            onCreate={(span) => setOpen({ mode: "new", draft: newDraft(now, span, defaultVisibility) })}
+            onCreate={(span) => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, span, defaultVisibility) })}
             onChange={change}
           />
         </>
@@ -721,8 +740,9 @@ export function App() {
 
       {open?.mode === "new" && (
         <EventDialog
+          key={open.id}
           mode="new" initial={open.draft} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
-          onSave={saveNew}
+          onSave={(value, visibility) => saveNew(open, value, visibility)}
           onClose={() => setOpen(null)}
         />
       )}

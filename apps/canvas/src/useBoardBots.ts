@@ -1,7 +1,7 @@
 // Tag a bot on the board, wired to Preact: follows the Canvas app's `labsTagBots` setting, keeps one BoardBotsEngine per
 // comments room while the switch is on, hands it every change of the room's entries, and lists the person's own bots when
 // the panel asks. With the switch off there is no engine: nothing is read, listed or fired.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Kv } from "@mini/sdk";
 import {
   BOTS_LIST, BoardBotsEngine, addBoardBot, addProblem, boardBotsKey, firedKey, readMyBots, tagBotsOn,
@@ -52,8 +52,8 @@ export function useBoardBots(o: {
 }): BoardBotsView {
   const { on, mini: m, room, kv } = o;
   const [, bump] = useState(0);
-  const [mine, setMine] = useState<MyBot[] | null>(null);
-  const [mineError, setMineError] = useState<string | null>(null);
+  const [listing, setListing] = useState<{ engine: BoardBotsEngine; bots: MyBot[] | null; error: string | null }>();
+  const listRequest = useRef(0);
   const engine = useMemo(() => {
     if (!on || !room || !m) return null;
     const scopeKey = room.scope.key;
@@ -67,6 +67,9 @@ export function useBoardBots(o: {
     };
     return new BoardBotsEngine(deps, { bots: boardBotsKey(scopeKey, "canvas"), fired: firedKey(scopeKey, "canvas") }, o.me, Date.now());
   }, [on, room, m, kv, o.me.id]);
+
+  const activeEngine = useRef(engine);
+  activeEngine.current = engine;
 
   useEffect(() => {
     if (!engine) return;
@@ -82,12 +85,16 @@ export function useBoardBots(o: {
     on: true,
     bots: engine.bots,
     status: engine.status,
-    mine, mineError,
+    mine: listing?.engine === engine ? listing.bots : null,
+    mineError: listing?.engine === engine ? listing.error : null,
     listMine() {
-      setMineError(null);
+      if (activeEngine.current !== engine) return;
+      const request = ++listRequest.current;
+      setListing({ engine, bots: null, error: null });
+      const current = () => activeEngine.current === engine && listRequest.current === request;
       m.call(BOTS_LIST, { limit: 100 }).then(
-        (r) => setMine(readMyBots(r)),
-        () => { setMine([]); setMineError("Mini could not list your bots. Is the Agent installed?"); },
+        (r) => { if (current()) setListing({ engine, bots: readMyBots(r), error: null }); },
+        () => { if (current()) setListing({ engine, bots: [], error: "Mini could not list your bots. Is the Agent installed?" }); },
       );
     },
     async add(bot, purpose) {

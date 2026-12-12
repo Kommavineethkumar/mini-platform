@@ -5131,9 +5131,8 @@ export class Controller {
 
   // ---------------------------------------------------------------- v2: branches, forks and checkpoints
 
-  /** Change the open chat's stored object (not while it runs), and show the result. Throws with the reason when it cannot. */
-  private async editConv(fn: (c: Conversation) => void | false): Promise<Conversation> {
-    const id = this.state.conv?.id;
+  /** Change the named chat (the open one by default) while idle, and update the view if it is still open. */
+  private async editConv(fn: (c: Conversation) => void | false, id = this.state.conv?.id): Promise<Conversation> {
     if (!id) throw new Error("Send a first message in this chat first.");
     if (this.state.sessions[id]?.running) throw new Error("Wait for the run to finish first.");
     const saved = await this.store.withBotLock(id, () => this.store.modifyConversation(id, fn), true);
@@ -5308,7 +5307,7 @@ export class Controller {
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
       const r = await rewindFiles(this.platform, conv, checkpointId, opts);
-      if (!opts.dryRun && r.changed.length) await this.editConv((c) => noteFileChange(c, "back", r.changed));
+      if (!opts.dryRun && r.changed.length) await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
       return { ...r, restored: r.restored + r.deleted, steps: r.plan };
     } catch (e) {
       return none(errMessage(e));
