@@ -28,6 +28,7 @@ export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: str
 /** The line under the form that says what is kept beside the text. */
 export function sourceWords(c: Capture): string {
   if (c.url) return "The page address and title are kept as the source. Private tabs cannot be saved.";
+  if (c.doc) return "The file's path and page are kept as the source.";
   if (c.cites) return "A link back to where this came from is kept with a new note.";
   return "";
 }
