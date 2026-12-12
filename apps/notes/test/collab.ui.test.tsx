@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(),
   api: {
     list: vi.fn(async () => [{ id: "n_local", text: "Only mine", title: "Only mine", pinned: false, createdAt: 1, updatedAt: 1 }]),
-    search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(), revisions: vi.fn(async () => []), restoreRevision: vi.fn(),
+    trash: vi.fn(async () => [] as (Note & { trashedAt: number })[]), restore: vi.fn<(id: string, ws: string) => Promise<Note>>(), search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(), revisions: vi.fn(async () => []), restoreRevision: vi.fn(),
   },
 }));
 vi.mock("../src/api", () => ({ api: mocks.api, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
@@ -118,7 +118,7 @@ document.body.append(host);
 const opened: { close(): void }[] = [];
 let net: ReturnType<typeof relay>;
 beforeEach(() => { net = relay(); mocks.state.context = { workspace: "ws_1", account: "acc_1" }; });
-afterEach(() => { render(null, host); opened.splice(0).forEach((r) => r.close()); mocks.state.collab = undefined; vi.clearAllMocks(); });
+afterEach(() => { render(null, host); opened.splice(0).forEach((r) => r.close()); mocks.state.collab = undefined; mocks.api.trash.mockReset().mockResolvedValue([]); vi.clearAllMocks(); });
 
 const tick = async (ms = 10) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const mount = async (scope: CollabScope) => {
@@ -666,4 +666,24 @@ it("does not reopen an earlier team's personal copy after changing workspace", a
     expect(c.collab.setMode).not.toHaveBeenCalledWith("personal");
     expect(copy.status).toBe("closed");
   } finally { finish(); }
+});
+
+it("keeps a late personal Trash restore out of the active team list", async () => {
+  const asha = await teammate();
+  await asha.update("n_team", note("n_team", "Team plan"));
+  const restored = { ...note("n_deleted", "Private deleted note"), title: "Private deleted note" };
+  mocks.api.trash.mockResolvedValue([{ ...restored, trashedAt: 17 }]);
+  let finish: (note: Note) => void = () => { throw new Error("Restore did not start"); };
+  mocks.api.restore.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const c = await mount(personalCollabScope("ws_1", { workspace: "Design" }));
+  await click(host.querySelector(".trash-open"));
+  await click(host.querySelector(".item"));
+  await click(byText("Restore"));
+  expect(mocks.api.restore).toHaveBeenCalledWith("n_deleted", "ws_1");
+  await act(() => c.setScope(teamScope("member")));
+  await vi.waitFor(() => expect(titles()).toEqual(["Team plan"]));
+  await act(async () => { finish(restored); });
+  expect(titles()).toEqual(["Team plan"]);
+  expect(host.textContent).not.toContain("Private deleted note");
+  expect(asha.get("n_deleted")).toBeUndefined();
 });

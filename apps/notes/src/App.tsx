@@ -883,14 +883,19 @@ export function App() {
   };
   const restoreNote = async (id: string) => {
     const ws = workspace.current;
+    const account = mini.context?.account;
+    const generation = connectGen.current;
+    const stillPersonal = () => generation === connectGen.current && !connecting.current && !roomRef.current
+      && ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account;
     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
-    const key = JSON.stringify([ws, id]);
+    if (!stillPersonal()) return;
+    const key = JSON.stringify([account, ws, id]);
     if (restoringTrash.current.has(key)) return;
     restoringTrash.current.add(key);
     const nav = navigation.current;
     try {
       const note = await api.restore(id, ws);
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      if (!stillPersonal()) return;
       upsert(note);
       trashRequest.current++;
       setTrash((c) => (c ? c.filter((n) => n.id !== id) : c));
@@ -904,7 +909,7 @@ export function App() {
       }
       mini.ui.toast("Note restored");
     } catch (e) {
-      if (ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+      if (stillPersonal()) setError(explain(e));
     } finally { restoringTrash.current.delete(key); }
   };
   const undoDelete = async () => {
