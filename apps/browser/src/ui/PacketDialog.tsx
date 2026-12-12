@@ -68,6 +68,8 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const retryJournal = useRef<() => void>(() => {});
   const [preparation, setPreparation] = useState<DraftPreparation>();
   const [prepareReady, setPrepareReady] = useState(false);
+  const [prepareFailed, setPrepareFailed] = useState(false);
+  const retryPreparation = useRef<() => void>(() => {});
   const [otherPreparation, setOtherPreparation] = useState(false);
   const [prepareReceipt, setPrepareReceipt] = useState<PreparedPacketReservation>();
   const [discardReview, setDiscardReview] = useState<{ key: string }>();
@@ -173,15 +175,29 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const prepareAuthor = choices?.find(choice => choice.draftOwner)?.draftOwner;
   useEffect(() => {
     if (!scope || !choices) return;
-    let live = true;
-    setPrepareReady(false);
-    void (async () => {
-      const owned = prepareAuthor ? await readDraftPreparation(mini.kv, { ...scope, author: prepareAuthor }) : undefined;
-      const foreign = !owned && await hasDraftPreparation(mini.kv, scope);
-      if (!live || !isCurrent()) return;
-      setPreparation(owned); setOtherPreparation(foreign); setPrepareReady(true);
-    })().catch(() => { if (live && isCurrent()) setError("Mini couldn't verify a previous packet preparation. Nothing was sent."); });
-    return () => { live = false; };
+    let live = true, reading = false, failed = false;
+    const load = async () => {
+      if (!live || reading || !isCurrent()) return;
+      reading = true;
+      setPrepareReady(false);
+      try {
+        const owned = prepareAuthor ? await readDraftPreparation(mini.kv, { ...scope, author: prepareAuthor }) : undefined;
+        const foreign = !owned && await hasDraftPreparation(mini.kv, scope);
+        if (!live || !isCurrent()) return;
+        failed = false;
+        setPrepareFailed(false);
+        setPreparation(owned); setOtherPreparation(foreign); setPrepareReady(true);
+      } catch {
+        if (live && isCurrent()) { failed = true; setPrepareFailed(true); }
+      } finally { reading = false; }
+    };
+    const retry = () => { if (failed) void load(); };
+    retryPreparation.current = retry;
+    void load();
+    return () => {
+      live = false;
+      if (retryPreparation.current === retry) retryPreparation.current = () => {};
+    };
   }, [account, workspace, Boolean(choices), prepareAuthor]);
   const activePreparation = preparation && draftScope && draftPreparationMatchesScope(preparation, draftScope) ? preparation : undefined;
   const receiptForActive = activePreparation && prepareReceipt?.prepareKey === activePreparation.request.prepareKey ? prepareReceipt : undefined;
@@ -638,6 +654,10 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       {journalFailed && <div>
         <p role="alert">Mini couldn't read the previous packet check. Nothing was sent.</p>
         <Button size="sm" onClick={() => retryJournal.current()}>Retry previous packet check</Button>
+      </div>}
+      {prepareFailed && <div>
+        <p role="alert">Mini couldn't verify a previous packet preparation. Nothing was sent.</p>
+        <Button size="sm" onClick={() => retryPreparation.current()}>Retry previous preparation check</Button>
       </div>}
       {(otherPreparation || (preparation && !activePreparation)) && <p role="status">A previous packet preparation needs to be checked in its original account and project.</p>}
       {activePreparation && <div>

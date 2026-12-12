@@ -1519,3 +1519,28 @@ it("retries the private packet send marker in the composer without sending", asy
     expect(stored.size).toBe(0);
   } finally { read.mockRestore(); }
 });
+
+it("retries a failed private preparation check without dropping the Browser packet draft", async () => {
+  const get = client.kv.get.bind(client.kv);
+  let fail = true;
+  const read = vi.spyOn(client.kv, "get").mockImplementation(async (key, workspace) => {
+    if (fail && key.endsWith(".preparation")) { fail = false; throw new Error("Synthetic preparation check unavailable"); }
+    return get(key, workspace);
+  });
+  try {
+    await openDialog();
+    await vi.waitFor(() => expect(root.textContent).toContain("couldn't verify a previous packet preparation"));
+    const label = need([...root.querySelectorAll("label")].find(label => label.textContent?.trim() === "Title"), "packet title label");
+    const title = need(document.getElementById(label.htmlFor) as HTMLInputElement | null, "packet title");
+    await act(() => { title.value = "Kept fixture draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry previous preparation check"), "preparation retry");
+    const before = request.mock.calls.length;
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(root.textContent).not.toContain("couldn't verify a previous packet preparation"));
+    expect(title.value).toBe("Kept fixture draft");
+    expect(read.mock.calls.filter(([key]) => key.endsWith(".preparation"))).toHaveLength(3);
+    expect(request.mock.calls).toHaveLength(before);
+    expect(posts()).toHaveLength(0);
+    expect(stored.size).toBe(0);
+  } finally { read.mockRestore(); }
+});
