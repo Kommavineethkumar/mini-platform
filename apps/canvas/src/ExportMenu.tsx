@@ -2,7 +2,7 @@
 // whether the background is painted, and what to do with it (PNG file, SVG file, PNG on the clipboard, and the same
 // shapes as a Mermaid flowchart on the clipboard).
 // It reads the board when an item is chosen and never changes it, so it is there for someone who can only look, too.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { copyPng, downloadPng, downloadSvg, type ExportResult } from "./exportImage";
 import { exportName, type ExportScope } from "./exportScope";
@@ -41,7 +41,9 @@ const SAID: Record<"png" | "svg" | "copy", Record<ExportResult, string>> = {
 
 export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const [picked, setPicked] = useState<ScopeKind | null>(null);
+  const [picked, showPicked] = useState<ScopeKind>("board");
+  const latestPick = useRef(picked);
+  const setPicked = (next: ScopeKind) => { latestPick.current = next; showPicked(next); };
   const [transparent, setTransparent] = useState(false);
 
   const now = at ? doc() : null;
@@ -49,22 +51,33 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
   const frame = now ? frameInFocus(now, selected) : null;
   const frameName = (frame && textOf(now?.get(frame))) || FRAME_LABEL.fallback;
   const can: Record<ScopeKind, boolean> = { selection: selected.length > 0, frame: frame !== null, board: (now?.size ?? 0) > 0 };
-  // What is exported unless the person says otherwise: what they have selected, else everything.
-  const kind: ScopeKind = picked && can[picked] ? picked : can.selection ? "selection" : "board";
+  const kind = picked;
 
   const open = (e: MouseEvent) => {
     if (at) { setAt(null); return; }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setPicked(null);
+    const opened = doc();
+    setPicked(selection.some(id => opened.has(id)) ? "selection" : "board");
     setAt({ x: r.left, y: r.bottom + 4 });
+  };
+
+  const scopeNow = (d: Doc): ExportScope | null => {
+    const ids = selection.filter(id => d.has(id));
+    if (latestPick.current === "selection") return ids.length ? { kind: "selection", ids } : null;
+    if (latestPick.current === "frame") {
+      const id = frameInFocus(d, ids);
+      return id ? { kind: "frame", id } : null;
+    }
+    return d.size ? { kind: "board" } : null;
   };
 
   const run = (what: "png" | "svg" | "copy") => {
     setAt(null);
     const d = doc(), pal = palette();
     if (!pal) { say(SAID[what].failed, false); return; }
-    const scope: ExportScope = kind === "frame" && frame ? { kind: "frame", id: frame } : kind === "selection" ? { kind: "selection", ids: selected } : { kind: "board" };
-    const named = scope.kind === "frame" ? frameName : scope.kind;
+    const scope = scopeNow(d);
+    if (!scope) { say(SAID[what].empty, false); return; }
+    const named = scope.kind === "frame" ? textOf(d.get(scope.id)) || FRAME_LABEL.fallback : scope.kind;
     const opts = { palette: pal, background: !transparent };
     const done = what === "png" ? downloadPng(d, scope, opts, exportName(named, "png")) : what === "svg" ? downloadSvg(d, scope, opts, exportName(named, "svg")) : copyPng(d, scope, opts);
     void Promise.resolve(done).then((result) => say(SAID[what][result], result === "ok"));
@@ -72,7 +85,9 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
 
   const copyMermaid = () => {
     setAt(null);
-    onCopyMermaid?.(kind === "frame" && frame ? [frame] : kind === "selection" ? selected : []);
+    const scope = scopeNow(doc());
+    if (!scope) { say(SAID.copy.empty, false); return; }
+    onCopyMermaid?.(scope.kind === "frame" ? [scope.id] : scope.kind === "selection" ? scope.ids : []);
   };
 
   return (

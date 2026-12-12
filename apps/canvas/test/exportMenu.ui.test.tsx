@@ -173,6 +173,43 @@ describe("downloading", () => {
     expect(say).toHaveBeenCalledWith("SVG downloaded.", true);
   });
 
+  it("exports only the frame just chosen, not the previously selected whole board", async () => {
+    const w = world();
+    mount(board(), [id(3)]);
+    await click(button());
+    await click(item("Whole board"));
+    const frame = item("Frame");
+    const download = item("Download SVG");
+    await act(() => { frame.click(); download.click(); });
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-plan.svg"]);
+    expect(await w.file()).toContain('viewBox="184 68 432 348"');
+  });
+
+  it("does not broaden an unavailable frame to the whole Canvas", async () => {
+    const w = world();
+    let current = board();
+    const say = vi.fn();
+    host = document.createElement("div");
+    const into = host;
+    document.body.append(into);
+    const show = (selection: ShapeId[]) => act(() => {
+      render(<ExportMenu doc={() => current} selection={selection} palette={() => palette} say={say} />, into);
+    });
+    show([id(3)]);
+    await click(button());
+    await click(item("Frame"));
+    current = new Map([...current].filter(([key]) => key !== id(2) && key !== id(3)));
+    show([]);
+    expect(item("Whole board").getAttribute("aria-current")).toBeNull();
+    expect(item("Download SVG").disabled).toBe(true);
+    await click(item("Download SVG"));
+    expect(w.downloads).toEqual([]);
+    await click(item("Whole board"));
+    await click(item("Download SVG"));
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-board.svg"]);
+  });
+
   it("a frame's file is named after the frame, and a see-through picture has no ground", async () => {
     const w = world();
     mount(board(), [id(3)]);
