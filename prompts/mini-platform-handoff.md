@@ -16950,3 +16950,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish denied, expired and unconfirmed. For an unconfirmed response direct the user to Requests, with read-only protection unchanged and no automatic re-request or read.
 
 **Verification:** Five synthetic diagnostic cases reproduced the earlier messaging. Sixty-two hooks checks and full Agent TypeScript passed again on the updated dependencies; two opt-in installed Host cases were not run.
+
+## Prompt 1971: Keep a Team Board mention unread until the task opens
+
+**Status:** Verified on main (050329a3b). Not deployed.
+
+**Prompt:** When a mention is off-board, verify the exact task and request the correct board. Keep it unread after an unsuccessful lookup or an unconfirmed route request. Opening the exact task from its board may mark it read once.
+
+**Verification:** The old code marked a mention read without finding the task. Four focused checks and full TypeScript passed again after the routing merge. No real cross-board navigation was executed.
