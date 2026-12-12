@@ -84,7 +84,16 @@ function ReviewNotes({ id, projectId, isOpen }: { id: string; projectId: string;
       if (current()) { flight.current = undefined; setOpening(false); }
     }
   };
-  const openNote = (n: ReviewNote) => openRef(n.reference, n.revision);
+  const openNote = (n: ReviewNote) => {
+    if (!isOpen() || flight.current) return;
+    const ref = n.reference;
+    if (ref.reviewId !== id || ref.revision !== n.revision || ref.commentId !== n.id ||
+      ref.page !== n.anchor.page || (ref.quote ?? null) !== n.anchor.quote) {
+      setFallback(null); setNotice(""); setError("This note does not match its Reader link. Reopen the review to check it again.");
+      return;
+    }
+    return openRef(ref, n.revision);
+  };
   return (
     <Async res={detail} rows={2}>
       {(d) => (
