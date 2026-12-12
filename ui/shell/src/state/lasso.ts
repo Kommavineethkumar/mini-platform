@@ -57,7 +57,8 @@ export interface LassoSelection {
   item?: string;
   /**
    * Living seams: where in its app the text was selected, as the app's own view params (`mini.seam.place`, ids only), kept
-   * only with the lab on (`seamQuote.ts` `selectionSeamPlace`). A quote across a seam records it, so the ledger's "Go to
+   * only with the lab on (`seamQuote.ts` `selectionSeamPlace`). A quote across a seam records it, and so does a send from the
+   * card (round sixty-two: a shortcut that sends an intent, or an answer handed to the Agent), so the ledger's "Go to
    * where it came from" hands it back to that pane alone, on the person's press.
    */
   place?: SeamPlace;
@@ -164,7 +165,8 @@ export interface LassoDeps {
   toast(text: string, opts?: { icon?: string }): void;
   openUrl(url: string): boolean;
   /** Deliver an intent as the app the selection came from (frame/IntentChooser.tsx: handlers, remembered choice, approvals). */
-  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string, fromItem?: string): Promise<{ ok: boolean }>;
+  /** `place` (Living seams): where in its app the selection was made, ids only, for the seam's "Go to where it came from". */
+  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string, fromItem?: string, place?: SeamPlace): Promise<{ ok: boolean }>;
   invoke(r: InvokeRequest): Promise<InvokeResponse>;
   agentInstalled(): boolean;
   /** How long an answer in the panel may take, ms. */
@@ -175,7 +177,7 @@ export const realDeps: LassoDeps = {
   copy: (text) => navigator.clipboard.writeText(text),
   toast: (text, opts) => { toast(text, opts); },
   openUrl: (url) => openUrl(url),
-  sendIntent: (from, intent, data, handler, fromItem) => sendIntent(from, intent, data, false, handler, fromItem),
+  sendIntent: (from, intent, data, handler, fromItem, place) => sendIntent(from, intent, data, false, handler, fromItem, place),
   invoke: (r) => api.invoke(r),
   agentInstalled: () => !!appById.value.get(AGENT_APP)?.enabled,
   timeoutMs: 120_000,
@@ -217,7 +219,8 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
     if (run?.kind === "intent") {
       show({ status: "running", label });
       const data: Record<string, unknown> = { text: sel.text, title: noteTitle(sel), ...(sel.url ? { url: sel.url } : {}) };
-      await (sel.item ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item) : d.sendIntent(sel.app, run.intent, data, run.handler));
+      await (sel.item && sel.place ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place)
+        : sel.item ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item) : d.sendIntent(sel.app, run.intent, data, run.handler));
       finish();
       return;
     }
@@ -238,7 +241,8 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
     if (mode === "agent") {
       show({ status: "running", label });
       const attach = sel.image ? { attachments: [{ kind: "image", title: "Selected region", mediaType: sel.image.mediaType, data: sel.image.data }] } : {};
-      await (sel.item ? d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }, undefined, sel.item) : d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }));
+      await (sel.item && sel.place ? d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }, undefined, sel.item, sel.place)
+        : sel.item ? d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }, undefined, sel.item) : d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }));
       finish();
       return;
     }
