@@ -827,9 +827,35 @@ async fn a_chat_channel_allows_once_at_low_risk_and_the_record_says_so() {
     t.host.stop().await.unwrap();
 }
 
+/// The channels bridge's own side-effect-free reads (it asks after a long run every few seconds) are kept out of
+/// Activity. That exemption is for `via = "channel"`, which only the host's bridge passes: a caller that writes it in
+/// the request gets a row like anyone else, whichever token it holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn naming_the_channel_in_a_call_does_not_keep_a_read_out_of_activity() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let cli = t.host.cli_token.clone();
+    for (n, token) in [&t.shell, &cli].into_iter().enumerate() {
+        let body = json!({ "action": "tools.list.v1", "input": {}, "via": "channel", "source": "channel" });
+        let (st, r) = t.post("/api/v1/actions/invoke", token, body).await;
+        assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+        let (_, rows) = t.get("/api/v1/activity?limit=200", &t.shell).await;
+        let logged = rows["__body"].as_array().map_or(0, |rows| rows.iter().filter(|row| row["kind"] == "action.invoke" && row["action"] == "tools.list.v1").count());
+        assert_eq!(logged, n + 1, "a read that named the channel was not recorded: {rows}");
+    }
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- 13. channels are the owner's; apps may only list and send
 
 const CHANNELS: &str = "/api/v1/channels";
+
+/// The Telegram entries of a channel listing (one), whatever other platforms the host ships.
+fn telegram(listing: &Value) -> Value {
+    let all = listing["channels"].as_array().cloned().unwrap_or_default();
+    all.into_iter().filter(|channel| channel["id"] == "telegram").collect()
+}
+
 const CHANNELS_SEND: &str = "/api/v1/channels/send";
 /// Shaped like a bot token; no test sends it anywhere.
 const BOT_TOKEN: &str = "123456789:AAH-secret_bot_token_value";
@@ -888,11 +914,22 @@ async fn an_app_needs_channels_read_to_list_channels() {
         assert_eq!(st, 403, "{who}: {r}");
     }
     // Optional fields are left out, never null.
-    let fresh = json!([{ "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false, "accounts": [] }]);
-    for token in [&reader, &t.shell, &t.host.cli_token] {
+    let fresh = json!([{
+        "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false,
+        "credentials": [{ "key": "token", "label": "Bot token", "help": "" }],
+        "available": true,
+        "setupHelp": "Create a bot with @BotFather in Telegram and paste its token here.",
+        "accountLabel": "Telegram ID",
+        "accounts": [],
+    }]);
+    for token in [&t.shell, &t.host.cli_token] {
         let (st, r) = t.get(CHANNELS, token).await;
-        assert_eq!((st, &r["channels"]), (200, &fresh), "{r}");
+        assert_eq!((st, &telegram(&r)), (200, &fresh), "{r}");
     }
+    // An app is told whether the platform can run here, and nothing else about its setup.
+    let (st, r) = t.get(CHANNELS, &reader).await;
+    let seen = json!([{ "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false, "available": true, "accounts": [] }]);
+    assert_eq!((st, &telegram(&r)), (200, &seen), "{r}");
     t.host.stop().await.unwrap();
 }
 
@@ -916,7 +953,7 @@ async fn an_app_with_both_channel_capabilities_cannot_configure_pair_or_connect(
         }
     }
     let (_, r) = t.get(CHANNELS, &t.shell).await;
-    assert_eq!((&r["channels"][0]["hasToken"], &r["channels"][0]["enabled"]), (&json!(false), &json!(false)), "{r}");
+    assert_eq!((&telegram(&r)[0]["hasToken"], &telegram(&r)[0]["enabled"]), (&json!(false), &json!(false)), "{r}");
     t.host.stop().await.unwrap();
 }
 
@@ -982,7 +1019,7 @@ async fn a_saved_channel_token_is_never_returned_and_forgetting_keeps_the_channe
     bodies.push(r);
     for token in [&t.shell, &t.host.cli_token, &app] {
         let (st, r) = t.get(CHANNELS, token).await;
-        assert_eq!((st, &r["channels"][0]["hasToken"]), (200, &json!(true)), "{r}");
+        assert_eq!((st, &telegram(&r)[0]["hasToken"]), (200, &json!(true)), "{r}");
         bodies.push(r);
     }
     // Refusals do not echo it either: a token that is not one, a body that is not an object, pairing while off.
@@ -1004,7 +1041,15 @@ async fn a_saved_channel_token_is_never_returned_and_forgetting_keeps_the_channe
     bodies.push(r);
     let (st, r) = t.get(CHANNELS, &t.shell).await;
     assert_eq!(st, 200, "{r}");
-    assert_eq!(r["channels"], json!([{ "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false, "accounts": [] }]), "{r}");
+    let fresh = json!([{
+        "id": "telegram", "name": "Telegram", "state": "off", "hasToken": false, "enabled": false,
+        "credentials": [{ "key": "token", "label": "Bot token", "help": "" }],
+        "available": true,
+        "setupHelp": "Create a bot with @BotFather in Telegram and paste its token here.",
+        "accountLabel": "Telegram ID",
+        "accounts": [],
+    }]);
+    assert_eq!(telegram(&r), fresh, "{r}");
     bodies.push(r);
     for body in bodies {
         assert!(!body.to_string().contains("AAH-secret"), "the token came back: {body}");
@@ -1063,7 +1108,7 @@ async fn a_full_scope_relay_session_cannot_set_up_read_or_use_a_channel() {
         assert_eq!(st, 200, "the same app on this computer, {what}: {r}");
     }
     let (_, r) = t.get(CHANNELS, &t.shell).await;
-    assert_eq!((&r["channels"][0]["hasToken"], &r["channels"][0]["enabled"]), (&json!(false), &json!(false)), "{r}");
+    assert_eq!((&telegram(&r)[0]["hasToken"], &telegram(&r)[0]["enabled"]), (&json!(false), &json!(false)), "{r}");
     t.host.stop().await.unwrap();
 }
 
@@ -1092,6 +1137,6 @@ async fn channel_state_is_neither_read_nor_written_through_the_settings_api() {
     }
     let (_, after) = t.get(CHANNELS, &t.shell).await;
     assert_eq!(after, before, "the stored channel state changed");
-    assert_eq!(after["channels"][0]["accounts"], json!([]), "{after}");
+    assert_eq!(telegram(&after)[0]["accounts"], json!([]), "{after}");
     t.host.stop().await.unwrap();
 }

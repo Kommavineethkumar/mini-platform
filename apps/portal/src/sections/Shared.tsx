@@ -1,7 +1,7 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, Tabs, TextArea, Tile, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useLive, useSession } from "../session";
@@ -32,8 +32,9 @@ export function Shared() {
   }, [params]);
   return (
     <Page>
-      <PageHead title="Shared and skills" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
-      <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} />
+      <PageHead title="Shared" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
+      {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
+      <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
       {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
     </Page>
   );
@@ -455,7 +456,18 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const [body, setBody] = useState(existing?.body ?? "");
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
+  const scopeId = scope.kind === "org" ? "" : scope.id;
+  const review = useMemo(() => ({ open: true, sending: false }), [s.account, org, scope.kind, scopeId, existing?.name]);
+  useLayoutEffect(() => () => { review.open = false; }, [review]);
+  const currentReview = () => review.open && api.getAccount() === s.account;
+  const close = () => { if (review.open) { review.open = false; onClose(); } };
   const draft = { name: name.trim(), description, body };
+  const exactDraft = useRef(draft);
+  const editDraft = (field: keyof typeof draft, value: string, paint: (value: string) => void) => {
+    if (!currentReview() || review.sending) return;
+    exactDraft.current = { ...exactDraft.current, [field]: value };
+    paint(value);
+  };
   const errors = skillErrors(draft);
   const current = all.find((k) => k.name === draft.name) ?? null;
   const next = (current?.version ?? 0) + 1;
@@ -463,26 +475,35 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const bytes = utf8Bytes(body);
   const where = skillScopeLabel(scope, s.org);
 
-  const publish = () => wrap(async () => {
+  const publish = async () => {
+    if (!currentReview() || review.sending) return;
+    const latest = exactDraft.current;
+    const reviewed = { ...latest, name: latest.name.trim() };
+    if (reviewed.name !== draft.name || skillUnchanged(reviewed, current)) return;
     setShow(true);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(skillErrors(reviewed)).length) return;
+    review.sending = true;
     try {
-      const k = await api.publishScopedSkill(org, scope, { name: draft.name, description: description.trim() || undefined, body });
-      toast(current && k.version === current.version ? `No changes. ${k.name} v${k.version} is still current.` : `Published ${k.name} v${k.version}`);
-      await onPublished(k);
-    } catch (e) { toast((e as Error).message, "error"); }
-  });
+      await wrap(async () => {
+        const k = await api.publishScopedSkill(org, scope, { name: reviewed.name, description: reviewed.description.trim() || undefined, body: reviewed.body });
+        if (!currentReview()) return;
+        toast(current && k.version === current.version ? `No changes. ${k.name} v${k.version} is still current.` : `Published ${k.name} v${k.version}`);
+        await onPublished(k);
+      });
+    } catch (e) { if (currentReview()) toast((e as Error).message, "error"); }
+    finally { review.sending = false; }
+  };
 
   return (
     <Dialog title={existing ? `Publish ${existing.name} v${next}` : scope.kind === "org" ? "New team skill" : `New skill for ${where.replace(/^(Workspace|Project) · /, "")}`}
-      sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
+      sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
       <Field label="Name" mono value={name} disabled={!!existing} autoFocus={!existing} placeholder="release-notes" error={show ? errors.name : undefined}
         hint={!existing && current ? `A skill with this name exists here. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
-        onInput={(v) => setName(v.toLowerCase().includes(" ") ? skillSlug(v) : v.toLowerCase())} />
-      <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={setDescription} />
+        onInput={(v) => editDraft("name", v.includes(" ") ? skillSlug(v) : v.toLowerCase(), setName)} />
+      <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={v => editDraft("description", v, setDescription)} />
       <div>
-        <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={setBody} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
+        <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={v => editDraft("body", v, setBody)} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span> : <span>Never put passwords, tokens or keys in a skill.</span>}
           <span class="num" style={{ marginLeft: "auto", color: bytes > SKILL_MAX_BYTES ? "var(--danger-ink)" : undefined }}>{fmtBytes(bytes)} of 64 KB</span>

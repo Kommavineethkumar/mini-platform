@@ -191,17 +191,23 @@ async function main() {
 
   const bobAddress = `user:${bob.user}@${B.host}`;
 
-  await check("Alice turns the pilot on in Portal (Shared and skills → Partner review)", async () => {
-    fa = await openPortal(pa, hostA, "Shared and skills");
+  if (!(await check("Alice turns the pilot on in Portal (Library → Shared → Partner review)", async () => {
+    fa = await openPortal(pa, hostA, "Library");
     await fa.getByRole("tab", { name: "Partner review" }).click();
     const sw = fa.getByRole("switch", { name: "Partner review for this organisation" });
     await sw.waitFor({ timeout: 15000 });
-    if ((await sw.getAttribute("aria-checked")) !== "true") await sw.click();
-    await until("pilot on in the API", async () => (await pcall(A, "GET", `/orgs/${alice.org}/partner-shares`, alice.token)).json.pilot.enabled, 10000);
+    const pilotOn = async () => (await pcall(A, "GET", `/orgs/${alice.org}/partner-shares`, alice.token)).json.pilot.enabled;
+    must(await pilotOn() === false, "a fresh organisation must start with partner review off");
+    await sw.click();
+    const confirm = fa.getByRole("dialog", { name: "Turn on partner review for this organisation?" });
+    await confirm.waitFor({ timeout: 10000 });
+    must(await pilotOn() === false, "opening a confirmation must not enable partner review");
+    await confirm.getByRole("button", { name: "Turn on", exact: true }).click();
+    await until("pilot on in the API", pilotOn, 10000);
     await shot(pa, "1-origin-pilot-on");
-  });
+  }))) return { browser, shots };
 
-  await check("Alice previews the recipient and exactly what leaves, then shares read-only", async () => {
+  if (!(await check("Alice previews the recipient and exactly what leaves, then shares read-only", async () => {
     await fa.getByRole("tab", { name: "Shared snapshots" }).click();
     await fa.getByRole("button", { name: new RegExp(`^${title}`) }).first().click({ timeout: 15000 });
     await fa.getByRole("button", { name: "Share with a partner" }).click({ timeout: 15000 });
@@ -223,9 +229,9 @@ async function main() {
     share = await until("the share on the record", async () => (await pcall(A, "GET", `/orgs/${alice.org}/partner-shares`, alice.token)).json.shares.find((s) => s.snapshotId === snapshot), 10000);
     must(share.recipient === bobAddress && share.state === "live", "the record does not hold the live share to Bob", share);
     return { share: share.id };
-  });
+  }))) return { browser, shots };
 
-  await check("the reference reaches Bob's portal as a direct message, delivered once", async () => {
+  if (!(await check("the reference reaches Bob's portal as a direct message, delivered once", async () => {
     const rec = await until("delivered", async () => { const s = (await pcall(A, "GET", `/orgs/${alice.org}/partner-shares`, alice.token)).json.shares.find((x) => x.id === share.id); return s.delivery.state === "delivered" && s; }, 20000, 300);
     const convs = (await pcall(B, "GET", `/orgs/${bob.org}/conversations?kind=dm`, bob.token)).json.conversations;
     must(convs.length === 1, "Bob should have exactly one direct message", convs.length);
@@ -234,9 +240,9 @@ async function main() {
     reference = /mini-share:\S+/.exec(msgs[0].body)?.[0];
     must(reference && reference.includes(share.id) && !msgs[0].body.includes(body), "the message should carry the reference and not the content", { body: msgs[0].body });
     return { delivery: rec.delivery.state };
-  });
+  }))) return { browser, shots };
 
-  await check("Bob opens the share from the message in his Portal: read-only, nothing else of Alice's", async () => {
+  if (!(await check("Bob opens the share from the message in his Portal: read-only, nothing else of Alice's", async () => {
     fb = await openPortal(pb, hostB, "Messages");
     await fb.getByRole("button", { name: /^Direct message/ }).first().click({ timeout: 20000 });
     await fb.getByRole("button", { name: "Open shared artifact (read-only)" }).click({ timeout: 20000 });
@@ -248,7 +254,7 @@ async function main() {
     await shot(pb, "3-recipient-open");
     const rec = (await pcall(A, "GET", `/orgs/${alice.org}/partner-shares`, alice.token)).json.shares.find((x) => x.id === share.id);
     must(rec.openCount === 1 && rec.lastOpenedAt, "the origin should count the open", rec);
-  });
+  }))) return { browser, shots };
 
   await check("Bob has no way into Alice's org: no account on portal A, nothing of acme on portal B or his host", async () => {
     const r1 = await pcall(A, "GET", `/orgs/${alice.org}/workspaces`, bob.token, null, [401, 403, 404]);
@@ -288,7 +294,7 @@ async function main() {
   });
 
   await check("the origin team sees the sharing record and revokes; Bob's next open is refused", async () => {
-    await go(fa, "Shared and skills");
+    await go(fa, "Library");
     await fa.getByRole("tab", { name: "Partner review" }).click();
     const list = fa.getByRole("list", { name: "Partner shares" });
     const row = list.getByRole("listitem").filter({ hasText: title });
@@ -301,7 +307,7 @@ async function main() {
     await fa.getByRole("dialog").getByRole("button", { name: "Revoke" }).click({ timeout: 10000 });
     await row.getByText("Revoked", { exact: true }).waitFor({ timeout: 15000 });
     await shot(pa, "7-origin-revoked");
-    await go(fb, "Shared and skills");
+    await go(fb, "Library");
     await fb.getByRole("tab", { name: "Partner review" }).click();
     await fb.getByRole("textbox", { name: "Share reference" }).fill(reference);
     await fb.getByRole("button", { name: /^Open/ }).first().click();

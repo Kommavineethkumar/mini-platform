@@ -96,3 +96,32 @@ it("retires the pilot form synchronously on Cancel and resets it when the organi
     request.mockReset();
   }
 });
+
+it("reports the exact latest pilot note even if clicked before repaint", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  setAccount("fixture");
+  request.mockImplementation(async (_account, method) => method === "POST" ? {} : { rollouts: [{
+    id: "rollout", subject: { kind: "app", id: "fixture.app" }, toVersion: "2.0.0",
+    stage: "pilot", pilots: [{ workspaceId: "one", name: "One" }], history: [],
+  }] });
+  try {
+    await act(() => render(<Rollouts />, root));
+    await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+    const note = root.querySelector("textarea");
+    const pass = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Report pass");
+    if (!note || !pass) throw new Error("Expected the rollout note field and Report pass button");
+    await act(() => {
+      note.value = "Verified the keyboard flow";
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+      pass.click();
+    });
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual([
+      ["fixture", "POST", "/rollouts/rollout/checks", { workspaceId: "one", ok: true, note: "Verified the keyboard flow" }],
+    ]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});

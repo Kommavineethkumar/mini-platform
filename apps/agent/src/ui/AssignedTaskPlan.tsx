@@ -186,7 +186,8 @@ async function recoveryOwner(mini: CheckMini) {
 
 export function AgentSendChecks({ mini }: { mini: CheckMini }) {
   const [rows, setRows] = useState<Entry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [listState, setListState] = useState<"loading" | "ready" | "failed" | "unavailable">("loading");
+  const retryList = useRef<() => void>();
   const [notice, setNotice] = useState("");
   const current = useRef<() => boolean>(() => false);
   const busy = useRef(false);
@@ -207,14 +208,17 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
     const off = mini.on("context", () => {
       if (active && !live()) {
         active = false;
-        setRows([]); setNotice("The workspace changed. Reopen Agent send checks."); setLoading(false); setChecking(undefined);
+        setRows([]); setNotice("The workspace changed. Reopen Agent send checks."); setListState("unavailable"); setChecking(undefined);
       }
     });
-    void (async () => {
+    let reading = false;
+    const load = async () => {
+      if (!live() || reading) return;
+      reading = true; setListState("loading"); setNotice(""); setRows([]);
       try {
         const owner = await recoveryOwner(mini);
         if (!live()) return;
-        if (!owner) { setNotice("Open a signed-in Portal workspace to find your checks."); return; }
+        if (!owner) { setListState("unavailable"); setNotice("Open a signed-in Portal workspace to find your checks."); return; }
         const entries = await readRecoveryIndex(mini, await recoveryKey(owner), owner.hostWorkspace);
         const visible: Entry[] = [];
         for (const row of entries ?? []) {
@@ -224,12 +228,14 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
           if (ref.assigneeId !== owner.assigneeId || await digest(ref) !== row.id) continue;
           if ((await readPending(mini, ref))?.reviewSend) visible.push({ ...row, ref });
         }
-        if (live()) setRows(visible.sort((a, b) => b.at - a.at));
+        if (live()) { setRows(visible.sort((a, b) => b.at - a.at)); setListState("ready"); }
       } catch {
-        if (live()) setNotice("Agent could not load your checks. Reopen this view to try again.");
-      } finally { if (live()) setLoading(false); }
-    })();
-    return () => { active = false; off(); };
+        if (live()) { setNotice("Agent could not load your checks."); setListState("failed"); }
+      } finally { reading = false; }
+    };
+    retryList.current = () => { void load(); };
+    void load();
+    return () => { active = false; retryList.current = undefined; off(); };
   }, [mini]);
 
   async function check(row: Entry, button: EventTarget | null) {
@@ -263,9 +269,10 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
   return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Agent send checks">
       <p>Check sends from this workspace and project without generating or sending another plan.</p>
-      {loading && <p role="status">Looking for saved checks…</p>}
+      {listState === "loading" && <p role="status">Looking for saved checks…</p>}
       {notice && <p role="status">{notice}</p>}
-      {!loading && !rows.length && <p ref={empty} tabIndex={-1}>No saved Agent sends to check here.</p>}
+      {listState === "failed" && <Button size="sm" onClick={() => retryList.current?.()}>Retry Agent send list</Button>}
+      {listState === "ready" && !rows.length && <p ref={empty} tabIndex={-1}>No saved Agent sends to check here.</p>}
       {rows.length > 0 && <ul ref={list}>{rows.map(row => <li key={row.id}>
         Agent plan send · <time dateTime={new Date(row.at).toISOString()}>{new Date(row.at).toLocaleString()}</time>{" "}
         <Button size="sm" disabled={!!checking} onClick={e => void check(row, e.currentTarget)}>{checking === row.id ? "Checking…" : "Check Agent send"}</Button>
@@ -345,7 +352,12 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   const [needsAssignmentCheck, setNeedsAssignmentCheck] = useState(false);
   const [admittedId, setAdmittedId] = useState<string>();
   const [savedPlan, setSavedPlan] = useState<string>();
-  const [preview, setPreview] = useState<ReviewPreview>();
+  const [preview, showPreview] = useState<ReviewPreview>();
+  const exactPreview = useRef<ReviewPreview>();
+  const setPreview = (next: ReviewPreview | undefined) => {
+    exactPreview.current = next;
+    showPreview(next);
+  };
   const [sent, setSent] = useState(false);
   const [sentRevision, setSentRevision] = useState<string>();
   const [feedback, setFeedback] = useState<ReviewerFeedback | "none" | "unverified">();
@@ -522,7 +534,8 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   }
   async function sendForReview() {
     const current = valid.current, record = pending, shown = preview;
-    if (!current() || running.current || !record?.planSave || record.reviewSend || !shown || shown.send.resultId !== savedPlan || sent) return;
+    if (!current() || running.current || !record?.planSave || record.reviewSend || !shown ||
+        shown !== exactPreview.current || shown.send.resultId !== savedPlan || sent) return;
     running.current = true; setBusy(true); setHold("");
     let dispatched = false;
     try {
@@ -651,7 +664,7 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       {preview && !pending?.reviewSend && <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }} aria-label="Confirm plan review">
         <p>Send this exact text plan to <strong>{preview.reviewerName}</strong> and move this card to <strong>{preview.columnName}</strong>.</p>
         <p>Reviewer ID: {preview.send.reviewerId}. Sending does not approve the plan or mark the card done.</p>
-        <Button disabled={busy} onClick={() => setPreview(undefined)}>Cancel preview</Button>
+        <Button disabled={busy} onClick={() => { if (!running.current && exactPreview.current === preview) setPreview(undefined); }}>Cancel preview</Button>
         <Button kind="primary" disabled={busy} onClick={() => void sendForReview()}>Send to {preview.reviewerName}</Button>
       </fieldset>}
       {receiptAction}

@@ -1,5 +1,5 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Chip, Kbd, LinkButton } from "@mini/kit";
 import { expandSnippet, placeholders, searchSnippets, type Snippet } from "./profiles";
 
@@ -26,28 +26,40 @@ export function SnippetPicker(props: {
   const settled = useRef(false);
   const [adding, paintAdding] = useState<Snippet | null>(props.draft ? { id: "", name: "", text: props.draft, run: false } : null);
   const draft = useRef(adding);
-  const setAdding = (next: Snippet | null) => { draft.current = next; paintAdding(next); };
+  const composingField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const setAdding = (next: Snippet | null) => {
+    if (!next) composingField.current = null;
+    draft.current = next;
+    paintAdding(next);
+  };
   const editAdding = (patch: Partial<Snippet>) => {
     if (draft.current) setAdding({ ...draft.current, ...patch });
   };
   type Fill = { s: Snippet; values: Record<string, string> };
   const [filling, paintFilling] = useState<Fill | null>(null);
   const currentFill = useRef<Fill | null>(null);
-  const setFilling = (next: Fill | null) => { currentFill.current = next; paintFilling(next); };
+  const setFilling = (next: Fill | null) => {
+    if (!next) composingField.current = null;
+    currentFill.current = next;
+    paintFilling(next);
+  };
+  const updateFill = (reviewed: Snippet, name: string, value: string) => {
+    const current = currentFill.current;
+    if (current?.s === reviewed) setFilling({ ...current, values: { ...current.values, [name]: value } });
+  };
   const input = useRef<HTMLInputElement>(null);
   const results = useMemo(() => searchSnippets(props.snippets, q), [props.snippets, q]);
   useLayoutEffect(() => { if (!adding && !filling) input.current?.focus(); }, [adding, filling]);
-  useEffect(() => setI(0), [q]);
 
   const choose = (s: Snippet | undefined) => {
-    if (!s || !list.current.current.includes(s) || props.ended || settled.current || input.current?.value !== q || draft.current || currentFill.current) return;
+    if (!s || !list.current.current.includes(s) || props.ended || settled.current || draft.current || currentFill.current) return;
     const names = placeholders(s.text);
     if (names.length) { setFilling({ s, values: Object.fromEntries(names.map((n) => [n, ""])) }); return; }
     settled.current = true;
     props.onPick(s.text, s.run);
   };
   const key = (e: KeyboardEvent) => {
-    if (settled.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (settled.current || composingField.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
@@ -56,16 +68,18 @@ export function SnippetPicker(props: {
       return;
     }
     if (draft.current || currentFill.current || e.target !== input.current) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, selection.current + 1))); }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+    const currentResults = searchSnippets(list.current.current, input.current?.value ?? q);
+    if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(currentResults.length - 1, selection.current + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, selection.current - 1)); }
     else if (e.key === "Enter") {
       e.preventDefault();
-      if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) choose(results[selection.current]);
+      if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) choose(currentResults[selection.current]);
     }
   };
   const save = () => {
     const value = draft.current;
-    if (!value || !value.name.trim() || !value.text.trim()) return;
+    if (!value || composingField.current || !value.name.trim() || !value.text.trim()) return;
     const s = { ...value, id: value.id || `s${Date.now().toString(36)}`, name: value.name.trim() };
     setAdding(null);
     changeList([...list.current.current.filter((x) => x.id !== s.id), s]);
@@ -77,7 +91,7 @@ export function SnippetPicker(props: {
         <form class="snipform" onSubmit={(e) => {
           e.preventDefault();
           const current = currentFill.current;
-          if (!current || props.ended || settled.current) return;
+          if (!current || composingField.current || props.ended || settled.current) return;
           settled.current = true;
           setFilling(null);
           props.onPick(expandSnippet(current.s.text, current.values), current.s.run);
@@ -86,10 +100,13 @@ export function SnippetPicker(props: {
           {Object.keys(filling.values).map((n, k) => (
             <label key={n} class="snipfield"><span>{n}</span>
               <input class="inp" autoFocus={k === 0} value={filling.values[n]} spellcheck={false}
-                onInput={(e) => {
-                  const current = currentFill.current;
-                  if (current) setFilling({ ...current, values: { ...current.values, [n]: e.currentTarget.value } });
-                }} /></label>
+                onCompositionStart={(e) => { if (currentFill.current?.s === filling.s) composingField.current = e.currentTarget; }}
+                onCompositionEnd={(e) => {
+                  if (composingField.current !== e.currentTarget) return;
+                  composingField.current = null;
+                  updateFill(filling.s, n, e.currentTarget.value);
+                }}
+                onInput={(e) => updateFill(filling.s, n, e.currentTarget.value)} /></label>
           ))}
           <pre class="pastepre">{expandSnippet(filling.s.text, filling.values)}</pre>
           <div class="snipacts"><Button size="sm" onClick={() => setFilling(null)}>Back</Button><Button size="sm" kind="primary" type="submit">{filling.s.run ? "Run" : "Insert"}</Button></div>
@@ -97,8 +114,18 @@ export function SnippetPicker(props: {
       ) : adding ? (
         <form class="snipform" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div class="histn">{adding.id ? "Edit snippet" : "New snippet"}</div>
-          <label class="snipfield"><span>Name</span><input class="inp" autoFocus value={adding.name} onInput={(e) => editAdding({ name: (e.target as HTMLInputElement).value })} placeholder="Run the tests" /></label>
-          <label class="snipfield"><span>Command</span><textarea class="inp" rows={3} spellcheck={false} value={adding.text} onInput={(e) => editAdding({ text: (e.target as HTMLTextAreaElement).value })} placeholder="npm test -- {{pattern}}" /></label>
+          <label class="snipfield"><span>Name</span><input class="inp" autoFocus value={adding.name} onInput={(e) => editAdding({ name: e.currentTarget.value })}
+            onCompositionStart={(e) => { if (draft.current) composingField.current = e.currentTarget; }}
+            onCompositionEnd={(e) => {
+              if (composingField.current !== e.currentTarget) return;
+              composingField.current = null; editAdding({ name: e.currentTarget.value });
+            }} placeholder="Run the tests" /></label>
+          <label class="snipfield"><span>Command</span><textarea class="inp" rows={3} spellcheck={false} value={adding.text} onInput={(e) => editAdding({ text: e.currentTarget.value })}
+            onCompositionStart={(e) => { if (draft.current) composingField.current = e.currentTarget; }}
+            onCompositionEnd={(e) => {
+              if (composingField.current !== e.currentTarget) return;
+              composingField.current = null; editAdding({ text: e.currentTarget.value });
+            }} placeholder="npm test -- {{pattern}}" /></label>
           <Checkbox checked={adding.run} onChange={(run) => editAdding({ run })} label="Press Enter after typing it" />
           <div class="histfoot">Use <code>{"{{name}}"}</code> for parts you fill in each time. Don't save passwords here.</div>
           <div class="snipacts"><Button size="sm" onClick={() => setAdding(null)}>Cancel</Button><Button size="sm" kind="primary" type="submit" disabled={!adding.name.trim() || !adding.text.trim()}>Save</Button></div>
@@ -108,13 +135,13 @@ export function SnippetPicker(props: {
           <div class="snipbar">
             <input ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="snip-list" aria-label="Search snippets"
               aria-activedescendant={results.length ? `snip-o-${i}` : undefined} placeholder="Search snippets" spellcheck={false} autocomplete="off"
-              value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+              value={q} onInput={(e) => { setI(0); setQ(e.currentTarget.value); }} />
             <Button size="sm" onClick={() => setAdding({ id: "", name: "", text: "", run: false })}>New</Button>
           </div>
           <div class="histn" aria-live="polite">{props.ended ? "This session has ended." : results.length ? `${results.length} snippet${results.length === 1 ? "" : "s"}` : props.snippets.length ? "No snippets match." : "No snippets yet. Save commands you run often."}</div>
           <div class="histlist" id="snip-list" role="listbox" aria-label="Snippets">
             {results.map((s, n) => (
-              <div key={s.id} id={`snip-o-${n}`} class="hrow sniprow" role="option" aria-selected={n === i} onMouseMove={() => setI(n)} onClick={() => choose(s)}>
+              <div key={s.id} id={`snip-o-${n}`} class="hrow sniprow" role="option" aria-selected={n === i} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) choose(s); }}>
                 <span class="snipname">{s.name}{s.run && <Chip size="sm">runs</Chip>}</span>
                 <code class="cmd">{s.text.split("\n")[0]}</code>
                 <span class="snipedit">

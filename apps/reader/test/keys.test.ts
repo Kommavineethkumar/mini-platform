@@ -9,13 +9,18 @@ describe("key table", () => {
   it("keeps every existing key", () => {
     const want: [string, CommandId][] = [["n", "next"], ["]", "next"], ["ArrowRight", "next"], ["p", "prev"], ["[", "prev"], ["ArrowLeft", "prev"],
       ["Home", "first"], ["End", "last"], ["g", "gotoPage"], ["r", "toggleView"], ["t", "cycleMode"], ["h", "toggleHdr"],
-      ["+", "sizeUp"], ["=", "sizeUp"], ["-", "sizeDown"], ["_", "sizeDown"], ["s", "toggleSidebar"], ["l", "lineHeight"], ["Escape", "escape"]];
+      ["+", "sizeUp"], ["=", "sizeUp"], ["-", "sizeDown"], ["_", "sizeDown"], ["s", "toggleSidebar"], ["Escape", "escape"]];
     for (const [key, id] of want) {
       expect(matchKey(k(key), ctx)).toBe(id);
       expect(matchKey(k(key), { ...ctx, view: "reflow" })).toBe(id);
     }
     expect(matchKey(k("f", { ctrlKey: true }), ctx)).toBe("find");
     expect(matchKey(k("f", { metaKey: true }), ctx)).toBe("find");
+  });
+  it("line spacing is a reading-view key: L in page view changes nothing and is not offered there", () => {
+    expect(matchKey(k("l"), { ...ctx, view: "reflow" })).toBe("lineHeight");
+    expect(matchKey(k("l"), ctx)).toBeNull();
+    expect(BINDINGS.find((b) => b.id === "lineHeight")?.view).toBe("reflow");
   });
   it("ignores plain keys while typing, but not Escape or find", () => {
     const typing = { ...ctx, typing: true };

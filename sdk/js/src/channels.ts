@@ -1,6 +1,6 @@
-// mini.channels (docs/superpowers/specs/2026-12-10-channels-design.md): the owner's connected chat channels (Telegram),
+// mini.channels (docs/superpowers/specs/2026-12-10-channels-design.md): the owner's connected chat channels (Telegram and others),
 // through the host's /api/v1/channels routes. `list` needs the `channels.read` capability and `send` needs
-// `channels.send`. Everything else about a channel (its bot and token, pairing, who is connected) is the owner's, in
+// `channels.send`. Everything else about a channel (its bot and credentials, pairing, who is connected) is the owner's, in
 // Settings.
 
 /** A connected account as an app sees it: that one is connected and since when (RFC 3339), never whose it is. */
@@ -8,15 +8,18 @@ export interface ChannelAccount { state: "connected"; since: string }
 
 /** One chat platform the owner can connect. */
 export interface Channel {
-  /** `"telegram"`. */
+  /** The platform's id, e.g. `"telegram"`. */
   id: string;
-  /** `"Telegram"`. */
+  /** The platform's name, e.g. `"Telegram"`. */
   name: string;
   /** `on` once the bot is answering; `error` until the owner fixes it in Settings (`error` says what is wrong). */
   state: "off" | "connecting" | "on" | "error";
   error?: string;
+  /** Nothing more has to be saved before the owner can turn it on: its credentials are stored, or it needs none. */
   hasToken: boolean;
   enabled: boolean;
+  /** False when the platform cannot run on this computer (iMessage away from a Mac): it stays off. */
+  available: boolean;
   /** The connected accounts: a message reaches each of them while the channel is turned on. */
   accounts: ChannelAccount[];
 }

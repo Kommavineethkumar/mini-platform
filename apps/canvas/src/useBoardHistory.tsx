@@ -1,0 +1,282 @@
+// Board history, wired to the board: the history room, the recorder, and the view with its two writes.
+// App.tsx calls `useBoardHistory` once with what it already has and mounts what comes back; the format, the limits and
+// every decision are history.ts, the view is HistoryMode.tsx.
+//
+// Recording. Every editor watches the board's changes; one of them (history.ts `leads`) writes a moment when the board
+// goes quiet or has been busy for long enough (`recordDue`), and the rest stand by in case that one stalls. Nothing
+// breaks when two record at once: both moments name the same base, and the second usually finds nothing left to add.
+// The recorder also thins the room after it writes. Someone with view-only access records nothing and can play back.
+import type { ComponentChildren } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { IconButton, useCollabRoom } from "@mini/kit";
+import type { CollabOp, CollabRoom, MiniCollab } from "@mini/sdk";
+import { COLLAB_LIMITS } from "@mini/types";
+import { ROOM_MAX, type CanvasRoom } from "./collab";
+import { commands } from "./commands";
+import { COPY_PREFIX } from "./duplicate";
+import {
+  HISTORY_COPY_PREFIX, HISTORY_ENTRY_MAX, HISTORY_LIMITS, HISTORY_ROOM, copyOps, hasRoom, leads, momentBytes, momentId, readTimeline, recordDue, recordEntries, restoreOps, storedMoment, thinStep, twinOf,
+  type HistoryLimits, type Moment, type MomentId, type MomentNote,
+} from "./history";
+import { HistoryMode } from "./HistoryMode";
+import type { Doc, DocOp, ShapeId } from "./model";
+import type { Viewport } from "./tools";
+import "./history.css";
+
+export type HistoryRoom = CollabRoom<Moment, never>;
+
+/** How often the recorder looks at whether it is time. */
+export const WATCH_MS = 5_000;
+/** One request's worth of entries: well under what a request may carry, whatever the entries hold. */
+const REQUEST_BYTES = 200 * 1024;
+/** The most thinning done after one recording: the rest waits for the next. */
+const THIN_STEPS = 12;
+/** Recording stops short of the portal's own caps, so a refused write is never how the room finds out it is full. */
+const ROOM_CAPS = { bytes: Math.floor(COLLAB_LIMITS.roomBytes * 0.9), entries: Math.floor(COLLAB_LIMITS.roomEntries * 0.9) };
+const VIEW_ONLY = new Set(["guest", "viewer"]);
+let written = 0;
+
+/** The history room's name for a board: the shared board's, or a copy board's own. Null when it has none. */
+export function historyRoomName(board: string | null): string | null {
+  if (board === null) return HISTORY_ROOM;
+  return board.startsWith(COPY_PREFIX) && board.length > COPY_PREFIX.length ? `${HISTORY_COPY_PREFIX}${board.slice(COPY_PREFIX.length)}` : null;
+}
+
+export interface BoardHistoryHost {
+  collab: MiniCollab | undefined;
+  /** The board's room, once open. */
+  room: CanvasRoom | null;
+  /** The copy board this view shows, or null for the shared board. */
+  board: string | null;
+  readOnly: boolean;
+  /** The board as it is now: read on every use, never kept. */
+  doc: () => Doc;
+  /** The people on the board now. */
+  peers: readonly { id: string; role: string }[];
+  /** This session's id for new shapes and moments. */
+  client: string;
+  newId: () => ShapeId;
+  /** One undoable change to the board. `restore` brings shapes back under ids that were deleted. False when nothing was written. */
+  commit: (ops: DocOp[], restore?: boolean) => boolean;
+  setSelection: (ids: ShapeId[]) => void;
+  viewport: () => Viewport;
+  zoom: { min: number; max: number };
+  toast: (text: string) => void;
+  say: (text: string) => void;
+  /** For tests: the limits, the watch and the playback beat. */
+  limits?: HistoryLimits;
+  watchMs?: number;
+  playMs?: number;
+}
+
+export interface BoardHistory {
+  /** The history view is up: the host keeps the board's own editing out of the way. */
+  open: boolean;
+  show: () => void;
+  /** Leave the history view (nothing in it is unsaved: it only looks). */
+  close: () => void;
+  /** The toolbar's button. */
+  toolbar: ComponentChildren;
+  /** The view, when open. */
+  overlay: ComponentChildren;
+}
+
+const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** Ops as requests: in order, each within the request's op count and a modest size. */
+export function requests(ops: CollabOp<Moment, never>[]): CollabOp<Moment, never>[][] {
+  const out: CollabOp<Moment, never>[][] = [];
+  let cur: CollabOp<Moment, never>[] = [], size = 0;
+  for (const op of ops) {
+    const cost = op.op === "set" ? momentBytes(op.value) : 64;
+    if (cur.length && (cur.length >= COLLAB_LIMITS.opsPerRequest || size + cost > REQUEST_BYTES)) { out.push(cur); cur = []; size = 0; }
+    cur.push(op); size += cost;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+const send = async (room: HistoryRoom, ops: CollabOp<Moment, never>[]) => { for (const part of requests(ops)) await room.batch(part); };
+
+/** Thin the room toward its limits, a step at a time, each read fresh from the room. Stops at the first refusal. */
+export async function thin(room: HistoryRoom, limits: HistoryLimits, id: (n: number) => MomentId, now: () => number = Date.now): Promise<void> {
+  for (let i = 0; i < THIN_STEPS; i++) {
+    const step = thinStep(readTimeline(room.entries()), now(), limits, id);
+    if (!step) return;
+    if (step.kind === "drop") { await send(room, step.ids.map((d) => ({ op: "del", id: d }))); continue; }
+    if (step.kind === "rebase") await send(room, step.carries.map((c) => ({ op: "set", id: c.id, value: c.value, ifSeq: 0 })));
+    await room.update(step.id, step.value, { ifSeq: step.seq });
+  }
+}
+
+/**
+ * Write the board as it is now as a moment, when it differs from the newest one. "full" when the room has no place for
+ * it even after thinning.
+ */
+export async function recordNow(
+  room: HistoryRoom, doc: Doc, o: { by: readonly string[]; note?: MomentNote; client: string; limits: HistoryLimits; now?: () => number },
+): Promise<"recorded" | "same" | "full"> {
+  const now = o.now ?? Date.now;
+  // Ids carry the time, the writer and a counter this session never reuses, so two written in the same millisecond differ.
+  const id = (): MomentId => momentId(now(), `${o.client.replace(/[^0-9a-z]/gi, "").slice(-16)}x`, written++);
+  const plan = () => recordEntries(readTimeline(room.entries()), doc, { at: now(), by: o.by, ...(o.note ? { note: o.note } : {}), id, limits: o.limits });
+  let entries = plan();
+  if (!entries.length) return "same";
+  const fits = () => hasRoom(readTimeline(room.entries()), entries.reduce((sum, e) => sum + momentBytes(e.value), 0), entries.length, ROOM_CAPS);
+  if (!fits()) {
+    await thin(room, o.limits, id, now);
+    entries = plan();
+    if (!entries.length) return "same";
+    if (!fits()) return "full";
+  }
+  await send(room, entries.map((e) => ({ op: "set", id: e.id, value: e.value, ifSeq: 0 })));
+  // Someone else recorded this board at the same moment and the room took theirs first: ours comes off the timeline.
+  // (A moment with a note is kept: it is there to be found by its note.)
+  const t = readTimeline(room.entries()), mine = t.entries.get(entries[entries.length - 1]?.id ?? "");
+  const twin = mine && !o.note ? twinOf(t, mine.id) : null;
+  if (mine && twin) await room.update(mine.id, { ...mine.value, hidden: now() }, { ifSeq: mine.seq });
+  await thin(room, o.limits, id, now);
+  return twin ? "same" : "recorded";
+}
+
+export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
+  const [open, setOpen] = useState(false);
+  const [room, setRoom] = useState<HistoryRoom | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [full, setFull] = useState(false);
+  const live = useRef(host);
+  live.current = host;
+  const limits = host.limits ?? HISTORY_LIMITS;
+  const name = historyRoomName(host.board);
+  // An editor's history room is open with the board, to record into; a viewer's only while they look.
+  const wanted = !!host.room && !!host.collab && name !== null && (open || !host.readOnly);
+
+  useEffect(() => {
+    setRoom(null); setProblem(null); setFull(false);
+    const collab = live.current.collab;
+    if (!wanted || !collab || name === null) return;
+    let here = true, opened: HistoryRoom | null = null;
+    // `storedMoment`, not `validMoment`: the room must show what a newer build wrote, so that this one leaves it alone.
+    collab.room<Moment, never>(name, { validate: storedMoment, presenceMs: 0, maxEntryBytes: HISTORY_ENTRY_MAX, ...(live.current.board ? { scope: "personal" as const } : {}) }).then(
+      (r) => { if (here) { opened = r; setRoom(r); } else r.close(); },
+      (e) => { if (here) setProblem(`This board's history could not be opened: ${explain(e)}`); },
+    );
+    return () => { here = false; opened?.close(); };
+  }, [wanted, host.collab, host.room, name]);
+
+  const hs = useCollabRoom<Moment, never>(room);
+  const timeline = useMemo(() => readTimeline(hs.entries), [hs.entries]);
+  const loaded = !!room && hs.status !== "loading";
+
+  // What has happened on the board since the newest moment: when it began, when it last moved, and who was seen at it.
+  const pending = useRef<{ dirtySince: number | null; lastChange: number; names: Set<string> }>({ dirtySince: null, lastChange: 0, names: new Set() });
+  // One recording or restore at a time, in the order asked for.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = <R,>(job: () => Promise<R>): Promise<R> => {
+    const next = queue.current.then(job, job);
+    queue.current = next.catch(() => { /* the caller has it */ });
+    return next;
+  };
+
+  const board = host.room;
+  useEffect(() => {
+    pending.current = { dirtySince: null, lastChange: 0, names: new Set() };
+    if (!board) return;
+    return board.subscribe("change", (e) => {
+      if (!e.entries.length && !e.removed.length) return;
+      const p = pending.current, now = Date.now();
+      p.dirtySince ??= now;
+      p.lastChange = now;
+      const who = e.by?.name ?? (e.origin === "remote" ? undefined : board.scope.self?.name);
+      if (who) p.names.add(who);
+    });
+  }, [board]);
+  // Work nobody recorded (the last editors left before it was due) is found when the board is next opened.
+  useEffect(() => {
+    if (!loaded || !board || !room || room.readOnly || live.current.readOnly) return;
+    const t = readTimeline(room.entries()), head = t.moments[t.moments.length - 1];
+    const then = head ? t.docAt(head.id) ?? new Map() : new Map();
+    const same = restoreOps(then, live.current.doc()).length === 0;
+    if (!same && pending.current.dirtySince === null) { const now = Date.now(); pending.current.dirtySince = now; pending.current.lastChange = now; }
+  }, [loaded, board, room]);
+
+  /** Record now, in turn. What was pending is taken first and put back if the write fails. */
+  const record = (r: HistoryRoom, note?: MomentNote) => inTurn(async () => {
+    const h = live.current, p = pending.current, taken = { dirtySince: p.dirtySince, names: [...p.names] };
+    p.dirtySince = null; p.names = new Set();
+    try {
+      const done = await recordNow(r, h.doc(), { by: taken.names, ...(note ? { note } : {}), client: h.client, limits });
+      setFull(done === "full");
+      return done;
+    } catch (e) {
+      p.dirtySince = Math.min(taken.dirtySince ?? Date.now(), p.dirtySince ?? Infinity);
+      for (const n of taken.names) p.names.add(n);
+      throw e;
+    }
+  });
+
+  useEffect(() => {
+    if (!loaded || !room || !board) return;
+    const watch = () => {
+      const h = live.current, p = pending.current;
+      if (h.readOnly || room.readOnly || h.room !== board) return;
+      const t = readTimeline(room.entries()), head = t.moments[t.moments.length - 1], now = Date.now();
+      const self = board.scope.self?.id ?? "";
+      const lead = leads(self, h.peers.filter((x) => !VIEW_ONLY.has(x.role)).map((x) => x.id));
+      if (!recordDue({ dirtySince: p.dirtySince, lastChange: p.lastChange, lastMoment: head?.at ?? null }, lead ? now : now - limits.standbyMs, limits)) return;
+      record(room).catch(() => { /* kept pending: the next watch tries again */ });
+    };
+    const timer = setInterval(watch, live.current.watchMs ?? WATCH_MS);
+    return () => clearInterval(timer);
+  }, [loaded, room, board, limits]);
+
+  const show = () => { if (live.current.room) setOpen(true); };
+  const showRef = useRef(show);
+  showRef.current = show;
+  useEffect(() => commands.register({
+    id: "history.open", label: "Board history", keywords: ["versions", "playback", "restore", "time", "past", "rewind"],
+    enabled: (ctx) => !ctx.presenting, run: () => showRef.current(),
+  }), []);
+
+  const restore = async (id: MomentId) => {
+    const h = live.current;
+    if (!room || h.readOnly) return;
+    const target = readTimeline(room.entries()).docAt(id);
+    if (!target) { h.toast("That moment is no longer in the history."); return; }
+    // The board as it is now goes into history first. Don't restore over edits that arrive while saving that moment.
+    const before = h.doc();
+    try { await record(room, "before-restore"); }
+    catch (e) { h.toast(`Nothing was restored: the board as it is now could not be kept first (${explain(e)}).`); return; }
+    const now = h.doc();
+    if (restoreOps(before, now).length) {
+      h.toast("Nothing was restored: the board changed while saving its current state. Review it before restoring again.");
+      return;
+    }
+    const ops = restoreOps(now, target);
+    if (!ops.length) { setOpen(false); return; }
+    if (!h.commit(ops, true)) { h.toast("The board could not be restored."); return; }
+    h.setSelection([]);
+    setOpen(false);
+    h.say("Board restored. Undo takes it back.");
+  };
+  const copy = (id: MomentId, ids: readonly ShapeId[]) => {
+    const h = live.current;
+    if (!room || h.readOnly) return;
+    const past = readTimeline(room.entries()).docAt(id);
+    if (!past) { h.toast("That moment is no longer in the history."); return; }
+    const now = h.doc(), made = copyOps(now, past, ids, h.newId);
+    if (!made.ops.length) return;
+    if (now.size + made.ops.length > ROOM_MAX) { h.toast(`This canvas holds ${ROOM_MAX} shapes and connectors: there is no room for ${made.ops.length} more.`); return; }
+    if (!h.commit(made.ops)) { h.toast("The shapes could not be copied to the board."); return; }
+    h.setSelection(made.ids);
+    setOpen(false);
+    h.say(made.ops.length === 1 ? "1 shape copied to the board." : `${made.ops.length} shapes copied to the board.`);
+  };
+
+  const toolbar = <IconButton icon="history" label="Board history" haspopup="dialog" expanded={open} disabled={!host.room || name === null} onClick={show} />;
+  const overlay = open && (
+    <HistoryMode timeline={timeline} state={problem || name === null ? "problem" : loaded ? "ready" : "loading"} problem={problem} live={host.doc()} readOnly={host.readOnly || !room || hs.readOnly}
+      paused={full} viewport={host.viewport()} zoom={host.zoom} {...(host.playMs !== undefined ? { playMs: host.playMs } : {})}
+      onRestore={restore} onCopy={copy} onExit={() => setOpen(false)} />
+  );
+  return { open, show, close: () => setOpen(false), toolbar, overlay };
+}

@@ -25,12 +25,16 @@ import { isDown, isUp, nativeAccelerator, readShortcut, shortcutLabel } from "./
 import { dock, globalShortcut, ISLAND_ITEM_ID, markRegistered, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
+import { VoiceRim } from "./VoiceRim";
 import { fullScreen } from "../../state/fullScreen";
 import { checkMigration } from "./migration";
 import { escapeTalkMark } from "../../state/talkPointLive";
 import { tailShown } from "../../state/pointerTailStore";
 import { appHold, ccOpen, ccPress } from "../../state/islandControlsStore";
 import { labIslandControls } from "../../state/labSignals";
+import { islandSettled, routeSettled, watchSettledExpiry } from "../../state/tideSettledIsland";
+import { noteTidePushed, resetTideGuard, routeTideAnswer, stopTideGuard, tideAnswerItems, tideCardOpen } from "./tideIslandApp";
+import { stopTideWait, tideWaitItems } from "./tideIslandWait";
 
 /** The geometry's `desktop` (outside full screen, where they are hidden): the native window draws traffic lights over the top left, which only macOS does. */
 const desktop = !!(window as any).__MINI__?.token && (window as any).__MINI__?.platform === "macos";
@@ -167,13 +171,18 @@ export function IslandHost() {
     const pushState = () => {
       const host = frameById(ISLAND_ITEM_ID);
       if (!host?.ready || presenter.value !== "app") return;
-      const items = buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value);
+      // Tide: requests settled away from this window keep a quiet line last in the list (state/tideSettledIsland.ts), and one
+      // waiting request that may be answered in place carries its cells with Deny and a guarded Approve (./tideIslandApp.ts),
+      // and the Needs you entry says how long it has waited and when it expires once that is near (./tideIslandWait.ts).
+      const items = tideWaitItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()]));
       // `hold`: One island as a controller (labs.islandcc) is on, so a press and hold on the app's pill opens the control centre.
       post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek() });
+      noteTidePushed();
     };
     let lastSig = "";
+    const stopSettled = watchSettledExpiry();
     const stopState = effect(() => {
-      const items = buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value);
+      const items = tideWaitItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()]));
       const sig = `${labIslandControls.value ? 1 : 0}${JSON.stringify(items)}`;
       if (sig === lastSig) return;
       lastSig = sig;
@@ -188,6 +197,7 @@ export function IslandHost() {
         void ctrl.request(msg.mode, msg.id);
       } else if (msg.type === "hello" && fromHost) {
         // A (re)loaded app does not know where things stand: tell it as soon as it has its `init`.
+        resetTideGuard();
         void waitReady(host!, 8000).then((ok) => { if (ok) { ctrl.sync(); lastSig = ""; pushState(); } });
       } else if (msg.type === "island.start") {
         startVoice("home");
@@ -195,7 +205,7 @@ export function IslandHost() {
         if (msg.h > 0 && msg.h <= 48 && msg.w > 0) pillW.value = msg.w;
         if (msg.w !== dock.value.w || msg.h !== dock.value.h) dock.value = msg.w && msg.h ? { w: msg.w, h: msg.h } : { w: 0, h: 0 };
       } else if (msg.type === "island.act" && fromHost) {
-        routeAct(routeEnv, msg.op, msg.key, msg.action, activityState.value, islandEntries.value, audienceContext.peek());
+        if (routeSettled(msg.op, msg.key) === null && routeTideAnswer(msg.op, msg.key, msg.action) === null) routeAct(routeEnv, msg.op, msg.key, msg.action, activityState.value, islandEntries.value, audienceContext.peek());
       } else if (msg.type === "island.hold" && fromHost && presenter.value === "app") {
         // One island as a controller (labs.islandcc; `appHold` does nothing with it off): the app's pill held opens the control centre.
         appHold(msg.phase);
@@ -208,6 +218,8 @@ export function IslandHost() {
       ctrl.relayout();
       if (!ctrl.busy && ctrl.settled !== "rest") ctrl.sync();
     });
+    // Tide: the Island app's card is open while it asks for more than the pill; opening it starts Approve's guard again.
+    const stopTideCard = effect(() => { tideCardOpen(dock.value.h > 48 && presenter.value === "app"); });
     const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value, tailShown.value, ccOpen.value, ccPress.value]; requestAnimationFrame(placeDock); });
 
     // ---- the shortcut, read from Voice's settings (validated: see shortcut.ts), and registered system-wide when the desktop can
@@ -317,7 +329,7 @@ export function IslandHost() {
       window.removeEventListener("keydown", onDown, true);
       window.removeEventListener("keyup", onUp, true);
       window.removeEventListener("blur", onBlur);
-      stopLayout(); stopDock(); stopState(); stopRegister(); stopLoad();
+      stopLayout(); stopDock(); stopState(); stopSettled(); stopRegister(); stopLoad(); stopTideCard(); stopTideGuard(); stopTideWait();
       if (hooks.pushSettings !== prevPush) hooks.pushSettings = prevPush;
       if (shell && saved) { shell.command = saved.command; shell.shortcut = saved.shortcut; shell.shortcutResult = saved.shortcutResult; shell.globalShortcuts = saved.globalShortcuts; }
       ctrl.reset();
@@ -333,6 +345,7 @@ export function IslandHost() {
   const tailed = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h <= 48 && ((tailShown.value && ccPress.value === "idle") || ccOpen.value);
   return (
     <>
+      <VoiceRim />
       {voice && (
         // Voice's session view holds the microphone and the voice session. It is a real, shown frame (a hidden one may not use the
         // microphone) of one pixel, invisible and out of the tab order; the person sees the island, not this.

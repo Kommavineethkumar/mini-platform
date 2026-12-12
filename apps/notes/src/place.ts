@@ -42,6 +42,9 @@ export interface NoteSpot {
   sel: number;
   /** When it was kept (ms). */
   at: number;
+  /** The spot was only the line or heading at the top of the view, not a caret or selection the person placed. Going back
+   *  still opens there, but does not light it (placeLight.ts). Absent on older spots. */
+  view?: true;
 }
 
 export interface NoteHeading {
@@ -96,8 +99,8 @@ function sectionAt(hs: NoteHeading[], pos: number, length: number): { h: NoteHea
   return { h, start: h ? h.start : 0, end: hs[i + 1]?.start ?? length };
 }
 
-/** The spot at `pos` (to `end` when text is selected) in `text`, kept at `now`. */
-export function spotAt(text: string, pos: number, end = pos, now = Date.now()): NoteSpot {
+/** The spot at `pos` (to `end` when text is selected) in `text`, kept at `now`; `view` when it is only the top of the view. */
+export function spotAt(text: string, pos: number, end = pos, now = Date.now(), view = false): NoteSpot {
   const p = Math.max(0, Math.min(text.length, Math.floor(pos) || 0));
   const e = Math.max(p, Math.min(text.length, Math.floor(end) || 0));
   const hs = headingsOf(text);
@@ -110,6 +113,7 @@ export function spotAt(text: string, pos: number, end = pos, now = Date.now()): 
     after: text.slice(p, Math.min(s.end, p + SPOT_AFTER)),
     sel,
     at: now,
+    ...(view ? { view: true as const } : {}),
   };
 }
 
@@ -119,17 +123,20 @@ export function isSpot(v: unknown): v is NoteSpot {
   const s = v as Partial<NoteSpot>;
   const h = s.heading;
   return s.v === 1 && typeof s.before === "string" && s.before.length <= SPOT_BEFORE && typeof s.after === "string" && s.after.length <= SPOT_AFTER
-    && typeof s.sel === "number" && s.sel >= 0 && s.sel <= SPOT_MAX_SELECTION && typeof s.at === "number"
+    && typeof s.sel === "number" && s.sel >= 0 && s.sel <= SPOT_MAX_SELECTION && typeof s.at === "number" && (s.view === undefined || s.view === true)
     && (h === undefined || (!!h && typeof h.slug === "string" && h.slug.length <= 80 && typeof h.nth === "number" && h.nth >= 0 && typeof h.text === "string" && h.text.length <= 120));
 }
 
 /**
  * Where a kept spot is in the note as it is now. `exact`: its words were found under its heading (or above every heading, as
- * kept); `heading`: the heading is there but the words are not, so the spot is the heading; `near`: the heading is gone or
- * renamed but the words were found once elsewhere; `moved`: nothing is left, so the spot is the top of the note.
+ * kept); `heading`: the heading is there but the words are not, so the spot is the heading; `near`: the words moved and were found once elsewhere; `moved`: nothing is left, so the spot is the top of the note.
  */
 export type SpotFound = "exact" | "heading" | "near" | "moved";
-export interface Resolved { pos: number; end: number; found: SpotFound; heading?: NoteHeading }
+export interface Resolved {
+  pos: number; end: number; found: SpotFound; heading?: NoteHeading;
+  /** The spot was found by its own words (not the heading alone, nor the top of the note as a fallback). */
+  words?: true;
+}
 
 const loose = (s: string) => s.replace(/\s/g, "").length >= MIN_LOOSE;
 /** The one place `needle` occurs in `hay`, or -1 when it is not there or occurs more than once. */
@@ -159,14 +166,22 @@ export function resolveSpot(text: string, s: NoteSpot): Resolved {
   const hs = headingsOf(text);
   const at = (pos: number, exact: boolean, found: SpotFound, heading?: NoteHeading): Resolved => {
     const end = exact && s.sel && text.startsWith(s.after.slice(0, s.sel), pos) ? Math.min(text.length, pos + s.sel) : pos;
-    return { pos, end, found, ...(heading ? { heading } : {}) };
+    return { pos, end, found, ...(heading ? { heading } : {}), words: true };
   };
   if (s.heading) {
     const h = hs.find((x) => x.slug === s.heading!.slug && x.nth === s.heading!.nth) ?? hs.find((x) => x.slug === s.heading!.slug);
     if (h) {
       const end = hs[hs.indexOf(h) + 1]?.start ?? text.length;
       const w = findWords(text, h.start, end, s, false);
-      return w ? at(w.pos, w.exact, "exact", h) : { pos: h.start, end: h.start, found: "heading", heading: h };
+      if (w) return at(w.pos, w.exact, "exact", h);
+      // If the old heading remains, follow only the complete, unique saved context elsewhere.
+      const context = s.before + s.after;
+      const index = loose(context) ? once(text, context) : -1;
+      if (index >= 0) {
+        const pos = index + s.before.length;
+        return at(pos, true, "near", sectionAt(hs, pos, text.length).h ?? undefined);
+      }
+      return { pos: h.start, end: h.start, found: "heading", heading: h };
     }
   } else {
     const end = hs[0]?.start ?? text.length;
@@ -184,7 +199,7 @@ export function resolveSpot(text: string, s: NoteSpot): Resolved {
 export function spotNote(r: Resolved, s: NoteSpot): string {
   if (r.found === "moved") return s.heading ? `The heading “${s.heading.text}” is gone, so the note opens at the top.` : "Your spot here moved, so the note opens at the top.";
   if (r.found === "heading") return `The words you were at under “${r.heading!.text}” changed, so the note opens at that heading.`;
-  if (r.found === "near" && s.heading) return `The heading “${s.heading.text}” is gone, so the note opens where your words are now.`;
+  if (r.found === "near" && s.heading) return `The saved words moved from “${s.heading.text}”, so the note opens where they are now.`;
   return "";
 }
 

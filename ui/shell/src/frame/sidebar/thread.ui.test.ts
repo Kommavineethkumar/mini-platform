@@ -4,11 +4,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, focusedId, layout, paletteOpen, sidebarSheet } from "../../state/store";
+import { apps, focusedId, layout, paletteOpen, sidebarSheet, winW } from "../../state/store";
 import { DEFAULT_LAYOUT, folded, lensByApp, now, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
+import { labGravity } from "../../state/labs";
+import { tabsSortPref } from "../../state/gravity";
 import { Sidebar } from "../Sidebar";
-import { ThreadHeader, ThreadList } from "./Thread";
+import { sidebarCommand } from "./commands";
+import { ThreadHeader, ThreadList, tabTools } from "./Thread";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 
@@ -23,6 +26,7 @@ const two = [...one, { id: "terminal-view", appId: "terminal", viewId: "main", s
 
 let root: HTMLElement;
 beforeEach(() => {
+  tabTools.from = 0; // these tests are about the filter and sort themselves, on short lists
   root = document.createElement("div"); document.body.appendChild(root);
   apps.value = [
     { id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [], topbar: { actions: ACTIONS } } },
@@ -38,27 +42,67 @@ beforeEach(() => {
   lensByApp.value = {}; folded.value = new Set();
   now.value = at(15, 0);
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
+afterEach(() => { tabTools.from = 8; act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
 
 const radios = () => [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
 const radio = (label: string) => radios().find((r) => r.textContent?.startsWith(label));
 const rowOf = (title: string) => [...root.querySelectorAll<HTMLElement>(".sb-item[data-entry]")].find((el) => el.querySelector(".sb-r .t")?.textContent === title);
 
+it("keeps ordered tabs ahead of split workspace items through activation and respects an explicit lens", () => {
+  layout.value = { mode: 2, items: [...two] };
+  const publish = (active: string) => {
+    sidebarEntries.value = [
+      tab("Chat", { appId: "terminal", kind: "chat", lastActiveAt: at(15) }),
+      tab("Second", { order: 1, state: { active: active === "Second" } }),
+      tab("First", { order: 0, lastActiveAt: at(7), state: { active: active === "First" } }),
+      tab("Later", { order: 2, snoozedUntil: at(18) }),
+    ];
+  };
+  publish("Second");
+  act(() => render(h(Both, {}), root));
+  const titles = () => [...root.querySelectorAll(".sb-item[data-entry] .sb-r .t")].map(el => el.textContent);
+  expect(radio("Tabs")?.getAttribute("aria-checked")).toBe("true");
+  expect(titles()).toEqual(["First", "Second", "Chat"]);
+  const first = rowOf("First")?.querySelector(".sb-r");
+  if (!first) throw new Error("Missing first tab");
+  const reveal = vi.spyOn(first, "scrollIntoView");
+  act(() => publish("First"));
+  expect(reveal).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" });
+  expect(document.activeElement).not.toBe(first);
+  expect(titles()).toEqual(["First", "Second", "Chat"]);
+  act(() => { lensByApp.value = { browser: "day" }; });
+  expect(radio("Day")?.getAttribute("aria-checked")).toBe("true");
+});
+
+it("falls back from a broken favicon and middle-closes a background tab without activating it", () => {
+  const icon = "data:image/x-icon;base64,AAABAA==";
+  sidebarEntries.value = [tab("First", { order: 0, state: { active: true } }), tab("Second", { order: 1, icon })];
+  act(() => render(h(Both, {}), root));
+  const row = rowOf("Second");
+  const image = row?.querySelector("img");
+  expect(image?.getAttribute("src")).toBe(icon);
+  act(() => { image?.dispatchEvent(new Event("error")); });
+  expect(row?.querySelector(".sb-fw svg")).toBeTruthy();
+  act(() => { row?.querySelector(".sb-r")?.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true })); });
+  expect(sidebarCommand).toHaveBeenCalledTimes(1);
+  expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Second" }), "close");
+});
+
 it("has a lens control with Day selected for an app that publishes tabs, marked as chosen by the app", () => {
   act(() => render(h(Both, {}), root));
   const group = root.querySelector('[role="radiogroup"]');
   expect(group?.getAttribute("aria-label")).toBe("Sidebar view");
-  expect(radios().map((r) => r.textContent)).toEqual(["Day", "Stacks", "Tabs"]);
+  expect(radios().map((r) => r.textContent)).toEqual(["Day", "Groups", "Tabs"]);
   expect(radios().map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
   expect(radio("Day")?.getAttribute("aria-label")).toBe("Day, chosen for this app");
   expect(root.querySelector(".th-auto")).not.toBeNull();
   expect(root.querySelector(".th-day .th-now")).not.toBeNull();
 });
 
-it("switches to Stacks, keeps the choice for the app and moves with the arrow keys", () => {
+it("switches to Groups (the stacks lens), keeps the choice for the app and moves with the arrow keys", () => {
   act(() => render(h(Both, {}), root));
-  act(() => radio("Stacks")?.click());
-  expect(radio("Stacks")?.getAttribute("aria-checked")).toBe("true");
+  act(() => radio("Groups")?.click());
+  expect(radio("Groups")?.getAttribute("aria-checked")).toBe("true");
   expect(lensByApp.value).toEqual({ browser: "stacks" });
   expect(root.querySelector(".th-auto")).toBeNull();
   expect(root.querySelector(".th-day")).toBeNull();
@@ -135,6 +179,47 @@ it("steps back rows of an app that is not on screen, and brings them forward whe
   expect(rowOf("Shell")?.hasAttribute("data-back")).toBe(false);
 });
 
+it("gives ordered tabs the sidebar and keeps workspace rows and explicit lenses accessible", () => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  const icon = "data:image/x-icon;base64,AAABAA==";
+  const previousSort = tabsSortPref.peek(), previousGravity = labGravity.peek();
+  try {
+    labGravity.value = true;
+    tabsSortPref.value = "weight";
+    sidebarLayout.value = "thread";
+    sidebarEntries.value = [
+      tab("Notes", { order: 2 }),
+      tab("Docs", { order: 1, icon, state: { active: true } }),
+      tab("Pin", { order: 0, pinned: true }),
+      { appId: "terminal", id: "chat", kind: "chat", title: "Chat" },
+    ];
+    act(() => render(h(Sidebar, { sheet: true }), root));
+    expect(rowOf("Docs")?.querySelector("img")?.getAttribute("src")).toBe(icon);
+    expect(root.querySelector('.sb-pin[aria-label="Pin"]')).toBeTruthy();
+    expect(root.querySelector(".th-lens, .search-pill, .sb-pins .app-btn")).toBeNull();
+    const titles = () => [...root.querySelectorAll(".th-list .sb-r .t")].map((el) => el.textContent);
+    expect(titles()).toEqual(["Docs", "Notes"]);
+    act(() => { sidebarEntries.value = sidebarEntries.value.map((e) => ({ ...e, state: { active: e.title === "Notes" } })); });
+    expect(titles()).toEqual(["Docs", "Notes"]);
+    expect(rowOf("Chat")).toBeUndefined();
+    const toggle = () => root.querySelector<HTMLButtonElement>(".th-workspace button");
+    act(() => toggle()?.click());
+    expect(rowOf("Chat")).toBeTruthy();
+    expect(root.querySelector(".th-sort")).toBeTruthy();
+    expect(radio("Tabs")?.getAttribute("aria-checked")).toBe("true");
+    act(() => toggle()?.click());
+    expect(rowOf("Chat")).toBeUndefined();
+    act(() => { lensByApp.value = { browser: "day" }; });
+    expect(radio("Day")?.getAttribute("aria-checked")).toBe("true");
+    expect(toggle()).toBeNull();
+  } finally {
+    tabsSortPref.value = previousSort;
+    labGravity.value = previousGravity;
+    sidebarLayout.value = DEFAULT_LAYOUT;
+    vi.unstubAllGlobals();
+  }
+});
+
 it("sits under the search pill in the sidebar, which labels its list Thread", () => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   try {
@@ -150,6 +235,17 @@ it("sits under the search pill in the sidebar, which labels its list Thread", ()
   } finally {
     sidebarLayout.value = DEFAULT_LAYOUT; paletteOpen.value = false; sidebarSheet.value = false; vi.unstubAllGlobals();
   }
+});
+
+it("keeps a short Tabs list plain: the filter and sort show only once the list is long (Simple first)", () => {
+  tabTools.from = 8;
+  lensByApp.value = { browser: "tabs" };
+  act(() => render(h(Both, {}), root));
+  expect(root.querySelector('input[aria-label="Filter tabs"]')).toBeNull();
+  expect(root.querySelector('[aria-label="Sort tabs"]')).toBeNull();
+  sidebarEntries.value = [...sidebarEntries.value, ...["A", "B", "C", "D", "E"].map((t) => tab(t))];
+  act(() => render(h(Both, {}), root));
+  expect(root.querySelector('input[aria-label="Filter tabs"]')).not.toBeNull();
 });
 
 it("filters the Tabs lens by typing, keeping recency order and counting the matches", () => {
@@ -171,7 +267,7 @@ it("filters the Tabs lens by typing, keeping recency order and counting the matc
 
 describe("the Tabs lens filter (TAB-14)", () => {
   const must = <T,>(x: T | null | undefined, what: string): T => { if (x == null) throw new Error(`${what} is not there`); return x; };
-  const field = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Filter tabs"]'), "The filter field");
+  const field = () => must(root.querySelector<HTMLInputElement>(".sb-filter input"), "The filter field");
   const type = (v: string) => act(() => { const i = field(); i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); });
   const key = (el: Element, k: string, extra: KeyboardEventInit = {}) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...extra })); });
   const status = () => root.querySelector<HTMLElement>('.sb-filter + [role="status"]');
@@ -186,6 +282,77 @@ describe("the Tabs lens filter (TAB-14)", () => {
       tab("Mail", { url: "https://mail.example.com" }),
       tab("Café notes", { url: "https://notes.example.org", lastActiveAt: at(9, 0) }),
     ];
+  });
+
+  it.each([false, true])("opens Browser tab search on demand, restores focus and switches results (sheet %s)", (sheet) => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    const appId = "dev.mini.browser";
+    const width = winW.peek();
+    try {
+      winW.value = sheet ? 800 : 1440;
+      apps.value = apps.value.map((app) => app.id === "browser" ? { ...app, id: appId } : app);
+      layout.value = { mode: 1, items: [{ ...one[0], appId }] };
+      sidebarLayout.value = "thread";
+      sidebarSheet.value = sheet;
+      sidebarEntries.value = sidebarEntries.value.map((e, order) => ({ ...e, appId, order }));
+      act(() => render(h(Sidebar, { sheet }), root));
+      const trigger = must(root.querySelector<HTMLButtonElement>('button[aria-label="Search tabs"]'), "Search tabs");
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(root.querySelector(".sb-filter input")).toBeNull();
+      act(() => trigger.click());
+      expect(document.activeElement).toBe(field());
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      expect(field().getAttribute("aria-label")).toBe("Search tabs");
+      type("example.com");
+      expect(shown()).toEqual(["Docs", "Mail"]);
+      key(field(), "ArrowDown");
+      expect(document.activeElement).toBe(button("Docs"));
+      key(button("Docs"), "Escape");
+      expect(document.activeElement).toBe(trigger);
+      expect(sidebarSheet.value).toBe(sheet);
+      expect(root.querySelector(".sb-filter input")).toBeNull();
+      expect(shown()).toHaveLength(4);
+      key(button("Mail"), "/");
+      expect(document.activeElement).toBe(field());
+      expect(field().value).toBe("");
+      type("github");
+      key(field(), "Escape", { isComposing: true });
+      expect(document.activeElement).toBe(field());
+      key(field(), "Escape");
+      expect(document.activeElement).toBe(trigger);
+      expect(root.querySelector(".sb-filter input")).toBeNull();
+      act(() => trigger.click());
+      expect(field().value).toBe("");
+      type("github");
+      key(field(), "Enter");
+      expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Pull requests" }), "activate");
+      expect(root.querySelector(".sb-filter input")).toBeNull();
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      act(() => trigger.click());
+      type("github");
+      act(() => { sidebarEntries.value = sidebarEntries.value.map(e => ({ ...e, title: e.id === "Docs" ? "Docs updated" : e.title })); });
+      expect(field().value).toBe("github");
+      act(() => { sidebarEntries.value = sidebarEntries.value.map(e => ({ ...e, state: { active: e.id === "Mail" } })); });
+      expect(root.querySelector(".sb-filter input")).toBeNull();
+      expect(shown()).toHaveLength(4);
+      expect(rowOf("Mail")?.classList.contains("sel")).toBe(true);
+      act(() => { sidebarEntries.value = sidebarEntries.value.map(e => e.id === "Docs" ? { ...e, title: "Mail archive" } : e); });
+      act(() => trigger.click());
+      type("mail");
+      expect(shown()).toEqual(["Mail", "Mail archive"]);
+      key(field(), "Enter");
+      expect(sidebarCommand).toHaveBeenLastCalledWith(expect.objectContaining({ id: "Mail" }), "activate");
+      act(() => trigger.click());
+      type("github");
+      act(() => render(null, root));
+      act(() => render(h(Sidebar, { sheet }), root));
+      expect(root.querySelector(".sb-filter input")).toBeNull();
+      expect(shown()).toHaveLength(4);
+    } finally {
+      winW.value = width;
+      sidebarSheet.value = false;
+      vi.unstubAllGlobals();
+    }
   });
 
   it("finds rows by title or site, ignoring case and accents, and keeps their order", () => {
@@ -274,6 +441,76 @@ describe("the Tabs lens filter (TAB-14)", () => {
     key(button("Docs"), "Escape");
     expect(document.activeElement).toBe(field());
     expect(field().value).toBe("example.com");
+  });
+
+  it("jumps to either end of the compact matches without activating a tab or taking text-editing keys", () => {
+    sidebarEntries.value = [
+      tab("Docs 1", { order: 1 }), tab("Docs 2", { order: 2 }), tab("Docs 3", { order: 3 }),
+      tab("Mail", { order: 4 }), tab("Later", { order: 5, snoozedUntil: at(18) }),
+    ];
+    act(() => render(h(ThreadList, { onMenu: vi.fn(), tabScope: "browser" }), root));
+    act(() => root.querySelector<HTMLButtonElement>(".th-later button")?.click());
+    field().focus();
+    type("docs");
+    key(field(), "End");
+    key(field(), "ArrowUp", { isComposing: true });
+    key(field(), "ArrowUp", { shiftKey: true });
+    expect(document.activeElement).toBe(field());
+    key(field(), "ArrowUp");
+    expect(document.activeElement).toBe(button("Docs 3"));
+    key(button("Docs 3"), "Home");
+    expect(document.activeElement).toBe(button("Docs 1"));
+    key(button("Docs 1"), "End");
+    expect(document.activeElement).toBe(button("Docs 3"));
+    key(button("Docs 3"), "Escape");
+    type("no match");
+    key(field(), "ArrowUp");
+    expect(document.activeElement).toBe(field());
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
+  it("moves between adjacent tab buttons without collecting the whole list on every keypress", () => {
+    sidebarEntries.value = Array.from({ length: 100 }, (_, order) => tab(`Tab ${order}`, { order }));
+    act(() => render(h(ThreadList, { onMenu: vi.fn(), tabScope: "browser" }), root));
+    field().focus();
+    type("tab");
+    const list = must(root.querySelector(".th-list"), "Tab list");
+    const scan = vi.spyOn(list, "querySelectorAll");
+    const first = button("Tab 49"), next = button("Tab 50");
+    key(field(), "ArrowDown");
+    expect(document.activeElement).toBe(button("Tab 0"));
+    first.focus();
+    key(first, "ArrowDown");
+    expect(document.activeElement).toBe(next);
+    key(next, "ArrowUp");
+    expect(document.activeElement).toBe(first);
+    field().focus();
+    key(field(), "Enter");
+    expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "Tab 0" }), "activate");
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  it("a row lifted with Space keeps the arrows and Escape for its own move (TAB-31)", async () => {
+    const { sidebarCommand } = await import("./commands");
+    act(() => render(h(Both, {}), root));
+    field().focus();
+    type("example.com");
+    button("Mail").focus();
+    key(button("Mail"), " ");
+    expect(rowOf("Mail")?.classList.contains("kb-lifted")).toBe(true);
+    key(button("Mail"), "ArrowUp");
+    // The placeholder moved; focus did not step to the row above.
+    expect(document.activeElement).toBe(button("Mail"));
+    expect(root.querySelector<HTMLElement>(".sb-item[data-drop]")).not.toBeNull();
+    key(button("Mail"), "Escape");
+    // Escape put the row back; it did not go on to the filter field.
+    expect(document.activeElement).toBe(button("Mail"));
+    expect(rowOf("Mail")?.classList.contains("kb-lifted")).toBe(false);
+    expect(root.querySelector<HTMLElement>(".sb-item[data-drop]")).toBeNull();
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    // Not lifted, the lens's own keys are back.
+    key(button("Mail"), "ArrowUp");
+    expect(document.activeElement).not.toBe(button("Mail"));
   });
 
   it("Enter in the field opens the first match; Enter on a match opens that one", async () => {

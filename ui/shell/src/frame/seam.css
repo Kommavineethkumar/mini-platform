@@ -23,7 +23,7 @@
 .seam-badge .n { font-variant-numeric: tabular-nums; }
 
 .seam-ledger { position: absolute; top: var(--sp-12); left: var(--sp-4); width: max-content; max-width: 300px; pointer-events: auto;
-  padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--sheet); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
+  padding: var(--sp-2) var(--sp-25); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
 .seam-ledger[hidden] { display: none; }
 .seam-ledger .lg-sub { color: var(--ink2); }
 .seam-ledger .lg-note { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-micro); }
@@ -35,7 +35,12 @@
 .seam-ledger .lg-go, .seam-ledger .lg-undo, .seam-ledger .lg-clear { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
 .seam-ledger .lg-go:hover, .seam-ledger .lg-undo:hover, .seam-ledger .lg-clear:hover { color: var(--ink); }
 .seam-ledger .lg-go:focus-visible, .seam-ledger .lg-undo:focus-visible, .seam-ledger .lg-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
-.seam-ledger .lg-more { font-size: var(--fs-micro); }
+/* Earlier crossings (round fifty-eight): a quiet button unfolds every crossing the log still holds, in a list that scrolls. */
+.seam-ledger .lg-more { display: block; margin-top: var(--sp-05); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent);
+  cursor: default; text-decoration: underline; text-underline-offset: 2px; }
+.seam-ledger .lg-more:hover { color: var(--ink); }
+.seam-ledger .lg-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
+.seam-ledger .lg-rows[data-all] { max-height: min(320px, calc(var(--vvh) / 2)); overflow-y: auto; overscroll-behavior: contain; }
 /* Undo one item: a crossing its receiving app can take back out; the answer shows beside it. */
 .seam-ledger .lg-undo[aria-disabled="true"], .seam-ledger .lg-undo[aria-disabled="true"]:hover { color: var(--muted); cursor: default; text-decoration: none; }
 .seam-ledger .lg-done { color: var(--muted); font-size: var(--fs-micro); }
@@ -59,7 +64,7 @@
 :root[data-motion="reduced"] :is(.seam-line, .seam-badge) { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.seam-line, .seam-badge) { transition: none; } }
 
-@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } .seam-mark[data-quiet] :is(.seam-line, .seam-badge) { opacity: 1; } .seam-ledger :is(.lg-go, .lg-undo, .lg-clear, .lg-take) { color: LinkText; } .seam-mark[data-changed] .seam-badge::after { background: Highlight; } }
+@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } .seam-mark[data-quiet] :is(.seam-line, .seam-badge) { opacity: 1; } .seam-ledger :is(.lg-go, .lg-undo, .lg-clear, .lg-take, .lg-more) { color: LinkText; } .seam-mark[data-changed] .seam-badge::after { background: Highlight; } }
 
 /* The dock's top edge (round twenty-six): the mark lies along the horizontal hairline in the dock's grip row, its count at
    the left end and its ledger opening upward over the panes above (the dock is often short). */
@@ -94,10 +99,12 @@
   box-shadow: 0 0 8px var(--sys-accent); /* style-ok: the drag glow from the hub's living seams; no kit glow token */
   animation: seam-reach-in 0.2s var(--ease) 1; }
 .seam-reach[data-edge="dock"]::before { top: 0; bottom: auto; left: 0; right: 0; width: auto; height: 1px; translate: 0 -50%; }
-@keyframes seam-reach-in { from { opacity: 0; } to { opacity: 1; } }
+/* A divider only a drop further away would cross (round sixty-six) glows more quietly than the one beside the pane. */
+.seam-reach[data-far]::before { opacity: 0.5; box-shadow: none; }
+@keyframes seam-reach-in { from { opacity: 0; } }
 :root[data-motion="reduced"] .seam-reach::before { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .seam-reach::before { animation: none; } }
-@media (forced-colors: active) { .seam-reach::before { background: Highlight; box-shadow: none; } .seam-bead { background: Highlight; } }
+@media (forced-colors: active) { .seam-reach::before { background: Highlight; box-shadow: none; } .seam-reach[data-far]::before { opacity: 1; } .seam-bead { background: Highlight; } }
 @media (max-width: 1110px) { .shell:not(.nosb) .panes[data-cols="3"] > .seam-reach { display: none; } }
 @media (max-width: 830px) { .shell:not(.nosb) .panes[data-cols="2"] > .seam-reach { display: none; } }
 @media (max-width: 870px) { .shell.nosb .panes[data-cols="3"] > .seam-reach { display: none; } }

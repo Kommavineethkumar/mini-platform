@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Settings › Models › "Detected on this Mac": the normalizer, the status chip logic, and the group's actions
+// Settings › Models › "Detected on this computer": the normalizer, the status chip logic, and the group's actions
 // (Rescan, Restore, the on/off toggle and Sign in for a detected agent that isn't signed in yet).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";

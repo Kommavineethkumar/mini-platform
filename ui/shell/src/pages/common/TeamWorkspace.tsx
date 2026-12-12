@@ -3,16 +3,39 @@
 import { useState } from "preact/hooks";
 import { Button, Empty, ErrorNote, Field, Pill, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { refreshContexts, switchContext } from "../../state";
+import { contexts, refreshContexts, switchContext } from "../../state";
 import { useAction } from "./hooks";
 import { createTeamSpace, defaultTeamName, DEFAULT_TEAM_WORKSPACE, TEAM_PLACEHOLDER, teamError, validateTeamForm, type TeamErrors, type TeamGap } from "./teamLogic";
 
 const host = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
+type Draft = { team: string; workspace: string };
+/** What was typed, per portal gap. The form is replaced by an "offline" card while the portal cannot be reached and comes back afterwards: the names must come back with it. */
+const drafts = new Map<string, Draft>();
+/** Forgets every draft (tests). In the product a draft goes when it is submitted or when its account is no longer signed in. */
+export const clearTeamDrafts = () => drafts.clear();
+const accountKey = (gap: TeamGap) => `${gap.account.id}/`;
+const draftKey = (gap: TeamGap) => (gap.kind === "no-org" ? accountKey(gap) : `${accountKey(gap)}${gap.org.id}`);
+/** The draft for this gap. After a half-made team (the organisation exists, the workspace failed) the gap is a different one: carry over what was typed for the first. */
+const draftFor = (gap: TeamGap): Draft => {
+  const own = drafts.get(draftKey(gap));
+  if (own) return own;
+  const earlier = gap.kind === "no-workspace" ? drafts.get(accountKey(gap)) : undefined;
+  return { team: defaultTeamName(gap.account), workspace: earlier?.workspace ?? DEFAULT_TEAM_WORKSPACE };
+};
+/** Drops the typed names of an account that was removed or signed out, so they do not stay in memory for the session. */
+contexts.subscribe((tree) => {
+  if (!drafts.size) return;
+  const live = (tree?.accounts ?? []).filter((a) => a.status !== "signed_out").map((a) => `${a.id}/`);
+  for (const k of [...drafts.keys()]) if (!live.some((prefix) => k.startsWith(prefix))) drafts.delete(k);
+});
+
 /** One portal's gap: a short explanation and the form (or, for a member who cannot create one, what to do). */
 export function TeamWorkspace({ gap, onDone }: { gap: TeamGap; onDone?: () => void }) {
   const noOrg = gap.kind === "no-org";
-  const [f, setF] = useState({ team: defaultTeamName(gap.account), workspace: DEFAULT_TEAM_WORKSPACE });
+  const key = draftKey(gap);
+  const [f, setDraft] = useState<Draft>(() => draftFor(gap));
+  const setF = (next: Draft) => { drafts.set(key, next); setDraft(next); };
   const [errs, setErrs] = useState<TeamErrors>({});
   const [problem, setProblem] = useState<string | undefined>();
   const act = useAction();
@@ -35,6 +58,8 @@ export function TeamWorkspace({ gap, onDone }: { gap: TeamGap; onDone?: () => vo
         const ctx = await createTeamSpace(api, gap, f);
         await refreshContexts();
         await switchContext(ctx);
+        drafts.delete(key);
+        drafts.delete(accountKey(gap));
         return true;
       } catch (err) {
         await refreshContexts().catch(() => {}); // a half-made team (the organisation, not yet the workspace) shows as the smaller gap on retry

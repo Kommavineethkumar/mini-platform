@@ -33,7 +33,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read due dates from the Team board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
+      "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
     },
     {
       "id": "shell.views",

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { blendOver, clampLightness, contrastRatio, oklabLightness, parseColor, type Rgb } from "./contrast";
+import { stripHooks } from "./testing/lookHooks";
 
 /** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
 const present = <T,>(value: T): NonNullable<T> => {
@@ -57,7 +58,10 @@ function token(theme: Theme, name: string, seen = 0): string {
   const v = themes[theme].get(name);
   if (v === undefined) throw new Error(`--${name} is not set in the ${theme} theme`);
   const ref = /^var\((--[\w-]+)\)$/.exec(v);
-  return ref && seen < 8 ? token(theme, present(ref[1]), seen + 1) : v;
+  if (ref && seen < 8) return token(theme, present(ref[1]), seen + 1);
+  // The materials are `rgb(var(--mat-rgb) / alpha)`: the channels are the theme's own, so a pack can tint all three at once.
+  const mixed = /^rgb\(var\((--[\w-]+)\) \/ ([\d.]+)\)$/.exec(v);
+  return mixed ? `rgba(${present(themes[theme].get(present(mixed[1]))).split(" ").join(",")},${present(mixed[2])})` : v;
 }
 function solid(theme: Theme, name: string): Rgb {
   const p = parseColor(token(theme, name));
@@ -197,6 +201,13 @@ describe("materials (NU9)", () => {
 
   // No blur is assumed: the blur may not be painted (native page views, headless WebKit), so the worst case behind a
   // glyph is a sharp black glyph on white or the reverse.
+  it("mixes all three tints from one --mat-rgb per theme, so a pack tints them with a single token and the fallbacks still win", () => {
+    for (const theme of ["light", "dark"] as const) {
+      expect(themes[theme].get("--mat-rgb"), theme).toMatch(/^\d{1,3} \d{1,3} \d{1,3}$/);
+      for (const level of LEVELS) expect(themes[theme].get(level), `${theme} ${level}`).toMatch(/^rgb\(var\(--mat-rgb\) \/ \.\d+\)$/);
+    }
+  });
+
   it("keeps text readable over any page with no blur: 4.5:1 for ink and muted text on every level", () => {
     const fails: string[] = [];
     for (const theme of ["light", "dark"] as const) {
@@ -257,7 +268,7 @@ describe("materials (NU9)", () => {
     expect(themes.light.get("--float-bg")).toBe("var(--mat-thin)");
     expect(themes.dark.get("--float-bg")).toBe("var(--mat-thin)");
     expect(mac.get("--menu-bg")).toBe("var(--mat-thin)");
-    expect(code).toMatch(/\.mini-menu \{[^}]*backdrop-filter: var\(--mat-thin-filter\);[^}]*box-shadow: var\(--mat-rim\), var\(--menu-shadow\);/);
+    expect(code).toMatch(/\.mini-menu \{[^}]*backdrop-filter: var\(--mat-thin-filter\);[^}]*box-shadow: var\(--mat-rim\), var\(--c-pop-sh, var\(--menu-shadow\)\);/);
     expect(code).toMatch(/\.mini-toast \{[^}]*background: var\(--mat-thin\);[^}]*backdrop-filter: var\(--mat-thin-filter\);[^}]*box-shadow: var\(--mat-rim\), var\(--pop-shadow\);/);
   });
 });
@@ -277,7 +288,7 @@ describe("collaboration indicators", () => {
 
   it("has eight distinct peer hues in each theme, each selected by data-peer-hue", () => {
     for (const theme of ["light", "dark"] as const) expect(new Set(PEERS.map((p) => hex(solid(theme, p)))).size).toBe(8);
-    PEERS.forEach((p, i) => expect(code).toContain(`[data-peer-hue="${i}"] { --peer: var(${p}); }`));
+    for (const [i, p] of PEERS.entries()) expect(code).toContain(`[data-peer-hue="${i}"] { --peer: var(${p}); }`);
   });
 
   it("keeps peer hues and the snap guide at 3:1 or more against --ground, --side and --raised, in light and dark", () => {
@@ -404,9 +415,35 @@ describe("light surfaces and hairlines", () => {
     }
   });
 
+  it("has a --hair-0 line half as strong as --hair, derived so a pack's own --hair carries it, used by list rows and the sidebar", () => {
+    for (const theme of ["light", "dark"] as const) expect(themes[theme].get("--hair-0"), theme).toBe("color-mix(in srgb, var(--hair) 50%, transparent)");
+    expect(code).toMatch(/\.tbl td\{[^}]*border-bottom:1px solid var\(--hair-0\)/);
+    expect(code).toMatch(/\.tbl th\{[^}]*border-bottom:1px solid var\(--hair-0\)/);
+    expect(code).toMatch(/\.mini-dialog \.df, \.mini-sheet \.df \{[^}]*border-top: 1px solid var\(--hair-0\)/);
+    expect(code).toMatch(/\.mini-sheet \.dh \{[^}]*border-bottom: 1px solid var\(--hair-0\)/);
+    const sidebar = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../shell/src/sidebar.css"), "utf8");
+    expect(sidebar.match(/--sb-sep: var\(--hair-0, /g)).toHaveLength(2);
+    expect(sidebar).not.toMatch(/--sb-sep: var\(--hair,/);
+  });
+
+  it("keeps the faint --hair-0 line visible over every opaque surface, and the contrast override at the full --hair", () => {
+    // Half of --hair, as an alpha over the surface it divides. Vibrancy and glass are composited by the OS at run time and
+    // cannot be measured here; the line is a black or white overlay, so it shifts whatever sits behind it by the same fraction.
+    for (const theme of ["light", "dark"] as const) {
+      const hair = parseColor(token(theme, "--hair"));
+      expect(hair, `${theme} --hair`).not.toBeNull();
+      if (!hair) continue;
+      for (const surface of ["--ground", "--side", "--raised", "--raised2", "--field", "--sheet"]) {
+        const bg = solid(theme, surface);
+        expect(contrastRatio(blendOver(hair.rgb, hair.alpha / 2, bg), bg), `${theme} --hair-0 on ${surface}`).toBeGreaterThanOrEqual(1.04);
+      }
+    }
+    expect(code).toMatch(/data-contrast="more"\][^{]*\{[^}]*--hair-0: var\(--hair\)/);
+  });
+
   it("states .card once: the dark theme needs no copy of it", () => {
     expect(code).not.toMatch(/^\.dark \.card \{/m);
-    expect(code).toMatch(/^\.card\{background:var\(--raised\);[^}]*box-shadow:var\(--card-shadow\)/m);
+    expect(stripHooks(code)).toMatch(/^\.card\{background:var\(--raised\);[^}]*box-shadow:var\(--card-shadow\)/m);
   });
 });
 
@@ -447,6 +484,7 @@ describe("more contrast", () => {
           expect(r, `${theme} ${t} on ${g} is higher than without`).toBeGreaterThan(contrastRatio(solid(theme, t), solid(theme, g)));
         }
       }
+      expect(attr[theme].get("--hair-0"), `${theme} --hair-0 is as strong as --hair`).toBe("var(--hair)");
       for (const h of ["--hair", "--hair2", "--hair3"]) expect(present(parseColor(present(attr[theme].get(h)))).alpha, `${theme} ${h}`).toBeGreaterThan(present(parseColor(token(theme, h))).alpha);
     }
     expect(low).toEqual([]);
@@ -512,5 +550,15 @@ describe("one menu row lit at a time", () => {
 describe("shortcut chip on a filled button", () => {
   it("takes the button's own label colour, not muted ink on the accent fill", () => {
     expect(css).toMatch(/\.btn\.primary \.kbd, \.btn\.danger \.kbd\{color:inherit;/);
+  });
+});
+
+describe("one hover for an icon button", () => {
+  it("is a single rule that fills with --fill2, lifts the glyph to ink and stands down while disabled or aria-disabled", () => {
+    const rules = [...code.matchAll(/(?:^|\})\s*\.ib:hover(:not\(:disabled\)(?::where\(:not\(\[aria-disabled="true"\]\)\))?)?\s*\{([^}]*)\}/g)];
+    expect(rules, "a second .ib:hover rule would fight the first over the background").toHaveLength(1);
+    expect(present(rules[0])[1]).toBe(':not(:disabled):where(:not([aria-disabled="true"]))');
+    expect(present(rules[0])[2]).toMatch(/background(-color)?:\s*var\(--fill2\)/);
+    expect(present(rules[0])[2]).toMatch(/color:\s*var\(--ink\)/);
   });
 });

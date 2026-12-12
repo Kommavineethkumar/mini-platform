@@ -43,15 +43,37 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   const [changes, setChanges] = useState<api.PartnerResultChangeRequest>();
   const [originalFeedback, setOriginalFeedback] = useState<api.PartnerResultChangeRequest>();
   const [dismissibleChange, setDismissibleChange] = useState<string>();
+  const retryOriginal = useRef<() => void>();
+  const retryRevision = useRef<() => void>();
+  const inOpeningWorkspace = () => mini.context?.workspace === workspace;
+  const sameWorkspace = () => !!workspace && inOpeningWorkspace();
   useLayoutEffect(() => {
     let active = true;
-    void receipt.read().then(saved => { if (active) setPending(saved); },
-      () => { if (active) setPending("unavailable"); });
-    void revisionReceipt.read().then(saved => { if (active) setRevisionPending(saved); },
-      () => { if (active) setRevisionPending("unavailable"); });
-    return () => { active = false; version.current++; };
+    const reader = <T,>(read: () => Promise<T>, show: (state: T | "loading" | "unavailable") => void) => {
+      let reading = false;
+      return async () => {
+        if (!active || reading) return;
+        if (!sameWorkspace()) { show("unavailable"); return; }
+        reading = true;
+        show("loading");
+        try {
+          const saved = await read();
+          if (active) show(sameWorkspace() ? saved : "unavailable");
+        } catch {
+          if (active) show("unavailable");
+        } finally {
+          reading = false;
+        }
+      };
+    };
+    const readOriginal = reader(receipt.read, setPending);
+    const readRevision = reader(revisionReceipt.read, setRevisionPending);
+    void readOriginal();
+    void readRevision();
+    retryOriginal.current = readOriginal;
+    retryRevision.current = readRevision;
+    return () => { active = false; retryOriginal.current = undefined; retryRevision.current = undefined; version.current++; };
   }, []);
-  const sameWorkspace = () => !!workspace && mini.context?.workspace === workspace;
 
 
   useLayoutEffect(() => {
@@ -71,11 +93,19 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     return a?.revision === agreement.revision && a.digest === agreement.digest;
   }
   async function checkRevision(epoch: number, mayBeLegacy: boolean) {
-    const reply = await api.receivedPartnerResultVersions(account, org, conversationId, messageId).catch(() => null);
-    if (epoch !== version.current) return;
+    let reply: Awaited<ReturnType<typeof api.receivedPartnerResultVersions>>;
+    try {
+      reply = await api.receivedPartnerResultVersions(account, org, conversationId, messageId);
+    } catch (error) {
+      if (epoch !== version.current || !inOpeningWorkspace()) return;
+      const failure = toPortalError(error);
+      if (mayBeLegacy && failure.status === 404 && failure.message === "No such endpoint.") setResult({ state: "unavailable" });
+      else setProblem("Portal could not verify the current revised result. Check the attached result again.");
+      return;
+    }
+    if (epoch !== version.current || !inOpeningWorkspace()) return;
     if (!reply) {
-      if (mayBeLegacy) setResult({ state: "unavailable" });
-      else setProblem("Portal could not verify the current revised result.");
+      setProblem("Portal could not verify the current revised result. Check the attached result again.");
       return;
     }
     if (reply.messageId !== messageId || ![1, 2].includes(reply.protocolVersion)) {
@@ -104,7 +134,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     setRevised(r);
   }
   async function check(reviewed: number) {
-    if (reviewed !== version.current) return;
+    if (reviewed !== version.current || !inOpeningWorkspace()) return;
     const current = ++version.current;
     setBusy(true); setResult(undefined); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     setRevised(undefined); setRevisedOpen(undefined); setOriginalFeedback(undefined);
@@ -114,7 +144,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         return;
       }
       const reply = await api.receivedPartnerResult(account, org, conversationId, messageId);
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const r = reply?.result;
       if (reply?.messageId !== messageId || !r || !["notAttached", "unavailable", "available"].includes(r.state) ||
           (r.state === "available" && (r.agreement?.revision !== agreement.revision || r.agreement.digest !== agreement.digest ||
@@ -133,7 +163,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       }
       setResult(r);
     } catch (error) {
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const e = toPortalError(error);
       setProblem(e.status === 403 || e.status === 404 || e.status === 405
         ? "Attached result details could not be shown." : "Portal could not check the attached result right now.");
@@ -142,12 +172,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
   }
   async function open(expected: Extract<api.ReceivedPartnerResult, { state: "available" }>, reviewed: number) {
-    if (reviewed !== version.current) return;
+    if (reviewed !== version.current || !inOpeningWorkspace()) return;
     const current = ++version.current;
     setOpening(true); setOpened(undefined); setProblem(""); setChangeNote(undefined);
     try {
       const r = await api.openReceivedPartnerResult(account, org, conversationId, messageId, expected.resultDigest);
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const a = r?.artifact;
       if (r?.messageId !== messageId || r.resultDigest !== expected.resultDigest ||
           r.agreement?.revision !== agreement.revision || r.agreement.digest !== agreement.digest ||
@@ -160,7 +190,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       }
       setOpened(r);
     } catch (error) {
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const e = toPortalError(error);
       if (e.status === 403 || e.status === 404 || e.status === 409) {
         setResult(undefined);
@@ -172,12 +202,12 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
   }
   async function openRevision(expected: api.PartnerResultVersion, reviewed: number) {
     const summary = expected.artifact;
-    if (reviewed !== version.current || opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
+    if (reviewed !== version.current || !inOpeningWorkspace() || opening || !summary || !expected.available || seenRevision.current !== expected.resultDigest) return;
     const current = ++version.current;
     setOpening(true); setRevisedOpen(undefined); setProblem("");
     try {
       const r = await api.openReceivedPartnerResultRevision(account, org, conversationId, messageId, expected.resultDigest);
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const a = r?.artifact;
       if (r?.messageId !== messageId || r.version !== 2 || r.resultDigest !== expected.resultDigest ||
           !matchesAgreement(r.agreement) || r.readOnly !== true || r.workStarted !== false ||
@@ -189,7 +219,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       }
       setRevisedOpen(r);
     } catch (e) {
-      if (current !== version.current) return;
+      if (current !== version.current || !inOpeningWorkspace()) return;
       const failure = toPortalError(e);
       if ([403, 404, 409].includes(failure.status)) setRevised(undefined);
       setProblem("This revised artifact could not be opened. Check the attached result again.");
@@ -206,8 +236,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
     return saved;
   }
-  async function decideRevision(expected?: api.PartnerResultVersion, dismiss = false) {
-    if (actionLock.current || !sameWorkspace()) return;
+  async function decideRevision(reviewed: number, expected?: api.PartnerResultVersion, dismiss = false) {
+    if (reviewed !== version.current || actionLock.current || !sameWorkspace()) return;
     let marker = typeof revisionPending === "object" ? revisionPending : undefined;
     if (dismiss && (!marker || marker.nonce !== dismissibleRevision)) return;
     if (expected ? revisionPending || expected.version !== 2 || expected.reviewState !== "awaitingReview" ||
@@ -298,8 +328,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (current === version.current) setPending(undefined);
     }
   }
-  async function approve() {
-    if (!opened || opened.resultAccepted || decision || changes || pending || actionLock.current || !sameWorkspace()) return;
+  async function approve(reviewed: number) {
+    if (reviewed !== version.current || !opened || opened.resultAccepted || decision || changes || pending || actionLock.current || !sameWorkspace()) return;
     const expected = opened.resultDigest;
     const current = ++version.current;
     actionLock.current = true;
@@ -327,7 +357,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       if (local) setProblem("Portal did not confirm acceptance. Check the recorded approval without submitting again.");
       else {
         setPending("unavailable");
-        setProblem("Mini could not save a private approval check. No approval was sent. Reopen the proposal to check again.");
+        setProblem("Mini could not save a private approval check. No approval was sent. Retry the saved result check.");
       }
     } finally {
       actionLock.current = false;
@@ -385,8 +415,8 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
     return d;
   }
-  async function readOriginalFeedback(expected: api.PartnerResultVersion) {
-    if (busy || opening || deciding || actionLock.current || seenRevision.current !== expected.resultDigest) return;
+  async function readOriginalFeedback(expected: api.PartnerResultVersion, reviewed: number) {
+    if (reviewed !== version.current || busy || opening || deciding || actionLock.current || seenRevision.current !== expected.resultDigest) return;
     const current = ++version.current;
     setBusy(true); setProblem("");
     try {
@@ -528,20 +558,27 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{shownFeedback.note}</p>
     </Section>}
     {stored && !decision && <p role="status">A previous result approval is unconfirmed. Check the recorded approval before deciding again.</p>}
-    {pending === "unavailable" && !decision && <p role="status">The private approval check is unavailable. You can still check if Portal recorded an approval.</p>}
+    {pending === "unavailable" && !decision && <div role="status">
+      The private approval check is unavailable.{" "}
+      <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryOriginal.current?.()}>Retry saved result check</Button>
+    </div>}
     {stored && canDismiss && !decision && <Button size="sm" disabled={deciding || busy || opening} onClick={() => void readDecision(true)}>Dismiss local approval check</Button>}
     {problem && <p role="status">{problem}</p>}
     {decision && <p role="status">{seenRevision.current ? "Original result approval" : "Result approval"} recorded for agreement revision {decision.agreement.revision}. No work started.</p>}
+    {revisionPending === "unavailable" && <div role="status">
+      The private revision approval check is unavailable.{" "}
+      <Button size="sm" disabled={busy || opening || deciding || !sameWorkspace()} onClick={() => retryRevision.current?.()}>Retry saved revised approval check</Button>
+    </div>}
     {typeof revisionPending === "object" && <>
       <p role="status">A previous approval for version 2 is unconfirmed.</p>
-      <Button size="sm" disabled={deciding || busy || opening} onClick={() => void decideRevision()}>Check revised result approval</Button>
+      <Button size="sm" disabled={deciding || busy || opening} onClick={() => void decideRevision(reviewed)}>Check revised result approval</Button>
       {dismissibleRevision === revisionPending.nonce && <Button size="sm" disabled={deciding || busy || opening}
-        onClick={() => void decideRevision(undefined, true)}>Dismiss local revision approval check</Button>}
+        onClick={() => void decideRevision(reviewed, undefined, true)}>Dismiss local revision approval check</Button>}
     </>}
     {confirmedRevision && <p role="status">Version 2 approval recorded · {fmtTime(confirmedRevision.at)}. No work started.</p>}
     {revised && <Section title={`Revised result · Version 2 · Agreement revision ${revised.agreement.revision}`}
       sub={revised.reviewState === "approved" ? "Approval recorded for this revision." : "This revision has not been approved."}>
-      <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised)}>Read original feedback</Button>
+      <Button size="sm" disabled={busy || opening || deciding} onClick={() => void readOriginalFeedback(revised, reviewed)}>Read original feedback</Button>
       {revised.artifact ? <>
         <KV rows={[[ "Title", revised.artifact.title ], [ "Kind", revised.artifact.kind ], [ "Expires", fmtTime(revised.artifact.expiresAt) ]]} />
         <Button size="sm" disabled={busy || opening || deciding} onClick={() => void openRevision(revised, reviewed)}>
@@ -549,10 +586,9 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         </Button>
         {revisedOpen && <Section title="Read-only revised artifact" sub="Revocation stops future opens but cannot recall copies already made.">
           <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{revisedOpen.artifact.content}</pre>
-          {revisionPending === "unavailable" && <p role="status">The private revision approval check is unavailable. Reopen this message to check again.</p>}
           {!revisionPending && revised.reviewState === "awaitingReview" && !revisedOpen.resultAccepted &&
             confirmedRevision?.digest !== revised.resultDigest && <Button size="sm" kind="primary" disabled={busy || deciding || opening || !sameWorkspace()}
-              onClick={() => void decideRevision(revised)}>Review revised result approval</Button>}
+              onClick={() => void decideRevision(reviewed, revised)}>Review revised result approval</Button>}
         </Section>}
       </> : <p role="status">This revised artifact is no longer available. The agreement is unchanged.</p>}
     </Section>}
@@ -565,7 +601,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
       {opened && <Section title="Read-only attached artifact" sub="Revocation stops future opens but cannot recall copies already made.">
         <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: "32rem", overflow: "auto" }}>{opened.artifact.content}</pre>
         {!opened.resultAccepted && !decision && !changes && !pending && (changeDraft === undefined ? <>
-          <Button size="sm" kind="primary" disabled={deciding} onClick={() => void approve()}>Review result acceptance</Button>
+          <Button size="sm" kind="primary" disabled={deciding} onClick={() => void approve(reviewed)}>Review result acceptance</Button>
           <Button size="sm" disabled={deciding} onClick={() => setChangeNote("")}>Review change request</Button>
         </> : <>
           <label>Requested changes<textarea value={changeDraft.note} disabled={deciding} onInput={e => setChangeNote(e.currentTarget.value)} /></label>

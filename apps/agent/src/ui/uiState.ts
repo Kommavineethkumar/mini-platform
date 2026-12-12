@@ -8,11 +8,23 @@ import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memo
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
+import type { IssueView } from "../core/run-health-view";
+import type { DigestDropped } from "../core/background-digest";
+import type { NoModelReason } from "../core/background-model";
+import type { BackgroundModelView } from "./backgroundWords";
+import type { SkillDraft } from "../core/skillDraft";
 import type { BotRoutine, BotStatus } from "./bot";
 
 export type { FollowUp, Queued, SessionState };
 
 /** One bot in the Mail view. `records` newest first; `unread` is what the portal still holds for it. */
+/**
+ * Stain (labs): a swap the person made in a workspace file from a request card: what the file held before, and the guard
+ * its Undo writes under: the SHA-256 of what the swap wrote for an Editor file (round seventy), or, for a file written by
+ * Files' own calls (`app: "files"`, round seventy-one), the revision Files answered for that write (none when it answered
+ * none, and then Undo leaves the file as it is). Memory only.
+ */
+export interface StainFileSwap { path: string; from: string; to: string; before: string; writtenSha256?: string; app?: "files"; writtenRevision?: string; at: number }
 export interface MailBotView { id: string; title: string; address?: string; reason?: MailOffReason; records: BotMailRecord[]; unread: number }
 export interface MailViewState { loading: boolean; bots: MailBotView[] }
 
@@ -21,9 +33,50 @@ export interface MailViewState { loading: boolean; bots: MailBotView[] }
  * `held`: the report waiting for the owner's yes, by task id, as it would be posted, when it is on this device. `details`: what
  * went wrong with a failed task in detail, by task id, when it ran on this device (the portal keeps a code).
  */
-export interface WorkBotView { id: string; title: string; address?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
+export interface WorkBotView { id: string; title: string; address?: string; /** AGT-50 · its owner's tag for board tasks. */ tag?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
 /** The Work page, once opened. `team`: in a team workspace (a personal one has no portal queue). */
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
+/** Run health's Issues as last read. `unread` is set only when the first read of the book failed: the tab then shows no list text. */
+export interface HealthViewState { loading: boolean; on: boolean; issues: IssueView[]; unread?: true }
+
+/** What the Issues tab shows of the digest a background read would send. */
+export type BackgroundPreview =
+  | { state: "ready"; text: string; approxTokens: number; dropped: DigestDropped }
+  | { state: "none"; reason: "no_run" | "not_shareable" | "not_finished" | "not_eligible" }
+  | { state: "failed" };
+/** The Issues tab's Background AI block as last read. */
+export interface BackgroundViewState {
+  loading: boolean;
+  /** The switch is saved on, run health is on, and the person has confirmed the saved model with its price (a model typed in Settings reads as off until then). */
+  on: boolean;
+  /** USD a day; 0 is off. */
+  capUsd: number;
+  /** USD settled plus held today; absent when the ledger could not be read. */
+  usedUsd?: number;
+  chosen?: BackgroundModelView;
+  /** The saved model cannot be used, and why. */
+  chosenProblem?: NoModelReason;
+  /** What Mini would suggest, cheapest first. */
+  options: BackgroundModelView[];
+  preview?: BackgroundPreview;
+  failed?: "save";
+}
+
+/**
+ * The card above the composer that offers to save a task typed again and again as a skill (`Controller.acceptSkillOffer`).
+ * `runIds` are the runs behind the offer, newest first. `draft` is there from `preview` on; `error` says why a save was
+ * refused (the card stays in `preview`).
+ */
+export interface SkillOfferUi {
+  convId: string;
+  hintId: string;
+  title: string;
+  count: number;
+  runIds: string[];
+  phase: "offer" | "drafting" | "preview" | "saving" | "saved";
+  draft?: SkillDraft;
+  error?: string;
+}
 
 export interface AttachSource {
   kind: ContextAttachment["kind"];
@@ -56,6 +109,8 @@ export interface RecoveredDraft {
   /** The chat an unsent message was kept from when that chat already had a different draft or chips of its own: it is
    *  offered under Unsent messages (never put into a new chat on its own) and restoring it puts it back in that chat. */
   fromConv?: string;
+  /** Original explicit route of a queued attempt, for recovery review only. */
+  reviewedModelRoute?: string;
   /** When this attempt's session admitted its message into a run (`UnsentStore.commit`); kept through every later write
    *  of it. Still there once no view holds it: the message may have gone out, so it is offered as possibly sent. No lease
    *  or clock lets another view claim or discard it then: only the person resolving its outcome does (`Resolve`), and
@@ -201,9 +256,9 @@ export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
 export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
 /** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
-export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "bot";
+export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "issues" | "bot";
 /** Bot Studio's tabs. */
-export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs";
+export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
 /** The composer's context review (Prompt 35, `controllerContextReview.ts`): what a run of the typed message would read. */
 export interface ContextReviewState {
@@ -236,6 +291,25 @@ export interface UiState {
    * The chat view takes it and clears it; nothing changes until the person presses Rewind there.
    */
   replayFocus?: { convId: string; turn: number; step?: string; rewind?: boolean; n: number };
+  /**
+   * Replay (labs): what Trust did with the last take-back of the chat `convId` (core/replay-leash.ts): how many lasting yeses
+   * now ask every time again, and which (`lines`, the ledger's ids, so the note can open the first in the Trust ledger). Shown
+   * under the chat until dismissed; `n` tells one take-back's note from the next.
+   */
+  replayLeash?: { convId: string; shortened: number; touched: number; lines: string[]; n: number };
+  /**
+   * Replay (labs): a branch of the chat `convId` a rewind set aside, laid out read only without switching to it
+   * (core/replay-peek.ts). `runId` is the run it was opened for (the Trust ledger's); `runs` are the branch's runs, read
+   * for the look only. Shown above the chat until closed; nothing changes until the person presses Switch.
+   */
+  replayPeek?: { convId: string; branchId: string; runId?: string; runs: Record<string, import("../core/types").Run>; n: number };
+  /**
+   * Replay (labs): the person switched to a set-aside branch from the look. Switch back goes to `from` while the chat is
+   * still on `to` with `items` items (no message sent, no other switch).
+   */
+  replayPeekBack?: { convId: string; from: string; fromLabel: string; to: string; toLabel: string; items: number; n: number };
+  /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
+  checkpointsOpen?: boolean;
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
@@ -272,9 +346,10 @@ export interface UiState {
   research: boolean;
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
-  prefill?: { text: string; n: number };
-  /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there. */
-  takeBack?: { text: string; n: number };
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string };
+  /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
+   *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
+  takeBack?: { text: string; n: number; put?: string; tidy?: boolean };
   /** Which new chat is shown: it changes when New leaves a new chat that already started for an empty one, so that
    *  one's composer is a fresh one (keyed by it) and nothing typed in the started one carries over. */
   newChatKey: number;
@@ -297,6 +372,7 @@ export interface UiState {
   /** Images the draft on screen lost when it was restored (storage could not keep their data, so their chips were taken
    *  out): said with the composer until dismissed or the draft is sent, across reloads (it is saved with the draft). */
   imageLoss?: number;
+  recoveredDraftModel?: { original: string; chosen?: string };
   attaching?: string;
   error?: string;
   /** A short result line ("Summarized 12 earlier messages."), cleared by the next send. */
@@ -309,20 +385,29 @@ export interface UiState {
   compacting: boolean;
   /** A run reached its token budget and waits for the person. */
   budgetAsk?: BudgetQuestion;
+  /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
+  skillOffer?: SkillOfferUi;
   memory: MemorySheetState;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop
    * on tool results and replies, `sent` once the person sent them back out of this Room, with `back` (that press's time)
-   * for its Undo.
+   * for its Undo. For a stop on one note, `sent` once the person sent the copy they brought back to its own Room, with
+   * `undo` (the memory change log's id for that press) for its Undo.
    */
-  customs?: Record<string, { state: "bringing" | "brought" | "sent" | "failed"; text?: string; back?: number }>;
+  customs?: Record<string, { state: "bringing" | "brought" | "sent" | "failed"; text?: string; back?: number; undo?: string }>;
   /**
    * Customs (labs), the crossing: the customs note the person opened from a stop's "Ask in … instead", one at a time.
    * `text` starts as only their own question and is theirs to edit; `copied` once their press put it on the clipboard for
    * the other Room (the shell has no call to switch Rooms), `failed` when the copy did not work. Nothing comes back.
    */
   customsCrossing?: CustomsCrossing;
+  /**
+   * Customs (labs), round fifty-nine: the new chat on screen came across the wall from another Room (core/customs-arrival.ts):
+   * where from, and how many characters crossed (none for a fresh start). Shown over the message box until the chat starts
+   * or the person leaves it; never the words, which are in the box for them to read.
+   */
+  customsArrival?: import("../core/customs-arrival").Arrival;
   /**
    * Customs (labs), round nineteen: the customs note the person opened from a stop's "Bring it into this room", one at a
    * time. It holds the other Room's note for the person to read and edit; only what it holds when they press crosses.
@@ -351,8 +436,37 @@ export interface UiState {
    * address the person replaced and the clean address they picked. Memory only; the host's request is the record.
    */
   stainSwapped?: Record<string, { from: string; to: string }[]>;
+  /**
+   * Stain (labs): the notes the person swapped a page's address in from a request card ("Swap in the note too"), keyed by
+   * note id and the page's address: what the note said before, when the swap was written, and when it was pressed (Undo
+   * stays 10 seconds). Memory only; Notes keeps its own earlier versions in History.
+   */
+  stainNoteSwaps?: Record<string, { note: string; from: string; to: string; before: string; updatedAt: number; at: number }>;
+  /**
+   * Stain (labs, round seventy): the workspace files the person swapped a page's address in from a request card ("Swap in
+   * the file too"), keyed by path and the page's address: what the file held before, the SHA-256 of what the swap wrote
+   * (its Undo writes only while the file still holds exactly that), and when it was pressed (Undo stays 10 seconds).
+   * Round seventy-one: a file written by Files' own calls is marked `app: "files"` and keeps the revision Files answered
+   * for the swap's write instead (`writtenRevision`). Memory only.
+   */
+  stainFileSwaps?: Record<string, StainFileSwap>;
+  /**
+   * Stain (labs): the person's one press of "Swap in every place" on a request card, keyed by the card's request and the
+   * page's address: the other waiting sends, the notes and the Editor files (by path) that press swapped, and when (Undo
+   * everywhere stays 10 seconds). Memory only.
+   */
+  stainSweeps?: Record<string, { from: string; to: string; at: number; here: { runId: string; stepId: string; request: string }; sends: { runId: string; stepId: string; request: string }[]; notes: string[]; files?: string[] }>;
+  /**
+   * Stain (labs): the values whose copies the person asked to see all of on a request card ("Show them"), keyed by run,
+   * step and the value's key (`${runId}\n${stepId}\n${key}`). The card then lists up to `MAX_COPIES_ALL` places, and a
+   * press reaches only the places listed. Memory only.
+   */
+  stainCopiesAll?: Record<string, true>;
   /** Customs (labs): whether the shell tells this window a Room (or the hallway), which it does only while the lab is on. The run page's "It carries" panel shows only then. */
   customsLab?: boolean;
+  /** Live board (labs): what the person chose for the next message's run (the composer's "Draw this on a board" and the
+   *  board picker). Cleared once that message is sent. */
+  boardChoice?: import("./boardModel").BoardChoice;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
@@ -406,6 +520,10 @@ export interface UiState {
   mail?: MailViewState;
   /** The Work page, once opened: each bot's tasks and where their work is. */
   work?: WorkViewState;
+  /** Run health's Issues, as last read. Absent until the Issues tab (or the inspector) first asks. */
+  health?: HealthViewState;
+  /** The Background AI block of the Issues tab, as last read. Absent until the tab first asks. */
+  background?: BackgroundViewState;
   /**
    * Dead letters an older version kept and not yet imported, over the whole workspace (every bot), counted on their own:
    * `deadLetters` is capped and may be one bot's, so it cannot say whether there is anything to import.
@@ -486,7 +604,9 @@ export interface CustomsCrossing {
   roomName?: string;
   text: string;
   /** `asking`: Mini's card is up; `asked`: Mini took it to that Room, as an unsent draft; `copied`: copied for the person to paste. */
-  state: "editing" | "asking" | "asked" | "copied" | "failed";
+  state: "editing" | "asking" | "asked" | "copied" | "failed" | "started";
+  /** Round fifty-nine: the ask on Mini's card is to start fresh there, with nothing (`started` once it did). */
+  fresh?: boolean;
   error?: string;
   /** Mini cannot take it across (lab off, an older shell, or it refused or failed): the note offers copying only. */
   noAsk?: boolean;

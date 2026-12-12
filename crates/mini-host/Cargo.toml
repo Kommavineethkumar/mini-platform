@@ -38,6 +38,8 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
 tokio = { workspace = true }
+# channels/imessage.rs: read the Mac's Messages database, read-only (already in the tree via mini-store).
+rusqlite = { workspace = true }
 axum = { workspace = true, features = ["original-uri"] }
 tower-http = { workspace = true }
 # relay/rpc.rs: dispatch one socket frame into the host router (already in the tree via axum).
@@ -47,6 +49,8 @@ zip = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 base64 = { workspace = true }
+# minisign signs a large file's BLAKE2b-512 digest (algorithm "ED"); already in the lockfile.
+blake2 = "0.11"
 rand = { workspace = true }
 semver = { workspace = true }
 include_dir = { workspace = true }

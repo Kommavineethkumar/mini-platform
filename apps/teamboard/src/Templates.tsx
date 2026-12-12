@@ -32,11 +32,17 @@ export function targetOf(board: Board, level: SettingsLevel): LevelTarget {
 }
 
 export function useTemplates(api: BoardApi) {
-  const [list, setList] = useState<Template[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = () => api.templates().then((t) => { setList(t); setError(null); }).catch((e) => setError(explain(e)));
-  useEffect(() => { void load(); }, [api]);
-  return { list, error, reload: load };
+  const source = useMemo(() => ({ api }), [api]);
+  const [result, setResult] = useState<{ source: typeof source; list?: Template[]; error?: string }>();
+  useEffect(() => {
+    let current = true;
+    void source.api.templates().then(
+      list => { if (current) setResult({ source, list }); },
+      error => { if (current) setResult({ source, error: explain(error) }); },
+    );
+    return () => { current = false; };
+  }, [source]);
+  return result?.source === source ? result : { list: null, error: null };
 }
 
 /** One template as a tile: its columns in order and its fields. */
@@ -156,13 +162,30 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
 export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi; board: Board; can: BoardCan; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const choices = levelChoices(board, can);
+  const allowed = choices.length > 0;
+  const { level, workspaceId, projectId } = targetOf(board, defaultLevel(board, can, board.sources?.onboarded));
+  const scope = useMemo(() => ({ saving: false }), [api, level, workspaceId, projectId, allowed]);
+  const active = useRef<typeof scope>();
+  const [pending, setPending] = useState<typeof scope>();
+  useLayoutEffect(() => {
+    active.current = scope;
+    return () => { active.current = undefined; };
+  }, [scope]);
   const keep = async () => {
-    try {
-      await api.putConfig(targetOf(board, defaultLevel(board, can, board.sources?.onboarded)), { onboarded: true });
-      onDone();
-    } catch (e) { mini.ui.toastError(explain(e)); }
+    if (!allowed || active.current !== scope || scope.saving) return;
+    scope.saving = true;
+    setPending(scope);
+    try { await api.putConfig({ level, workspaceId, projectId }, { onboarded: true }); }
+    catch (e) {
+      if (active.current !== scope) return;
+      scope.saving = false;
+      setPending(undefined);
+      mini.ui.toastError(explain(e));
+      return;
+    }
+    if (active.current === scope) onDone();
   };
-  if (choices.length === 0) return null;
+  if (!allowed) return null;
   return (
     <section class="tpl-card" aria-label="Choose a template for your boards">
       <div class="tpl-card-head">
@@ -171,7 +194,7 @@ export function ChooseTemplateCard({ api, board, can, onDone }: { api: BoardApi;
           <div class="muted">Pick the columns and fields your team works with. You can change everything later in the board settings.</div>
         </div>
         <span class="grow" />
-        <Button kind="ghost" size="sm" onClick={() => void keep()}>Keep the simple default</Button>
+        <Button kind="ghost" size="sm" disabled={pending === scope} onClick={() => void keep()}>Keep the simple default</Button>
         <Button size="sm" icon={open ? "up" : "down"} onClick={() => setOpen(!open)}>{open ? "Hide templates" : "Browse templates"}</Button>
       </div>
       {open && <TemplatePicker api={api} board={board} can={can} onApplied={onDone} compact />}
@@ -188,26 +211,48 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
   const [saving, setSaving] = useState(false);
   const changeName = (name: string) => { if (!writing.current) { latest.current.name = name; setName(name); } };
   const changeDescription = (description: string) => { if (!writing.current) { latest.current.description = description; setDescription(description); } };
-  const close = () => { if (!writing.current) onClose(); };
+  const composing = useRef(new Set<"name" | "description">());
+  const [isComposing, setComposing] = useState(false);
+  const beginComposition = (field: "name" | "description") => {
+    composing.current.add(field); setComposing(true);
+  };
+  const finishComposition = (field: "name" | "description", value: string) => {
+    if (field === "name") changeName(value);
+    else changeDescription(value);
+    composing.current.delete(field); setComposing(composing.current.size > 0);
+  };
+  const retired = useRef(false);
+  useLayoutEffect(() => () => { retired.current = true; }, []);
+  const leave = () => {
+    if (retired.current) return;
+    retired.current = true;
+    onClose();
+  };
+  const close = () => { if (!writing.current) leave(); };
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     const name = latest.current.name.trim();
     const description = latest.current.description.trim();
-    if (!name || writing.current) return;
+    if (!name || writing.current || retired.current || composing.current.size > 0) return;
     writing.current = true;
     setSaving(true); setError(null);
     try {
       await api.saveTemplate(name, description || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
+      if (retired.current) return;
       mini.ui.toast(`Saved as "${name}"`);
-      onClose();
-    } catch (e) { setError(explain(e)); writing.current = false; setSaving(false); }
+      leave();
+    } catch (e) {
+      if (retired.current) return;
+      setError(explain(e)); writing.current = false; setSaving(false);
+    }
   };
   return (
     <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={close}
-      footer={<><Button onClick={close} disabled={saving}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving}>{saving ? "Saving…" : "Save template"}</Button></>}>
+      footer={<><Button onClick={close} disabled={saving}>Cancel</Button><Button kind="primary" onClick={() => void save()} disabled={!name.trim() || saving || isComposing}>{saving ? "Saving…" : "Save template"}</Button></>}>
       <div>
         <label class="lbl" for="tpl-name">Name</label>
-        <input id="tpl-name" class="inp" value={name} maxLength={60} ref={focusOnMount} placeholder="e.g. Design requests" readOnly={saving} onInput={(e) => changeName(e.currentTarget.value)} onKeyDown={(e) => {
+        <input id="tpl-name" class="inp" value={name} maxLength={60} ref={focusOnMount} placeholder="e.g. Design requests" readOnly={saving} onInput={(e) => changeName(e.currentTarget.value)}
+          onCompositionStart={() => beginComposition("name")} onCompositionEnd={(e) => finishComposition("name", e.currentTarget.value)} onKeyDown={(e) => {
           if (e.defaultPrevented || e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
           if (!e.repeat) void save();
@@ -215,7 +260,8 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
       </div>
       <div>
         <label class="lbl" for="tpl-desc">Description (optional)</label>
-        <input id="tpl-desc" class="inp" value={description} maxLength={200} placeholder="What it is for" readOnly={saving} onInput={(e) => changeDescription(e.currentTarget.value)} />
+        <input id="tpl-desc" class="inp" value={description} maxLength={200} placeholder="What it is for" readOnly={saving} onInput={(e) => changeDescription(e.currentTarget.value)}
+          onCompositionStart={() => beginComposition("description")} onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
       </div>
       <ErrorNote error={error} />
     </Dialog>

@@ -40,6 +40,18 @@ describe("mini.ui.askInRoom", () => {
     await expect(odd).resolves.toEqual({ ok: false, reason: "refused" });
   });
 
+  it("a fresh start carries fresh: true and no words; without it, no fresh field is sent", async () => {
+    const { shell, mini } = await start();
+    const p = mini.ui.askInRoom("rm_birch001", "", { fresh: true });
+    const [msg] = await asked(shell);
+    expect(msg).toEqual({ mini: 1, type: "room.ask", id: expect.any(String), room: "rm_birch001", text: "", fresh: true });
+    shell.send({ type: "room.ask.result", re: msg.id, ok: true });
+    await expect(p).resolves.toEqual({ ok: true });
+    void mini.ui.askInRoom("rm_birch001", "q", { fresh: false });
+    const second = (await asked(shell, 2))[1];
+    expect(second).not.toHaveProperty("fresh");
+  });
+
   it("never reads anything but ok: true as a yes", async () => {
     const { shell, mini } = await start();
     const p = mini.ui.askInRoom("rm_birch001", "q");

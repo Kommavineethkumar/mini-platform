@@ -1,28 +1,37 @@
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
+import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, useFieldId, type EffortLevel, type ModelOption } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, slashMatches, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { withSkill } from "../core/paletteSkills";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
-import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
-import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
+import { TodoList, attIcon, kTokens, openModelSettings, openView, toast } from "./common";
+import { SLASH_FILTERS, attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type SlashFilter } from "./composerAdd";
+import { TOKEN_NOTE } from "./contextSummary";
+import type { AttachSource, BotCancelState, Controller, SkillOfferUi, UiState } from "./controller";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { lazyModule } from "./lazy";
+import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
+import { SteerAsk } from "./SteerAsk";
+import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { PortholeCard, usePorthole } from "./Porthole";
+import { BoardStrip } from "./BoardStrip";
+import { useCustomsPaste } from "./CustomsPaste";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -168,26 +177,41 @@ export function modelOptions(models: ModelInfo[], providers: ProviderGroup[] = [
   return options;
 }
 
+function recoveredModelStatus(s: UiState, key: string): string {
+  if (s.modelsError) return "Model availability could not be checked.";
+  if (!s.modelsLoaded) return "Checking whether that model is available.";
+  const model = s.models.find(m => modelKey(m) === key);
+  return model && !s.modelProviders?.some(p => p.id === model.provider && !p.available)
+    ? "That model is available." : "That model is unavailable.";
+}
+
 /** Model and reasoning effort in one place: the kit's selector (model chips, effort detents) plus a way to Settings › Models. */
 function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
-  const cur = s.models.find((m) => modelKey(m) === s.model);
+  const picked = s.recoveredDraftModel?.chosen ?? s.recoveredDraftModel?.original ?? s.model;
+  const cur = s.models.find((m) => modelKey(m) === picked);
+  const unavailable = !!picked && s.modelsLoaded && !s.modelsError &&
+    (!cur || s.modelProviders?.some(provider => provider.id === cur.provider && !provider.available));
+  const label = unavailable ? `${cur ? modelLabel(cur) : picked} · unavailable`
+    : cur ? modelLabel(cur) : s.modelsError ? "Models unavailable" : s.models.length ? "Model" : "No model";
   // Older states (and tests) may carry only `thinking`; the effort shown follows it.
   const effort: EffortLevel = s.effort ?? effortFor(s.thinking);
   const info = EFFORT_INFO[effort];
   const options = modelOptions(s.models, s.modelProviders);
   return (
     <span class="pick-model" style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} title={cur ? `${modelLabel(cur)} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur || unavailable ? label : "none"}, effort ${info.label}`} title={cur || unavailable ? `${label} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
         {hero && <Spark />}
-        <span class="pick-label">{cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}</span>
+        <span class="pick-label">{label}</span>
         {hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>}
         <Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
-          <ModelEffortSelector models={options} model={s.model} onModelChange={(id) => c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
-          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>No models yet. Effort applies once you add one.</div>}
+          <ModelEffortSelector models={options} model={picked} onModelChange={(id) => s.recoveredDraftModel ? c.chooseRecoveredDraftModel(id, s.recoveredDraftModel) : c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
+          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>
+            {s.modelsError ? "Could not check available models." : "No models yet. Effort applies once you add one."}
+          </div>}
           <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
@@ -232,30 +256,134 @@ export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
+/**
+ * A task typed again and again may become a skill: the offer, then "Writing the skill…", then the draft to review (name,
+ * description, steps) and the line that says it is saved. It appears without taking focus from the composer; after that, when
+ * the button the person pressed goes away with its phase, focus stays in the card. When the card itself goes away from a press
+ * (Not now, Cancel), focus goes back to the composer (`focusComposer`) instead of falling to the page.
+ */
+export function SkillOfferCard({ c, s, focusComposer }: { c: Controller; s: UiState; focusComposer?: () => void }) {
+  const o = s.skillOffer;
+  if (!o || o.convId !== s.conv?.id) return null;
+  return <SkillOfferBody c={c} o={o} focusComposer={focusComposer} />;
+}
+
+function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferUi; focusComposer?: () => void }) {
+  const card = useRef<HTMLElement>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (!shown.current) { shown.current = true; return; }
+    const at = document.activeElement;
+    // Focus is still somewhere (the composer, another control): leave it. Only a pressed button that went away drops it.
+    if (at && at !== document.body && document.contains(at)) return;
+    (card.current?.querySelector<HTMLElement>("input, button:not(:disabled)") ?? card.current)?.focus();
+  }, [o.phase]);
+  const draft = o.draft;
+  const leave = () => { focusComposer?.(); c.cancelSkillOffer(); };
+  return (
+    <section ref={card} class="req" aria-label="Turn this into a skill?" tabIndex={-1}>
+      <Icon name="wand" size={16} color="var(--agent-ink)" />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {o.phase === "offer" && <>
+          <div class="q" role="status">Turn this into a skill?</div>
+          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}</div>
+          <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+            <Button size="sm" onClick={() => { focusComposer?.(); void c.dismissSkillOffer(); }}>Not now</Button>
+            <Button size="sm" kind="primary" onClick={() => void c.acceptSkillOffer()}>Yes</Button>
+          </div>
+        </>}
+        {o.phase === "drafting" && <>
+          <div class="q" role="status">Writing the skill…</div>
+          <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+            <Button size="sm" onClick={leave}>Cancel</Button>
+          </div>
+        </>}
+        {(o.phase === "preview" || o.phase === "saving") && draft && <SkillPreview c={c} o={o} draft={draft} onCancel={leave} />}
+        {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. Type / to use it.`}</div>}
+      </div>
+    </section>
+  );
+}
+
+/** The draft, to read before it is saved: the name can be changed; the steps are behind a disclosure. */
+function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferUi; draft: NonNullable<SkillOfferUi["draft"]>; onCancel: () => void }) {
+  const nameId = useFieldId("skill-offer-name");
+  const stepsId = `${nameId}-steps`;
+  const [name, setName] = useState(draft.name);
+  const [open, setOpen] = useState(false);
+  const saving = o.phase === "saving";
+  const save = () => { if (!saving) void c.saveSkillOffer(name); };
+  return (
+    <>
+      <label class="lbl" for={nameId}>Name</label>
+      <input id={nameId} class="inp" value={name} disabled={saving} aria-invalid={o.error ? true : undefined} aria-describedby={o.error ? `${nameId}-error` : undefined}
+        onInput={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => {
+          if (e.isComposing) return;
+          if (e.key === "Enter") { e.preventDefault(); save(); }
+          // Escape is Cancel, as in the composer's other fields; not while a save is going (Cancel is disabled then).
+          else if (e.key === "Escape" && !saving) { e.preventDefault(); e.stopPropagation(); onCancel(); }
+        }} />
+      <div class="sub">{draft.description}</div>
+      <button type="button" class="plan-risks-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => setOpen(!open)} style={{ marginTop: "var(--sp-1)" }}>{open ? "Hide steps" : "Show steps"}</button>
+      {open && <div id={stepsId} class="req-preview" style={{ marginTop: "var(--sp-1)" }}>{draft.body}</div>}
+      {o.error && <div style={{ marginTop: "var(--sp-2)" }}><ErrorNote id={`${nameId}-error`} error={o.error} /></div>}
+      <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+        <Button size="sm" disabled={saving} onClick={onCancel}>Cancel</Button>
+        <Button size="sm" kind="primary" disabled={saving} onClick={save}>Save</Button>
+      </div>
+    </>
+  );
+}
+
 const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
 const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { command: "layers", template: "doc", skill: "wand" };
 
-/** The `/` menu: commands, prompt templates and skills, each under its own heading. `active` is the row Enter and Tab take. */
-function SlashMenu({ items, active, onPick }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void }) {
+/** The `/` list's "Save last run as skill…" row: the run it saves and what pressing it does. */
+interface SaveLastRow { title: string; onSave: () => void }
+
+/**
+ * The `/` menu: commands, prompt templates and skills, each under its own heading, each skill with where it comes from.
+ * With team skills about, All / Mine / Team chips over it (AGT-30); with a finished last run in this chat, a "Save last
+ * run as skill…" row under it. `active` is the row Enter and Tab take; the save row is the one after the last item.
+ */
+function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void; skills: readonly SkillInfo[]; filter?: SlashFilter; onFilter?: (f: SlashFilter) => void; save?: SaveLastRow }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active]);
   return (
     <div ref={ref} class="slash" role="listbox" aria-label="Skills and commands" style={{ maxHeight: 300, overflowY: "auto" }}>
+      {filter && onFilter && (
+        <fieldset class="ag-slash-filter" style={{ display: "flex", border: "none", margin: 0, gap: "var(--sp-1)", padding: "var(--sp-1) var(--sp-15)" }}>
+          <legend class="visually-hidden">Show skills</legend>
+          {SLASH_FILTERS.map(([f, label]) => (
+            <button type="button" class="pick" aria-pressed={filter === f} onMouseDown={(e) => { e.preventDefault(); onFilter(f); }}>{label}</button>
+          ))}
+        </fieldset>
+      )}
+      {filter && filter !== "all" && !items.length && <div class="menu-head" role="status">{filter === "team" ? "No team skills match" : "None of your skills match"}</div>}
       {SLASH_GROUPS.map(([kind, title]) => {
         const rows = items.filter((it) => it.kind === kind);
         if (!rows.length) return null;
         return (
           <div class="ag-slash-group" role="group" aria-label={title}>
             <div class="menu-head" aria-hidden="true">{title}</div>
-            {rows.map((it) => (
-              <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
-                <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
-                {it.description && <span class="s">{it.description}</span>}
-              </button>
-            ))}
+            {rows.map((it) => {
+              const sub = [it.description, it.kind === "skill" ? skillSource(it.name, skills) : undefined].filter(Boolean).join(" · ");
+              return (
+                <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
+                  <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
+                  {sub && <span class="s">{sub}</span>}
+                </button>
+              );
+            })}
           </div>
         );
       })}
+      {save && (
+        <button type="button" role="option" aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
+          <span class="l"><Icon name="wand" size={12} />Save last run as skill…</span>
+          <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -300,6 +428,9 @@ export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: M
 
 // ---------------------------------------------------------------- interaction mode
 
+/** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
+export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
+
 export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
   act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
   plan: { label: "Plan", sub: "Investigates read-only and proposes a plan for you to approve", icon: "list", placeholder: "Describe what to plan; nothing changes until you approve" },
@@ -331,50 +462,81 @@ export function InteractionModeSeg({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
-/** "+ Add": an image or screenshot from disk, and the context the installed apps can read (this page, the terminal, a file, a Browser screenshot). */
+type AddView = "main" | "files" | "context" | "image";
+
+/**
+ * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds.
+ * - Attach files…: a file by its path, when an installed app can read files.
+ * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
+ * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
+ */
 function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
-  const [askPath, setAskPath] = useState<AttachSource | null>(null);
+  const [view, setView] = useState<AddView>("main");
+  const body = useRef<HTMLDivElement>(null);
+  const fileSrc = sources.find((x) => x.needsPath);
+  const shots = sources.filter((x) => x.kind === "image" && !x.needsPath);
+  const context = sources.filter((x) => x !== fileSrc && !shots.includes(x));
+  const close = () => { setOpen(false); setView("main"); setPath(""); };
+  // A row that opens more moves the focus onto what it opened, as the menu does when it first opens.
+  useEffect(() => { if (open && view !== "main") body.current?.querySelector<HTMLElement>("input, button:not([data-back])")?.focus(); }, [view]);
+  const contextSub = [...context.map((x) => x.label.toLowerCase()), ...(onInsert ? ["a mention or a command"] : [])].join(", ");
+  const row = (icon: string, label: string, sub: string, onClick: () => void) => (
+    <button type="button" role="menuitem" class="mrow" onClick={onClick}>
+      <span class="l"><Icon name={icon} size={13} />{label}</span>
+      <span class="s">{sub}</span>
+    </button>
+  );
+  const back = <button type="button" role="menuitem" class="mrow" data-back onClick={() => setView("main")}><span class="l"><Icon name="left" size={13} />Back</span></button>;
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add an image or context" : undefined} onClick={() => setOpen(!open)} disabled={!!s.attaching}>
+      <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add to this message" : undefined} onClick={() => (open ? close() : setOpen(true))} disabled={!!s.attaching}>
         {s.attaching ? <Spinner size={hero ? 14 : 10} /> : <Icon name="plus" size={hero ? 20 : 12} stroke={hero ? 1.3 : undefined} />}{hero ? <span class="visually-hidden">Add</span> : "Add"}
       </button>
       {open && (
-        <Menu label="Add context" onClose={() => { setOpen(false); setAskPath(null); }} width={260} below={hero}>
-          <div class="menu-head">Add context</div>
-          {askPath ? (
-            <form style={{ display: "flex", gap: "var(--sp-15)", padding: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(askPath, path.trim()); setOpen(false); setAskPath(null); setPath(""); } }}>
-              <input class="inp" aria-label="File path" placeholder="~/project/README.md" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} autoFocus />
-              <Button type="submit" size="sm" kind="primary">Add</Button>
-            </form>
-          ) : (
-            <>
-              <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onPickImages(); }}>
-                <span class="l"><Icon name="upload" size={13} />Image or screenshot…</span>
-                <span class="s">PNG, JPEG, WebP or GIF; or paste or drop one</span>
-              </button>
-              {sources.map((src) => (
-                <button type="button" role="menuitem" class="mrow" onClick={() => { if (src.needsPath) setAskPath(src); else { void c.attach(src); setOpen(false); } }}>
-                  <span class="l"><Icon name={src.icon} size={13} />{src.label}</span>
-                  <span class="s">{src.action}</span>
-                </button>
-              ))}
-              {onInsert && (
-                <>
-                  <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onInsert("@"); }}>
-                    <span class="l"><Icon name="agent" size={13} />Mention a bot or skill</span>
-                    <span class="s">Type @ to hand the message to a bot, or attach a skill or memory</span>
-                  </button>
-                  <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onInsert("/"); }}>
-                    <span class="l"><Icon name="layers" size={13} />Commands and templates</span>
-                    <span class="s">Type / for commands, prompt templates and skills</span>
-                  </button>
-                </>
-              )}
-            </>
-          )}
+        <Menu label="Add to this message" onClose={close} width={260} below={hero}>
+          <div class="menu-head">{view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
+          <div ref={body} style={{ display: "contents" }}>
+            {view === "main" && (
+              <>
+                {fileSrc && row("file", "Attach files…", "A file from your computer, by its path", () => setView("files"))}
+                {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
+                {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, WebP or GIF; or paste or drop one", () => {
+                  if (shots.length) setView("image");
+                  else { close(); onPickImages(); }
+                })}
+              </>
+            )}
+            {view === "files" && fileSrc && (
+              <>
+                {back}
+                <form style={{ display: "flex", gap: "var(--sp-15)", padding: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(fileSrc, path.trim()); close(); } }}>
+                  <input class="inp" aria-label="File path" placeholder="~/project/README.md" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} />
+                  <Button type="submit" size="sm" kind="primary">Add</Button>
+                </form>
+              </>
+            )}
+            {view === "context" && (
+              <>
+                {back}
+                {context.map((src) => row(src.icon, src.label, src.action, () => { void c.attach(src); close(); }))}
+                {onInsert && (
+                  <>
+                    {row("agent", "Mention a bot or skill", "Type @ to hand the message to a bot, or attach a skill or memory", () => { close(); onInsert("@"); })}
+                    {row("layers", "Commands and templates", "Type / for commands, prompt templates and skills", () => { close(); onInsert("/"); })}
+                  </>
+                )}
+              </>
+            )}
+            {view === "image" && (
+              <>
+                {back}
+                {row("upload", "Image or screenshot…", "PNG, JPEG, WebP or GIF; or paste or drop one", () => { close(); onPickImages(); })}
+                {shots.map((src) => row(src.icon, src.label, src.action, () => { void c.attach(src); close(); }))}
+              </>
+            )}
+          </div>
         </Menu>
       )}
     </span>
@@ -508,7 +670,8 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
             <Icon name={steer ? "up" : "clock"} size={13} color="var(--muted)" />
             <span class="muted">{steer ? "Steers next:" : "Queued:"}</span>
             <span class="t" title={q.text}>{q.text}</span>
-            {canSteer && (
+            {q.reviewedModelRoute && <span class="muted">{q.reviewedModelRoute}</span>}
+            {canSteer && !q.reviewedModelRoute && (
               <button type="button" class="pick ag-queue-how" aria-pressed={steer} aria-label={steer ? `Queue “${q.text}” for after this run instead` : `Steer the run with “${q.text}” instead of queueing`}
                 title={steer ? "Steers the run at its next step. Click to wait for the run to finish instead." : "Waits for the run to finish. Click to steer the run with it at its next step."}
                 onClick={() => c.updateQueuedMessage(q.id, { how: steer ? "queue" : "steer" })}>
@@ -536,13 +699,15 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
 
 // ---------------------------------------------------------------- composer
 
-/** A prompt offered under the hero card, shown as `/slug`. One that ends in a space goes into the composer to be finished; any other is sent as it is. */
-export interface HeroStarter { slug: string; prompt: string }
+/** A prompt offered under the hero card, shown in plain words (its label, or the prompt itself). One that ends in a space goes into the composer to be finished; any other is sent as it is. */
+export interface HeroStarter { slug: string; prompt: string; label?: string }
 /** What the hero card of a new chat says about the agent, and the prompts offered under it. */
 /** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
 export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
-/** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
-const HERO_CHIPS = 8;
+/** How many chips fit under the hero card: the person's skills first, then starters. Built-in commands stay behind "/" in the box. Few, so a new person reads them all. */
+const HERO_CHIPS = 6;
+/** A starter's chip in plain words: its label, or its prompt without the trailing space or colon. */
+export const starterLabel = (st: HeroStarter): string => st.label ?? st.prompt.trim().replace(/[:\s]+$/, "");
 
 const UI_COMMANDS = new Set(UI_SLASH_COMMANDS.map((x) => x.name));
 const SLASH_LINE = /^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s+([\s\S]*))?$/i;
@@ -565,6 +730,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [sel, setSel] = useState(0);
+  const [slashFilter, setSlashFilter] = useState<SlashFilter>("all");
   const [mentionOff, setMentionOff] = useState(-1);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -595,6 +761,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, [text, !!hero]);
   const pre = s.prefill;
   const convId = s.conv?.id;
+  // Customs (labs), round seventy-one: a paste that carries words the wall keeps in another Room says so under the box.
+  const pasteCheck = useCustomsPaste(!!s.customsLab, convId, text, (w) => c.customsPaste(w), (next) => {
+    edits.current++;
+    setText(next);
+    setCaret(next.length);
+    c.saveDraft(convId, next);
+  });
   useEffect(() => {
     let live = true;
     const editAtLoad = edits.current;
@@ -603,12 +776,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const el = ta.current;
       const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
       if (pre) {
-        // Kept before the hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
-        const next = !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
+        // A skill started from a palette (SRC-21) leads the draft, as "/" puts it. Otherwise the draft is kept before the
+        // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
+        const next = pre.skill ? withSkill(existing, pre.skill) : !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
         edits.current++;
         setText(next);
         c.saveDraft(convId, next);
         el?.focus();
+        if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
         c.consumePrefill(pre.n);
       } else if (existing && !el?.value) {
         edits.current++;
@@ -622,7 +797,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   useEffect(() => {
     if (!back) return;
     const el = ta.current;
-    const next = takeBack(el?.value ?? text, back.text);
+    // Living seams (labs): Undo or Take the change from the seam's ledger swaps only text that stands here exactly once.
+    const next = back.put !== undefined ? swapOnce(el?.value ?? text, back.text, back.put, !!back.tidy) : takeBack(el?.value ?? text, back.text);
     if (next !== null) {
       edits.current++;
       setText(next);
@@ -631,8 +807,28 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     }
     c.tookBack(back.n, next !== null);
   }, [back?.n]);
-  const followUp = c.followUpDefault();
+  // Flow AGT-04: ask each time (the default), or always queue, or always steer (Settings › Agent).
+  const followUp = followUpChoiceOf(c.followUpDefault());
+  const words = runningWords(followUp);
+  /** The steer-or-queue choice is up for the words in the box (`edits` as they were): any edit or the run ending takes it down. */
+  const [asking, setAsking] = useState<number | undefined>(undefined);
+  const askOpen = asking !== undefined && asking === edits.current && running;
+  useEffect(() => { if (asking !== undefined && !running) setAsking(undefined); }, [running]);
+  const backToBox = () => {
+    setAsking(undefined);
+    const el = ta.current;
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  };
   const noModels = s.modelsLoaded && !s.models.length;
+  const modelCheckFailed = noModels && !!s.modelsError;
+  const retryingModels = useRef(false);
+  const [retryingModelCheck, setRetryingModelCheck] = useState(false);
+  const retryModelCheck = () => {
+    if (retryingModels.current || !modelCheckFailed) return;
+    retryingModels.current = true;
+    setRetryingModelCheck(true);
+    void c.loadModels().finally(() => { retryingModels.current = false; setRetryingModelCheck(false); });
+  };
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
   const kept = s.recovered?.[0];
   /** Every message leaves through here, typed or a starter chip, so each gets the same guards (a saved failed send
@@ -640,18 +836,29 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  typed text (`fromBox`) is cleared from the composer, and only if it was not edited since: a starter never
    *  touches an unsent draft. The attachment chips belong to that draft too (a hand-off from Browser or Terminal puts
    *  its text and its context there together), so a starter goes out with none of them and leaves them in place.
-   *  `flip` is Alt+Enter: steer instead of queue, or the other way round. */
-  const sendText = (value: string, { flip = false, fromBox = false }: { flip?: boolean; fromBox?: boolean } = {}) => {
+   *  `flip` is Alt+Enter: steer instead of queue, or the other way round (with Ask each time: steer without asking).
+   *  `chosen` is the answer picked on the steer-or-queue choice. A message that would steer or queue with no answer yet
+   *  and the setting on Ask each time is not sent: the choice is put up at the composer (typed text only; a starter
+   *  chip has no box to ask over, so it waits its turn, the run's own default). */
+  const sendText = (value: string, { flip = false, fromBox = false, chosen }: { flip?: boolean; fromBox?: boolean; chosen?: "queue" | "steer" } = {}) => {
     if (!value.trim() || s.failedSend || noModels) return;
+    const skillNamed = (name: string) => name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
+    const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
+    if (pending === "ask" && fromBox && needsHow(value, UI_COMMANDS, skillNamed)) {
+      if (dict.listening) dict.abort();
+      setAsking(edits.current);
+      return;
+    }
     if (fromBox && dict.listening) dict.abort();
-    const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
+    setAsking(undefined);
+    const how = running ? (chosen ?? (pending === "ask" ? "queue" : pending)) : undefined;
     const submitted = value;
-    const cmd = typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
+    const cmd = !s.recoveredDraftModel && typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
     if (cmd) {
       const name = cmd[1]!.toLowerCase();
       const arg = (cmd[2] ?? "").trim();
       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
-      const taken = name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
+      const taken = skillNamed(name);
       const draftAtSubmit = fromBox ? c.draftRevision(convId) : undefined;
       const editsAtSubmit = edits.current;
       const done = (keep = "") => {
@@ -685,9 +892,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     });
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
-  // Prompt 35: a launched review sent the text it was opened with; the box empties only if it still holds that text.
+  const pickHow = (how: "queue" | "steer") => {
+    // The answer goes with the words it was asked about; a run that ended meanwhile takes them as a new turn.
+    sendText(text, { fromBox: true, chosen: how });
+    ta.current?.focus();
+  };
+  // The launch handler keeps this callback while sending. Identical words typed again are a new draft.
+  const reviewedEdit = edits.current;
   const reviewLaunched = (sentText: string) => {
-    if (!ta.current || ta.current.value !== sentText) return;
+    if (!ta.current || edits.current !== reviewedEdit || ta.current.value !== sentText) return;
     setText("");
     c.saveDraft(convId, "");
   };
@@ -778,13 +991,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     return false;
   };
   const sources = c.attachSources();
-  const slash = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
-  const at = slash.length || !text.includes("@") ? undefined : mentionAt(text, caret);
+  const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
+  // AGT-30: All / Mine / Team over the list when team skills are about, and "Save last run as skill…" under it.
+  const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
+  const slash = teamChips ? slashSkillFilter(slashAll, s.skills ?? [], slashFilter) : slashAll;
+  const query = /^\/([a-z0-9_-]*)$/i.exec(text)?.[1]?.toLowerCase();
+  const lastRun = query !== undefined && "save".startsWith(query) ? savableLastRun(s) : undefined;
+  const slashOpen = slashAll.length > 0 || !!lastRun;
+  const saveAt = lastRun ? slash.length : -1;
+  const at = slashOpen || !text.includes("@") ? undefined : mentionAt(text, caret);
   const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources) : [];
-  const menuLen = slash.length || mentions.length;
-  const unknown = unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
+  const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
   const active = Math.min(sel, Math.max(0, menuLen - 1));
-  useEffect(() => setSel(0), [text]);
+  useEffect(() => setSel(0), [text, slashFilter]);
+  useEffect(() => { if (!text.startsWith("/")) setSlashFilter("all"); }, [text]);
   const pickMention = (it: MentionItem) => {
     if (!at) return;
     const rest = `${text.slice(0, at.start)}${text.slice(at.end)}`.replace(/[ \t]{2,}/g, " ");
@@ -807,6 +1028,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const el = ta.current;
     if (el) { el.focus(); requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
   };
+  useEffect(() => {
+    // The shell moves keyboard focus onto this view's frame (first run, a palette open, a workspace switch). The frame's
+    // window then has focus with nothing inside it focused, and the message box is where typing goes. A document that
+    // loads inside a frame that is already focused gets no focus event, so the same check runs once on mount.
+    if (compact) return;
+    const claim = () => {
+      const el = ta.current;
+      if (!el || el.disabled) return;
+      const active = document.activeElement;
+      if (!active || active === document.body) el.focus({ preventScroll: true });
+    };
+    if (document.hasFocus()) claim();
+    window.addEventListener("focus", claim);
+    return () => window.removeEventListener("focus", claim);
+  }, [compact]);
   const wasSlash = useRef(false);
   useEffect(() => {
     // Typing "/" is the cue to refresh the list (an app may have been installed since the view opened).
@@ -821,6 +1057,22 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     ta.current?.focus();
   };
   const pick = (name: string) => fill(`/${name} `);
+  /** "Save last run as skill…": the run view's Save as recipe, for this chat's last run. The "/" only opened the list. */
+  const savingLast = useRef(false);
+  const saveLast = async () => {
+    if (!lastRun || savingLast.current) return;
+    savingLast.current = true;
+    fill("");
+    try {
+      toast(c, saveRunMessage(await c.saveRecipe(lastRun)));
+    } catch (e) {
+      c.set({ error: `Could not save the recipe: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      savingLast.current = false;
+    }
+  };
+  /** Enter or Tab on the `/` list: the highlighted name, or the save row. */
+  const takeSlash = () => (active === saveAt ? void saveLast() : pick(slash[active]!.name));
   /** A hero chip's text to finish: in front of an unsent draft, never in place of it. What another chip left untouched
    *  (a bare `/name `, or a starter's own words) is not a draft, so the new chip replaces it. */
   const offer = (prefix: string) => {
@@ -873,6 +1125,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, []);
   const notes = (
     <>
+      {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
+      <BoardStrip c={c} s={s} />
       {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
@@ -893,6 +1147,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             : <>Unsent message kept from a new chat that {kept.kind === "failed" ? "could not start" : kept.kind === "sending" ? "closed before it was saved (it may have been sent)" : "was left before it was saved"}</>}: {kept.text.length > 80 ? `${kept.text.slice(0, 80)}…` : kept.text || (kept.attachments.length ? "(attachments only)" : "(no words)")}
           {" "}({kept.attachments.length} attachments{kept.lostImages ? `; ${kept.lostImages} ${kept.lostImages === 1 ? "image" : "images"} to attach again` : ""}{s.recovered.length > 1 ? `; ${s.recovered.length - 1} more kept` : ""})
         </span>
+        {kept.reviewedModelRoute && <span>Originally queued with {kept.reviewedModelRoute}. {recoveredModelStatus(s, kept.reviewedModelRoute)}</span>}
         {kept.dispatch && kept.owner
           // Its view stopped renewing it but never let it go: it may be suspended with the run still going. Both choices
           // can be wrong then, so they are made only under this warning (`Resolve.unresponsive`).
@@ -920,21 +1175,22 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       </div>}
       <Queue c={c} s={s} />
       <BudgetCard c={c} s={s} />
+      <SkillOfferCard c={c} s={s} focusComposer={() => ta.current?.focus()} />
       {s.error && <ErrorNote error={s.error} />}
       {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
     </>
   );
   const pickImages = () => picker.current?.click();
-  // Under the hero card, all as `/name` chips: the skills a "/" would list, the starters for this workspace, the built-in commands.
-  const heroChips: { slug: string; title?: string; run: () => void }[] = [];
+  // Under the hero card: the person's own skills as `/name` chips, then starters for this workspace in plain words.
+  // Built-in commands (compact, model, context…) are not offered here; typing "/" in the box still lists them.
+  const heroChips: { slug: string; text: string; title?: string; skill: boolean; run: () => void }[] = [];
   if (hero) {
-    const add = (slug: string, title: string | undefined, run: () => void) => {
-      if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, title, run });
+    const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
+      if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    for (const sk of usable(s.skills ?? [])) add(sk.name, sk.description || undefined, () => offer(`/${sk.name} `));
-    for (const st of hero.starters) add(st.slug, st.prompt.trim(), () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
-    for (const cmd of slashMatches("/", [])) add(cmd.name, cmd.description, () => offer(`/${cmd.name} `));
+    for (const sk of usable(s.skills ?? [])) add(sk.name, `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
   }
   return (
     <div class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
@@ -949,6 +1205,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <div class="composer-inner">
         {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
           typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}
+        {/* AGT-18: in a chat the summary card sits in the thread; a new chat has no thread yet, so it sits here. */}
+        {s.contextReview && !convId && <RunSummaryCard review={s.contextReview} />}
         {s.contextReview && <LazyContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />}
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}
@@ -961,7 +1219,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <EnsembleChip c={c} s={s} hero />
           </div>
         )}
-        <div ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
+        {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
+        <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole} />}
           {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span></div>}
@@ -972,7 +1231,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
             </div>
           )}
-          {slash.length > 0 && <SlashMenu items={slash} active={active} onPick={pick} />}
+          {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { title: lastRunTitle(lastRun), onSave: () => void saveLast() } } : {})} />}
           {mentions.length > 0 && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} />}
           {unknown && (
             <div class="ag-slash-unknown" role="status">
@@ -980,6 +1239,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
             </div>
           )}
+          {askOpen && <SteerAsk text={text} onPick={pickHow} onCancel={backToBox} />}
+          {modelCheckFailed && <div class="ag-slash-unknown" role="status">
+            <span>Could not check available models. You can still write a draft.</span>
+            <Button size="sm" kind="ghost" disabled={retryingModelCheck} onClick={retryModelCheck}>
+              {retryingModelCheck ? "Checking models…" : "Retry model check"}
+            </Button>
+          </div>}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
@@ -987,9 +1253,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             ref={ta}
             rows={1}
             value={text}
-            disabled={noModels}
-            title={shades && running ? (followUp === "steer" ? "Steers the run: it stops what it is saying and takes this in. Alt+Enter queues instead." : "Sent when this run is done. Alt+Enter steers the run instead.") : undefined}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
+            disabled={noModels && !modelCheckFailed}
+            title={shades && running ? words.title : undefined}
+            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
@@ -1006,6 +1272,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               // Stain (labs): pasted words are not typed words; a page's address pasted here is not washed as the person's own.
               const words = e.clipboardData?.getData("text/plain");
               if (words) c.noteHandedIn?.(words);
+              if (words) pasteCheck.check(words);
               const files = imageFiles(e.clipboardData);
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.
@@ -1021,19 +1288,23 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 e.preventDefault();
                 setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
+              } else if (askOpen && e.key === "Escape") {
+                // Back in the box with the choice still up: Escape takes the choice down and leaves the words.
+                e.preventDefault();
+                setAsking(undefined);
               } else if (mentions.length && e.key === "Escape") {
                 e.preventDefault();
                 setMentionOff(at!.start);
               } else if (mentions.length && !e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
                 e.preventDefault();
                 pickMention(mentions[active]!);
-              } else if (e.key === "Tab" && slash.length && !e.shiftKey) {
+              } else if (e.key === "Tab" && menuLen && slashOpen && !e.shiftKey) {
                 e.preventDefault();
-                pick(slash[active]!.name);
+                takeSlash();
               } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
-                if (slash.length && text.trim() !== `/${slash[active]!.name}`) pick(slash[active]!.name);
+                if (menuLen && slashOpen && (active === saveAt || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
                 else submit(e.altKey);
               }
             }}
@@ -1064,18 +1335,20 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class={`send${text.trim() ? "" : " empty"}`} aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
+            <button type="button" class={`send${text.trim() ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
               <Icon name="send" size={14} />
             </button>
           </div>
         </div>
+        {pasteCheck.line}
+        {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
           <div class="hero-skills">
-            <div class="hero-skills-h">Run a skill or ask anything</div>
+            <div class="hero-skills-h">Try one of these, or type your own</div>
             <div class="hero-chips">
               {heroChips.map((chip) => (
-                <button type="button" key={chip.slug} class="hero-chip" title={chip.title} onClick={chip.run}><Chevrons />/{chip.slug}</button>
+                <button type="button" key={chip.slug} class="hero-chip" data-slug={chip.slug} title={chip.title} onClick={chip.run}>{chip.skill && <Chevrons />}{chip.text}</button>
               ))}
             </div>
           </div>

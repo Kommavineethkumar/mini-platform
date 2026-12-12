@@ -37,6 +37,34 @@ it("will not ask Portal for a handoff from another account or accept a different
   await expect(loadHandoffPreview(mini, id)).rejects.toThrow(/selected handoff/);
 });
 
+it("does not prepare a handoff step until its composed instruction is finished", async () => {
+  const request = vi.fn(async (_account: string, method: string, _path: string, body?: { instruction: string }) =>
+    method === "GET" ? receipt : { preparation: { successorId:"fixture-step", preparedAt:1, instruction:body?.instruction, state:"prepared" } });
+  const run = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request: request as never }, model: { once: run } };
+  await act(async () => { render(<HandoffPreview mini={mini as never} params={id} />, root); });
+  await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+  const field = need(root.querySelector("textarea"), "instruction");
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles:true })); };
+  const prepare = need([...root.querySelectorAll("button")].find(b => b.textContent === "Prepare next step"), "prepare");
+  await act(() => type("Do not use this earlier draft"));
+  await act(() => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles:true }));
+    type("途中");
+    prepare.click();
+  });
+  expect(request.mock.calls.filter((call) => call[1] === "POST")).toEqual([]);
+  await act(() => {
+    field.value = "承認されたメモを要約する";
+    field.dispatchEvent(new Event("compositionend", { bubbles:true }));
+  });
+  await act(() => { prepare.click(); prepare.click(); });
+  const writes = request.mock.calls.filter((call) => call[1] === "POST");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.[3]?.instruction).toBe("承認されたメモを要約する");
+  expect(run).not.toHaveBeenCalled();
+});
+
 it("prepares one written step without dispatch, and checks a lost receipt before writing again", async () => {
   let saved: { successorId: string; preparedAt: number; instruction: string; state: "prepared" } | null = null;
   const request = vi.fn(async (_account: string, method: string, path: string, body?: { instruction: string }) => {
@@ -81,6 +109,40 @@ it("prepares one written step without dispatch, and checks a lost receipt before
 });
 
 const preparation = { successorId: "successor", preparedAt: 1, instruction: "Draft one short paragraph.", state: "prepared" as const };
+
+it("does not repeat an unconfirmed handoff preparation before the recovery controls paint", async () => {
+  let writes = 0;
+  const instruction = "Draft the confirmed fixture next step.";
+  const request = vi.fn(async (_account: string, method: string, path: string) => {
+    if (method === "GET") return receipt;
+    if (!path.endsWith("/prepare")) throw new Error("Unexpected write");
+    if (++writes === 1) throw new Error("Lost reply");
+    return { preparation: { ...preparation, instruction } };
+  });
+  const complete = vi.fn();
+  const mini = { context, on: () => () => {}, portal: { request }, model: { complete } };
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => render(<HandoffPreview mini={mini as never} params={id} />, root));
+  await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+  const field = need(root.querySelector("textarea"), "instruction");
+  await act(() => { field.value = instruction; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  const stale = button("Prepare next step");
+  await act(async () => {
+    stale.click();
+    // Let the mocked reply reject while retaining the originally rendered controls.
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    stale.click();
+  });
+  expect(writes).toBe(1);
+  expect(root.textContent).toContain("Portal did not confirm");
+  await act(async () => button("Check Portal").click());
+  await vi.waitFor(() => expect(root.querySelector("textarea")?.value).toBe(instruction));
+  expect(writes).toBe(1);
+  await act(async () => button("Prepare next step").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Prepared next step"));
+  expect(writes).toBe(2);
+  expect(complete).not.toHaveBeenCalled();
+});
 
 it("calls exactly one named model with no tools after the start receipt and shows the saved reply", async () => {
   const request = vi.fn(async (_account: string, method: string, path: string, body?: { dispatchId: string; output?: string }) => {

@@ -1,10 +1,14 @@
 import { effect } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { KV, type TabsState } from "./core/types";
+import { KV, type Tab, type TabsState } from "./core/types";
 import { asHostRead } from "./test-support/hostJson";
 
 const storage = new Map<string, unknown>();
 let beforeWrite: ((view: string, key: string) => Promise<void>) | undefined;
+const listeners = new Map<string, (payload: unknown) => void>();
+let failGet = false;
+let failSet = false;
+let setCalls: string[] = [];
 
 type Value = { present: false } | { present: true; value: unknown };
 const serialize = (value: unknown) => JSON.stringify(asHostRead(value));
@@ -14,11 +18,21 @@ async function frame(view: string, cas = true) {
   vi.resetModules();
   vi.doMock("./mini", () => ({
     viewInstance: () => view,
+    viewParams: () => ({}),
+    standalone: false,
+    ready: async () => ({ settings: {} }),
     mini: {
-      on: () => () => {},
+      app: { id: "dev.mini.browser" },
+      context: { workspace: "desk" },
+      on: (name: string, fn: (payload: unknown) => void) => { listeners.set(`${view}:${name}`, fn); return () => {}; },
       kv: {
-        get: async (key: string) => asHostRead(structuredClone(storage.get(key))),
+        get: async (key: string) => {
+          if (failGet) throw new Error("storage unavailable");
+          return asHostRead(structuredClone(storage.get(key)));
+        },
         set: async (key: string, value: unknown) => {
+          setCalls.push(key);
+          if (failSet) throw new Error("storage unavailable");
           await beforeWrite?.(view, key);
           storage.set(key, structuredClone(value));
         },
@@ -41,8 +55,43 @@ type View = Awaited<ReturnType<typeof frame>>;
 const ids = (view: View) => view.tabs.value.tabs.map((t) => t.id).sort();
 const open = (view: View, id: string, now: number, isPrivate = false) => view.dispatch({ type: "open", id, url: `https://${id}.example/`, private: isPrivate, now });
 
-beforeEach(() => { storage.clear(); beforeWrite = undefined; });
+beforeEach(() => { storage.clear(); listeners.clear(); beforeWrite = undefined; failGet = false; failSet = false; setCalls = []; });
 afterEach(() => { vi.doUnmock("./mini"); vi.restoreAllMocks(); });
+
+it("refreshes bookmarks in an already open peer pane only for matching storage events", async () => {
+  const a = await frame("a"), b = await frame("b");
+  await b.boot({ wipePrivate: false });
+  const item = { id: "saved", title: "Saved", url: "https://saved.example/", at: 1 };
+  await a.mutateBookmarks(s => a.bm.add(s, item));
+  const event = { appId: "dev.mini.browser", workspace: "desk", key: KV.bookmarks };
+  const handle = (payload: unknown) => listeners.get("b:storage.changed")?.(payload);
+  handle({ ...event, workspace: "another" });
+  handle({ ...event, appId: "another" });
+  handle({ ...event, key: KV.history });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(b.bookmarks.value.items).toEqual([]);
+  handle(event);
+  await vi.waitFor(() => expect(b.bookmarks.value.items).toMatchObject([{ id: "saved" }]));
+  await a.mutateBookmarks(s => a.bm.remove(s, item.id));
+  handle(event);
+  await vi.waitFor(() => expect(b.bookmarks.value.items).toEqual([]));
+});
+
+it.each([false, true])("keeps Peek local through refresh until promotion (private=%s)", async (privateTab) => {
+  const a = await frame("a"), b = await frame("b");
+  await open(a, "source", 1, privateTab);
+  await a.dispatch({ type: "open", peek: true, id: "peek", parentId: "source", after: "source", url: "https://preview.example/", private: privateTab, now: 2 });
+  await a.dispatch({ type: "update", id: "peek", patch: { title: "Preview" } });
+  await open(b, "other", 3);
+  await a.refreshTabs();
+  expect(a.activeTab.value).toMatchObject({ id: "peek", title: "Preview", peek: true });
+  expect(ids(b)).not.toContain("peek");
+  expect(JSON.stringify([...storage.values()])).not.toContain("preview.example");
+  await a.dispatch({ type: "update", id: "peek", patch: { peek: undefined } }, { type: "activate", id: "peek", now: 4 });
+  await b.refreshTabs();
+  expect(ids(b)).toEqual(["other", "peek", "source"]);
+  expect(b.tabs.value.tabs.find(t => t.id === "peek")).toMatchObject({ title: "Preview", private: privateTab });
+});
 
 it("keeps both opens when two views write from the same snapshot", async () => {
   const source = await frame("source");
@@ -209,5 +258,211 @@ describe("debounced cosmetic saves (perf #9)", () => {
     await source.flushTabs();
     expect((storage.get(KV.tabs) as TabsState).tabs.map((t) => t.id).sort()).toEqual(["a", "b"]);
     expect(storedTitle("a")).toBe("Mine");
+  });
+});
+
+describe("history and bookmark writes", () => {
+  const stored = (url: string) => ({ url, title: url, visitedAt: 1, by: "you" });
+  const tab: Tab = { id: "t", url: "https://example.com/", title: "", pinned: false, private: false, agent: false, lastActive: 0 };
+  const stored_urls = () => (storage.get(KV.history) as { url: string }[]).map((h) => h.url);
+
+  it("rolls the newest mixed history under the UTF-8 storage limit through restart, title growth, clear and undo", async () => {
+    const source = await frame("a");
+    const url = (i: number) => `https://example.com/path?q=${i}`;
+    const title = "本".repeat(100);
+    for (let i = 0; i < 4000; i++) {
+      source.noteVisit(tab, url(i), title);
+      if (i % 20 === 0) source.noteVisit({ ...tab, private: true }, "https://private.example/");
+    }
+    await source.flushHistory();
+    const bytes = () => new TextEncoder().encode(JSON.stringify(storage.get(KV.history))).byteLength;
+    expect(bytes()).toBeLessThanOrEqual(1024 * 1024);
+    expect(source.history.value.length).toBeGreaterThan(2500);
+    expect(stored_urls()).not.toContain("https://private.example/");
+    expect(stored_urls().at(-1)).toBe(url(3999));
+    const reopened = await frame("b");
+    await reopened.loadHistory();
+    expect(reopened.history.value).toEqual(source.history.value);
+    reopened.noteTitle(tab, url(3999), "🧭".repeat(10000));
+    await reopened.flushHistory();
+    expect(reopened.history.value.at(-1)?.title).toBe("🧭".repeat(300));
+    expect(bytes()).toBeLessThanOrEqual(1024 * 1024);
+    const { removed } = await reopened.clearHistorySince(0);
+    expect(stored_urls()).toEqual([]);
+    reopened.noteVisit(tab, url(4000), title);
+    await reopened.flushHistory();
+    await reopened.restoreHistory(removed);
+    expect(bytes()).toBeLessThanOrEqual(1024 * 1024);
+    expect(stored_urls().slice(-2)).toEqual([url(3999), url(4000)]);
+  });
+
+  it("skips an individually oversized cache entry without truncating a URL or evicting adjacent visits", async () => {
+    const view = await frame("a");
+    const before = "https://before.example/", after = "https://after.example/";
+    view.noteVisit(tab, before);
+    view.noteVisit(tab, `https://large.example/?${"x".repeat(1024 * 1024)}`);
+    view.noteVisit(tab, after);
+    await view.flushHistory();
+    expect(stored_urls()).toEqual([before, after]);
+  });
+
+  it("skips a whole history write when a burst settles on the stored title", async () => {
+    const view = await frame("a");
+    const url = "https://a.example/";
+    storage.set(KV.history, Array.from({ length: 5000 }, (_, i) => stored(i === 4999 ? url : `https://example.com/${i}`)));
+    for (let i = 0; i < 200; i++) view.noteTitle(tab, url, `Tick ${i}`);
+    view.noteTitle(tab, `${url}#last`, url);
+    view.noteTitle(tab, "https://unknown.example/", "Missing");
+    await view.flushHistory();
+    expect(setCalls).not.toContain(KV.history);
+    expect(view.history.value).toHaveLength(5000);
+    view.noteTitle(tab, url, "Changed");
+    await view.flushHistory();
+    expect(setCalls).toEqual([KV.history]);
+    expect(view.history.value.at(-1)?.title).toBe("Changed");
+  });
+
+  it("stores a title arriving alongside navigation in the first write", async () => {
+    const view = await frame("a");
+    const url = "https://a.example/";
+    view.noteVisit(tab, url);
+    view.noteTitle(tab, url, "Ready");
+    await view.flushHistory();
+    expect(setCalls).toEqual([KV.history]);
+    expect(storage.get(KV.history)).toEqual([expect.objectContaining({ url, title: "Ready" })]);
+  });
+
+  it("attempts a burst of visits once on storage failure and retries the full batch", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await frame("a");
+    const urls = Array.from({ length: 100 }, (_, i) => `https://example.com/${i}`);
+    failSet = true;
+    for (const url of urls) view.noteVisit(tab, url);
+    await view.flushHistory();
+    expect(setCalls).toEqual([KV.history]);
+    failSet = false;
+    await view.flushHistory();
+    expect(stored_urls()).toEqual(urls);
+  });
+
+  it("keeps visits for a retry when the history read fails, without writing a stale list", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    storage.set(KV.history, [stored("https://other-view.example/")]);
+    const view = await frame("a");
+    failGet = true;
+    view.noteVisit(tab, "https://a.example/", "A");
+    await view.flushHistory();
+    expect(setCalls).not.toContain(KV.history);
+    failGet = false;
+    await view.flushHistory();
+    expect(stored_urls()).toEqual(expect.arrayContaining(["https://other-view.example/", "https://a.example/"]));
+  });
+
+  it("writes visits on the next flush after the history write failed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await frame("a");
+    failSet = true;
+    view.noteVisit(tab, "https://a.example/", "A");
+    await view.flushHistory();
+    expect(storage.has(KV.history)).toBe(false);
+    failSet = false;
+    await view.flushHistory();
+    expect(stored_urls()).toEqual(["https://a.example/"]);
+  });
+
+  it.each(["all", "range"])("never retries a visit cleared during a failed write (%s)", async (scope) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await frame("a");
+    let clearing: Promise<unknown> | undefined;
+    beforeWrite = async (_, key) => {
+      if (key !== KV.history) return;
+      beforeWrite = undefined;
+      clearing = scope === "all" ? view.clearHistory() : view.clearHistorySince(0);
+      throw new Error("write failed");
+    };
+    view.noteVisit(tab, "https://a.example/", "A");
+    await view.flushHistory();
+    expect(clearing).toBeDefined();
+    await clearing;
+    await view.flushHistory();
+    expect(storage.get(KV.history) ?? []).toEqual([]);
+  });
+
+  it("does not duplicate a requeued visit", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await frame("a");
+    failSet = true;
+    view.noteVisit(tab, "https://a.example/", "A");
+    await view.flushHistory();
+    await view.flushHistory();
+    failSet = false;
+    await view.flushHistory();
+    await view.flushHistory();
+    expect(stored_urls()).toEqual(["https://a.example/"]);
+  });
+
+  it("backs off its retries while storage keeps failing and starts over after a write lands", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const view = await frame("a");
+      failSet = true;
+      view.noteVisit(tab, "https://a.example/", "A");
+      await vi.advanceTimersByTimeAsync(0);
+      const writes = () => setCalls.filter((k) => k === KV.history).length;
+      expect(writes()).toBe(1);
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(writes()).toBe(2);
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(writes()).toBe(2);
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(writes()).toBe(3);
+      failSet = false;
+      await vi.advanceTimersByTimeAsync(4800);
+      expect(stored_urls()).toEqual(["https://a.example/"]);
+      view.noteVisit(tab, "https://b.example/", "B");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stored_urls()).toEqual(["https://a.example/", "https://b.example/"]);
+      failSet = true;
+      view.noteVisit(tab, "https://c.example/", "C");
+      await vi.advanceTimersByTimeAsync(0);
+      const before = writes();
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(writes()).toBe(before + 1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("does not leave a rejection unhandled when pagehide cannot store history", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await frame("a");
+    const stop = effect(() => { if (view.history.value.length) throw new Error("subscriber failed"); });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      view.noteVisit(tab, "https://a.example/", "A");
+      window.dispatchEvent(new Event("pagehide"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally { process.off("unhandledRejection", unhandled); stop(); }
+  });
+
+  it("reads non-array stored history and malformed bookmarks as empty", async () => {
+    storage.set(KV.history, { not: "an array" });
+    storage.set(KV.bookmarks, { folders: "x", items: [{ nope: 1 }] });
+    const view = await frame("a");
+    await view.loadHistory();
+    await view.loadBookmarks();
+    expect(view.history.value).toEqual([]);
+    expect(view.bookmarks.value).toEqual({ folders: [], items: [] });
+    view.noteVisit(tab, "https://a.example/", "A");
+    await view.flushHistory();
+    expect(stored_urls()).toEqual(["https://a.example/"]);
+  });
+
+  it("rejects a bookmark change when the read fails and leaves storage alone", async () => {
+    const view = await frame("a");
+    failGet = true;
+    await expect(view.mutateBookmarks((s) => s)).rejects.toThrow("storage unavailable");
+    expect(setCalls).not.toContain(KV.bookmarks);
   });
 });

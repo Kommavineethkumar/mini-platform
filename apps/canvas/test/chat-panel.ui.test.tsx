@@ -25,10 +25,11 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
   await act(() => type(edit === "typing" ? "Old wording" : "Ready for @Rev"));
-  const submit = [...root.querySelectorAll("button")].find(b => b.textContent === "Send")!;
+  const submit = [...root.querySelectorAll("button")].find(b => b.textContent === "Send");
+  if (!submit) throw new Error("no Send button");
   await act(() => {
     if (edit === "typing") type("Revised wording");
-    else root.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    else root.querySelector('[role="option"]')?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     submit.click();
     submit.click();
   });
@@ -244,4 +245,67 @@ it("keeps Canvas room chat open when Escape repeats after dismissing mentions", 
   expect(send).not.toHaveBeenCalled();
   await act(() => { pressEscape(); });
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("fades the message log at the edge that hides messages", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(600);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send: async () => undefined,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
+  const log = root.querySelector<HTMLElement>('[role="log"] > ol');
+  if (!log) throw new Error("the message log is missing");
+  expect(log.classList.contains("mini-scroll-fade")).toBe(true);
+  // The log sits at the bottom after mount (scrollTop is not clamped by happy-dom), so the edge above is the hidden one.
+  log.scrollTop = 250;
+  await act(async () => { log.dispatchEvent(new Event("scroll")); });
+  expect(log.dataset.more).toBe("both");
+  vi.restoreAllMocks();
+});
+
+it("does not save unfinished Canvas chat text while the keyboard is composing", async () => {
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const write = vi.fn(async () => true);
+  const kv: import("@mini/sdk").Kv = {
+    get: async () => undefined, set: vi.fn(async () => {}), delete: vi.fn(async () => {}),
+    list: async () => [], compareExchange: write,
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}}
+    draftStorage={{ kv, key: "draft", workspace: "fixture-workspace" }} />, root));
+  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+  const save = [...root.querySelectorAll("button")].find(button => button.textContent === "Save draft on this device");
+  if (!input || !save) throw new Error("Missing chat draft controls");
+  await vi.waitFor(() => expect(input.disabled).toBe(false));
+  const type = (text: string) => {
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type("Earlier wording"));
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    type("途中");
+    save.click();
+  });
+  expect(write).not.toHaveBeenCalled();
+  expect(input.value).toBe("途中");
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    type("完成した文字");
+    save.click();
+  });
+  expect(write).toHaveBeenCalledExactlyOnceWith("draft", undefined,
+    expect.objectContaining({ text: "完成した文字", picked: [] }), "fixture-workspace");
+  expect(send).not.toHaveBeenCalled();
 });

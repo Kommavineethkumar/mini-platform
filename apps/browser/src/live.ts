@@ -16,13 +16,27 @@ export const downloads = signal<Download[]>([]);
 export const downloadsUnseen = signal(0);
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let historyRevision = 0;
-let dismissalWrite: Promise<void> | undefined;
+let dismissalWrite: Promise<boolean> | undefined;
+let historyWrite: Promise<boolean> | undefined;
+
+function saveDownloadHistory(): Promise<boolean> {
+  const snapshot = storable(downloads.value);
+  const persist = () => mini.kv.set(KV.downloads, snapshot).then(() => true, () => false);
+  const write = historyWrite ? historyWrite.then(persist) : persist();
+  historyWrite = write;
+  void write.then(() => { if (historyWrite === write) historyWrite = undefined; });
+  return write;
+}
 
 function saveDismissedHistory() {
   historyRevision++;
-  const write = mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
+  const write = saveDownloadHistory();
   dismissalWrite = write;
-  void write.then(() => { if (dismissalWrite === write) dismissalWrite = undefined; });
+  void write.then((confirmed) => {
+    if (dismissalWrite !== write) return;
+    dismissalWrite = undefined;
+    if (!confirmed) quietToast("Browser couldn’t confirm the Downloads list was saved.");
+  });
 }
 
 const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -36,51 +50,89 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   downloadsUnseen.value++;
-  if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); }, 1500);
+  if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void saveDownloadHistory(); }, 1500);
   return next.find((d, i) => d !== before[i])!;
 }
-export const clearDownloads = () => {
-  downloads.value = downloads.value.filter(d => d.state === "started");
+export const clearDownloads = (reviewed?: readonly Download[]) => {
+  const current = downloads.value;
+  const seen = reviewed === undefined ? undefined : new Set(reviewed);
+  const next = current.filter(d => d.state === "started" || (seen !== undefined && !seen.has(d)));
+  if (seen && next.length === current.length) return;
+  downloads.value = next;
   saveDismissedHistory();
 };
+export const cancellingDownloads = signal<string[]>([]);
+
+/** A page that went away takes its downloads with it: rows still "started" for that webview would never finish. */
+export function failDownloadsFor(wvId: string) {
+  if (!downloads.value.some((d) => d.wvId === wvId && d.state === "started")) return;
+  const now = Date.now();
+  downloads.value = downloads.value.map((d) => d.wvId === wvId && d.state === "started" ? { ...d, state: "failed", endedAt: now } : d);
+  void saveDownloadHistory();
+}
 export async function cancelDownload(id: string) {
-  const d = downloads.value.find((d) => d.id === id);
-  if (!d || d.state !== "started") return;
-  downloads.value = downloads.value.map((row) => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
-  if (d.wvId && d.downloadId) {
-    try { await wv.cancelDownload(d.wvId, d.downloadId); } catch { /* older hosts cannot cancel an individual download */ }
+  const d = downloads.value.find((row) => row.id === id);
+  if (!d || d.state !== "started" || cancellingDownloads.value.includes(id)) return;
+  if (!d.wvId || !d.downloadId) {
+    quietToast("This download can’t be cancelled individually.");
+    return;
   }
-  void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
+  cancellingDownloads.value = [...cancellingDownloads.value, id];
+  let confirmed = false;
+  try { confirmed = (await wv.cancelDownload(d.wvId, d.downloadId)).ok === true; }
+  catch { /* Some hosts do not support cancelling an individual download. */ }
+  finally { cancellingDownloads.value = cancellingDownloads.value.filter(key => key !== id); }
+
+  if (!downloads.value.some(row => row.id === id && row.state === "started")) return;
+  if (!confirmed) {
+    quietToast("Couldn’t confirm download cancellation.");
+    return;
+  }
+  downloads.value = downloads.value.map(row => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
+  if (!d.private) void saveDownloadHistory();
 }
 export const removeDownload = (id: string) => {
   void cancelDownload(id);
   downloads.value = downloads.value.filter(d => d.id !== id);
   saveDismissedHistory();
 };
+export const openingDownloads = signal<string[]>([]);
+
+/** A download action must still match the completed file shown when its control was rendered. */
+export function reviewedDownload(d: Download): Download | undefined {
+  return downloads.value.find(row => row.id === d.id && row.state === "completed" && row.path === d.path && !!row.path);
+}
+
 /**
  * Open a finished PDF in Reader through the `open.file` intent (the one open path the Browser has). Nothing else is ever
  * opened or run. Kin: it names the tab the download came from (`kinFrom`, the tab's sidebar id), never a private tab's.
  */
 export async function openDownloadInReader(d: Download): Promise<void> {
-  if (!canOpenInReader(d)) return;
+  const current = reviewedDownload(d);
+  if (!current || !canOpenInReader(current) || openingDownloads.value.includes(d.id)) return;
+  openingDownloads.value = [...openingDownloads.value, d.id];
   try {
-    const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(d) });
+    const result = await mini.intents.send({ intent: "open.file", data: downloadOpenData(current) });
     if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "Reader is unavailable.");
   } catch (e) { quietToast((e as Error).message); }
+  finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
 }
 
-export async function loadDownloads() {
+export async function loadDownloads(): Promise<boolean> {
   const revision = historyRevision;
   try {
     // Reopening while a dismissal is saving must not read the old on-disk list.
     if (dismissalWrite) await dismissalWrite;
-    if (revision !== historyRevision) return;
+    if (revision !== historyRevision) return false;
     const saved = await mini.kv.get<Download[]>(KV.downloads);
-    if (revision !== historyRevision || !Array.isArray(saved)) return;
+    if (revision !== historyRevision) return false;
+    if (saved == null) return true;
+    if (!Array.isArray(saved)) return false;
     const live = downloads.value;
     const older = saved.filter((d) => d && typeof d.name === "string" && !live.some((row) => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId));
     downloads.value = [...live, ...older].slice(0, 30);
-  } catch { /* none */ }
+    return true;
+  } catch { return false; }
 }
 
 // ---------------------------------------------------------------- prompts

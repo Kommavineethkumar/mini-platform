@@ -98,7 +98,7 @@ describe("a hand-off draft in a new chat and a starter", () => {
     expect(box().value).toBe("Why did this fail?");
     expect(c.state.attachments).toHaveLength(1);
 
-    const chip = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.textContent === "/triage-tasks")!;
+    const chip = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.dataset.slug === "triage-tasks")!;
     await act(async () => { chip.click(); });
     await settle(c);
 
@@ -423,4 +423,39 @@ it.each(["typing", "account switch", "Portal identity replacement"])("does not t
     expect(root.querySelector("textarea")?.value).toBe(change === "typing" ? "Private draft with new typing" : "Original private draft");
     expect(requests).toHaveLength(0);
   } finally { finish(); c.dispose(); }
+});
+
+it.each([true, false])("clears the completed reviewed launch only if the composer wasn't edited (%s)", async edited => {
+  const { mini, requests } = stubMini();
+  const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" },
+    view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+  const text = "Review this fixture";
+  let finish!: (accepted: boolean) => void;
+  const launch = vi.spyOn(c, "launchReview").mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const box = () => must(root.querySelector("textarea"));
+  const type = (value: string) => {
+    box().value = value;
+    box().dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await c.load({ openLast: false });
+    await act(() => render(<View c={c} />, root));
+    await act(() => type(text));
+    await act(async () => { await c.reviewContext(text); });
+    const start = await vi.waitFor(() => must([...root.querySelectorAll("button")].find(b => b.textContent === "Launch")));
+    await act(() => start.click());
+    expect(launch).toHaveBeenCalledTimes(1);
+    if (edited) {
+      await act(() => type("A separate draft"));
+      await act(() => type(text));
+    }
+    await act(async () => { c.set({ contextReview: undefined }); finish(true); });
+    expect(box().value).toBe(edited ? text : "");
+    expect(await c.draftOf(undefined)).toBe(edited ? text : "");
+    expect(requests).toEqual([]);
+  } finally {
+    finish?.(false);
+    launch.mockRestore();
+    c.dispose();
+  }
 });

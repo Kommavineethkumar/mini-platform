@@ -1,10 +1,13 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
-import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago } from "@mini/kit";
+import { AgentBarDryRun } from "./BarDryRun";
+import { Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Conversation, ConversationSummary, ConvItem, Run, RunCheckpoint } from "../core/types";
+import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
-import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
+import { folderRivals } from "../core/folder-collision";
+import { UNSAVED_MOVE_NOTE } from "../core/worktree";
+import type { ChatFilter, Controller, UiState } from "./controller";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
@@ -12,7 +15,7 @@ import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
-import { CustomsCarryingLine } from "./CustomsCarrying";
+import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { MessageMenu } from "./MessageMenu";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
@@ -22,13 +25,19 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
+import { CheckpointPicker, CheckpointsControl } from "./Checkpoints";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
+import { ReplayBranchPeek } from "./ReplayBranchPeek";
 import { replayLocked } from "./replayModel";
 import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
+import { RunSummaryCard } from "./RunSummaryCard";
+import { Rewind } from "./RunReceipt";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
+import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
 
 // The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
 const BotCreateSheet = lazyModule(() => import("./bots/Create").then((m) => m.BotCreateSheet));
@@ -61,75 +70,6 @@ function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: bo
       <span class="num">{v.index + 1}/{v.members.length}</span>
       <button type="button" aria-label="Next version" title={why ?? v.members[v.index + 1]?.label ?? "Next version"} disabled={busy || v.index >= v.members.length - 1} onClick={() => go(1)}><Icon name="right" size={11} /></button>
     </span>
-  );
-}
-
-const REWIND_OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Restore", "agent"], delete: ["Remove", "warn"], skip: ["Skip", "neutral"] };
-
-/** What rewinding a run's files would do, checked without changing anything, and the button that does it. */
-function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
-  const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
-  const [force, setForce] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  useEffect(() => {
-    let live = true;
-    void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); });
-    return () => { live = false; };
-  }, [cp.id]);
-  const steps = plan?.steps ?? [];
-  const changed = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run");
-  const other = (plan?.conflicts ?? []).length - changed.length;
-  const doable = steps.filter((x) => x.op !== "skip").length + (force ? changed.length : 0);
-  const run = async () => {
-    setBusy(true);
-    try {
-      const r = await c.restoreCheckpointFiles(cp.id, force ? { force: true } : {});
-      setNote(r.errors.length ? `Put back ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.");
-    } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e));
-    }
-    setBusy(false);
-  };
-  return (
-    <div class="ag-rewind">
-      <div><b>Rewind files</b> <span class="muted">to before “{cp.label}”</span></div>
-      {!plan ? <div class="muted" role="status">Checking the files…</div> : plan.errors.length > 0 && !steps.length ? <div role="alert" style={{ color: "var(--danger-ink)" }}>{plan.errors.join(" ")}</div> : (
-        <>
-          <ul aria-label="What rewinding would do">
-            {steps.map((st) => {
-              const [label, kind] = REWIND_OP[st.op] ?? [st.op, "neutral"];
-              return <li key={st.path} title={st.reason}><Pill kind={kind}>{label}</Pill><span class="p">{st.path}</span>{st.reason && <span class="muted">{st.reason}</span>}</li>;
-            })}
-          </ul>
-          {changed.length > 0 && (
-            <div class="ag-rewind-conflict" role="alert">
-              <Icon name="warn" size={13} />
-              <span>{changed.length} file{changed.length === 1 ? " was" : "s were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
-            </div>
-          )}
-          {changed.length > 0 && <Checkbox checked={force} onChange={(on) => setForce(on)} label="Overwrite the files changed since" />}
-          {other > 0 && <div class="muted">{other} file{other === 1 ? "" : "s"} cannot be put back here.</div>}
-        </>
-      )}
-      {note && <div role="status">{note}</div>}
-      <div style={{ display: "flex", gap: "var(--sp-15)", justifyContent: "flex-end" }}>
-        <Button size="sm" kind="primary" disabled={!plan || busy || locked || doable === 0} onClick={() => void run()}>{busy ? "Restoring…" : "Restore files"}</Button>
-      </div>
-      {locked && <div class="muted">Wait for the run to finish first.</div>}
-    </div>
-  );
-}
-
-/** Under a run that changed files: rewind them to how they were before it. */
-function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  return (
-    <div class="ag-rewind-row">
-      <Button size="sm" kind="ghost" icon="history" haspopup="dialog" label={`Rewind the files this run changed: ${cp.label}`}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Rewind files</Button>
-      {at && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
-    </div>
   );
 }
 
@@ -255,20 +195,32 @@ function useWide(min: number) {
 
 /** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. */
 function useStickToBottom(dep: unknown) {
-  const ref = useRef<HTMLDivElement>(null);
+  const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const on = () => (pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
-    el.addEventListener("scroll", on, { passive: true });
-    return () => el.removeEventListener("scroll", on);
+  const detach = useRef<(() => void) | undefined>(undefined);
+  // A callback ref, not a mount effect: the thread element unmounts whenever the person visits Tasks, Mail or a branch compare and
+  // returns as a new node, so the listener and observer must follow whichever element is live.
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    detach.current?.();
+    detach.current = undefined;
+    el.current = node;
+    if (!node) return;
+    pinned.current = true;
+    const on = () => (pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80);
+    node.addEventListener("scroll", on, { passive: true });
+    // The streaming reply grows frame by frame between `dep` changes (see `useFlowedText`), so follow the thread's own growth too.
+    const follow = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { if (pinned.current) node.scrollTop = node.scrollHeight; });
+    follow?.observe(node, { childList: true, subtree: true, characterData: true });
+    detach.current = () => {
+      node.removeEventListener("scroll", on);
+      follow?.disconnect();
+    };
   }, []);
   useEffect(() => {
-    const el = ref.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+    const node = el.current;
+    if (node && pinned.current) node.scrollTop = node.scrollHeight;
   }, [dep]);
-  return ref;
+  return { attach, el };
 }
 
 const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", ""] };
@@ -560,13 +512,13 @@ function heroStarters(s: UiState): HeroStarter[] {
   const ids = [...new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")))];
   const has = (re: RegExp) => ids.some((id) => re.test(id));
   const out: HeroStarter[] = [];
-  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", prompt: "Summarize what's in my notes" });
-  if (has(/^notes\.create$/)) out.push({ slug: "quick-note", prompt: "Make a note: " });
-  if (has(/^browser\./)) out.push({ slug: "summarize-page", prompt: "Summarize the page I'm viewing in Browser" });
-  if (has(/^terminal\./)) out.push({ slug: "explain-error", prompt: "Explain the last terminal error and suggest a fix" });
-  if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", prompt: "Review open tasks and suggest priorities" });
-  out.push({ slug: "workspace-brief", prompt: "Give me a brief of this workspace and open apps" });
-  out.push({ slug: "draft-plan", prompt: "Draft a step-by-step plan for " });
+  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
+  if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
+  if (has(/^browser\./)) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
+  if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
+  if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
+  out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
+  out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
   return out;
 }
 
@@ -574,6 +526,23 @@ function heroStarters(s: UiState): HeroStarter[] {
 function heroTagline(s: UiState): string {
   const apps = new Set(s.actions.filter((a) => a.appId !== "dev.mini.agent").map((a) => a.appId)).size;
   return apps ? `works through ${apps} ${apps === 1 ? "app" : "apps"}` : "works through your apps";
+}
+
+/** Another chat is running in the folder this one works in: say so, and offer a worktree thread, which has a folder of its own. */
+export function FolderCollisionNote({ conv, s, onWorktree, onMove }: { conv: Conversation; s: UiState; onWorktree(): void; /** Take this chat itself into a worktree of its own; absent: not offered. */ onMove?(): void }) {
+  const rivals = folderRivals(conv, s.convs, (id) => !!s.sessions[id]?.running);
+  if (!rivals.length) return null;
+  // A chat never saved cannot hold a worktree yet; say so beside the button rather than after a click.
+  const saved = s.convs.some((x) => x.id === conv.id);
+  const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
+  return (
+    <div class="ag-folder-note" role="status" data-folder-collision="">
+      <span>{who} working in this folder, so edits may collide. A worktree thread is a separate chat on its own branch and folder; this chat and its draft stay here.</span>
+      <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
+      {onMove && <Button size="sm" kind="ghost" disabled={!saved || !!s.sessions[conv.id]?.running} onClick={onMove}>Move to a worktree</Button>}
+      {onMove && !saved && <span class="muted" data-folder-unsaved="">{UNSAVED_MOVE_NOTE}</span>}
+    </div>
+  );
 }
 
 /** The chat's branches (when it has more than one) and where it was forked from. */
@@ -584,6 +553,8 @@ export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState
   const activeId = conv.activeBranchId ?? MAIN_BRANCH_ID;
   const busy = !!s.sessions[conv.id]?.running;
   const origin = conv.forkOf;
+  // Replay (labs): look at a branch set aside without switching to it (ReplayBranchPeek); absent while the lab is off.
+  const look = typeof c.replayEnabled === "function" && c.replayEnabled() && typeof c.openReplayPeek === "function";
   return (
     <div class="ag-branch-bar" role="group" aria-label="Branches of this chat" data-mini-region="branch-bar" data-mini-region-label="Branches">
       {origin && (
@@ -592,12 +563,13 @@ export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState
         </button>
       )}
       {branches.length > 1 && <Icon name="branch" size={12} color="var(--muted)" />}
-      {branches.length > 1 && branches.map((b) => (
+      {branches.length > 1 && branches.flatMap((b) => [
         <button key={b.id} type="button" aria-pressed={b.id === activeId} disabled={busy && b.id !== activeId} title={busy && b.id !== activeId ? "Wait for the run to finish before switching branches" : b.id === activeId ? "The branch you are on" : `Switch to ${b.label}`}
           onClick={() => { if (b.id !== activeId) void c.switchChatBranch(b.id); }}>
           {b.label}
-        </button>
-      ))}
+        </button>,
+        ...(look && b.id !== activeId ? [<IconButton key={`look-${b.id}`} icon="eye" size={11} label={`Look at ${b.label} in Replay without switching`} onClick={() => void c.openReplayPeek(b.id)} />] : []),
+      ])}
       {canCompare && (
         <>
           <span style={{ flex: 1 }} />
@@ -646,6 +618,7 @@ export function Chat({ c }: { c: Controller }) {
   // In Mini's shell the sidebar already lists the chats and the top band names the view: the list here starts closed.
   const [hosted] = useState(inShell);
   const roomy = useWide(1080);
+  const railRoom = useWide(960);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
   const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
@@ -658,11 +631,13 @@ export function Chat({ c }: { c: Controller }) {
   // The palette and ⌘⇧W ask for this dialog through the controller.
   useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
   // Compare branches (AGT-23) stands in for the thread and composer of the chat it was opened on, until Back.
-  const [compare, setCompare] = useState<{ convId: string } | null>(null);
+  const [compare, setCompare] = useState<{ convId: string; initial?: string } | null>(null);
   useEffect(() => { if (s.branchCompare) { if (s.conv) setCompare({ convId: s.conv.id }); c.set({ branchCompare: false }); } }, [s.branchCompare]);
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   useEffect(() => setPage("chat"), [convId]);
+  // Replay's look at a set-aside branch belongs to the chat it was opened on: another chat puts it away.
+  useEffect(() => { if (s.replayPeek && s.replayPeek.convId !== convId && typeof c.closeReplayPeek === "function") c.closeReplayPeek(); }, [convId]);
   useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
   useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
@@ -670,7 +645,20 @@ export function Chat({ c }: { c: Controller }) {
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const carryingRun = liveRun ?? currentRun;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
-  const scroll = useStickToBottom(tick);
+  const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
+  useScrollEdges(scroll, tick);
+  // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
+  const [paneRoom, setPaneRoom] = useState(true);
+  useEffect(() => {
+    const el = scroll.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    // Keep the 14px targets inside the thread when a recovery banner or composer grows.
+    const measure = () => setPaneRoom(el.clientWidth === 0 || (el.clientWidth >= TURN_RAIL_PANE_MIN && el.clientHeight >= TURN_RAIL_MAX * 14));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [s.ready, page, conv?.id]);
   // Pinch to shorten (labs, `labsZoom`): a pinch on the conversation shortens the finished replies and folds the steps.
   const zoom = useChatZoom(c, convId);
   const scroller = useCallback(() => scroll.current, []);
@@ -709,6 +697,8 @@ export function Chat({ c }: { c: Controller }) {
   const v2 = typeof c.toggleInspector === "function";
   // Replay (labs, `labsReplay`): "Rewind to here" on your messages and the Undo toast; absent while the lab is off.
   const replay = conv && typeof c.replayEnabled === "function" && c.replayEnabled() ? replayLocked(s) : undefined;
+  // AGT-22 checkpoints (on): the picker's control and panel, and the Undo rewind toast whatever the Replay lab says.
+  const checkpoints = typeof c.toggleCheckpoints === "function";
   // Replay's scrubber: open on this chat (and never while a run goes), with the item the preview dims the thread from.
   const scrubbing = replay === false && page === "chat" && conv && scrub?.convId === conv.id ? scrub : null;
   useEffect(() => { if (!scrubbing && scrub) setScrub(null); }, [!!scrubbing]);
@@ -784,6 +774,7 @@ export function Chat({ c }: { c: Controller }) {
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
           {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
           <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
+          {page === "chat" && conv && checkpoints && <CheckpointsControl open={!!s.checkpointsOpen} color={onArt} onToggle={() => c.toggleCheckpoints()} />}
           {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
           {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
           {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
@@ -792,7 +783,10 @@ export function Chat({ c }: { c: Controller }) {
         </header>
         {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
           : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} />
-          : conv && compare && compare.convId === conv.id ? <LazyBranchCompare c={c} conv={conv} choices={compareChoices(conv, s.convs)} onBack={closeCompare} /> : <>
+          : conv && compare && compare.convId === conv.id ? <LazyBranchCompare c={c} conv={conv} choices={compareChoices(conv, s.convs)} {...(compare.initial ? { initial: compare.initial } : {})} onBack={closeCompare} /> : <>
+        {checkpoints && s.checkpointsOpen && conv && <CheckpointPicker key={conv.id} c={c} s={s} conv={conv} locked={replayLocked(s)} onClose={() => c.toggleCheckpoints(false)} />}
+        {replay !== undefined && page === "chat" && conv && <ReplayBranchPeek c={c} s={s} conv={conv} locked={replay}
+          {...(v2 ? { onCompare: (id: string) => { c.closeReplayPeek(); setCompare({ convId: conv.id, initial: `branch:${id}` }); } } : {})} />}
         {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
         {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: () => setCompare({ convId: conv.id }) } : {})} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
@@ -802,7 +796,9 @@ export function Chat({ c }: { c: Controller }) {
         {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
-        <div class="ag-scroll" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
+        <div class="ag-thread-pane">
+        {conv && page === "chat" && railRoom && paneRoom && <TurnRail key={conv.id} items={conv.items} />}
+        <div class="ag-scroll mini-scroll-fade-top" ref={attachScroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>
           ) : noModels && !conv ? (
@@ -840,17 +836,26 @@ export function Chat({ c }: { c: Controller }) {
                   <Skeleton key={it.id} width="50%" />
                 ),
               )}
+              {c.mini.git && currentRun && showsWorktreeDone(conv, currentRun, !!s.sessions[conv.id]?.running) && (
+                <WorktreeDoneCard key={`${conv.id}:${currentRun.id}`} c={c} conv={conv} run={currentRun} running={!!s.sessions[conv.id]?.running} />
+              )}
               {placeNote && <div class="note-line" role="status" data-place-note=""><span>{placeNote}</span></div>}
+              {s.contextReview && s.contextReview.convId === conv.id && <RunSummaryCard review={s.contextReview} />}
             </div>
             </ZoomRegion>
           )}
         </div>
+        </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
+        {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
+        {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
-        {replay !== undefined && page === "chat" && <ReplayUndoToast c={c} s={s} />}
+        {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
+        {/* The bar knows the pane: a dry run of the command the bar has selected, drawn from what the view holds. */}
+        <AgentBarDryRun c={c} />
       </main>
       {v2 && page === "chat" && s.inspectorOpen && roomy && <ColumnResizer mini={c.mini} col="inspector" />}
       {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}

@@ -1,0 +1,260 @@
+// @vitest-environment happy-dom
+// Board history with two editors on one board (useBoardHistory.tsx wired into App.tsx): two Canvases open on the same
+// board room and the same history room, with the clock and the recorder's watch driven by hand. One of them records a
+// moment, the other covers for a recorder that has stalled, two that record at once leave one moment, and a restore
+// reaches the other person as one change that the restorer's undo takes back. The rooms are the SDK's real ones over
+// teamNet.ts's relay; only time is faked (the date and the intervals, so the rooms' own timeouts still run).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import type { CollabScope } from "@mini/types";
+
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+vi.mock("@mini/sdk", async (actual) => {
+  const real = await actual<typeof import("@mini/sdk")>();
+  const handle = () => () => {};
+  return {
+    ...real,
+    mini: {
+      get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1" }; }, settings: {},
+      view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      ui: { setTitle: () => {}, toast: vi.fn() },
+      activeInterval: () => () => {},
+    },
+  };
+});
+import { COLLAB_LIMITS } from "@mini/types";
+import type { MiniCollab } from "@mini/sdk";
+import { App } from "../src/App";
+import type { CanvasRoom } from "../src/collab";
+import { HISTORY_LIMITS, HISTORY_ROOM, readTimeline, type Timeline } from "../src/history";
+import { WATCH_MS } from "../src/useBoardHistory";
+import type { ShapeId } from "../src/model";
+import { fakeCollab, relay, teamScope } from "./teamNet";
+
+
+for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
+  Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
+}
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, {
+  get: (_t, k) => (k === "measureText" ? (t: string) => ({ width: 7 * String(t).length }) : () => {}),
+  set: () => true,
+})) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+const tick = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** The clock moved on by `ms`, a watch at a time, with what each watch started given the time to finish. */
+const pass = async (ms: number) => {
+  for (let t = 0; t < ms; t += WATCH_MS) {
+    await act(async () => { vi.advanceTimersByTime(Math.min(WATCH_MS, ms - t)); });
+    await tick(20);
+  }
+};
+
+/** One person's Canvas: its place on the page, the board room it opened, and their hands on it. */
+function person(scope: CollabScope) {
+  const el = document.createElement("div");
+  document.body.append(el);
+  let room: CanvasRoom | undefined;
+  const canvas = () => { const c = el.querySelector("canvas"); if (!c) throw new Error("no canvas"); return c; };
+  /** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
+  const pointer = async (type: string, wx: number, wy: number) => {
+    await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: wx + 40, clientY: wy + 40, bubbles: true, button: 0, pointerId: 1 })); });
+  };
+  /** A button of theirs by its accessible name or its text (the kit's dialogs may sit outside the app). */
+  const button = (label: string) => [...el.querySelectorAll("button"), ...document.body.querySelectorAll("button")]
+    .find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
+  const me = {
+    /** Opens their Canvas, keeping hold of the board's room as their Canvas has it. */
+    async open() {
+      const c = fakeCollab(scope, net);
+      const open = c.collab.room;
+      const collab: MiniCollab = { ...c.collab, room: (async (name: string, opts?: never) => { const r = await open(name, opts); if (name === "canvas") room = r as unknown as CanvasRoom; return r; }) as MiniCollab["room"] };
+      mocks.collab = collab;
+      await act(async () => { render(<App />, el); });
+      await tick(40);
+    },
+    close() { render(null, el); el.remove(); },
+    /** The ids on the board as this person's Canvas has it. */
+    ids: () => { if (!room) throw new Error("no room is open"); return room.entries().map((e) => e.id as ShapeId).sort(); },
+    /** How many times their board room has told them of a change. */
+    heard() {
+      if (!room) throw new Error("no room is open");
+      const changes: number[] = [];
+      room.subscribe("change", (e) => { if (e.entries.length || e.removed.length) changes.push(e.entries.length + e.removed.length); });
+      return changes;
+    },
+    /** Draws a rectangle from `from` to `to`. */
+    async draw(from: [number, number], to: [number, number]) {
+      await me.click("Rectangle");
+      await pointer("pointerdown", ...from);
+      await pointer("pointermove", (from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+      await pointer("pointermove", ...to);
+      await pointer("pointerup", ...to);
+      await tick();
+    },
+    async click(label: string) {
+      const b = button(label);
+      if (!b) throw new Error(`no button "${label}"`);
+      await act(async () => { b.click(); });
+      await tick();
+    },
+    /** The history view's scrubber moved to the moment at `to`. */
+    async scrub(to: number) {
+      const input = el.querySelector<HTMLInputElement>('section[aria-label="Board history"] input[type="range"]');
+      if (!input) throw new Error("no scrubber");
+      await act(async () => { input.value = String(to); input.dispatchEvent(new Event("input", { bubbles: true })); });
+      await tick(10);
+    },
+  };
+  return me;
+}
+
+let net: ReturnType<typeof relay>;
+const people: ReturnType<typeof person>[] = [];
+const join = async (scope: CollabScope) => { const p = person(scope); people.push(p); await p.open(); return p; };
+const ME = { id: "usr_me", name: "Me" }, ASHA = { id: "usr_asha", name: "Asha" };
+/** The history room as the relay holds it: what any Canvas opening the board would read. */
+const stored = () => [...net.room(HISTORY_ROOM).entries].filter(([, e]) => !e.tomb);
+const timeline = (): Timeline => readTimeline(stored().map(([id, e]) => ({ id, value: e.value, seq: e.seq })));
+/** Who wrote each moment into the room, oldest first. */
+const writers = () => { const by = new Map(stored().map(([id, e]) => [id, e.by])); return timeline().moments.map((m) => by.get(m.id)); };
+const shapesAt = (i: number) => { const t = timeline(), m = t.moments[i]; return m ? t.docAt(m.id)?.size ?? null : null; };
+const L = HISTORY_LIMITS;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  net = relay();
+});
+afterEach(() => {
+  for (const p of people.splice(0)) p.close();
+  mocks.collab = undefined;
+  vi.useRealTimers();
+});
+
+describe("recording with two editors on the board", () => {
+  it("only the one whose id sorts first records a moment, with both their names on it", async () => {
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    // A presence beat goes by, so each knows the other by name (the first one in said hello before the second came).
+    await pass(COLLAB_LIMITS.presenceMs);
+    await mine.draw([10, 20], [130, 100]);
+    await asha.draw([300, 20], [420, 100]);
+    expect(asha.ids()).toHaveLength(2);
+    expect(mine.ids()).toEqual(asha.ids());
+    // Not yet quiet for long enough: nobody records.
+    await pass(L.quietMs - WATCH_MS);
+    expect(timeline().moments).toHaveLength(0);
+    await pass(2 * WATCH_MS);
+    expect(writers()).toEqual(["usr_asha"]);
+    expect([...(timeline().moments[0]?.by ?? [])].sort()).toEqual(["Asha", "Me"]);
+    expect(shapesAt(0)).toBe(2);
+    // The other's turn comes and goes: the board is in a moment already, so there is nothing for them to add.
+    await pass(L.standbyMs + 2 * WATCH_MS);
+    expect(writers()).toEqual(["usr_asha"]);
+  });
+
+  it("the other one records once the recorder has been quiet for the standby time, and not before", async () => {
+    const mine = await join(teamScope("member", ME));
+    // Asha is on the board and can write, but her Canvas is not recording: a room of hers with no Canvas behind it.
+    const hers = await fakeCollab(teamScope("member", ASHA), net).collab.room("canvas");
+    await tick(40);
+    await mine.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + L.standbyMs - WATCH_MS);
+    expect(timeline().moments).toHaveLength(0);
+    await pass(2 * WATCH_MS);
+    expect(writers()).toEqual(["usr_me"]);
+    expect(shapesAt(0)).toBe(1);
+    hers.close();
+  });
+
+  it("someone who can only view is not waited for", async () => {
+    const mine = await join(teamScope("member", ME));
+    const hers = await fakeCollab(teamScope("viewer", ASHA), net).collab.room("canvas");
+    await tick(40);
+    await mine.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(writers()).toEqual(["usr_me"]);
+    hers.close();
+  });
+
+  it("two who record at the same watch leave one moment", async () => {
+    // One person on two devices: both lead, and both watches fall due in the same tick.
+    const mine = await join(teamScope("member", ME)), other = await join(teamScope("member", ME));
+    await mine.draw([10, 20], [130, 100]);
+    expect(other.ids()).toHaveLength(1);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    // Both wrote, neither having heard the other; the one the room took second took its own off the timeline.
+    expect(stored()).toHaveLength(2);
+    expect(timeline().moments).toHaveLength(1);
+    expect(shapesAt(0)).toBe(1);
+    await pass(L.gapMs + L.standbyMs);
+    expect(timeline().moments).toHaveLength(1);
+    // The next moment is built on the one that stayed, and holds the whole board.
+    await other.draw([300, 20], [420, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect([shapesAt(0), shapesAt(1)]).toEqual([1, 2]);
+    expect(timeline().broken).toEqual([]);
+  });
+});
+
+describe("restoring with two editors on the board", () => {
+  it("does not overwrite a teammate edit made while the before-restore moment is being recorded", async () => {
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    expect(shapesAt(0)).toBe(1);
+    await asha.draw([300, 20], [420, 100]);
+    expect(mine.ids()).toHaveLength(2);
+
+    await asha.click("Board history");
+    await asha.scrub(0);
+    await asha.click("Restore this moment");
+
+    const history = net.room(HISTORY_ROOM);
+    history.pause();
+    let reviewed: ShapeId[] = [];
+    try {
+      await asha.click("Restore");
+      await vi.waitFor(() => expect(history.waiting).toBe(1));
+      await mine.draw([300, 200], [420, 300]);
+      reviewed = mine.ids();
+      expect(reviewed).toHaveLength(3);
+      await vi.waitFor(() => expect(asha.ids()).toEqual(reviewed));
+    } finally { history.resume(); }
+    await tick(120);
+    expect(shapesAt(1)).toBe(2);
+    expect(mine.ids()).toEqual(reviewed);
+    expect(asha.ids()).toEqual(reviewed);
+  });
+
+  it("reaches the other person as one change, and the restorer's undo takes it back for both", async () => {
+    const mine = await join(teamScope("member", ME)), asha = await join(teamScope("member", ASHA));
+    await asha.draw([10, 20], [130, 100]);
+    await pass(L.quietMs + 2 * WATCH_MS);
+    await asha.draw([300, 20], [420, 100]);
+    await asha.draw([300, 200], [420, 300]);
+    await pass(L.gapMs + L.quietMs);
+    expect([shapesAt(0), shapesAt(1)]).toEqual([1, 3]);
+    const all = mine.ids();
+    expect(all).toHaveLength(3);
+
+    const heard = mine.heard();
+    await asha.click("Board history");
+    await asha.scrub(0);
+    await asha.click("Restore this moment");
+    await asha.click("Restore");
+    await tick(120);
+    expect(asha.ids()).toHaveLength(1);
+    expect(mine.ids()).toEqual(asha.ids());
+    // Both shapes went in one change, not one after the other.
+    expect(heard).toEqual([2]);
+    // The board was already in the newest moment, so no "before restore" moment was needed.
+    expect(timeline().moments).toHaveLength(2);
+
+    await asha.click("Undo");
+    await tick(60);
+    expect(asha.ids()).toEqual(all);
+    expect(mine.ids()).toEqual(all);
+    expect(heard).toEqual([2, 2]);
+  });
+});

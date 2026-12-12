@@ -1,12 +1,21 @@
 // The Agent's saved settings (manifest `settings`), read the same way in the view and in the worker.
 import { clampRuns } from "./control";
+import { THRESHOLDS } from "./run-health";
 import { crewConcurrency, crewOn } from "./crew";
 import { nightCrewOn } from "./nightcrew";
+import { worktreeSeedOn } from "./worktree-config";
 import { streamOn } from "./stream/gate";
 import { readMemoryConfig, type MemoryConfig } from "./memory/config";
+import { BOARD_MODES, type BoardMode } from "./liveboard/types";
 import { INTERACTION_MODES, THINKING_LEVELS, type InteractionMode, type Mode, type Thinking } from "./types";
 
 export const MODES: Mode[] = ["ask", "full", "read"];
+/**
+ * What a message sent while a run is going does (flow AGT-04): `ask` puts the choice "Steer now" / "Queue for next" at
+ * the composer each time; `queue` and `steer` do that one without asking (Alt+Enter does the other).
+ */
+export type FollowUpChoice = "ask" | "queue" | "steer";
+export const FOLLOW_UP_CHOICES: readonly FollowUpChoice[] = ["ask", "queue", "steer"];
 /** Tokens (input + output over all model calls) one run may use before it asks. */
 export const DEFAULT_TOKEN_BUDGET = 1_000_000;
 
@@ -21,11 +30,29 @@ export interface AgentSettings {
   modelPrices?: unknown;
   memory: boolean;
   rememberTasks: boolean;
+  suggestSkills: boolean;
   autoCompact: boolean;
+  /** Run health: notice a run that went wrong, keep Issues. Off only for an explicit false. */
+  runHealth: boolean;
+  /** Tell the person, in the island, when a bot fails while they are away. On only for a literal `true`, and only while `runHealth` is on. */
+  failureAlerts: boolean;
+  /** Let the agent's own model report a problem it met (the `report_issue` tool). On only for a literal `true`. */
+  reportIssueChats: boolean;
+  /** Let Mini read finished runs with a cheaper model (spec section 12). On only for a literal `true`. Stage 5 makes no model call whatever it says. */
+  backgroundAi: boolean;
+  /** The one model for that, `provider::model`, as the person chose it; "" when none is chosen. Never picked for them. */
+  backgroundModel: string;
+  /** The most USD a day it may spend, by the device's calendar day; 0 turns it off. */
+  backgroundDailyBudgetUsd: number;
   /** Runs that go at once (1 to 8); the rest wait. */
   maxRuns: number;
-  /** What a message sent while the agent works does by default: wait its turn, or stop the reply and steer. */
+  /**
+   * What a message sent while the agent works does when nothing chose for it (a run's own default): wait its turn, or
+   * stop the reply and steer. With the setting on Ask each time this is `queue`; the composer asks and passes the answer.
+   */
   followUp: "queue" | "steer";
+  /** The setting itself: ask each time (the default), or always queue, or always steer. */
+  followUpChoice: FollowUpChoice;
   /** Memory options (D16-D19): the defaults not yet confirmed by the owner are settings (see `memory/config.ts`). */
   memoryConfig: MemoryConfig;
   /** What the composer starts in: act, plan first, or review. */
@@ -36,6 +63,10 @@ export interface AgentSettings {
   labsStain: boolean;
   /** Labs: Wake me later (off by default). A bot can set its own next run, with a note to itself (core/bot-wakes.ts). */
   labsWakeLater: boolean;
+  /** Labs: Live board (off by default). The Agent thinks on a Canvas board while it works (core/liveboard/). */
+  labsLiveBoard: boolean;
+  /** When a task gets a board (with the lab on): automatic, always, or only when asked. */
+  liveBoard: BoardMode;
   /** Labs: Replay (off by default). "Rewind to here" on a message takes the chat and the files back to it, with Undo. */
   labsReplay: boolean;
   /** Labs: Stream (off by default). The Agent's Stream view shows your notes as one timeline. */
@@ -50,6 +81,8 @@ export interface AgentSettings {
   fanoutConcurrency?: number;
   /** Labs: The night crew (off by default). A board of tasks three read-only colleagues work through when you press Run the night. */
   labsNightCrew: boolean;
+  /** Labs: Worktree setup file (off by default). A new worktree thread applies the repository's `.mini/worktree.json`. */
+  labsWorktreeSeed: boolean;
   /** Labs: Porthole (off by default). A card for the run: its plan, where it acts, and Stop (see `ui/porthole.ts`). */
   labsPorthole: boolean;
   /**
@@ -62,6 +95,12 @@ export interface AgentSettings {
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
+
+function backgroundBudget(v: unknown): number {
+  const n = num(v);
+  if (!Number.isFinite(n)) return THRESHOLDS.bgDailyBudgetUsd; // empty or unreadable: the default
+  return Math.max(n, 0); // 0 or less: off
+}
 
 export function readSettings(raw: Record<string, unknown> | undefined | null): AgentSettings {
   const s = raw ?? {};
@@ -79,14 +118,25 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     modelPrices: s.modelPrices,
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
+    suggestSkills: s.suggestSkills !== false,
     autoCompact: s.autoCompact !== false,
+    runHealth: s.runHealth !== false,
+    failureAlerts: s.failureAlerts === true,
+    reportIssueChats: s.reportIssueChats === true,
+    backgroundAi: s.backgroundAi === true,
+    backgroundModel: typeof s.backgroundModel === "string" ? s.backgroundModel.trim() : "",
+    backgroundDailyBudgetUsd: backgroundBudget(s.backgroundDailyBudgetUsd),
     maxRuns: clampRuns(s.maxConcurrentRuns),
     followUp: s.followUp === "steer" ? "steer" : "queue",
+    // Unset (or unreadable) asks each time; a saved Queue or Steer stays what it was.
+    followUpChoice: s.followUp === "steer" || s.followUp === "queue" ? s.followUp : "ask",
     memoryConfig: readMemoryConfig(s),
     interactionMode: INTERACTION_MODES.includes(s.defaultInteractionMode as InteractionMode) ? (s.defaultInteractionMode as InteractionMode) : "act",
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
     labsStain: s.labsStain === true,
     labsWakeLater: s.labsWakeLater === true,
+    labsLiveBoard: s.labsLiveBoard === true,
+    liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "auto",
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),
     labsShades: s.labsShades === true,
@@ -94,6 +144,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsCrew: crewOn(s),
     fanoutConcurrency: crewConcurrency(s),
     labsNightCrew: nightCrewOn(s),
+    labsWorktreeSeed: worktreeSeedOn(s),
     labsPorthole: s.labsPorthole === true,
     labsNotebook: s.labsNotebook === true,
     labsGenUi: s.labsGenUi === true,

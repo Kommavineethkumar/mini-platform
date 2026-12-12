@@ -172,6 +172,40 @@ describe("margin notes", () => {
     expect(mine.textContent).toBe("Thoreau's whole argument");
   });
 
+  it("keeps a Typeset margin note editable when storage refuses its save", async () => {
+    await show();
+    select(1, 0, 8); await mouseup(block(1)); await press("Add a margin note");
+    const box = must(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea"), "margin note editor");
+    await act(() => { box.value = "My unsaved margin note."; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    const save = () => must([...root.querySelectorAll("button")].find(b => b.textContent === "Save note"), "save margin note");
+    const write = vi.spyOn(kv, "set").mockRejectedValueOnce(new Error("Storage did not save the margin note"));
+    try {
+      await act(() => save().click()); await settle();
+      expect(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea")?.value).toBe("My unsaved margin note.");
+      expect(root.textContent).toContain("Couldn’t save this note");
+      await act(() => save().click()); await settle();
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(root.querySelector(".ts-mine textarea")).toBeNull();
+      expect(root.querySelector(".ts-mine")?.textContent).toBe("My unsaved margin note.");
+    } finally { write.mockRestore(); }
+  });
+
+  it("keeps the margin draft when a second pane clears the original note", async () => {
+    const item = { id: "h1", color: "green", at: 1, parts: [{ block: 7, start: 0, end: 20, text: "Most of the luxuries" }] };
+    kv.m.set(KV.highlights, { [article.url]: { ...page, updatedAt: 1, items: [{ ...item, note: "Original" }] } });
+    await show();
+    await press("Your note on “Most of the luxuries”: Original. Press to edit.");
+    const box = must(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea"), "margin note editor");
+    await act(() => { box.value = "Local revision"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    const cleared = { [article.url]: { ...page, updatedAt: 2, items: [item] } };
+    kv.m.set(KV.highlights, cleared);
+    await act(() => must([...root.querySelectorAll("button")].find(b => b.textContent === "Save note"), "save").click());
+    await settle();
+    expect(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea")?.value).toBe("Local revision");
+    expect(root.textContent).toContain("changed in another view");
+    expect(kv.m.get(KV.highlights)).toEqual(cleared);
+  });
+
   it("lights the passage while a margin note is hovered, and edits it when pressed", async () => {
     kv.m.set(KV.highlights, { "https://example.com/walden": { url: article.url, title: article.title, updatedAt: 1, items: [
       { id: "h1", color: "green", at: 1, note: "The thesis.", parts: [{ block: 7, start: 0, end: 20, text: "Most of the luxuries" }] },
@@ -288,6 +322,32 @@ describe("zoom", () => {
     expect(must(root.querySelector(".ts-side"), "margin notes").textContent).toContain("Written at Walden Pond, 1845.");
   });
 
+  it.each([false, true])("does not shorten the next typeset article without asking (paged: %s)", async (paged) => {
+    const requested: string[] = [];
+    const condenser = { text: async (req: { text: string; level: "short" | "line" }) => {
+      requested.push(req.text);
+      return { text: "A shorter article.", level: req.level, words: 3, sourceWords: 80, unchanged: false };
+    } };
+    const zoom = { condenser, private: false };
+    const prefs = { ...DEFAULT_READER, paged };
+    const shorten = async () => {
+      const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Short"), "Short button");
+      await act(async () => { short.click(); });
+      await settle();
+    };
+    await show({ prefs, zoom });
+    await shorten();
+    expect(requested).toHaveLength(1);
+    const next = { ...article, url: "https://example.com/new", title: "A new article",
+      blocks: [{ t: "p" as const, text: `The next reading. ${first} ${first} ${first}` }] };
+    await show({ article: next, prefs, zoom });
+    expect(requested).toHaveLength(1);
+    expect(block(0).textContent).toBe(next.blocks[0]?.text);
+    await shorten();
+    expect(requested).toHaveLength(2);
+    expect(requested[1]).toBe(next.blocks[0]?.text);
+  });
+
   it("without Pinch to shorten there is no length switch", async () => {
     await show();
     expect(root.querySelector(".ts-zoom")).toBeNull();
@@ -304,4 +364,28 @@ describe("zoom", () => {
     expect(asked).toEqual([]);
     expect(root.textContent).toContain("This is a private tab. Shorten it with your model anyway?");
   });
+});
+
+it("reopens a conflicted margin note with the stored text without a storage notification", async () => {
+  const item = { id: "h1", color: "green", at: 1, note: "Original", parts: [{ block: 7, start: 0, end: 20, text: "Most of the luxuries" }] };
+  kv.m.set(KV.highlights, { [article.url]: { ...page, updatedAt: 1, items: [item] } });
+  await show();
+  await press("Your note on “Most of the luxuries”: Original. Press to edit.");
+  const box = must(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea"), "margin editor");
+  await act(() => { box.value = "Private draft"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+  const saved = { [article.url]: { ...page, updatedAt: 2, items: [{ ...item, note: "Other pane's version" }] } };
+  kv.m.set(KV.highlights, saved);
+  const write = vi.spyOn(kv, "set");
+  await act(() => must([...root.querySelectorAll("button")].find(b => b.textContent === "Save note"), "Save note").click());
+  await settle();
+  expect(box.value).toBe("Private draft");
+  expect(root.textContent).toContain("changed in another view");
+  await act(() => must([...root.querySelectorAll("button")].find(b => b.textContent === "Cancel"), "Cancel editor").click());
+  await settle();
+  const note = must(root.querySelector<HTMLButtonElement>(".ts-mine button"), "margin note");
+  await act(() => note.click());
+  await settle();
+  expect(root.querySelector("textarea")?.value).toBe("Other pane's version");
+  expect(write).not.toHaveBeenCalled();
+  expect(kv.m.get(KV.highlights)).toEqual(saved);
 });

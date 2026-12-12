@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
+import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
 import { categories, closeHourFromParams, weeklyAnalytics, type Row } from "./core";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
@@ -13,6 +14,8 @@ const inShell = () => typeof window !== "undefined" && window.parent !== window;
 
 export const APP_NAME = "Capital";
 export const TABS = ["Today", "7-Day Patterns", "Backlog", "Agent Queue", "History & Backup"] as const;
+/** The most hours the view reads (`hour.list`'s limit); the dry run knows an hour past it may still be kept. */
+const HOUR_LIMIT = 1000;
 const WORKSPACE_CHANGED = "Workspace changed; reopen Capital before continuing.";
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -37,7 +40,7 @@ export function App() {
   async function refresh() {
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
-      const [h, b, t] = await Promise.all([call<{ hours: Row[] }>("hour.list", { limit: 1000 }), call<{ backlog: Row[] }>("backlog.list"), call<{ tasks: Row[] }>("task.list")]);
+      const [h, b, t] = await Promise.all([call<{ hours: Row[] }>("hour.list", { limit: HOUR_LIMIT }), call<{ backlog: Row[] }>("backlog.list"), call<{ tasks: Row[] }>("task.list")]);
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       setHours(h.hours); setBacklog(b.backlog); setTasks(t.tasks); setLoaded(true); setError("");
     } catch (e) { setError(String(e)); }
@@ -67,18 +70,26 @@ export function App() {
     return () => { off(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => { setTitle(tab); }, [tab]);
+  // The bar knows the pane: a dry run of a change, drawn from what the view already holds (BarDryRun.tsx). Records read for
+  // another workspace never count: until this one is read again, Capital says it can't tell.
+  const dryRun = useBarDryRun(() => ({
+    loaded: loaded && workspace.current === mini.context?.workspace, hours, backlog, tasks, hourLimit: HOUR_LIMIT,
+    workspace: workspace.current, today: today(),
+  }));
+  const dryMark = dryMarkFor(dryRun, tab);
 
-  return <main class={`capital${shell ? " in-shell" : ""}`}>
+  return <main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
       ? <h1 class="sr-only">{tab}</h1>
       : <header class="masthead"><p class="eyebrow">Your time, intentionally</p><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
     <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
     {error && <p role="alert" class="error">{error}</p>}
-    {tab === "Today" && <TodayView closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-Day Patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} />}
-    {tab === "Backlog" && <BacklogView backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
-    {tab === "Agent Queue" && <AgentQueueView tasks={tasks} act={act} onError={setError} />}
+    {tab === "Backlog" && <BacklogView dryMark={dryMark} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}
+    {tab === "Agent Queue" && <AgentQueueView dryMark={dryMark} tasks={tasks} act={act} onError={setError} />}
     {tab === "History & Backup" && <BackupView hours={hours} call={call} act={act} setError={setError} />}
+    {dryRun && <BarDryRunView drawn={dryRun} tab={tab} />}
     {promotion && <PromoteDialog title={String(promotion.title)} onClose={() => setPromotion(null)} onShare={(title, notes) => act("promote.teamboard", { title, notes })} />}
   </main>;
 }

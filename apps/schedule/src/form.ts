@@ -46,6 +46,8 @@ export function minuteOfInput(time: string): number | null {
   return h < 24 && min < 60 ? h * 60 + min : null;
 }
 
+const attendeeNames = (people: Person[]) => people.map((p) => p.name).join(", ");
+
 /**
  * The draft of an event. The form holds one end time, so an event longer than a day (which only another client
  * could have written) is shown ending at the same clock time and would be shortened to under a day on save.
@@ -53,7 +55,7 @@ export function minuteOfInput(time: string): number | null {
 export function draftOf(e: ScheduleEvent, visibility: Visibility = "everyone"): Draft {
   return {
     title: e.title, kind: e.kind, date: dateInput(e.start), start: timeInput(e.start), end: timeInput(e.end),
-    people: e.attendees.map((p) => p.name).join(", "), link: e.link ?? "", notes: e.notes ?? "",
+    people: attendeeNames(e.attendees), link: e.link ?? "", notes: e.notes ?? "",
     repeat: e.repeat ?? "none", until: e.until ?? "", live: e.live === true, visibility,
   };
 }
@@ -103,9 +105,12 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
   const repeating = d.repeat !== "none";
   const until = repeating ? d.until.trim() : "";
   const skipped = repeating && base?.skipped?.length ? base.skipped : undefined;
+  // The displayed names are not identities. In particular two people can have the same name,
+  // or a single person's name can contain a comma. Keep the stored identities on unrelated edits.
+  const attendees = base && d.people === attendeeNames(base.attendees) ? base.attendees : parsePeople(d.people, known);
   return {
     title: d.title.trim(), kind: d.kind, start, end, host,
-    attendees: parsePeople(d.people, known).filter((p) => p.id !== host.id),
+    attendees: attendees.filter((p) => p.id !== host.id),
     ...(notes ? { notes } : {}), ...(link ? { link } : {}),
     ...(repeating ? { repeat: d.repeat } : {}), ...(until ? { until } : {}), ...(skipped ? { skipped } : {}),
     ...(d.live && d.visibility !== "me" ? { live: true } : {}),

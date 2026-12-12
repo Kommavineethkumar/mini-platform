@@ -162,7 +162,10 @@ function setup(settings: Record<string, unknown>, invoke?: (action: string, inpu
   return { c, state, listeners, calls, invoked };
 }
 
-const show = async (c: unknown, s: unknown) => { await act(async () => { render(<Composer c={c as never} s={s as never} />, root); }); };
+const show = async (c: object, s: unknown) => {
+  Object.assign(c, { state: s });
+  await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
+};
 const running = (r: Run) => ({ session: { running: true, runId: r.id, queue: [] }, runs: { [r.id]: r } });
 const browsing = (o: Partial<Run> = {}) => run([
   step({ id: "n", action: "browser.navigate.v1", title: "Open x.com", output: { ok: true, tabId: "t1", url: "https://x.com/LukeW", title: "LukeW" } }),
@@ -200,6 +203,18 @@ describe("Porthole in the composer", () => {
     expect(calls).toEqual(["stop"]);
     expect(q(".ph-status").textContent).toBe("Stopping…");
     expect((root.querySelector(".ph-stop") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("does not stop a replacement run that arrived before the displayed card repainted", async () => {
+    const { c, state, calls } = setup({ labsPorthole: true }, async () => ({ status: "denied" }));
+    const live = state(running(browsing()));
+    const current = { ...c, state: live };
+    await show(current, live);
+    const stop = root.querySelector<HTMLButtonElement>(".ph-stop")!;
+    current.state = state(running(browsing({ id: "replacement" })));
+    await act(() => { stop.click(); });
+    expect(calls).toEqual([]);
+    expect(q(".ph-status").textContent).not.toBe("Stopping…");
   });
 
   it("lets Stop be pressed again when the run is still going after a while", async () => {

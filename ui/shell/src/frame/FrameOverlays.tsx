@@ -4,13 +4,15 @@
 import { lazyComponent } from "./lazy";
 import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen } from "../state/store";
 import { updateReview } from "../state/updates";
-import { recipeLaunchId } from "../state/savedLayouts";
+import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
+import { switchSheet } from "../state/islandSwitch";
 import { launcherOpen } from "../state/launcher";
 import { assertiveText, politeText } from "../state/announce";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
 import { PassingPaperMount } from "./PassingPaper";
+import { PaneTouchMount } from "./PaneTouch"; // What it can touch, from a pane's View options (labs.touch)
 import { CairnMount } from "./Cairn";
 import { RewindDeskMount, TapePreviewMount } from "./DeskTape";
 import { RoomAskCardMount } from "./RoomAskCard"; // also answers the bridge message `room.ask` (Customs, labs)
@@ -25,14 +27,22 @@ import { RoomsSheetMount } from "./TabletRooms";
 import { PaneFanMount } from "./PhoneShell"; // The shell at phone widths: the commands fan (labs.phoneshell)
 import { PhoneHomeMount } from "./PhoneHome"; // The shell at phone widths: the home screen, the Rooms miniature (labs.phoneshell)
 import { CueSheetMount } from "./CueSheet";
+import { FrameOpensOverlay } from "./FrameOpensOverlay"; // ?perf=1: the last app opens as a table
+import { WelcomeTourMount } from "./WelcomeTour"; // Replay tour (flow ONB-15)
 import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted line's action lives (labs.copycall)
+import { PastedPerformMount } from "./PastedPerform"; // Copy as call: the hand that performs a pasted line on its button (labs.copycall)
+import { MakeStackMount } from "./sidebar/MakeStack"; // "Make a stack…" (flow TAB-05)
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
 const RecipeLaunchDialog = lazyComponent(() => import("./RecipeLaunchDialog").then((m) => m.RecipeLaunchDialog));
+const RecipeSaveDialog = lazyComponent(() => import("./RecipeSaveDialog").then((m) => m.RecipeSaveDialog));
 const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMount));
+// What joining an organisation did, once per workspace, and its suggested apps (flows ACC-03, ACC-06).
+const JoinAppsMount = lazyComponent(() => import("../pages/common/JoinApps").then((m) => m.JoinAppsMount));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
+const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
 
@@ -55,6 +65,7 @@ export function Overlays() {
       <RecdoMount />
       <DeskTabMount />
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
+      {switchSheet.value && <SwitchSheet />}
       {launcherOpen.value && <Launcher />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
@@ -62,10 +73,14 @@ export function Overlays() {
       {updateReview.value && <UpdateReview />}
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
+      <MakeStackMount />
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
+      {recipeSaveOpen.value && <RecipeSaveDialog />}
       <KitMount />
+      <JoinAppsMount />
       <ShareLayoutDialog />
       <PassingPaperMount />
+      <PaneTouchMount />
       <CairnMount />
       <TapePreviewMount />
       <RewindDeskMount />
@@ -79,12 +94,15 @@ export function Overlays() {
       <BuilderDialog />
       <QuickStyleMount />
       <PastedHandMount />
+      <PastedPerformMount />
+      <WelcomeTourMount />
       <AppContextMenu />
       <Toasts />
       <GlanceAwayMount />
       <QuietAccountMount />
       <FocusSheetMount />
       <FocusDigestMount />
+      <FrameOpensOverlay />
       <LiveRegions />
     </>
   );

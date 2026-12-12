@@ -21,7 +21,10 @@ const world = vi.hoisted(() => ({
   similarNames: false,
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
+  linkHistoryGate: null as Promise<void> | null,
   listError: null as null | Error,
+  blockedList: null as Promise<void> | null,
+  previewGate: null as Promise<void> | null,
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
@@ -43,7 +46,15 @@ vi.mock("./host", async (orig) => {
   const call = (...a: unknown[]) => world.calls.push(a);
   const convOf = (id: string) => world.convs.find((c) => c.id === id);
   const messages: any = {
-    async conversations() { call("conversations"); if (world.listError) throw world.listError; return world.convs.map((c) => ({ ...c, last: undefined })); },
+    async conversations() {
+      call("conversations");
+      const value = world.convs.map((c) => ({ ...c, last: undefined }));
+      const blocked = world.blockedList;
+      world.blockedList = null;
+      if (blocked) await blocked;
+      if (world.listError) throw world.listError;
+      return value;
+    },
     async get(id: string) { call("get", id); const c = convOf(id); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
     async create(o: any) {
       call("create", o);
@@ -59,6 +70,8 @@ vi.mock("./host", async (orig) => {
         id,
         async history(since?: number, limit?: number) {
           call("history", id, since, limit);
+          if (id === "c1" && since === 0 && limit === 10) await world.linkHistoryGate;
+          if (id === "c2" && since === 0 && limit === 1) await world.previewGate;
           const all = world.messages[id] ?? [];
           const page = since === undefined ? all.slice(-(limit ?? 200)) : all.filter((m) => m.seq > since).slice(0, limit ?? 200);
           return [...page, ...(world.pending[id] ?? [])];
@@ -107,7 +120,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.blockedList = null; world.previewGate = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -146,7 +159,8 @@ function session(params: Record<string, string> = {}, role = "member"): Session 
 async function mount(s = session()) {
   const { SessionProvider } = await import("./session");
   const { Messages } = await import("./sections/Messages");
-  await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {})), root); });
+  const { ToastHost } = await import("./kitx");
+  await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {}), h(ToastHost, {})), root); });
   await settle();
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -191,10 +205,72 @@ describe("the list", () => {
     await mount();
     const m = stored("c3", 3, { from: "user:zed@other.example" as Address, body: "Looks good", subject: "Launch notes", at: 9000 });
     await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org1", data: { conversation: "c3", seq: 3, kind: "mail", message: m } })));
-    expect(rows()[0]!.querySelector(".msg-row-line")?.textContent).toBe("zed@other.example: Looks good");
+    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-line")?.textContent).toBe("zed@other.example: Looks good");
     // another org's event changes nothing
     await act(async () => world.listeners.get("portal.message.created")!.forEach((cb) => cb({ account: "acct", orgId: "org2", data: { conversation: "c2", seq: 2, kind: "dm", message: stored("c2", 2, { at: 99999 }) } })));
-    expect(rows()[0]!.querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
+    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
+  });
+
+  it.each(["stale list","stale error"])("keeps the current message list when a superseded refresh returns (%s)", async (outcome) => {
+    let reply!: () => void, fail!: (error: Error) => void;
+    world.blockedList = new Promise<void>((resolve,reject) => { reply=resolve; fail=reject; });
+    await mount();
+    expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(1);
+    world.convs[0] = { ...world.convs[0], title:"Latest design decisions" };
+    await act(async () => {
+      for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
+      await new Promise(resolve => setTimeout(resolve,430));
+    });
+    await settle();
+    expect(rowFor(/^Channel: Latest design decisions/)).toBeTruthy();
+    await act(async () => {
+      if (outcome === "stale error") fail(new Error("Old network result"));
+      else reply();
+    });
+    await settle();
+    expect(rowFor(/^Channel: Latest design decisions/)).toBeTruthy();
+    expect(root.textContent).not.toContain("Old network result");
+  });
+
+  it("keeps a single pending message preview across an unrelated list refresh", async () => {
+    let released!: () => void;
+    world.previewGate = new Promise<void>(resolve => { released=resolve; });
+    const reads = () => world.calls.filter(([kind,id,since,limit]) => kind==="history" && id==="c2" && since===0 && limit===1);
+    try {
+      await mount();
+      expect(reads()).toHaveLength(1);
+      world.convs[0] = { ...world.convs[0], title:"New workspace channel title" };
+      await act(async () => {
+        for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
+        await new Promise(resolve => setTimeout(resolve,430));
+      });
+      await settle();
+      expect(rowFor(/^Channel: New workspace channel title/)).toBeTruthy();
+      expect(reads()).toHaveLength(1);
+      await act(async () => released());
+      await settle();
+      expect(rowFor(/^Direct message: Bea Lund/).querySelector(".msg-row-line")?.textContent).toBe("Bea Lund: Lunch?");
+      expect(reads()).toHaveLength(1);
+    } finally { released(); }
+  });
+
+  it.each(["channel","mail"])("keeps the newest row and preview when an older live message arrives (%s)", async (kind) => {
+    await mount();
+    const id = kind==="channel" ? "c1" : "c3";
+    const title = kind==="channel" ? "# design" : "Launch notes";
+    const created = (seq: number,body: string,at: number) => {
+      const message = stored(id,seq,{ body,at });
+      for (const cb of world.listeners.get("portal.message.created") ?? []) cb({
+        account:"acct",orgId:"org1",data:{ conversation:id,seq,kind,message },
+      });
+    };
+    await act(() => {
+      created(64,"Newest collaboration update",9000);
+      created(63,"Older delayed preview",100);
+    });
+    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-title")?.textContent).toBe(title);
+    expect((rows()[0] as HTMLButtonElement).querySelector(".msg-row-line")?.textContent).toContain("Newest collaboration update");
+    expect(root.textContent).not.toContain("Older delayed preview");
   });
 
   it("says which grant is missing when Portal may not use team messages, and tries again", async () => {
@@ -254,12 +330,93 @@ describe("a thread", () => {
     expect(marks()).toEqual([["markRead", "c1", { seq: 60 }], ["markRead", "c1", { seq: 60 }]]);
   });
 
+  it("does not restore unread messages after Portal has acknowledged their read mark", async () => {
+    await mount();
+    let answer!: () => void;
+    world.blockedList = new Promise<void>(resolve => { answer=resolve; });
+    const row = () => rowFor(/^Channel: design/);
+    try {
+      await act(async () => {
+        for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
+        await new Promise(resolve => setTimeout(resolve,430));
+      });
+      expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(2);
+      expect(row().getAttribute("aria-label")).toContain("3 unread");
+      await open(/^Channel: design/);
+      await vi.waitFor(() => expect(row().getAttribute("aria-label")).not.toContain("unread"));
+      expect(world.calls).toContainEqual(["markRead","c1",{ seq:60 }]);
+      await act(async () => answer());
+      await settle();
+      expect(row().getAttribute("aria-label")).not.toContain("unread");
+      const unread = (head: number, readSeq: number) => [{ address:me, readSeq, unread:head-readSeq }];
+      world.convs[0] = { ...world.convs[0], head:61, mine:unread(61,57) };
+      world.convs[1] = { ...world.convs[1], head:2, mine:unread(2,1) };
+      world.messages.c1.push(stored("c1",61));
+      world.messages.c2.push(stored("c2",2));
+      await act(async () => {
+        for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
+        await new Promise(resolve => setTimeout(resolve,430));
+      });
+      await settle();
+      expect(row().getAttribute("aria-label")).toContain("1 unread");
+      expect(rowFor(/^Direct message: Bea Lund/).getAttribute("aria-label")).toContain("1 unread");
+      expect(world.calls.filter(([kind]) => kind==="markRead")).toEqual([["markRead","c1",{ seq:60 }]]);
+    } finally { answer(); }
+  });
+
+  it("clears only the original unread badge when its acknowledged mark returns after switching threads", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish=resolve; });
+    world.readMark = () => pending;
+    try {
+      await mount();
+      const design = () => rowFor(/^Channel: design/);
+      const dm = () => rowFor(/^Direct message: Bea Lund/);
+      await open(/^Channel: design/);
+      expect(world.calls).toContainEqual(["markRead","c1",{ seq:60 }]);
+      expect(design().getAttribute("aria-label")).toContain("3 unread");
+      await open(/^Direct message: Bea Lund/);
+      expect(dm().getAttribute("aria-current")).toBe("true");
+      expect(design().getAttribute("aria-label")).toContain("3 unread");
+      await act(async () => finish());
+      await settle();
+      expect(design().getAttribute("aria-label")).not.toContain("unread");
+      expect(dm().getAttribute("aria-current")).toBe("true");
+      expect(items()).toEqual(["Lunch?"]);
+      expect(world.calls.filter(([x]) => x==="markRead")).toEqual([["markRead","c1",{ seq:60 }]]);
+    } finally { finish(); }
+  });
+
+  it("leaves a matching row in another Portal untouched by an old read confirmation", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish=resolve; });
+    world.readMark = () => pending;
+    try {
+      await mount();
+      await open(/^Channel: design/);
+      expect(world.calls).toContainEqual(["markRead","c1",{ seq:60 }]);
+      await act(() => render(null,root));
+      const other = session();
+      await mount({ ...other, account:"other", org:{ ...other.org, id:"other/org2" } });
+      expect(rowFor(/^Channel: design/).getAttribute("aria-label")).toContain("3 unread");
+      await act(async () => finish());
+      await settle();
+      expect(rowFor(/^Channel: design/).getAttribute("aria-label")).toContain("3 unread");
+      expect(world.calls.filter(([kind]) => kind==="markRead")).toHaveLength(1);
+    } finally { finish(); }
+  });
+
   it("pages back to the start of the thread", async () => {
     await mount();
     await open(/^Channel: design/);
-    await act(async () => button(/^Show earlier messages$/).click());
+    await act(async () => {
+      const earlier = button(/^Show earlier messages$/);
+      earlier.click(); earlier.click();
+    });
     await settle();
-    expect(world.calls).toContainEqual(["history", "c1", 0, 10]);
+    expect(world.calls.filter(c => c[0] === "history" && c[1] === "c1" && c[2] === 0)).toEqual([
+      ["history", "c1", 0, 10],
+    ]);
     expect(items()[0]).toBe("message 1");
     expect(items()).toHaveLength(61);
     expect(button(/^Show earlier messages$/)).toBeUndefined();
@@ -487,6 +644,11 @@ describe("new conversations", () => {
     await type(to(), "user:zed@other.example");
     await key(to(), "Enter");
     expect(dialog().querySelector(".msg-chip")?.textContent).toContain("zed@other.example");
+    // PTL-03: it says the mail leaves Acme, and how it travels
+    const route = () => dialog().querySelector('[aria-label="Sending outside"]');
+    expect(route()?.textContent).toContain("Outside Acme");
+    expect([...(route()?.querySelectorAll(".msg-route-stop") ?? [])].map((e) => e.textContent)).toEqual(["Your portal", "other.example"]);
+    expect(route()?.textContent).toContain("signed by your portal");
     // a bare address of another portal's bot is fine too; a typo is not
     await type(to(), "bot:zed/helper@other");
     await key(to(), "Enter");
@@ -500,6 +662,49 @@ describe("new conversations", () => {
     await act(async () => button(/^Send mail$/).click());
     await settle();
     expect(world.calls).toContainEqual(["mail.send", { to: ["user:zed@other.example", "bot:zed/helper@other"], subject: "Partner launch", body: "Dates attached." }]);
+  });
+});
+
+describe("follow-up from My requests (PTL-18)", () => {
+  it("opens a new direct message to the named person, sent only when the person presses Message", async () => {
+    await mount(session({ to: "Bea Lund" }));
+    expect(document.querySelector('[role="dialog"]')?.querySelector<HTMLInputElement>("#msg-new-dm")?.value).toBe("Bea Lund");
+    expect(world.calls.some((c) => c[0] === "create")).toBe(false);
+    await act(async () => button(/^Message$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "dm", members: ["user:bea"] }]);
+  });
+});
+
+describe("sending outside (PTL-03)", () => {
+  const dialog = () => {
+    const d = document.querySelector('[role="dialog"]');
+    if (!d) throw new Error("No dialog open");
+    return d;
+  };
+  const newOne = async () => { await act(async () => button(/^New$/).click()); await settle(); };
+  const kind = async (name: string) => { await act(async () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === name)?.click()); };
+  it("marks a thread with someone on another portal, and says nothing for one inside the org", async () => {
+    world.outside = true;
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    expect(root.textContent).not.toContain("Outside Acme");
+    await open(/^Mail: Launch notes/);
+    const line = [...root.querySelectorAll('[role="note"]')].find((e) => e.textContent?.includes("Outside Acme"));
+    expect(line?.textContent).toContain("Goes from Your portal to other.example, signed by your portal.");
+  });
+
+  it("names no other portal in a new message to someone inside the org", async () => {
+    world.outside = true;
+    await mount();
+    await newOne();
+    await kind("Mail");
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to");
+    if (!to) throw new Error("No To field");
+    await type(to, "Bea Lund");
+    await key(to, "Enter");
+    expect(dialog().querySelector(".msg-chip")?.textContent).toContain("Bea Lund");
+    expect(dialog().querySelector('[aria-label="Sending outside"]')).toBeNull();
   });
 });
 
@@ -527,6 +732,24 @@ describe("members and links", () => {
     const hit = root.querySelector(".msg-item[data-highlight]")!;
     expect(hit.getAttribute("data-id")).toBe("c1-m3");
     expect(hit.textContent).toContain("message 3");
+  });
+
+  it("does not show a late linked-message warning after leaving its conversation", async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    world.linkHistoryGate = held;
+    await mount(session({ conversation: "c1", message: "c1-m3" }));
+    expect(world.calls).toContainEqual(["history", "c1", 0, 10]);
+    await open(/^Direct message: Bea Lund/);
+    expect(items()).toContain("Lunch?");
+    await act(async () => { release(); });
+    await settle();
+    expect(document.body.textContent).not.toContain("That message is no longer in this conversation.");
+    expect(items()).toContain("Lunch?");
+    expect(root.querySelector(".msg-item[data-highlight]")).toBeNull();
+
+    await mount(session({ conversation: "c1", message: "truly-missing" }));
+    expect(document.body.textContent).toContain("That message is no longer in this conversation.");
   });
 
   it("pages back as far as it takes to reach an old message", async () => {
@@ -563,6 +786,39 @@ it("sends the current Portal message only once and keeps text typed before confi
   } finally { await act(async () => { confirm(stored("c2", 2, { body: "The message I meant to send", from: me })); await held; }); }
   await vi.waitFor(() => expect(items()).toContain("The message I meant to send"));
   expect(field.value).toBe("My next draft");
+  expect(world.calls.filter(([call]) => call === "send")).toHaveLength(1);
+});
+
+it.each([true, false])("keeps a late conversation send refusal on its original view (switch: %s)", async (move) => {
+  let refuse!: (error: Error) => void;
+  const held = new Promise<never>((_resolve, reject) => { refuse = reject; });
+  world.sendResult = () => held;
+  await mount();
+  await open(/^Direct message: Bea Lund/);
+  const message = () => {
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+    if (!box) throw new Error("the Message box is not on the page");
+    return box;
+  };
+  await type(message(), "A private first conversation draft");
+  await act(() => button(/^Send$/).click());
+  expect(world.calls.filter(([call]) => call === "send")).toEqual([
+    ["send", "c2", { body: "A private first conversation draft" }],
+  ]);
+  if (move) {
+    await open(/^Channel: design/);
+    await type(message(), "Different channel draft");
+  }
+  const failure = "The first conversation refused the fixture message.";
+  await act(async () => { refuse(new Error(failure)); await held.catch(() => {}); });
+  await settle();
+  if (move) {
+    expect(document.body.textContent).not.toContain(failure);
+    expect(message().value).toBe("Different channel draft");
+  } else {
+    expect(document.body.textContent).toContain(failure);
+    expect(message().value).toBe("A private first conversation draft");
+  }
   expect(world.calls.filter(([call]) => call === "send")).toHaveLength(1);
 });
 

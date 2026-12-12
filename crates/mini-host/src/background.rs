@@ -259,6 +259,12 @@ impl Background {
         let _ = self.state.background.open.send(());
     }
 
+    /// A `mini://` link the operating system gave the desktop (links.rs): held for the shell, and a window is asked
+    /// for. `false` when the text is not carried at all.
+    pub fn open_link(&self, url: &str) -> bool {
+        crate::links::arrived(&self.state, self, url)
+    }
+
     /// The desktop says what this computer can do (`{os, tray: {available, reason?, name}, login: {supported, status, note?}, dock?}`).
     /// Settings shows it; `keep running` is refused while `tray.available` is false. Emits `settings.changed` so open Settings pages refresh.
     pub fn report_platform(&self, platform: Value) {

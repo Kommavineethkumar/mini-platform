@@ -6,7 +6,7 @@ import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, Ic
 import { replyForZoom } from "./zoomModel";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
+import { useContext, useEffect, useMemo, useReducer, useState } from "preact/hooks";
 import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
@@ -16,6 +16,8 @@ import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChatAnswerShare } from "./ChatAnswerShare";
+import { ResearchReport } from "./ResearchReport";
+import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
@@ -26,12 +28,15 @@ import { BACKGROUND_WALL } from "../core/customs-lab";
 import { CustomsNote } from "./CustomsNote";
 import { CustomsBring } from "./CustomsBring";
 import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStepEntry";
+import { REVEAL_STEP, SUB_SHOWN, showStep, type StepAt } from "./stepJump";
 import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
+import { AgentSaid, Noticed } from "./Noticed";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
+import { useFlowedText } from "./flow";
 import { runSummaryLine } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 
@@ -289,7 +294,6 @@ function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
 /** A piece's state as the status pill names it. A lost piece has no pill of its own: it is said in words. */
 const SUB_PILL: Record<Exclude<StartedState, "lost">, string> = { running: "running", waiting: "waiting", done: "done", failed: "error", stopped: "stopped", interrupted: "interrupted" };
 const SUB_LOST = "The run that started it ended before it reported back.";
-const SUB_SHOWN = 3;
 
 /** A sub-agent (or the bot a task was handed to): who it is, how it is going, its last steps, and a way to its trace. */
 export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Controller; all?: boolean }) {
@@ -332,7 +336,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
         <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
-          {shown.map((x) => <StepRow key={x.id} step={x} compact c={c} />)}
+          {shown.map((x) => <StepRow key={x.id} step={x} compact c={c} runId={sub?.id} />)}
         </div>
       )}
     </div>
@@ -419,9 +423,25 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   // Agent's); the one way is to ask in that Room.
   // Round thirty-eight: workspace files a run wrote in another Room are the workspace's, so they are not brought across either.
   const files = stop.kind === "files";
-  const notes = stop.kind === "notes" || files;
+  // Round forty-two: a tab or note the person put in another Room is theirs, in that Room; it is not brought across either.
+  const panes = stop.kind === "panes";
+  // Round forty-seven: a terminal session a run used in another Room stays there too.
+  const terminal = stop.kind === "terminal";
+  // Round fifty-three: an item in another app (a Board task, a recipe) a run wrote in another Room stays there too.
+  const stores = stop.kind === "stores";
+  // Round sixty-one: keys a bot kept in its working memory in another Room stay there too.
+  const botmem = stop.kind === "botmem";
+  const notes = stop.kind === "notes" || files || panes || terminal || stores || botmem;
+  // A stop on one memory note: once the person brought it across, "Send it back to <Room>" takes the copy out of this Room
+  // again, with Undo; after a reload the chip asks memory whether the copy is here (`customsBroughtNote`), reading only.
+  const one = stop.kind === undefined;
+  const checkRun = one && !hallway && !st ? runId : undefined;
+  useEffect(() => {
+    if (checkRun) void c?.customsBroughtNote?.(checkRun, step.id);
+  }, [c, checkRun, step.id]);
   return (
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    // biome-ignore lint/a11y/useSemanticElements: a row of the step's note and its presses, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : botmem ? "Customs: the bot's memory kept in another room" : stores ? `Customs: items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
@@ -432,13 +452,13 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
         : st?.state === "brought" || (results && admitted)
         ? <>
             <span role="status">{st?.text ?? "Already in this room."}</span>
-            {results && c && runId && <Button size="sm" kind="ghost" onClick={() => void c.sendBack(runId, step.id)}>{sendBackLabel(stop)}</Button>}
+            {(results || one) && c && runId && <Button size="sm" kind="ghost" onClick={() => void c.sendBack(runId, step.id)}>{sendBackLabel(stop)}</Button>}
           </>
         : st?.state === "sent"
           ? <>
               <span role="status">{st.text}</span>
-              {c && runId && st.back && <Button size="sm" kind="ghost" onClick={() => void c.undoSendBack(runId, step.id)}>Undo</Button>}
-              {c && runId && !st.back && <Button size="sm" kind="ghost" onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
+              {c && runId && (st.back || st.undo) && <Button size="sm" kind="ghost" onClick={() => void c.undoSendBack(runId, step.id)}>Undo</Button>}
+              {c && runId && !st.back && !st.undo && !bringing && <Button size="sm" kind="ghost" onClick={() => void (one ? bring() : c.bringAcross(runId, step.id))}>{bringLabel(stop)}</Button>}
             </>
           : c && runId && !bringing && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void bring()}>{bringLabel(stop)}</Button>}
       {c && runId && !crossing && <Button size="sm" kind="ghost" onClick={() => void c.openCrossing(runId, step.id)}>{crossingLabel(stop)}</Button>}
@@ -471,8 +491,11 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
   );
 }
 
-export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark }) {
+export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string }) {
   const [open, setOpen] = useState(false);
+  // The run the row belongs to (the block's, or a sub-agent's on its card), so a jump to this step finds it (`stepJump.ts`).
+  const listedIn = useContext(ReplayRunContext);
+  const stepRun = runId ?? listedIn;
   const family = stepFamily(step);
   const fanout = step.virtualKind === "fanout" || !!step.children?.length;
   const detail = !compact && (step.input !== undefined || step.output !== undefined || !!step.error || !!step.diff || !!step.outputRef);
@@ -496,7 +519,7 @@ export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact
   }
   return (
     <>
-      <button type="button" class={`step ${step.status}`} data-family={family} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
+      <button type="button" class={`step ${step.status}`} data-family={family} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={step.status} />
         <span class="t" title={`${title}${!compact && step.summary && step.status === "ok" ? ` · ${step.summary}` : ""}`}>{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
@@ -566,6 +589,25 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   // Folded by choice (the look's Tool steps): a step that waits on the person still opens the block, so a request is never hidden.
   const folded = useLook().steps === "folded" && !steps.some((s) => s.status === "waiting");
   const open = compact || (chosen ?? (zoomLevel === "full" && !folded));
+  // A jump to one of these steps (a Stain copy's row, `stepJump.ts`) while the block is folded: open it, then show the step.
+  const [reveal, setReveal] = useState<StepAt | undefined>(undefined);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const at = (e as CustomEvent<StepAt>).detail;
+      const holds = at && (at.runId === run.id ? steps.some((s) => s.id === at.stepId) : steps.some((s) => s.subRunId === at.runId));
+      if (open || !holds) return;
+      e.preventDefault();
+      setChosen(true);
+      setReveal(at);
+    };
+    document.addEventListener(REVEAL_STEP, on);
+    return () => document.removeEventListener(REVEAL_STEP, on);
+  }, [open, run.id, steps]);
+  useEffect(() => {
+    if (!reveal || !open) return;
+    setReveal(undefined);
+    showStep(reveal);
+  }, [reveal, open]);
   const families = familySummary(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);
@@ -723,6 +765,11 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
   return run ? <RunBody run={run} c={c} {...rest} /> : null;
 }
 
+/** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */
+function FlowingReply({ text, writing }: { text: string; writing: boolean }) {
+  return <Markdown text={useFlowedText(text, writing)} caret={writing} />;
+}
+
 export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
@@ -742,7 +789,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
           <div class="msg-agent" key={i}>{live
-            ? <Markdown text={g.text} caret={run.status === "running" && i === groups.length - 1} />
+            ? <FlowingReply text={g.text} writing={run.status === "running" && i === groups.length - 1} />
             // A finished reply shortens with the chat's pinch (labs, `labsZoom`); a running one never does.
             : <ZoomedReply text={g.text} />}</div>
         ) : (
@@ -789,8 +836,10 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           {acts.latest && run.status === "done" && <IconButton icon="refresh" size={14} label="Retry: send this message again" onClick={retry} />}
         </div>
       )}
+      {!compact && !live && <Noticed run={run} c={c} />}
+      {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
-      {!compact && <Sources sources={run.sources} />}
+      {!compact && (isResearchReport(run, reply) ? <ResearchReport run={run} reply={reply} c={c} /> : <Sources sources={run.sources} />)}
     </>
   );
 }

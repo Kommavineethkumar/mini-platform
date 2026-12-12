@@ -10,6 +10,11 @@ import type { ScheduledRun } from "../src/core/schedule-queue";
 import type { Controller, UiState } from "../src/ui/controller";
 import type { Conversation } from "../src/core/types";
 import { BotWorkSettings, WorkRulesEditor, WorkView } from "../src/ui/WorkView";
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 const BOT = "bot:usr_me/b1" as BotAddress;
 
@@ -97,6 +102,32 @@ describe("Bot Studio work settings", () => {
     } finally { await act(() => finish()); }
     expect(root.textContent).not.toContain("Registered:");
   });
+});
+
+it("offers a read-only retry when the first team queue load fails", async () => {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  const convs = [{ id: "b1", title: "Triage", bot: true }];
+  let state = { convs, sessions: {}, runs: {}, work: { team: true, loading: false, bots: [], error: "Team queue is unavailable." } } as unknown as UiState;
+  const workAct = vi.fn();
+  const row = { id: "b1", title: "Triage", registered: true, tasks: [task()] };
+  const loadWork = vi.fn(async () => {});
+  const c = { loadWork, workAct, scheduledRuns: async () => [], state } as unknown as Controller;
+  const show = () => render(<WorkView c={c} s={state} />, root);
+  await act(show);
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Team queue is unavailable.");
+  expect(root.textContent).not.toContain("No bots yet");
+
+  loadWork.mockImplementationOnce(async () => {
+    state = { ...state, work: { team: true, loading: false, bots: [row] } };
+    show();
+  });
+  loadWork.mockClear();
+  await act(() => must(button(root, "Check now"), "Check now").click());
+  expect(loadWork).toHaveBeenCalledTimes(1);
+  expect(workAct).not.toHaveBeenCalled();
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+  expect(root.textContent).toContain(must(row.tasks[0], "the first task").title);
 });
 
 describe("the Work page's scheduled runs", () => {
@@ -432,4 +463,129 @@ it("sends one reviewed report when Post is clicked twice before repaint", async 
   const post = button(root, "Post report")!;
   await act(async () => { post.click(); post.click(); });
   expect(workAct.mock.calls).toEqual([["post", "t1", "Reviewed report", { run: "run_1", hash: "x" }]]);
+});
+
+describe("AGT-50 · Bot Studio's limits on board tasks", () => {
+  function editor(conv: Record<string, unknown> = {}) {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const setBotWorkRules = vi.fn(async () => undefined);
+    const c = { setBotWorkRules } as unknown as Controller;
+    act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Finance helper", bot: true, ...conv } as never} />, root));
+    return { root, setBotWorkRules };
+  }
+  const typeTag = async (root: HTMLElement, v: string) => {
+    const input = must(root.querySelector<HTMLInputElement>("#board-tag-b1"));
+    await act(async () => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { input.dispatchEvent(new Event("blur")); });
+  };
+
+  it("saves a tag and an at-once limit with the rows, and keeps them when a row changes", async () => {
+    const { root, setBotWorkRules } = editor();
+    await typeTag(root, "#Invoice");
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice" }), { confirm: false });
+    const max = must(root.querySelector<HTMLSelectElement>("#board-max-b1"));
+    await act(async () => { max.value = "3"; max.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice", maxAtOnce: 3 }), { confirm: false });
+    const row = must(root.querySelector<HTMLSelectElement>("#rule-b1-colleague-start"));
+    await act(async () => { row.value = "start"; row.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice", maxAtOnce: 3, rows: expect.objectContaining({ colleague: { start: "start", results: "hold" } }) }), { confirm: false });
+    expect(root.textContent).toContain("Only a task with #invoice in its title or notes starts on its own");
+  });
+
+  it("refuses a tag that is not one word, saves nothing, and clears the tag when emptied", async () => {
+    const { root, setBotWorkRules } = editor({ botWorkRules: { tag: "invoice", maxAtOnce: 2 } });
+    expect(must(root.querySelector<HTMLInputElement>("#board-tag-b1")).value).toBe("#invoice");
+    expect(must(root.querySelector<HTMLSelectElement>("#board-max-b1")).value).toBe("2");
+    await typeTag(root, "two words");
+    expect(setBotWorkRules).not.toHaveBeenCalled();
+    expect(root.querySelector("[role=alert]")?.textContent).toContain("one word");
+    await typeTag(root, "");
+    const saved = (setBotWorkRules.mock.calls.at(-1) as unknown[] | undefined)?.[1] as Record<string, unknown>;
+    expect(saved).not.toHaveProperty("tag");
+    expect(saved.maxAtOnce).toBe(2);
+  });
+
+  it("says on the Work page why an untagged task waits for the owner's Start", () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const t = task({ title: "Reconcile Lumen Hosting", work: { state: "waiting_owner", wait: "start", host: null, claimedAt: 1, error: null } });
+    const tagged = task({ id: "t2", title: "Check Brightside Cabs #invoice", work: { state: "waiting_owner", wait: "start", host: null, claimedAt: 1, error: null } });
+    const c = { loadWork: async () => {}, workAct: vi.fn(), scheduledRuns: async () => [], state: { convs: [{ id: "b1", title: "Finance helper", bot: true }] } } as unknown as Controller;
+    const s = { convs: [{ id: "b1", title: "Finance helper", bot: true }], sessions: {}, runs: {}, work: { loading: false, team: true, bots: [{ id: "b1", title: "Finance helper", address: BOT, tag: "invoice", registered: true, tasks: [t, tagged] }] } } as unknown as UiState;
+    act(() => render(<WorkView c={c} s={s} />, root));
+    const items = [...root.querySelectorAll(".ag-mail-list li")].map((li) => li.textContent ?? "");
+    expect(items[0]).toContain("Not tagged #invoice, so it waits for your Start.");
+    expect(items[1]).not.toContain("Not tagged");
+    expect(button(root, "Start")).toBeTruthy();
+  });
+});
+
+it("recovers when the Agent Work controller cannot open without moving an assignment", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const loadWork = vi.fn(async () => {}).mockRejectedValueOnce(new Error("Synthetic Work startup failure"));
+  const workAct = vi.fn();
+  const c = { loadWork, workAct, scheduledRuns: vi.fn(async () => []) } as unknown as Controller;
+  const s = { convs: [{ id: "b1", title: "Triage", bot: true }], sessions: {}, runs: {} } as UiState;
+  try {
+    await act(() => render(<WorkView c={c} s={s} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not open Agent Work"));
+    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')).not.toBeNull();
+    const retry = must(button(root, "Retry Agent Work"), "Work Retry");
+    await act(() => { retry.click(); retry.click(); });
+    expect(loadWork).toHaveBeenCalledTimes(2);
+    await act(() => render(<WorkView c={c} s={{ ...s, work: { loading: false, team: true, bots: [] } }} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("No bots yet"));
+    expect(workAct).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps unfinished Agent Work reports private until an explicit post", async () => {
+  const { root, workAct } = page(task(), "Original reviewed report");
+  const report = must(root.querySelector<HTMLTextAreaElement>("#work-report-t1"), "report");
+  const post = must(button(root, "Post report"), "post");
+  await act(() => {
+    report.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    report.value = "ka";
+    report.dispatchEvent(new Event("input", { bubbles: true }));
+    post.click();
+  });
+  expect(workAct).not.toHaveBeenCalled();
+  await act(() => {
+    report.value = "確認しました";
+    report.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(workAct).not.toHaveBeenCalled();
+    post.click(); post.click();
+  });
+  expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "確認しました", { run: "run_1", hash: "x" });
+});
+
+it("retires an Agent Work report as soon as Check now is pressed", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const loadWork = vi.fn(async () => {});
+  const workAct = vi.fn(async () => ({ outcome: "done" }));
+  const c = { loadWork, workAct, scheduledRuns: async () => [] } as unknown as Controller;
+  const t = task();
+  const s = { convs: [{ id: "b1", title: "Triage", bot: true }], runs: {}, sessions: {},
+    work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", registered: true, address: BOT, tasks: [t], held: { t1: "First review" } }] },
+  } as unknown as UiState;
+  try {
+    await act(() => render(<WorkView c={c} s={s} />, root));
+    const old = must(button(root, "Post report"), "old report");
+    const check = must(button(root, "Check now"), "check");
+    await act(() => { check.click(); old.click(); });
+    expect(workAct).not.toHaveBeenCalled();
+    await act(() => render(<WorkView c={c} s={{ ...s, work: { ...must(s.work, "work"), error: "Synthetic queue read failed" } }} />, root));
+    expect(button(root, "Post report")?.disabled).toBe(true);
+    expect(root.textContent).toContain("Last confirmed work");
+    await act(() => render(<WorkView c={c} s={{ ...s, work: { ...must(s.work, "work") } }} />, root));
+    await act(() => must(button(root, "Post report"), "fresh report").click());
+    expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "First review", { run: "run_1", hash: "x" });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
 });

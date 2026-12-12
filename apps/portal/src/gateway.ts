@@ -71,6 +71,8 @@ export function parseList(text: string): string[] {
 export interface ProviderDraft {
   /** Absent for a provider that has not been saved yet. */
   id?: string; kind: string; baseUrl: string;
+  /** Local identity for an unsaved row. Never included in the request. */
+  draftKey?: number;
   /** A key typed in this session. Empty keeps the stored one. */
   secret: string; removeKey: boolean; keySet: boolean; keyHint?: string | null;
 }

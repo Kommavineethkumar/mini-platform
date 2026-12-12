@@ -3,9 +3,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { BUNDLE_FORMAT, BUNDLE_VERSION } from "./projectmove";
-import { ImportProjectDialog } from "./sections/ProjectMove";
+import { ExportProjectDialog, ImportProjectDialog } from "./sections/ProjectMove";
 
-const mock = vi.hoisted(() => ({ members: vi.fn(async () => []), importProject: vi.fn() }));
+const mock = vi.hoisted(() => ({ members: vi.fn(async () => []), importProject: vi.fn(), previewProjectExport: vi.fn(), exportProject: vi.fn() }));
+const downloadText = vi.hoisted(() => vi.fn(() => true));
+vi.mock("./kitx", async original => ({ ...(await original<object>()), downloadText }));
 vi.mock("./portal", async original => ({ ...(await original<object>()), ...mock }));
 const root = document.body.appendChild(document.createElement("div"));
 const workspaces = [{ id: "target-ws", name: "Destination" }, { id: "neighbor-ws", name: "Other destination" }];
@@ -29,7 +31,40 @@ const chooseFile = (read: () => Promise<string>) => {
 };
 const pick = (read: () => Promise<string>) => act(() => chooseFile(read));
 
-afterEach(() => { render(null, root); mock.importProject.mockReset(); });
+afterEach(() => { render(null, root); mock.importProject.mockReset(); mock.exportProject.mockReset(); downloadText.mockClear(); });
+
+it("does not export from a canceled project review and drops an in-flight download on close", async () => {
+  const close = vi.fn();
+  mock.previewProjectExport.mockResolvedValue({ project: { id: "project-a", name: "Fixture project" }, counts: {},
+    artifacts: [{ id: "safe", title: "Reviewed artifact", kind: "canvas", eligible: true, selected: true }],
+    identities: [], excluded: [], unavailableLinks: 0 });
+  const openExport = async () => {
+    await act(() => { render(<ExportProjectDialog projectId="project-a" onClose={close} />, root); });
+    await vi.waitFor(() => expect(button("Export").disabled).toBe(false));
+  };
+  await openExport();
+  await act(() => { button("Cancel").click(); button("Export").click(); });
+  expect(mock.exportProject).not.toHaveBeenCalled();
+  expect(downloadText).not.toHaveBeenCalled();
+  await act(() => render(null, root));
+  await openExport();
+  let finish!: (value: unknown) => void;
+  mock.exportProject.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  await act(() => { const exportButton = button("Export"); exportButton.click(); exportButton.click(); });
+  expect(mock.exportProject).toHaveBeenCalledExactlyOnceWith("project-a", ["safe"]);
+  await act(() => { button("Cancel").click(); });
+  await act(async () => { finish(JSON.parse(bundle("Fixture project"))); });
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(downloadText).not.toHaveBeenCalled();
+  await act(() => render(null, root));
+  await openExport();
+  mock.exportProject.mockResolvedValue(JSON.parse(bundle("Fixture project")));
+  const artifact = must(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]'), "artifact selection");
+  expect(artifact.checked).toBe(true);
+  await act(async () => { artifact.click(); button("Export").click(); });
+  expect(mock.exportProject).toHaveBeenLastCalledWith("project-a", []);
+  expect(downloadText).toHaveBeenCalledTimes(1);
+});
 
 it.each(["late success", "late failure"])("keeps the newest chosen project file after %s", async scenario => {
   await mount();
@@ -127,4 +162,24 @@ it("does not import a superseded project file even before the new selection rend
   await vi.waitFor(() => expect(document.body.textContent).toContain("From: Newly selected file"));
   expect(button("Import")?.disabled).toBe(false);
   expect(mock.importProject).not.toHaveBeenCalled();
+});
+
+it("requires a fresh destination when the selected workspace is removed during import review", async () => {
+  await mount();
+  await pick(async () => bundle("Reviewed project"));
+  await vi.waitFor(() => expect(button("Import").disabled).toBe(false));
+  const previousImport = button("Import");
+  await act(() => {
+    render(<ImportProjectDialog org="target-org" workspaces={workspaces.filter(w => w.id !== "target-ws")} onClose={() => {}} />, root);
+    previousImport.click();
+  });
+  expect(mock.importProject).not.toHaveBeenCalled();
+  expect(button("Import").disabled).toBe(true);
+  expect(document.body.textContent).toContain("Choose an available workspace to continue.");
+
+  mock.importProject.mockRejectedValue(new Error("Fixture stops after recording the import."));
+  const destination = must(document.querySelector<HTMLSelectElement>('[role="dialog"] select'), "destination");
+  await act(() => { destination.value = "neighbor-ws"; destination.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(() => button("Import").click());
+  expect(mock.importProject.mock.calls.map(([workspace]) => workspace)).toEqual(["neighbor-ws"]);
 });

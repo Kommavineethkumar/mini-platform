@@ -4,6 +4,7 @@
 // way to open it. Nothing here sends anything anywhere.
 import { api, type RetentionView } from "../api/client";
 import { AGENT_APP, BROWSER_APP, labById, labCairn, readLab } from "./labs";
+import { clearBrowsingHistory } from "./historyCleared";
 import { keptLayouts, forgetLayoutHistory } from "./layoutRecallStore";
 import { RECALL_DAYS } from "./layoutRecall";
 import { daysWord, deviceWord, forgetJournal, journal, journalPrefs } from "./journalStore";
@@ -13,6 +14,8 @@ import { dissolve } from "./journal";
 import { TAPE_DAYS } from "./deskTape";
 import { forgetTape, keptTape } from "./deskTapeStore";
 import { loadUsage } from "./usage";
+import { clearLabUse } from "./labUse";
+import { forgetAllKept, keptWorkspaces } from "./keptWorkspacesStore";
 import { appById } from "./store";
 import { createReceiptRegistry, startOfDay, type Receipt, type ReceiptContext, type ReceiptLine, type ReceiptSource } from "./receipt";
 
@@ -48,7 +51,7 @@ export const historySource: ReceiptSource = {
       where: onDevice(ctx), keepsFor: keepsForDays(ret?.classes.history.days, "until you delete it"),
       undoable: false, forgetWhat: "today's browsing history",
       note: "Visits by you and by the agent. Passwords and bookmarks are not part of it.",
-      forget: async () => { await api.clearBrowsingHistory({ since: startOfDay(Date.now()) }); return { forgot: true }; },
+      forget: async () => { await clearBrowsingHistory({ since: startOfDay(Date.now()) }); return { forgot: true }; },
     };
   },
 };
@@ -68,6 +71,23 @@ export const layoutsSource: ReceiptSource = {
         ? "Which apps were open, how they were split, and the titles they showed (Keep titles too). No page text."
         : "Only which apps were open and how they were split. No page text or titles.",
       forget: async () => { forgetLayoutHistory(); return { forgot: true }; },
+    };
+  },
+};
+
+/** Removed workspaces whose name, folder and layout Mini kept so they can be added back (flow ACC-08). */
+export const keptWorkspacesSource: ReceiptSource = {
+  id: "removed-workspaces", order: 25,
+  read(ctx) {
+    const all = keptWorkspaces.peek();
+    if (!all.length) return null;
+    const since = startOfDay(ctx.now);
+    return {
+      id: "removed-workspaces", label: "Removed workspaces kept to add back", count: all.length, unit: ["workspace", "workspaces"],
+      today: all.filter((e) => e.removedAt >= since).length,
+      where: onDevice(ctx), keepsFor: "until you add them back or forget them", undoable: false, forgetWhat: "the removed workspaces Mini kept",
+      note: "Each one's name, folder path and layout. Files in their folders are not part of it.",
+      forget: async () => { forgetAllKept(); return { forgot: true }; },
     };
   },
 };
@@ -137,7 +157,7 @@ export const usageSource: ReceiptSource = {
       id: "usage", label: "App use counts", count: u.apps.length, unit: ["app", "apps"],
       where: onDevice(ctx), keepsFor: `for ${u.windowDays} days`, undoable: false, forgetWhat: "the app use counts",
       note: "How often you opened each app and pressed its actions. Numbers only, no content.",
-      forget: async () => { await api.usageClear(); await loadUsage(); return { forgot: true }; },
+      forget: async () => { await api.usageClear(); clearLabUse(); await loadUsage(); return { forgot: true }; },
     };
   },
 };
@@ -209,7 +229,7 @@ export const agentMemorySource: ReceiptSource = {
   },
 };
 
-export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
+export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
 
 let wired = false;
 /** Add the built-in sources. Idempotent. */

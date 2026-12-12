@@ -1,3 +1,4 @@
+import { useEffect, useState } from "preact/hooks";
 import { Button, EmptyPanel, FailureCard } from "@mini/kit";
 import { pageFailure, type PageFailureButton } from "../core/pageFailure";
 import { policyBlockCard } from "../core/policyBlock";
@@ -5,24 +6,55 @@ import type { Blocked } from "../orgPolicy";
 import { premendedOn } from "../premended";
 
 /** A card over the page area: the page failed to open, or another Browser view holds it. */
-export function PageNote({ icon, title, children, action, secondary }: { icon: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void } }) {
+export function PageNote({ icon, title, children, action, secondary, also }: { icon: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void }; also?: { label: string; run(): void } }) {
   return (
     <div class="int page-note">
       <EmptyPanel fill icon={icon} title={title} body={children as any}
-        actions={(action || secondary) && <>
+        actions={(action || secondary || also) && <>
           {secondary && <Button onClick={secondary.run}>{secondary.label}</Button>}
+          {also && <Button onClick={also.run}>{also.label}</Button>}
           {action && <Button kind={secondary ? "primary" : undefined} onClick={action.run}>{action.label}</Button>}
         </>} />
     </div>
   );
 }
 
+/**
+ * ENG-06: a site rule would open this tab in another engine and the person asked to be asked first. Three answers: open there
+ * once (this tab), always open this site there without asking again (saved as the site rule; not offered in a private tab, where
+ * nothing is kept), or stay here.
+ */
+export function EngineAskNote({ host, engineName, privateTab, onOnce, onAlways, onStay }: { host: string; engineName: string; privateTab: boolean; onOnce(): void; onAlways(): void; onStay(): void }) {
+  return (
+    <PageNote icon="cpu" title={`${host} is set to open in ${engineName}`}
+      action={{ label: `Open in ${engineName} once`, run: onOnce }}
+      also={privateTab ? undefined : { label: `Always open this site in ${engineName}`, run: onAlways }}
+      secondary={{ label: "Stay here", run: onStay }}>
+      You asked for this site to always open there. Cookies come along; some sites may ask you to sign in again.
+    </PageNote>
+  );
+}
+
+const onlineState = () => typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : undefined;
+
 /** A page that did not open: why, and a way forward. When an engine other than Built-in could not open it, Built-in is offered for this tab.
  *  With Pre-mended on (the shell's word, premended.ts), the three-part card instead: what happened, what is safe, the one thing
  *  to do (core/pageFailure.ts). Its buttons are the same two ways forward, each only on a press. */
 export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltIn, url, crashedAgain }: { failed: string; engineName?: string; offerBuiltIn: boolean; onRetry(): void; onBuiltIn(): void; url?: string; crashedAgain?: boolean }) {
-  if (premendedOn.value) {
-    const online = typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" ? navigator.onLine : undefined;
+  const recoveryCard = premendedOn.value;
+  const [online, setOnline] = useState(onlineState);
+  useEffect(() => {
+    if (!recoveryCard || typeof window === "undefined") return;
+    const refresh = () => setOnline(onlineState());
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
+    refresh();
+    return () => {
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
+    };
+  }, [recoveryCard]);
+  if (recoveryCard) {
     const f = pageFailure({ failed, url, engineName, offerBuiltIn, crashedAgain, online });
     const run = (b: PageFailureButton) => ({ label: b.label, icon: b.fix === "builtin" ? undefined : "refresh", onClick: b.fix === "builtin" ? onBuiltIn : onRetry });
     return (

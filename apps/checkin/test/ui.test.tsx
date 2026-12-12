@@ -455,6 +455,52 @@ it("captures one release snapshot for two rapid clicks", async () => {
   expect(posts().map(([, , path]) => path)).toEqual(["orgs/org/snapshots", "projects/release/updates"]);
 });
 
+it.each(["old control", "late receipt"] as const)("keeps release capture with the project that requested it: %s", async mode => {
+  const first = { account: "fixture", org: "org", workspace: "workspace", project: "first" };
+  const second = { ...first, project: "second" };
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  mocks.portalRequest.mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/updates")) return { updates: [] };
+    if (method === "GET" && path.endsWith("/milestones")) return { milestones: [{ id: "m1", title: "Fixture release" }] };
+    if (method === "GET" && path.endsWith("/board")) return { board: { columns: [{ id: "done" }] }, tasks: [] };
+    if (method === "POST" && path.endsWith("/snapshots")) {
+      if (mode === "late receipt" && (body as { projectId?: string }).projectId === "first") await held;
+      return {};
+    }
+    if (method === "POST" && path.endsWith("/updates")) return {};
+    throw new Error("Unexpected request");
+  });
+  const posts = () => mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST");
+  const capture = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot");
+  await act(() => render(<App />, host));
+  await act(() => { listeners.get("context")?.(first); });
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates");
+  if (!gates) throw new Error("Missing Release gates");
+  await act(() => gates.click());
+  await vi.waitFor(() => expect(capture()?.disabled).toBe(false));
+  const old = capture();
+  if (!old) throw new Error("Missing capture control");
+  if (mode === "old control") {
+    await act(() => { listeners.get("context")?.(second); old.click(); });
+    expect(posts()).toEqual([]);
+  } else {
+    await act(() => old.click());
+    expect(posts().map(([, , route]) => route)).toEqual(["orgs/org/snapshots"]);
+    await act(() => { listeners.get("context")?.(second); });
+    await act(async () => { finish(); await held; });
+    expect(posts().map(([, , route]) => route)).toEqual(["orgs/org/snapshots"]);
+    expect(host.textContent).not.toContain("Release snapshot captured.");
+  }
+  await vi.waitFor(() => expect(capture()?.disabled).toBe(false));
+  await act(() => capture()?.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Release snapshot captured."));
+  expect(posts().slice(-2)).toEqual([
+    ["fixture", "POST", "orgs/org/snapshots", expect.objectContaining({ projectId: "second" })],
+    ["fixture", "POST", "projects/second/updates", expect.objectContaining({ syncProjectHealth: false })],
+  ]);
+});
+
 it.each(["project", "account"])("hides the old check-in feed immediately after switching %s", async kind => {
   const first = { account: "fixture-a", org: "org-a", workspace: "workspace-a", project: "project-a" };
   const second = kind === "project" ? { ...first, project: "project-b" } : { ...first, account: "fixture-b" };
@@ -526,4 +572,61 @@ it("hands off the latest check-in draft and ignores the old button on workspace 
   expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     params: expect.objectContaining({ prompt: expect.stringContaining("New workspace draft"), send: false }),
   }));
+});
+
+it("does not post or hand unfinished Check-in text to Agent", async () => {
+  await act(() => render(<App />, host));
+  const draft = host.querySelector<HTMLTextAreaElement>("textarea");
+  const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
+  if (!draft) throw new Error("Missing Check-in draft");
+  await act(() => {
+    draft.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    draft.value = "ka";
+    draft.dispatchEvent(new Event("input", { bubbles: true }));
+    button("Ask Agent to refine").click();
+    button("Post check-in").click();
+  });
+  expect(mocks.openView).not.toHaveBeenCalled();
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+  await act(() => {
+    draft.value = "確認";
+    draft.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(mocks.beforeSet).not.toHaveBeenCalled();
+    button("Ask Agent to refine").click();
+    button("Post check-in").click(); button("Post check-in").click();
+  });
+  expect(mocks.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    params: expect.objectContaining({ send: false, prompt: expect.stringContaining("確認") }),
+  }));
+  await vi.waitFor(() => expect(mocks.beforeSet).toHaveBeenCalledTimes(1));
+  expect([...mocks.store.values()]).toEqual([[expect.objectContaining({ body: expect.stringContaining("確認") })]]);
+});
+
+it("adds a release sign-off only after its name is finished", async () => {
+  const workspace = { workspace: "local:one" };
+  const signs = key(workspace, "signoffs:release");
+  mocks.store.set(key(workspace, "milestones"), [{ id: "release", title: "Launch" }]);
+  await act(() => render(<App />, host));
+  const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
+  await act(() => find("Release gates").click());
+  await vi.waitFor(() => expect(find("Add sign-off")).toBeDefined());
+  const field = host.querySelector('input[placeholder="QA smoke pass"]') as HTMLInputElement;
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("Earlier title"));
+  await vi.waitFor(() => expect((find("Add sign-off") as HTMLButtonElement).disabled).toBe(false));
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    type("ka");
+    find("Add sign-off").click();
+  });
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+  await act(() => {
+    field.value = "確認";
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(mocks.beforeSet).not.toHaveBeenCalled();
+    find("Add sign-off").click(); find("Add sign-off").click();
+  });
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+  expect(mocks.store.get(signs)).toEqual([expect.objectContaining({ title: "確認", reviewedAt: null })]);
 });

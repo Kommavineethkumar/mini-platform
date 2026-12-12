@@ -5,7 +5,7 @@
 .bb-right { flex: none; }
 
 /* The domain pill: what the page is, never the whole address. Pressing it (or ⌘L) opens the address field. */
-.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2);
+.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--c-field-r, var(--r-md)); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2);
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .bb-pill:hover, .bb-pill.open { background: var(--fill2, var(--fill)); box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); color: var(--ink); }
 .bb-pill.private { background: var(--private-wash, var(--fill)); box-shadow: inset 0 0 0 1px var(--private, var(--hair)); }
@@ -43,24 +43,45 @@
 .bb-pill.bare, .bb-pill.bare:hover, .bb-pill.bare.open, .bb-pill.bare.private, .bb-pill.bare.agent { border-radius: 0; background: none; box-shadow: none; }
 .bb-pill.bare:has(.bb-text:focus-visible) { outline: none; }
 
-/* The address field: floats over the middle of the band (over the island), with suggestions hanging below it. */
-.bb-addr { position: absolute; top: 6px; z-index: 30; }
-.bb-addr.centered { left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); }
-.bb-field { display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair3, var(--hair)), 0 0 0 3px var(--hover); }
+/* Keep the input stationary as results arrive. The shell owns the overlay above native pages. */
+.bb-start-cover { position: fixed; z-index: 60; background: var(--ground); border-radius: var(--pane-r); }
+/* Leave the 32px Browser tab strip and its bottom rule visible and clickable. */
+.bb-start-cover[data-strip] { clip-path: inset(33px 0 0); }
+.bb-tab-scope { border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); }
+.bb-tab-scope:hover { background: var(--hover); }
+.bb-tab-scope[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
+.bb-addr { position: fixed; z-index: 61; } /* style-ok: one above .bb-start-cover, over native pages */
+.bb-addr.centered {
+  --bb-top: max(44px, calc(.30 * var(--vvh)));
+  left: 50%; transform: translateX(-50%); top: var(--bb-top);
+  width: min(640px, calc(100vw - 32px)); overflow: hidden;
+  background: var(--raised); border-radius: var(--c-dlg-r, var(--r-2xl));
+  box-shadow: var(--pop-shadow), 0 0 0 1px var(--hair2);
+}
+.bb-field { display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: var(--c-field-r, var(--r-lg)); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair3, var(--hair)), 0 0 0 3px var(--hover); }
 .bb-field.private { background: var(--private-wash, var(--raised)); box-shadow: var(--pill-shadow), 0 0 0 1px var(--private, var(--hair)); }
 .bb-field.agent { box-shadow: var(--pill-shadow), 0 0 0 1px var(--agent-line, var(--hair)); }
 .bb-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); height: 28px; padding: 0; }
 .bb-field input::placeholder { color: var(--faint, var(--muted)); }
 .bb-sug { margin-top: var(--sp-15); padding: var(--sp-1); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair); max-height: min(calc(60 * var(--dvh)), 420px); overflow-y: auto; }
+.bb-addr.centered .bb-field {
+  height: 52px; padding-inline: var(--sp-4); gap: var(--sp-3);
+  border-radius: 0; box-shadow: none;
+}
+.bb-addr.centered .bb-field input { font-size: max(var(--field-fs), calc(16px * var(--text-scale))); }
+.bb-addr.centered .bb-sug {
+  margin: 0; border-top: 1px solid var(--hair); padding: var(--sp-15);
+  border-radius: 0; box-shadow: none; max-height: min(420px, calc(var(--vvh) - var(--bb-top) - 64px));
+}
 .bb-sug .bb-note { flex: none; margin-left: var(--sp-1); }
-.bb-foot { display: flex; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: calc(11px * var(--text-scale)); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
+.bb-foot { display: flex; flex-wrap: wrap; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
 .bb-it { position: relative; display: inline-flex; }
-.bb-btn { border-radius: var(--r-sm); color: var(--ink2); }
+.bb-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .bb-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .bb-btn.on { background: var(--sel); color: var(--ink); }
-.bb-btn:disabled { opacity: .35; }
+.bb-btn:disabled { opacity: var(--op-disabled); }
 .bb-btn.chip { width: auto; min-width: var(--icon-hit, 26px); gap: 5px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 /* A chip can be short of the 24 px hit target; an invisible strip grows the hit area, the drawn chip stays. */
 .bb-btn.chip { position: relative; }
@@ -83,7 +104,7 @@
 .bb-zoom-v { border: 0; background: transparent; color: var(--ink); min-width: 42px; font-size: var(--fs-sm); }
 
 .bb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
-.bb-cust-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-md); }
+.bb-cust-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-md)); }
 .bb-cust-row .t { flex: 1; min-width: 0; }
 .bb-cust-row .sub { color: var(--muted); font-size: var(--fs-sm); }
 .bb-seg { display: inline-flex; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }

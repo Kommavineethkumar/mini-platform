@@ -36,18 +36,28 @@ function urlOf(tabId: string): string | undefined {
   return (wvId && eventUrl.get(wvId)) || tab?.url;
 }
 
-/** Bring one page up to date. Pages with nothing to apply and nothing applied cost no call. */
+const applying = new Map<string, Promise<void>>();
+
+/** Bring one page up to date. Order its writes and read the desired sheet after the previous one answers. */
 export async function applyToPage(tabId: string): Promise<void> {
-  const tab = tabs.peek().tabs.find((t) => t.id === tabId);
   const wvId = pages.peek()[tabId]?.wvId;
-  if (!tab || !wvId || relay?.tabId === tabId) return; // an edit session owns the sheet while it lasts
+  if (!wvId) return;
+  const next = (applying.get(wvId) ?? Promise.resolve()).then(() => applyCurrentSheet(tabId, wvId));
+  applying.set(wvId, next);
+  try { await next; }
+  finally { if (applying.get(wvId) === next) applying.delete(wvId); }
+}
+
+async function applyCurrentSheet(tabId: string, wvId: string): Promise<void> {
+  const tab = tabs.peek().tabs.find((t) => t.id === tabId);
+  if (!tab || pages.peek()[tabId]?.wvId !== wvId || relay?.tabId === tabId) return; // an edit session owns the sheet while it lasts
   const url = urlOf(tabId);
   const key = siteKey(url);
   const css = tabGetsLayout(tab) && key ? cssForUrl(sites.peek(), url) : "";
   if (!key || (!css && !given.get(wvId))) return;
   try {
     const r = parseApplyReply(await evalIn(tabId, applyScript(key, css)));
-    if (r && r.key === key) given.set(wvId, r.applied ? css : "");
+    if (r && r.key === key && pages.peek()[tabId]?.wvId === wvId) given.set(wvId, r.applied ? css : "");
   } catch { /* a page that is navigating or blocks scripts: the next event tries again */ }
 }
 const applyAll = () => { for (const t of tabs.peek().tabs) void applyToPage(t.id); };
@@ -70,6 +80,9 @@ export const activeSite = computed(() => { const t = activeTab.value; return t &
 
 /** "Revert this site": the shell owns the store, so the Browser asks it (proposed `layoutEdit.siteRevert`). */
 export function revertSite(site: string) { postShell({ type: "layoutEdit.siteRevert", site }); }
+/** "Change This Site's Layout…" (flow BRW-23): the shell starts the same edit mode as ⇧⌘E, in Pane scope on this pane, and the session
+ *  reaches the active page as for any other start. */
+export function editSite() { postShell({ type: "layoutEdit.siteEdit" }); }
 
 // ---------------------------------------------------------------- edit sessions
 

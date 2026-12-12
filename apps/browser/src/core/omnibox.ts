@@ -1,19 +1,93 @@
 // What pressing Return in the address field does. One definition for the Browser's own field (ui/Omnibox.tsx) and for the field the
 // shell draws in the top band (toolbar.commit), so both go where the person means.
-import { displayUrl, parseInput } from "./url";
-import type { Suggestion } from "./suggest";
-import type { SearchEngine } from "./types";
+import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
+import { displayUrl, hostOf, isWebUrl, parseInput, urlKey } from "./url";
+import { suggest, type Suggestion, type SuggestInput } from "./suggest";
+import type { SearchEngine, Tab } from "./types";
+
+/** Both address fields pass the visits for this profile. On focus, show a few recent destinations without searching the current URL. */
+export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine">): Suggestion[] {
+  const tabs = source.tabs.filter(t => !t.agent && !t.peek && !t.snoozedUntil && t.private === !!tab?.private && t.profile === tab?.profile);
+  if (TAB_SEARCH_PREFIX.test(text)) {
+    if (tab?.agent) return [];
+    const query = text.replace(TAB_SEARCH_PREFIX, "").trim().toLowerCase();
+    const terms = query.split(/\s+/);
+    // Rank whole titles before matches split across title and URL. Keep duplicate tabs and format only visible rows.
+    const hits: { tab: Tab; rank: number }[] = [];
+    for (const t of tabs) {
+      if (t.id === tab?.id) continue;
+      const title = t.title.toLowerCase();
+      let rank = title === query && query ? 3 : title.startsWith(query) ? 2 : title.includes(query) ? 1 : 0;
+      if (!rank) {
+        const url = t.url.toLowerCase();
+        if (!terms.every(term => title.includes(term) || url.includes(term))) continue;
+        if (url.includes(query)) rank = 1;
+      }
+      const i = hits.findIndex(hit => rank > hit.rank || (rank === hit.rank && t.lastActive > hit.tab.lastActive));
+      if (i >= 0) hits.splice(i, 0, { tab: t, rank });
+      else if (hits.length < 8) hits.push({ tab: t, rank });
+      if (hits.length > 8) hits.pop();
+    }
+    return hits.map(({ tab: t }) => ({
+      kind: "tab", tabId: t.id, title: t.title || displayUrl(t.url), url: t.url, sub: hostOf(t.url), label: "Switch to tab", score: 0,
+    }));
+  }
+  if (text.trim()) return suggest(text, { ...source, tabs, currentTab: tab?.id });
+  if (tab?.agent) return [];
+
+  const limit = 6;
+  const seen = new Set(tab ? [urlKey(tab.url)] : []);
+  // Keep only the displayed URLs and the current page, even when every visit is to the same site.
+  const shown = new Set(tab ? [tab.url] : []);
+  const rows: Suggestion[] = [];
+  const add = (page: { title: string; url: string }, kind: "tab" | "history" | "bookmark", label: string, tabId?: string) => {
+    if (shown.has(page.url) || !isWebUrl(page.url)) return;
+    const key = urlKey(page.url);
+    if (seen.has(key)) return;
+    seen.add(key);
+    shown.add(page.url);
+    rows.push({ kind, url: page.url, title: page.title || displayUrl(page.url), label, sub: hostOf(page.url), score: 0, tabId });
+  };
+  // Reserve space for history and a bookmark, then fill any gaps with the remaining tabs and visits.
+  tabs.sort((a, b) => b.lastActive - a.lastActive);
+  let next = 0, visit = source.history.length;
+  const addTabs = (limit: number) => {
+    while (next < tabs.length && rows.length < limit) {
+      const t = tabs[next++];
+      if (t && t.id !== tab?.id) add(t, "tab", "Open tab", t.id);
+    }
+  };
+  const addVisits = (limit: number) => {
+    while (visit > 0 && rows.length < limit) {
+      const h = source.history[--visit];
+      if (h?.by === "you") add(h, "history", "History");
+    }
+  };
+  if (tab?.private) { addTabs(limit); return rows; }
+  addTabs(2);
+  addVisits(limit - 1);
+  for (let i = source.bookmarks.length - 1; i >= 0 && rows.length < limit; i--) {
+    const b = source.bookmarks[i];
+    if (b) add(b, "bookmark", "Bookmark");
+  }
+  addTabs(limit);
+  addVisits(limit);
+  return rows;
+}
 
 /**
- * Without moving the highlight, the typed text wins: a URL goes there, words search, unless the top hit starts with them.
- * After moving the highlight, the highlighted row wins.
+ * Without moving the highlight, the typed text wins: a URL goes there, words search, unless the top hit starts with them; a question
+ * asks Mini when the list leads with "Ask Mini: …" (BRW-02). After moving the highlight, the highlighted row wins.
  */
 export function enterPick(text: string, rows: readonly Suggestion[], sel: number, moved: boolean, engine: SearchEngine): Suggestion | undefined {
   if (moved) return rows[sel];
+  if (TAB_SEARCH_PREFIX.test(text)) return rows[0];
   const q = text.trim().toLowerCase();
   const top = rows.find((r) => r.top);
   const strong = !!top && top.kind !== "search" && (top.title.toLowerCase().startsWith(q) || displayUrl(top.url).toLowerCase().startsWith(q));
-  return parseInput(text, engine).kind === "url" ? rows.find((r) => r.kind === "url") : strong ? top : rows.find((r) => r.kind === "search");
+  if (parseInput(text, engine).kind === "url") return rows.find((r) => r.kind === "url");
+  if (strong) return top;
+  return rows[0]?.kind === "ask" ? rows[0] : rows.find((r) => r.kind === "search");
 }
 
 export type Commit =
@@ -21,10 +95,15 @@ export type Commit =
   | { kind: "switch"; tabId: string }
   | { kind: "open"; url: string; beside: boolean };
 
-/** Where a pick leads: ⌘↵ asks the agent, a tab row switches, anything else opens (⌥↵ beside). Null when there is nothing to do. */
+/**
+ * Where a pick leads: ⌘↵ or the "Ask Mini" row asks the agent, a tab row switches, anything else opens (⌥↵ beside). Null when there
+ * is nothing to do.
+ */
 export function resolveCommit(text: string, row: Suggestion | undefined, mods: { alt?: boolean; meta?: boolean }, engine: SearchEngine, currentTabId?: string | null): Commit | null {
   const raw = text.trim();
-  if (mods.meta && raw) return { kind: "ask", query: raw };
+  if (TAB_SEARCH_PREFIX.test(raw)) return row?.kind === "tab" && row.tabId && row.tabId !== currentTabId ? { kind: "switch", tabId: row.tabId } : null;
+  if ((mods.meta || row?.kind === "ask") && raw) return { kind: "ask", query: raw };
+  if (row?.kind === "ask") return null;
   if (row?.kind === "tab" && row.tabId && row.tabId !== currentTabId) return { kind: "switch", tabId: row.tabId };
   const target = row?.url ?? (() => { const p = parseInput(raw, engine); return p.kind === "empty" ? "" : p.url; })();
   if (!target) return null;

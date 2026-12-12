@@ -241,7 +241,7 @@ export function fakePortal() {
       const res: CollabSendResult = { head: p.head, roomGeneration: p.roomGeneration, applied: [], rejected: [] };
       (body.ops as any[]).forEach((op, i) => {
         if ((op.op === "restore" || "roomGeneration" in op) && op.roomGeneration !== p.roomGeneration) {
-          res.rejected.push({ i, code: "room_changed" });
+          res.rejected.push({ i, code: p.reject?.(op)?.code ?? "room_changed" });
           return;
         }
         const replay = op.op === "restore";

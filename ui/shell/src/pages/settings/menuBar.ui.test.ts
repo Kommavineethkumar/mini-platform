@@ -1,0 +1,72 @@
+// @vitest-environment happy-dom
+// Flow VOI-13, Customize the menu bar: Settings › Menu bar in the main window holds what the Customize dialog held (widgets, quick
+// actions, which apps' activities and status show), and the popover's "Customize…" opens that section. Changes save at once.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { api } from "../../api/client";
+import { glanceEnv } from "../../state/glanceBoot";
+import { EMPTY_MENUBAR, MENUBAR_KEY, menubarPrefs } from "../../state/menubarPrefs";
+import * as store from "../../state/store";
+import { apps } from "../../state/store";
+import { SettingsPage } from "./index";
+import { searchSettings, SECTION_KEYWORDS } from "./search";
+/** The value, or a failed test when it is missing (in place of a non-null assertion). */
+const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
+
+const app = (id: string, manifest: Record<string, unknown>) => ({ id, enabled: true, manifest: { id, name: id.split(".").pop() ?? id, views: [], ...manifest } }) as never;
+let root: HTMLElement;
+const navigate = vi.fn();
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  apps.value = [
+    app("dev.mini.capital", { capabilities: [{ id: "notify" }], widgets: [{ id: "pnl", title: "Capital", action: "x", placements: ["menubar"] }] }),
+    app("dev.mini.notes", { topbar: { actions: [{ id: "new", title: "New note", icon: "plus", action: "notes.create.v1" }] } }),
+  ];
+  root = document.createElement("div");
+  document.body.appendChild(root);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = []; menubarPrefs.value = EMPTY_MENUBAR; vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+const box = (label: string) => [...root.querySelectorAll<HTMLLabelElement>("label")].find((l) => l.textContent?.includes(label))?.querySelector<HTMLInputElement>("input");
+
+it("is a tab of Settings, under Appearance, with the three parts of the old dialog", () => {
+  act(() => render(h(SettingsPage, { params: { section: "menubar" }, navigate, toast: vi.fn() } as never), root));
+  const row = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")].find((r) => r.textContent === "Appearance");
+  expect(row?.getAttribute("aria-current")).toBe("page");
+  expect(root.querySelector("h1")?.textContent).toBe("Appearance");
+  const tab = [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent === "Menu bar");
+  expect(tab?.getAttribute("aria-selected")).toBe("true");
+  for (const part of ["menubar-widgets", "menubar-actions", "menubar-apps"]) expect(root.querySelector(`[data-setting="${part}"]`)).not.toBeNull();
+  expect(root.textContent).toContain("Capital");
+  expect(root.textContent).toContain("New note");
+  expect(root.querySelector('[role="dialog"]')).toBeNull(); // a section of the page, not a dialog over it
+});
+
+it("saves a choice at once, and Reset to default puts everything back", async () => {
+  const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
+  act(() => render(h(SettingsPage, { params: { section: "menubar" }, navigate, toast: vi.fn() } as never), root));
+  const reset = () => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Reset to default"));
+  expect(reset().disabled).toBe(true);
+  await act(async () => { must(box("Capital")).click(); });
+  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: expect.objectContaining({ widgets: [{ app: "dev.mini.capital", widget: "pnl" }] }) });
+  await act(async () => { must(box("New note")).click(); });
+  expect(menubarPrefs.value.actions).toEqual([{ appId: "dev.mini.notes", id: "new" }]);
+  expect(reset().disabled).toBe(false);
+  await act(async () => { reset().click(); });
+  expect(save).toHaveBeenLastCalledWith({ [MENUBAR_KEY]: null });
+  expect(menubarPrefs.value).toEqual(EMPTY_MENUBAR);
+});
+
+it("the popover's Customize… opens Settings › Menu bar in the main window", () => {
+  const nav = vi.spyOn(store, "navigate").mockImplementation(() => {});
+  glanceEnv.open("customize");
+  expect(nav).toHaveBeenCalledWith("settings/menubar");
+});
+
+it("is found by Settings search, and lands on the part that was asked for", () => {
+  expect(SECTION_KEYWORDS.menubar).toContain("Quick actions");
+  const hits = searchSettings([{ value: "menubar", label: "Menu bar", icon: "dock" }], "tray");
+  expect(hits[0]).toMatchObject({ value: "menubar" });
+  const pin = searchSettings([{ value: "menubar", label: "Menu bar", icon: "dock" }], "pin an action");
+  expect(pin[0]).toMatchObject({ value: "menubar", row: "menubar-actions" });
+});

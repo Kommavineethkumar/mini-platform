@@ -40,7 +40,8 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "toggleHand", keys: ["Shift+H"], label: "Hand tool", group: "View", view: "page" },
   // Shift+P: plain P is the previous page.
   { id: "present", keys: ["Shift+P"], label: "Present", group: "View", view: "page" },
-  { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View" },
+  // Line spacing only shapes the reading view, so the key does nothing, and changes nothing, in page view.
+  { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View", view: "reflow" },
   { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
   { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find", noDocument: true },
   { id: "properties", keys: ["Mod+i"], label: "Properties", group: "Tools" },
@@ -133,11 +134,17 @@ export const VIEW_NAME: Record<NonNullable<KeyBinding["view"]>, string> = { page
  * so never found; an empty query keeps every binding that has keys.
  */
 export function findBindings(query: string, platform: PlatformKind = platformKind()): KeyBinding[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = query.trim().toLowerCase()
+    .replace(/\bctrl\b/g, "control").replace(/\bcmd\b/g, "command")
+    .replace(/\b(control|command|alt|option|shift)\s*\+\s*/g, "$1+")
+    .replace(/([⌘⌃⌥⇧])\s+/g, "$1")
+    .split(/\s+/).filter(Boolean);
   return BINDINGS.filter((b) => {
     if (!b.keys.length) return false;
     if (!words.length) return true;
-    const parts = [b.label, b.group, b.view ? VIEW_NAME[b.view] : "", ...b.keys, ...shownKeys(b.id, platform), ...spokenKeys(b.id, platform)].map((t) => t.toLowerCase());
+    const spoken = spokenKeys(b.id, platform);
+    const parts = [b.label, b.group, b.view ? VIEW_NAME[b.view] : "", ...b.keys, ...shownKeys(b.id, platform),
+      ...spoken, ...spoken.map((s) => s.replace(/ /g, "+"))].map((t) => t.toLowerCase());
     const hay = parts.join("\n");
     const whole = new Set(parts.flatMap((t) => [t, ...t.split(/\s+/)]));
     return words.every((w) => ([...w].length === 1 ? whole.has(w) : hay.includes(w)));

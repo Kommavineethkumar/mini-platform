@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type MiniCollab } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, MenuItem, Popover, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { Badge, Banner, Chip, CollabStatusPill, ErrorCard, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, MenuItem, Popover, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { CURRENT_REVISION, KEY_PREFIX, type Note, type NoteView, type PlaceState, type RevisionView, type SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
@@ -9,9 +9,11 @@ import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
 import { addMorePlace, forgetMorePlace, isSpot, placeStateOf, MAX_MORE_PLACES, morePlacesIn, morePlaceStates, placesKey, resolveSpot, restoreMorePlace, sameSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
-import { readSpotPosition, showSpot } from "./placeView";
+import { caretTop, readSpotPosition, showSpot } from "./placeView";
+import { lightPlace, placeLights } from "./placeLight";
 import { NoteRow } from "./NoteRow";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
+import { useBarFill } from "./barFill";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine, type CableState } from "./cables";
 import { INK_AT, INK_CUT, INK_FOLLOW, INK_FOLLOW_READ, INK_PICK, INK_UNCUT } from "./ink";
 import { makeInkActs } from "./inkView";
@@ -24,8 +26,14 @@ import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
 import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, likelyBase, markerWords, packHeld, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, unpackHeld, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
 import { batonLab } from "./batonLab";
-import { isWebLink, kinLab, kinRowOf, openFromNote } from "./kinLinks";
+import { isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "./kinLinks";
+import { KIN_OPEN_WORDS, kinOpenRefusal, kinStoredNote } from "./kinOpen";
+import { gravityLab, useGravityFront } from "./gravityFront";
+import { useGravityPlace } from "./placePane";
+import { useGravityMarks } from "./placeMarks";
 import { BatonReview, BatonStrip } from "./BatonPanel";
+import { premendedOn, usePremended } from "./premended";
+import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 
 const loadBriefPanel = () => import("./BriefPanel");
 let cachedBriefMod: Awaited<ReturnType<typeof loadBriefPanel>> | null = null;
@@ -105,21 +113,34 @@ export function App() {
   /** The answer to a search, with the exact query it answers: it is shown only while the box still holds that query. */
   const [hits, setHits] = useState<{ query: string; list: SearchHit[]; error?: string } | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
+  const retryableSearch = useRef<NonNullable<typeof hits>>();
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  /** Pre-mended (labs, STA-17): the three-part card for the failed save whose words `saveErr` holds right now. Drawn only while
+   *  `saveErr` is still exactly `err` and the lab is on, so any later state of the save (saved, another error) hides it. */
+  const [saveFail, setSaveFail] = useState<{ err: string; card: NoteSaveFailureCard } | null>(null);
+  const premended = usePremended();
   type DeleteReview = { id: string; workspace: string | undefined; room: NotesRoom | null; navigation: number };
   const [confirmDelete, paintDeleteReview] = useState<DeleteReview | null>(null);
   const deleteReview = useRef<DeleteReview | null>(null);
   const setConfirmDelete = (next: DeleteReview | null) => { deleteReview.current = next; paintDeleteReview(next); };
   const [deleting, setDeleting] = useState<string | null>(null);
   const [width, setWidth] = useState(9999);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyOpen, paintHistoryOpen] = useState(false);
+  const historyView = useRef<{ open: boolean }>({ open: false });
+  const setHistoryOpen = (open: boolean) => {
+    historyView.current = { open };
+    paintHistoryOpen(open);
+  };
   const historyRequest = useRef(0);
   const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
-  const [revSel, setRevSel] = useState(CURRENT_REVISION);
+  const [historyError, setHistoryError] = useState<{ message: string; request: number; id: string; workspace?: string }>();
+  const [revSel, paintRevSel] = useState(CURRENT_REVISION);
+  const currentRevision = useRef(revSel);
+  const setRevSel = (id: string) => { currentRevision.current = id; paintRevSel(id); };
   const [restoring, setRestoring] = useState(false);
   const restoringRevision = useRef(false);
-  const [mode, setMode] = useState<Mode>("write");
+  const [mode, paintMode] = useState<Mode>("write");
   const [tag, setTag] = useState<string | null>(null);
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
@@ -141,6 +162,9 @@ export function App() {
   };
   const rootRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const composition = useRef<HTMLTextAreaElement | null>(null);
+  const composingNote = (): boolean => !!composition.current && composition.current === taRef.current;
+  const setMode: typeof paintMode = next => { if (!composingNote()) paintMode(next); };
   const previewRef = useRef<HTMLDivElement>(null);
   /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
   const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
@@ -190,7 +214,7 @@ export function App() {
   const [focused, setFocused] = useState(false);
   const [pillOpen, setPillOpen] = useState(false);
   /** The project brief replaces the notes view while open; `briefShare` is a personal note waiting for the share confirmation. */
-  const briefIdentity = JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project, scope?.key]);
+  const briefIdentity = JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project, scope?.key, scope?.self?.id]);
   const [briefOwner, setBriefOwner] = useState<string | null>(null);
   const briefOpen = briefOwner === briefIdentity;
   const briefEdits = useRef(new Map<string, BriefEdit>());
@@ -210,14 +234,14 @@ export function App() {
     const c = collabApi();
     if (!c) throw new Error("The project brief needs a team workspace or project.");
     const { BRIEF_ENTRY_BYTES, BRIEF_ROOM, validSection } = await import("./brief");
-    return c.room<Section, BriefArrangement>(BRIEF_ROOM, { validate: validSection, maxEntryBytes: BRIEF_ENTRY_BYTES }) as Promise<BriefRoom>;
+    return c.room<Section, BriefArrangement>(BRIEF_ROOM, { scope: "team", validate: validSection, maxEntryBytes: BRIEF_ENTRY_BYTES }) as Promise<BriefRoom>;
   }, []);
   const [switching, setSwitching] = useState(false);
   const [said, setSaid] = useState({ polite: "", assertive: "" });
   /** Two versions of the open note disagree: both texts are held here until a button settles it. */
   const [conflict, setConflict] = useState<(ConflictView & { mine: string; theirsSeq?: number }) | null>(null);
   const [conflictErr, setConflictErr] = useState<string | null>(null);
-  const conflictRef = useRef(conflict); conflictRef.current = conflict;
+  const conflictRef = useRef(conflict);
   /** What the open note looked like when this person last saw it in sync (see conflict.ts). */
   const baseRef = useRef<(Base & { id: string }) | null>(null);
   const lastBy = useRef<string | undefined>(undefined);
@@ -261,7 +285,8 @@ export function App() {
   const use = (r: NotesRoom | null) => { roomRef.current = r; store.current = r ? roomStore(r, ifSeqFor) : api; setRoom(r); };
   const unsynced = (id: string) => pending.current !== null || saving.current || !!roomRef.current?.get(id)?.pending;
   const showConflict = (c: ConflictView & { mine: string; theirsSeq?: number }) => {
-    if (conflictRef.current?.id === c.id) return;
+    const current = conflictRef.current;
+    if (current?.id === c.id && current.deleted === c.deleted && current.theirsSeq === c.theirsSeq && current.theirs === c.theirs) return;
     conflictRef.current = c; setConflict(c); setConflictErr(null);
     window.clearTimeout(timer.current);
     announce(c.sentence);
@@ -346,6 +371,7 @@ export function App() {
   const runSave = useCallback(() => {
     chain.current = chain.current.then(async () => {
       if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
+      if (composingNote()) return false;
       // While two versions disagree nothing is sent: the person's text stays in the editor until they choose.
       if (conflictRef.current) { setSave("error"); setSaveErr("Choose which version to keep first (see the notice above the note)."); return false; }
       const text = pending.current;
@@ -353,6 +379,7 @@ export function App() {
       pending.current = null;
       saving.current = true;
       setSave("saving");
+      const s0 = selRef.current.kind;
       try {
         const s = selRef.current;
         if (s.kind === "note" && roomRef.current) {
@@ -379,7 +406,15 @@ export function App() {
         }
         if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
         setSave("saved"); setSaveErr(null); return true;
-      } catch (e) { pending.current ??= text; setSave("error"); setSaveErr(conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e)); return false; }
+      } catch (e) {
+        pending.current ??= text;
+        const err = conflictRef.current ? "Choose which version to keep first (see the notice above the note)." : explain(e);
+        setSave("error"); setSaveErr(err);
+        // Pre-mended: only a save of a note on this device, whose store the card's words are true of (saveFailure.ts). A
+        // shared note's save and a conflict keep their own words.
+        setSaveFail(premendedOn() && !conflictRef.current && store.current === api ? { err, card: noteSaveFailureCard({ error: e, isNew: s0 === "new" }) } : null);
+        return false;
+      }
       finally { saving.current = false; }
     });
     return chain.current;
@@ -397,19 +432,32 @@ export function App() {
     navigation.current++;
     setDraft(text); pending.current = text; setSave("idle");
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(runSave, 700);
+    if (!composingNote()) timer.current = window.setTimeout(runSave, 700);
   };
 
   /** Settle an edit conflict: the chosen text becomes the note and is saved on top of the version that was refused. */
-  const settle = async (choice: Choice) => {
+  const settle = async (choice: Choice, reviewed: NonNullable<typeof conflict>) => {
     const c = conflictRef.current;
-    if (!c) return;
     const open = selRef.current;
+    if (!c || c !== reviewed || composingNote() || open.kind !== "note" || open.id !== c.id || workspace.current !== mini.context?.workspace) return;
+    const mine = pending.current ?? c.mine;
+    if (choice !== "theirs" && (readOnlyRef.current || roomRef.current?.capabilities.canWrite === false)) {
+      setConflictErr("You no longer have edit access. Your unsaved text is still here to copy.");
+      return;
+    }
+    const remote = remoteOf(c.id);
+    if (roomRef.current?.status === "live" && !remote?.pending &&
+        (c.deleted !== !remote || (remote && (remote.seq !== c.theirsSeq || remote.text !== c.theirs)))) {
+      showConflict({ ...c, mine, theirs: remote?.text ?? "", deleted: !remote, theirsSeq: remote?.seq,
+        sentence: conflictSentence(remote?.by ?? lastBy.current, !remote, false) });
+      setConflictErr("The note changed again. Review the current version before choosing.");
+      return;
+    }
     if (c.deleted) {
       // Their delete: "Keep mine" brings the text back as a new note; accepting the deletion closes this one.
       clearConflict();
       if (choice === "mine") {
-        setDraft(c.mine); pending.current = c.mine; baseRef.current = null;
+        setDraft(mine); pending.current = mine; baseRef.current = null;
         const next: Sel = { kind: "new" }; selRef.current = next; setSel(next);
         if (await flush()) announce("Your version was kept as a new note.");
       } else {
@@ -419,11 +467,11 @@ export function App() {
       }
       return;
     }
-    const r = resolve(choice, c.mine, c.theirs);
+    const r = resolve(choice, mine, c.theirs);
     if (!r.ok) { setConflictErr(r.reason); return; }
     clearConflict();
     // From here the note is measured against their version, so the chosen text is saved on top of it.
-    baseRef.current = open.kind === "note" ? { id: open.id, text: c.theirs, ...(c.theirsSeq !== undefined ? { seq: c.theirsSeq } : {}) } : null;
+    baseRef.current = { id: open.id, text: c.theirs, ...(c.theirsSeq !== undefined ? { seq: c.theirsSeq } : {}) };
     setDraft(r.text);
     pending.current = r.text === c.theirs ? null : r.text;
     if (pending.current === null) { setSave("saved"); setSaveErr(null); } else if (!await flush()) return;
@@ -462,7 +510,16 @@ export function App() {
       else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) void acts.current.undoDelete();
     });
     // Pinned and recent notes in Mini's sidebar: clicking one opens it here; "Unpin" from a pinned one's menu unpins it.
-    const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await openNote(id) })) ?? (() => {});
+    // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
+    // workspace and by a note id, and then only as a row's press would: from the live notes here (or, older than the newest
+    // listed, by its id from this workspace's storage), as it is, not pinned again.
+    const offSbOpen = mini.sidebar?.on("activate", async ({ id, kin }) => {
+      if (kin !== true) return { opened: await openNote(id) };
+      const s = scopeRef.current;
+      const no = kinOpenRefusal({ id, personal: store.current === api && !connecting.current && (!s || s.kind === "personal") });
+      if (no) { setError(KIN_OPEN_WORDS[no]); return { opened: false }; }
+      return { opened: await openNote(id, true) };
+    }) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
       if (action === "place" || action === "spot" || action === "forgetSpot" || action === "addPlace" || /^(place|movedPlace|forgetPlace|restorePlace):[a-z0-9]{1,40}$/i.test(action)) return placeActs.current(id, action);
       if (action !== "unpin") return { done: false };
@@ -500,13 +557,19 @@ export function App() {
     const stillHere = () => live && from === store.current && ws === workspace.current && ws === mini.context?.workspace;
     const t = setTimeout(() => {
       from.search(query).then((list) => { if (stillHere()) setHits({ query, list }); })
-        .catch((e) => { if (stillHere()) setHits({ query, list: [], error: explain(e) }); });
+        .catch((e) => {
+          if (!stillHere()) return;
+          const failure = { query, list: [], error: explain(e) };
+          retryableSearch.current = failure;
+          setHits(failure);
+        });
     }, 160);
-    return () => { live = false; clearTimeout(t); };
+    return () => { live = false; retryableSearch.current = undefined; clearTimeout(t); };
   }, [query, notes, searchAttempt]);
 
   // ---- navigation
-  const openNote = useCallback(async (id: string) => {
+  /** Open note `id` from the live notes here. `kin`: asked for from a thread (kinOpen.ts), so an older note than the listed ones is read by its id, and a miss says so in its words. */
+  const openNote = useCallback(async (id: string, kin = false) => {
     const ws = workspace.current;
     if (deletingRef.current?.id === id && deletingRef.current.ws === ws) return false;
     const nav = ++navigation.current;
@@ -523,7 +586,24 @@ export function App() {
       }
       if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
     } while (version !== listVersion.current);
-    if (!n) { setError("That note no longer exists."); return false; }
+    if (!n && kin && store.current === api) {
+      // Kin (kinOpen.ts): a thread's note older than the newest Notes lists is read by its id from this workspace's storage,
+      // the key the worker keeps it under, guarded by the workspace. Reading only: it opens as it is, or says Trash.
+      let stored: unknown = null;
+      try { stored = await mini.kv.get(`${KEY_PREFIX}${id}`, ws); } catch { stored = null; }
+      if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace || store.current !== api) return false;
+      const found = kinStoredNote(stored, id);
+      if (found === "trash") { setError(KIN_OPEN_WORDS.trash); return false; }
+      if (found) n = found;
+    }
+    if (!n) {
+      // Not among the live notes: say whether it is in Trash (a personal workspace keeps one), reading only.
+      const trashed = store.current === api && typeof api.trash === "function"
+        && await api.trash().then((l) => Array.isArray(l) && l.some((x) => x.id === id), () => false);
+      if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
+      setError(trashed ? KIN_OPEN_WORDS.trash : kin ? KIN_OPEN_WORDS.gone : "That note no longer exists.");
+      return false;
+    }
     upsert(n);
     pending.current = null; setSave("idle"); setSaveErr(null);
     setViewScope("notes");
@@ -579,29 +659,51 @@ export function App() {
 
   const notesRef = useRef(notes); notesRef.current = notes;
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
+  const pinChanges = useRef(new Set<string>());
   const togglePin = async () => {
     if (!current) return;
     if (readOnlyRef.current) { denied(); return; }
-    const ws = workspace.current;
-    if (!await flush()) return;
-    if (ws !== workspace.current || ws !== mini.context?.workspace) return;
-    // A pin is a place: pinning keeps where the person is in the note, quietly, before the sidebar entry is published.
-    if (!current.pinned) await keepSpot(current.id);
-    try { const note = await store.current.update(current.id, { pinned: !current.pinned }, ws); if (ws === workspace.current && ws === mini.context?.workspace) upsert(note); } catch (e) { setError(explain(e)); }
+    const ws = workspace.current, source = store.current, nav = navigation.current;
+    const sameStore = () => ws === workspace.current && ws === mini.context?.workspace && source === store.current;
+    const currentView = () => sameStore() && nav === navigation.current &&
+      selRef.current.kind === "note" && selRef.current.id === current.id;
+    if (!currentView()) return;
+    const key = JSON.stringify([ws, current.id]);
+    if (pinChanges.current.has(key)) return;
+    pinChanges.current.add(key);
+    try {
+      if (!await flush() || !currentView()) return;
+      // A pin is a place: pinning keeps where the person is in the note, quietly, before the sidebar entry is published.
+      if (!current.pinned) await keepSpot(current.id);
+      if (!currentView()) return;
+      const note = await source.update(current.id, { pinned: !current.pinned }, ws);
+      if (sameStore()) upsert(note);
+    } catch (e) { if (currentView()) setError(explain(e)); }
+    finally { pinChanges.current.delete(key); }
   };
 
   // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
   const keepsSpots = () => store.current === api;
+  // Gravity (labs, gravityFront.ts): tell the shell what the open note links to, so tabs that sank and are related can be offered back.
+  useGravityFront(current, draft, keepsSpots());
+  // Gravity, Pins as places (placePane.ts): tell the shell which pinned note this pane shows, so going back to it opens here.
+  useGravityPlace(current?.pinned && current.trashedAt === undefined && keepsSpots() ? current.id : null, gravityLab);
+  // Gravity, Pins as places (placeMarks.ts): tell the shell how far down each pinned note its kept spots are, while the lab is on.
+  const remarkPlaces = useGravityMarks({
+    notes, openId: current?.id ?? null, draft, personal: keepsSpots(), workspace: workspace.current,
+    read: (key) => mini.kv.get(key, workspace.current), lab: gravityLab,
+  });
   /** Keep where the person is in the open note `id` as its place's spot. Answers the spot, or null when none was kept. */
   async function keepSpot(id: string): Promise<NoteSpot | null> {
     if (!keepsSpots() || selRef.current.kind !== "note" || selRef.current.id !== id) return null;
     const text = draftRef.current;
     const at = readSpotPosition(text, taRef.current, previewRef.current);
-    const spot = spotAt(text, at.pos, at.end);
+    const spot = spotAt(text, at.pos, at.end, Date.now(), at.view === true);
     try { await mini.kv.set(spotKey(id), spot, workspace.current); return spot; } catch { return null; }
   }
   /** Show the sidebar entry's new place state without waiting for the next save (the worker republishes on every change). */
   async function republishPlace(id: string, state?: PlaceState, places?: unknown) {
+    remarkPlaces();
     try {
       const n = notesRef.current?.find((x) => x.id === id);
       const cur = n && (await mini.sidebar.list()).find((e) => e.id === id);
@@ -643,10 +745,12 @@ export function App() {
       const text = draftRef.current;
       const r = resolveSpot(text, spot);
       showSpot(text, r.pos, r.end, taRef.current, previewRef.current);
+      // Gravity (labs): "you land exactly there, with the paragraph lit" (placeLight.ts). Only shows, and only for a spot found by its words.
+      const lit = gravityLab.on && placeLights(r, spot) && lightPlace(text, r.pos, r.end, taRef.current, previewRef.current, caretTop);
       const note = spotNote(r, spot);
       if (note) { mini.ui.toast(note); announce(note); }
       if (r.found === "moved") void republishPlace(id, moreId ? undefined : "moved", places);
-      return { done: true, found: r.found };
+      return lit ? { done: true, found: r.found, lit: true } : { done: true, found: r.found };
     }
     if (!keepsSpots()) throw new Error("Notes keeps places only for notes in your own workspace.");
     if (action === "addPlace") {
@@ -660,7 +764,7 @@ export function App() {
       if (more.length >= MAX_MORE_PLACES) throw new Error(`This note already keeps ${MAX_MORE_PLACES + 1} places. Forget one to keep another.`);
       const text = draftRef.current;
       const at = readSpotPosition(text, taRef.current, previewRef.current);
-      const spot = spotAt(text, at.pos, at.end);
+      const spot = spotAt(text, at.pos, at.end, Date.now(), at.view === true);
       if (sameSpot(spot, first) || more.some((p) => sameSpot(spot, p.spot))) {
         const same = "This note already keeps a place here.";
         mini.ui.toast(same); announce(same);
@@ -717,15 +821,19 @@ export function App() {
     if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return; }
     const ws = workspace.current;
     const id = sel.id;
-    const inRoom = !!roomRef.current;
+    const originalRoom = roomRef.current;
+    const originalStore = store.current;
+    const inRoom = !!originalRoom;
+    const inScope = () => ws === workspace.current && ws === mini.context?.workspace
+      && roomRef.current === originalRoom && store.current === originalStore;
     deletingRef.current = { id, ws }; setDeleting(id);
-    navigation.current++;
+    const nav = ++navigation.current;
     setConfirmDelete(null);
     try {
-      if (!await flush()) return;
+      if (!await flush() || !inScope() || navigation.current !== nav || readOnlyRef.current) return;
       const gone = !inRoom ? notesRef.current?.find((n) => n.id === id) : undefined;
-      await store.current.remove(id, ws);
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      await originalStore.remove(id, ws);
+      if (!inScope()) return;
       listVersion.current++;
       setNotes((c) => (c ?? []).filter((n) => n.id !== id));
       if (!inRoom) {
@@ -740,7 +848,11 @@ export function App() {
       }
       // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
       mini.ui.toast(stillOn(unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom ? undefined : UNDO);
-    } catch (e) { setError(explain(e)); if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); } }
+    } catch (e) {
+      if (!inScope() || navigation.current !== nav) return;
+      setError(explain(e));
+      if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); }
+    }
     finally { deletingRef.current = null; setDeleting(null); }
   };
 
@@ -923,6 +1035,7 @@ export function App() {
   const surfaceApi = (): typeof mini.surface | undefined => { try { return (mini as { surface?: typeof mini.surface }).surface; } catch { return undefined; } };
   const [surf, setSurf] = useState<SurfaceState>({ on: false, objects: [] });
   const surfRef = useRef(surf); surfRef.current = surf;
+  const placementEpoch = useRef(0);
   /** Per object, the text Notes and the object last agreed on; per note, text being written into it now. */
   const surfSync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>() });
   /** A note went to Trash by any path: its link ends, so a canvas does not keep saying "Also in Notes". Where it still is, or null if it was not linked. */
@@ -953,7 +1066,10 @@ export function App() {
   useEffect(() => {
     const sf = surfaceApi();
     if (!sf) return;
-    const off = sf.onState((st) => setSurf(st));
+    const off = sf.onState((st) => {
+      if (!st.on) placementEpoch.current++;
+      setSurf(st);
+    });
     const offTake = sf.onTake(async (t) => {
       // Notes that are still loading get a moment; anything else that stands in the way is said, never worked around.
       for (let i = 0; i < 20 && notesRef.current === null; i++) await new Promise((res) => setTimeout(res, 250));
@@ -1014,7 +1130,9 @@ export function App() {
     if (!sf || open.kind !== "note") return;
     const no = surfaceNow();
     if (no) { announce(no); return; }
-    if (!await flush()) return;
+    const epoch = placementEpoch.current, nav = navigation.current;
+    if (!await flush() || epoch !== placementEpoch.current || !surfRef.current.on ||
+        nav !== navigation.current || surfaceWs !== workspace.current || surfaceWs !== mini.context?.workspace) return;
     const text = draftRef.current;
     if (tooLongForSticky(text)) { announce(TOO_LONG); mini.ui.toast(TOO_LONG); return; }
     // a note that is already linked keeps what it last agreed on with the object; only a new link starts over
@@ -1393,17 +1511,19 @@ export function App() {
     try {
       const text = `${title}\n\n`;
       const r = await store.current.create(text, false, ws);
+      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       // Recipes by doing (labs): the person pressed Create note here, so a recipe being recorded may keep it as a step, with the
       // same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
       mini.actions?.did?.("notes.create.v1", { text });
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       upsert(r.note);
       if (nav !== navigation.current) return;
       pending.current = null; setSave("idle"); setSaveErr(null); setDraft(r.note.text);
       const s: Sel = { kind: "note", id: r.id }; selRef.current = s; setSel(s);
       setMode((m) => (m === "preview" ? "write" : m));
       setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 0);
-    } catch (e) { setError(explain(e)); }
+    } catch (e) {
+      if (nav === navigation.current && ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+    }
   };
   const pickTag = useCallback((t: string) => mdActs.current.pickTag(t), []);
   // Kin (labs.kin, kinLinks.ts): with the lab on, a web link in a note that has a sidebar row opens in Mini's Browser naming
@@ -1416,10 +1536,21 @@ export function App() {
     void openFromNote(url, row);
     return true;
   }, []);
+  // The same in the write view, on the person's own Cmd- or Ctrl-click: the web link under the caret opens as the preview's
+  // would. No link there, the lab off or a note without a row, and the click only places the caret, as before.
+  const openLinkInWrite = useCallback((e: MouseEvent) => {
+    if (!(e.metaKey || e.ctrlKey)) return;
+    const ta = e.currentTarget as HTMLTextAreaElement | null;
+    if (!ta || ta.selectionStart !== ta.selectionEnd) return;
+    const url = webLinkAt(ta.value, ta.selectionStart);
+    if (url && openWebLink(url)) e.preventDefault();
+  }, [openWebLink]);
 
   const copy = async () => {
     try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toastError("Could not copy"); return false; }
   };
+  /** Pre-mended: the failed save's card while it still describes the save state shown. */
+  const failCard = premended && save === "error" && saveFail && saveFail.err === saveErr ? saveFail.card : null;
 
   // ---- history: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber
   const selId = sel.kind === "note" ? sel.id : null;
@@ -1480,6 +1611,11 @@ export function App() {
         // What a teammate typed replaces the text only while nothing of mine is waiting to be saved.
         if (mine) {
           const remote: Remote = { seq: mine.seq, text: mine.value.text, ...(mine.pending ? { pending: true } : {}), ...(lastBy.current ? { by: lastBy.current } : {}) };
+          if (conflictRef.current?.id === mine.id && !remote.pending) {
+            showConflict({ id: mine.id, mine: pending.current ?? draftRef.current, theirs: remote.text, deleted: false,
+              sentence: conflictSentence(remote.by, false, wasOffline), theirsSeq: remote.seq });
+            return;
+          }
           const v = detect({ base: baseFor(mine.id), remote, mine: draftRef.current, unsynced: unsynced(mine.id) });
           if (v.kind === "adopt") { setDraft(v.text); rebase(mine.id, v.text); }
           else if (v.kind === "conflict") showConflict({ id: mine.id, mine: v.mine, theirs: v.theirs, deleted: false, sentence: conflictSentence(v.by, false, wasOffline), theirsSeq: mine.seq });
@@ -1588,22 +1724,23 @@ export function App() {
     const ws = workspace.current;
     if (ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
     const request = ++historyRequest.current;
+    setHistoryError(undefined);
     const currentRequest = () => request === historyRequest.current && ws === workspace.current &&
       ws === mini.context?.workspace && selRef.current.kind === "note" && selRef.current.id === id;
     try {
       const list = await api.revisions(id);
       if (currentRequest()) setRevisions(list);
-    } catch (e) { if (currentRequest()) { setRevisions((c) => c ?? []); setError(explain(e)); } }
+    } catch (e) { if (currentRequest()) setHistoryError({ message: explain(e), request, id, workspace: ws }); }
   }, []);
   useEffect(() => {
-    setHistoryOpen(false); setRevisions(null); setRevSel(CURRENT_REVISION);
+    setHistoryOpen(false); setRevisions(null); setHistoryError(undefined); setRevSel(CURRENT_REVISION);
     return () => { historyRequest.current++; };
   }, [selId, sel.kind]);
   // a save while the panel is open may have set a version aside: show it
   useEffect(() => { if (historyOpen && save === "saved" && selId) void loadRevisions(selId); }, [save, historyOpen, selId]);
   const toggleHistory = async () => {
     const request = ++historyRequest.current;
-    if (historyOpen) { setHistoryOpen(false); setRevSel(CURRENT_REVISION); return; }
+    if (historyView.current.open) { setHistoryOpen(false); setRevSel(CURRENT_REVISION); return; }
     if (!selId) return;
     const ws = workspace.current;
     setHistoryOpen(true); setRevSel(CURRENT_REVISION);
@@ -1611,7 +1748,9 @@ export function App() {
     await loadRevisions(selId);
   };
   const restoreRevision = async (revisionId: string) => {
-    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current) return;
+    const view = historyView.current;
+    const currentOffer = () => historyView.current === view && view.open && currentRevision.current === revisionId;
+    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current || !currentOffer()) return;
     const ws = workspace.current;
     const nav = navigation.current;
     const id = current.id;
@@ -1622,7 +1761,7 @@ export function App() {
     setError(null);
     try {
       // unsaved typing is saved first, so it becomes a version that can be brought back too
-      if (!await flush() || !sameNote()) return;
+      if (!sameNote() || !await flush() || !sameNote() || !currentOffer()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
       if (!sameWorkspace()) return;
       upsert(note);
@@ -1631,7 +1770,7 @@ export function App() {
       if (pending.current === null) {
         setDraft(note.text); setSave("saved"); setSaveErr(null);
       }
-      setRevSel((selected) => selected === revisionId ? CURRENT_REVISION : selected);
+      if (currentOffer()) setRevSel(CURRENT_REVISION);
       await loadRevisions(id);
       if (sameNote()) mini.ui.toast("Earlier version restored");
     } catch (e) { if (sameNote()) setError(explain(e)); }
@@ -1665,7 +1804,10 @@ export function App() {
     return base && tag && !inTrash ? base.filter((n) => hasTag(n, tag)) : base;
   }, [inTrash, trash, query, hits, notes, tag]);
   // The bar knows the pane: what one of Notes' actions would do, drawn here while the command bar is open over Notes.
-  const dryRun = useBarDryRun(notes);
+  // Taking a note out of Trash and putting back a version draw from the Trash list and the open note's History, as held.
+  const dryRun = useBarDryRun(notes, undefined, { trash, revisions: sel.kind === "note" && revisions ? { id: sel.id, list: revisions } : null });
+  // The bar knows the pane: the bar's form takes the open note for "Update a note" and its History actions.
+  useBarFill(current);
   const sections = useMemo(() => {
     const list = shown ?? [];
     if (query.trim() || inTrash) return [{ label: "", items: list }];
@@ -1716,6 +1858,7 @@ export function App() {
       {scope && (
         <header class="notes-head" data-mini-region="collab-bar" data-mini-region-label="Collaboration bar">
           <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360} personalCopy={personalCopy}
+            readOnly={readOnly} workspaceLabel={shell ? "icon" : undefined}
             onPersonalCopy={team && (personalCopy || teamRoom.current) ? (on) => void (on ? openCopy(false) : backToTeam()) : undefined}
             onFork={team && !personalCopy && teamRoom.current ? () => void openCopy(true) : undefined}
             askWhom={readOnly ? askWhom(scope) : undefined}
@@ -1732,6 +1875,7 @@ export function App() {
       )}
       {team && briefOpen && briefMod && (
         <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
+          publishShare={(room, text) => briefMod.initializeSharedBrief(room, text, () => collabApi()?.teamScope?.(), mini.request)}
           initialEdit={briefEdits.current.get(briefIdentity)} onEditChange={rememberBriefEdit}
           onShareDone={(outcome) => {
             setBriefShare(current => current === briefShare ? null : current);
@@ -1772,7 +1916,12 @@ export function App() {
           </div>}
           {!inTrash && hits?.query === query && hits.error && <div class="pad">
             <ErrorNote error={hits.error} />
-            <Button size="sm" icon="refresh" onClick={() => { setHits(null); setSearchAttempt(n => n + 1); }}>Retry search</Button>
+            <Button size="sm" icon="refresh" onClick={() => {
+              if (retryableSearch.current !== hits || workspace.current !== mini.context?.workspace) return;
+              retryableSearch.current = undefined;
+              setHits(null);
+              setSearchAttempt(n => n + 1);
+            }}>Retry search</Button>
           </div>}
           {inTrash && trashError !== null && <div class="pad">
             <ErrorNote error={`Could not verify Trash: ${trashError}`} />
@@ -1922,7 +2071,13 @@ export function App() {
               )}
               {historyOpen && (
                 <div class="history" id="note-history" aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
-                  {revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
+                  {historyError ? <EmptyPanel size="compact" kind="error" title="Could not read earlier versions" body={historyError.message}
+                    action={{ label: "Retry history", icon: "refresh", onClick: () => {
+                      const { request, id, workspace: ws } = historyError;
+                      if (historyView.current.open && request === historyRequest.current && ws === workspace.current &&
+                          ws === mini.context?.workspace) void loadRevisions(id);
+                    } }} />
+                    : revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
                     : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
                     : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
                 </div>
@@ -1940,9 +2095,21 @@ export function App() {
                     }}
                     onUndo={batonUndoTake} onClose={() => setBatonReview(false)} />
                 )}
-                {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c)} error={conflictErr} />}
+                {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} readOnly={readOnly} />}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
-                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) { batonTyped(); onInput((e.target as HTMLTextAreaElement).value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
+                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite}
+                    onCompositionStart={e => {
+                      if (readOnlyRef.current) return;
+                      composition.current = e.currentTarget;
+                      window.clearTimeout(timer.current);
+                    }}
+                    onCompositionEnd={e => {
+                      if (composition.current !== e.currentTarget) return;
+                      composition.current = null;
+                      if (!readOnlyRef.current) { batonTyped(); onInput(e.currentTarget.value); }
+                      else { pending.current = e.currentTarget.value; setDraft(e.currentTarget.value); }
+                    }}
+                    onInput={e => { if (!readOnlyRef.current) { batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
                   {showPreview && (
                     <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                       <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} />
@@ -1957,10 +2124,20 @@ export function App() {
                   {backlinks.map((n) => <Chip key={n.id} class="backlink" title={`Open “${n.title}”`} onClick={() => void openNote(n.id)}>{n.title}</Chip>)}
                 </nav>
               )}
+              {failCard && (
+                <div class="notes-save-fail" data-failure={failCard.kind}>
+                  <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo}
+                    details={failCard.details} level={2} focusAction
+                    action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void flush() }
+                      : failCard.action === "copy" ? { label: "Copy the text", icon: "copy", onClick: () => void copy().then((ok) => { if (ok) announce("Copied the text."); }) }
+                      : undefined} />
+                </div>
+              )}
               <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
                 {save === "saving" && <><Spinner /> Saving…</>}
                 {save === "saved" && <><Icon name="check" size={11} /> Saved</>}
-                {save === "error" && <span class="err">Not saved: {saveErr} <button type="button" class="btn sm" onClick={() => void flush()}>Retry</button></span>}
+                {save === "error" && (failCard ? <span class="err">Not saved</span>
+                  : <span class="err">Not saved: {saveErr} <button type="button" class="btn sm" onClick={() => void flush()}>Retry</button></span>)}
                 {previewing && <><Icon name="history" size={11} /> Previewing a version from {ago(previewing.at)} · read only</>}
                 {!previewing && save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
                 <span style={{ flex: 1 }} />

@@ -39,6 +39,20 @@ export function toastError(c: Pick<Controller, "mini">, text: string) {
   }
 }
 
+/** A toast whose Open button shows a run in a pane (the shell's `notify/toast` with a `view`); a plain toast where the shell cannot do that. */
+export function toastOpenRun(c: Pick<Controller, "mini">, text: string, runId: string, error: boolean) {
+  try {
+    const notify = c.mini.notify;
+    if (typeof notify?.toast === "function") {
+      void Promise.resolve(notify.toast({ text, action: "Open", view: { viewId: "run", slot: "pane", params: { runId } }, deliver: true, ...(error ? { tone: "error" as const } : {}) })).catch(() => {});
+      return;
+    }
+  } catch {
+    // outside the shell
+  }
+  if (error) toastError(c, text); else toast(c, text);
+}
+
 export const openRun = (c: Controller, runId: string) => openView(c, { view: "run", params: { runId }, slot: "pane" });
 /**
  * Open a task's run in a pane from the Tasks page (AGT-11). `undoName` asks the shell to say "Opened “name” in a pane",
@@ -87,6 +101,10 @@ export interface EditorReview {
   excerpt?: string;
   project?: string;
   workspace?: string;
+  /** Replay (labs): "rewind" shows what a rewind would do to the file, not a change waiting for approval (core/replay-ghost.ts). */
+  kind?: "rewind";
+  /** For a rewind, the point it goes back to ("after turn 2"). */
+  where?: string;
 }
 
 /** The review for a step's proposed change, with the provenance of the hand-off that started the chat (if any). */

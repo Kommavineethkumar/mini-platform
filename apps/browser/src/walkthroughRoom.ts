@@ -6,7 +6,7 @@
 // The Portal stamps every entry's `by` from the writer's token. A teammate learns who presents from the invitation, never
 // from the room, and trusts only that person's entries: a project member who overwrites one cannot steer anyone's Browser.
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
-import { COLLAB_ROOM_NAME, type CollabScope } from "@mini/types";
+import { COLLAB_LIMITS, COLLAB_ROOM_NAME, type CollabScope } from "@mini/types";
 import {
   WALKTHROUGH_LIMITS, followReducer, followerSignal, initialFollow, parseFollowerSignal, stepFrom, walkthroughProblem,
   type FollowAction, type FollowerSignal, type FollowState, type WalkthroughAccess, type WalkthroughEntry,
@@ -288,6 +288,13 @@ export function follow(room: Room, presenter: string, options?: { paused?: boole
   read();
   const peers = room.presence();
   if (peers.length) seen(peers);
+  // The SDK expires only peers it has seen. A presenter can leave before our first heartbeat.
+  if (s.presenterHere === null) {
+    const timer = setTimeout(() => {
+      if (s.presenterHere === null) seen(room.presence());
+    }, COLLAB_LIMITS.peerSilenceMs);
+    offs.push(() => clearTimeout(timer));
+  }
 
   return {
     state: () => s,

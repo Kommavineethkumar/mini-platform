@@ -51,13 +51,17 @@ export function useSaveCopy(input: SaveCopyInput): SaveCopy {
     if (mounted.current) setPreparing(null);
   };
 
+  // A download control belongs to the PDF that rendered it, even if its callback is delivered late.
+  const generation = input.generation;
+  const sameDocument = () => latest.current.generation === generation;
+
   const start = () => {
-    if (!mounted.current || running.current) return;
-    const { read, name, ranged, generation } = latest.current;
+    if (!mounted.current || running.current || !sameDocument()) return;
+    const { read, name, ranged } = latest.current;
     const ctrl = new AbortController();
     running.current = ctrl;
     // This read's own state updates; none once it is no longer the read in flight (stopped, or the hook unmounted).
-    const live = () => running.current === ctrl && mounted.current && latest.current.generation === generation;
+    const live = () => running.current === ctrl && mounted.current && sameDocument();
     if (ranged) setPreparing(0);
     const onProgress = ranged
       ? (done: number, total: number) => { if (live()) setPreparing(total > 0 ? Math.floor((done / total) * 100) : 0); }
@@ -95,5 +99,5 @@ export function useSaveCopy(input: SaveCopyInput): SaveCopy {
     return () => { mounted.current = false; stop(); };
   }, []);
 
-  return { preparing, start, cancel: stop };
+  return { preparing, start, cancel: () => { if (sameDocument()) stop(); } };
 }

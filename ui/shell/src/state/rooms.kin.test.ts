@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { ShellLayout, ViewItem } from "./layout";
 import {
   addRoom, besideOrder, emptyRooms, frontEntryOf, kinAnnouncement, kinEntries, kinGraph, kinLabel, kinLinksOf, kinMarkLabel, kinOf, kinRelLabel, panesShowing, parseRooms, refOf, roomFromArrangement, serializeRooms, syncRoom,
-  KIN_THREAD_DEPTH, KIN_THREAD_MAX, type Room,
+  kinThreadListed, KIN_THREAD_ALL_MAX, KIN_THREAD_DEPTH, KIN_THREAD_MAX, type Room,
 } from "./rooms";
 import { keyOf, type SbEntry } from "./sidebarModel";
 
@@ -184,6 +184,142 @@ describe("the thread (pulling it)", () => {
     expect(back[0]!.key).toBe(K(`c${19 - KIN_THREAD_DEPTH}`));
     const fan = [tab("r"), ...Array.from({ length: 12 }, (_, i) => tab(`k${i}`, { from: [{ rel: "opened", id: "r" }] })), ...Array.from({ length: 30 }, (_, i) => tab(`g${i}`, { from: [{ rel: "opened", id: `k${i % 12}` }] }))];
     expect(kinGraph(fan, []).thread(K("r"))).toHaveLength(KIN_THREAD_MAX);
+    // What the caps leave out is counted. The chain: c19 came from 19 tabs (c0 to c18); 8 are listed, so 11 more.
+    expect(kinGraph(chain, []).threadMore(K("c19"))).toBe(19 - KIN_THREAD_DEPTH);
+    // The fan: 12 opened from r and 30 opened from those (none of them has more than 12 children), 42 in all; 24 listed.
+    expect(kinGraph(fan, []).threadMore(K("r"))).toBe(12 + 30 - KIN_THREAD_MAX);
+  });
+  it("counts the relatives a long thread leaves out (threadMore)", () => {
+    const fifteen = [tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }] }))];
+    const g = kinGraph(fifteen, []);
+    const list = g.thread(K("t1"));
+    expect(list).toHaveLength(12); // the newest 12 opened from it
+    expect(list.map((r) => r.key)).not.toContain(K("k0"));
+    expect(g.threadMore(K("t1"))).toBe(3);
+    expect(kinAnnouncement(list, g.threadMore(K("t1")))).toBe("Showing 12 of 15 related: 12 opened from it");
+    expect(kinAnnouncement(list)).toBe("Showing 12 related: 12 opened from it");
+    expect(kinAnnouncement(list, 0)).toBe("Showing 12 related: 12 opened from it");
+    // From one of them, the thread is t1 and that one's siblings are not on it: nothing left out.
+    expect(g.threadMore(K("k3"))).toBe(0);
+    // A private row has no thread, so nothing is left out of it.
+    expect(kinGraph([tab("p", { private: true }), ...Array.from({ length: 15 }, (_, i) => tab(`q${i}`, { from: [{ rel: "opened", id: "p" }] }))], []).threadMore(K("p"))).toBe(0);
+  });
+  it("counts every relative a row has for its mark, though of lists at most 12 opened from it (ofCount)", () => {
+    const fifteen = [tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }] }))];
+    const g = kinGraph(fifteen, []);
+    expect(g.of(K("t1"))).toHaveLength(12); // the list menus and actions use stays capped
+    expect(g.ofCount(K("t1"))).toBe(15);
+    expect(kinMarkLabel(g.of(K("t1")), g.ofCount(K("t1")))).toBe("15 related");
+    expect(kinMarkLabel(g.of(K("t1")))).toBe("12 related"); // with no total, the list's length as before
+    // With an opener: the opener and all 15 opened from it.
+    const opened = [tab("t0", { title: "Ring buffers" }), tab("t1", { from: [{ rel: "opened", id: "t0" }] }), ...fifteen.slice(1)];
+    const g2 = kinGraph(opened, []);
+    expect(g2.of(K("t1"))).toHaveLength(13);
+    expect(g2.ofCount(K("t1"))).toBe(16);
+    expect(kinMarkLabel(g2.of(K("t1")), g2.ofCount(K("t1")))).toBe("Opened from Ring buffers, 16 related");
+    // A private row has none, and a private relative is not counted, as of leaves it out.
+    expect(kinGraph([tab("p", { private: true }), ...Array.from({ length: 15 }, (_, i) => tab(`q${i}`, { from: [{ rel: "opened", id: "p" }] }))], []).ofCount(K("p"))).toBe(0);
+    const withPrivate = kinGraph([...fifteen, tab("hid", { private: true, from: [{ rel: "opened", id: "t1" }] })], []);
+    expect(withPrivate.ofCount(K("t1"))).toBe(15);
+    // The same link published twice counts once, as of lists it once.
+    const twice = kinGraph([tab("a"), tab("b", { from: [{ rel: "opened", id: "a" }, { rel: "opened", id: "a" }] })], []);
+    expect(twice.of(K("a"))).toHaveLength(1);
+    expect(twice.ofCount(K("a"))).toBe(1);
+    expect(twice.ofCount(K("b"))).toBe(1);
+  });
+  it("counts as of lists when a row has 12 relatives or fewer", () => {
+    const short = [tab("t1", { title: "Ring buffers" }), tab("t2", { title: "Durable queues", from: [{ rel: "opened", id: "t1" }] }), tab("t3", { from: [{ rel: "opened", id: "t2" }] })];
+    const g = kinGraph(short, []);
+    for (const id of ["t1", "t2", "t3"]) expect(g.ofCount(K(id))).toBe(g.of(K(id)).length);
+    expect(kinMarkLabel(g.of(K("t2")), g.ofCount(K("t2")))).toBe("Opened from Ring buffers, 2 related");
+    expect(kinMarkLabel(g.of(K("t3")), g.ofCount(K("t3")))).toBe("Opened from Durable queues");
+    const twelve = kinGraph([tab("r"), ...Array.from({ length: 12 }, (_, i) => tab(`k${i}`, { from: [{ rel: "opened", id: "r" }] }))], []);
+    expect(twelve.of(K("r"))).toHaveLength(12);
+    expect(twelve.ofCount(K("r"))).toBe(12);
+    expect(kinMarkLabel(twelve.of(K("r")), twelve.ofCount(K("r")))).toBe("12 related");
+    expect(kinGraph([tab("lone")], []).ofCount(K("lone"))).toBe(0);
+  });
+  it("stops counting at a private row, as the walk does", () => {
+    // Back: c0 to c11, c2 private. From c11, 8 are listed (c3 to c10); the whole walk adds the private c2 and stops there.
+    const chain = Array.from({ length: 12 }, (_, i) => tab(`c${i}`, { ...(i === 2 ? { private: true } : {}), ...(i ? { from: [{ rel: "opened", id: `c${i - 1}` }] } : {}) }));
+    expect(kinGraph(chain, []).thread(K("c11"))).toHaveLength(KIN_THREAD_DEPTH);
+    expect(kinGraph(chain, []).threadMore(K("c11"))).toBe(1);
+    expect(kinGraph(chain.map((e) => ({ ...e, private: false })), []).threadMore(K("c11"))).toBe(3); // c0 to c2
+    // On: 13 opened from r, and a private tab opened from r with 5 opened from it. The private one and its 5 are not on the
+    // thread at all, so only the 13th is left out.
+    const fan = [
+      tab("r"),
+      ...Array.from({ length: 13 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "r" }] })),
+      tab("p", { private: true, from: [{ rel: "opened", id: "r" }] }),
+      ...Array.from({ length: 5 }, (_, i) => tab(`x${i}`, { from: [{ rel: "opened", id: "p" }] })),
+    ];
+    expect(kinGraph(fan, []).thread(K("r"))).toHaveLength(12);
+    expect(kinGraph(fan, []).threadMore(K("r"))).toBe(1);
+  });
+  it("lists the whole thread on Show all (threadAll), by the same rules, each relative once", () => {
+    const fifteen = [tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }] }))];
+    const g = kinGraph(fifteen, []);
+    const all = g.threadAll(K("t1"));
+    expect(all).toHaveLength(15);
+    expect(new Set(all.map((r) => r.key)).size).toBe(15);
+    // The 12 the capped thread lists come first, in the same order; the 3 oldest follow.
+    expect(all.slice(0, 12).map((r) => r.key)).toEqual(g.thread(K("t1")).map((r) => r.key));
+    expect(all.slice(12).map((r) => r.key)).toEqual([K("k2"), K("k1"), K("k0")]);
+    expect(kinAnnouncement(all)).toBe("Showing 15 related: 15 opened from it");
+    // From one of them: t1 only, its siblings are not on it.
+    expect(g.threadAll(K("k3")).map((r) => r.key)).toEqual([K("t1")]);
+    // At most max relatives; the rest is still counted by kinThreadListed.
+    expect(g.threadAll(K("t1"), 10)).toHaveLength(10);
+    expect(KIN_THREAD_ALL_MAX).toBe(200);
+  });
+  it("walks the whole chain back on Show all, past KIN_THREAD_DEPTH, the start first", () => {
+    const chain = Array.from({ length: 20 }, (_, i) => tab(`c${i}`, i ? { from: [{ rel: "opened", id: `c${i - 1}` }] } : {}));
+    const g = kinGraph(chain, []);
+    const all = g.threadAll(K("c19"));
+    expect(all).toHaveLength(19);
+    expect(all.map((r) => r.key)).toEqual(Array.from({ length: 19 }, (_, i) => K(`c${i}`)));
+    expect(all[0]?.depth).toBe(19);
+    expect(all.at(-1)?.depth).toBe(1);
+    expect(all.length).toBe(g.thread(K("c19")).length + g.threadMore(K("c19")));
+    // And on: from c0, all 19 that came after it, one step each.
+    expect(g.threadAll(K("c0")).map((r) => r.depth)).toEqual(Array.from({ length: 19 }, (_, i) => i + 1));
+  });
+  it("stops at a private row on Show all too, and never walks through it", () => {
+    const chain = Array.from({ length: 12 }, (_, i) => tab(`c${i}`, { ...(i === 2 ? { private: true } : {}), ...(i ? { from: [{ rel: "opened", id: `c${i - 1}` }] } : {}) }));
+    const all = kinGraph(chain, []).threadAll(K("c11"));
+    expect(all).toHaveLength(9); // c2 (private, unnamed) to c10; c0 and c1 are past it
+    expect(all[0]).toMatchObject({ key: K("c2"), private: true, title: null });
+    expect(all.map((r) => r.key)).not.toContain(K("c1"));
+    const fan = [
+      tab("r"),
+      ...Array.from({ length: 13 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "r" }] })),
+      tab("p", { private: true, from: [{ rel: "opened", id: "r" }] }),
+      ...Array.from({ length: 5 }, (_, i) => tab(`x${i}`, { from: [{ rel: "opened", id: "p" }] })),
+    ];
+    const keys = kinGraph(fan, []).threadAll(K("r")).map((r) => r.key);
+    expect(keys).toHaveLength(13);
+    expect(keys.some((k) => k === K("p") || k.endsWith("x0"))).toBe(false);
+    expect(kinGraph([tab("p", { private: true }), ...Array.from({ length: 15 }, (_, i) => tab(`q${i}`, { from: [{ rel: "opened", id: "p" }] }))], []).threadAll(K("p"))).toEqual([]);
+  });
+  it("kinThreadListed: the capped thread, or all of it after Show all, with what each leaves out", () => {
+    const fifteen = [tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }] }))];
+    const g = kinGraph(fifteen, []);
+    expect(kinThreadListed(g, K("t1"))).toMatchObject({ more: 3, all: false, longer: true, whole: 15 });
+    expect(kinThreadListed(g, K("t1")).list).toHaveLength(12);
+    const all = kinThreadListed(g, K("t1"), true);
+    expect(all).toMatchObject({ more: 0, all: true, longer: true, whole: 15 });
+    expect(all.list).toHaveLength(15);
+    // Past the upper bound, the rest is still said.
+    expect(kinThreadListed(g, K("t1"), true, 13)).toMatchObject({ more: 2, all: true, whole: 15 });
+    // A thread that lists everything has nothing to show all of: Show all changes nothing.
+    expect(kinThreadListed(g, K("k3"), true)).toMatchObject({ more: 0, all: false, longer: false, whole: 1 });
+  });
+  it("leaves nothing out of a short thread", () => {
+    const short = [tab("t1"), tab("t2", { from: [{ rel: "opened", id: "t1" }] }), tab("t3", { from: [{ rel: "opened", id: "t2" }] })];
+    const g = kinGraph(short, []);
+    expect(g.thread(K("t2"))).toHaveLength(2);
+    expect(g.threadMore(K("t2"))).toBe(0);
+    expect(g.threadMore(K("t1"))).toBe(0);
   });
   it("is empty with the lab off", () => {
     expect(kinGraph(kinEntries(es, false), []).thread(K("t4"))).toEqual([]);

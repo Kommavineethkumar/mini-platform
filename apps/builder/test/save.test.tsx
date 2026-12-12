@@ -82,6 +82,31 @@ describe("⌘S in the code editor", () => {
   });
 });
 
+describe("the Saved pill", () => {
+  it("says how long the preview took to rebuild for the save, once it has", async () => {
+    await open();
+    await type(`${editor().value}\n// kept`);
+    key({ key: "s", metaKey: true });
+    await act(async () => { await Promise.resolve(); });
+    expect(pill("Saved")?.textContent).toBe("Saved ⌘S"); // swapped, the frame has not loaded yet
+    await act(async () => { frame().dispatchEvent(new Event("load")); });
+    expect(pill("Saved")?.textContent).toMatch(/^Saved · Reloaded in \d+ ms ⌘S$/);
+    // A rebuild from typing does not count as the save's.
+    await type(`${editor().value}\n// more`);
+    expect(pill("Saved")).toBeUndefined();
+  });
+
+  it("reloads the preview on ⌘S even when nothing changed", async () => {
+    await open();
+    const before = frame().getAttribute("srcdoc");
+    key({ key: "s", metaKey: true });
+    await act(async () => { await Promise.resolve(); });
+    expect(frame().getAttribute("srcdoc")).not.toBe(before);
+    await act(async () => { frame().dispatchEvent(new Event("load")); });
+    expect(pill("Saved")?.textContent).toMatch(/^Saved · Reloaded in \d+ ms ⌘S$/);
+  });
+});
+
 describe("the preview's reload time", () => {
   it("shows nothing until the preview has been rebuilt, then how long the rebuild took", async () => {
     await open();

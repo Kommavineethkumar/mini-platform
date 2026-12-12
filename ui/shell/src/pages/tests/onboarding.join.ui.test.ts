@@ -540,9 +540,16 @@ it.each(["distinct teams", "same display names"] as const)("opens only the exact
   expect([...choice.options].map((o) => o.text)).toEqual(["Choose a workspace",
     sameName ? "Delivery Team · General · north-team/general" : "North Team · General", selectedLabel]);
   const south = need([...choice.options].find((o) => o.text === selectedLabel), "selected workspace option");
-  await act(() => { choice.value = south.value; choice.dispatchEvent(new Event("change", { bubbles: true })); });
+  const north = need(choice.options[1], "initial workspace option");
+  await act(() => { choice.value = north.value; choice.dispatchEvent(new Event("change", { bubbles: true })); });
+  const open = need(button("Open workspace"), "open workspace");
+  await act(() => {
+    choice.value = south.value;
+    choice.dispatchEvent(new Event("change", { bubbles: true }));
+    open.click(); // before the chooser repaints, North must not be activated
+  });
   const target = { account: joined.id, org: "south", workspace: "acct_choice/ws_south" };
-  await click(button("Open workspace")); await settle();
+  await settle();
   expect(root.textContent).toContain("That workspace did not open.");
   expect(active).toEqual(original);
   expect(set.mock.calls).toEqual([[target]]);

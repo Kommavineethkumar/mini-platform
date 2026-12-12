@@ -3,12 +3,14 @@
 // address it came from), a PDF can be opened in Reader with the existing `open.file` intent, and the location can be copied:
 // every drag has buttons beside it. Nothing is opened or run on its own. The strip sits in the pane's flow under the page, so
 // it never covers a native page. With the Labs switch off it draws nothing.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, type Download } from "../core/downloads";
 import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
 import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfOpen, takeOffShelf } from "../landing";
-import { openDownloadInReader } from "../live";
+import { openDownloadInReader, openingDownloads, reviewedDownload } from "../live";
+import { downloadOriginOf } from "../askWhere";
+import { downloadOriginLine } from "../core/askDownload";
 import { copyText } from "../tabActions";
 import { mini } from "../mini";
 
@@ -51,28 +53,51 @@ export function DownloadLanding() {
 
 function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
   const payload = dragPayload(d);
+  const live = useRef(false);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const currentCard = () => {
+    if (!live.current || !downloadsLandOn.peek()) return false;
+    const isLanded = landed.peek().some(row => row.id === d.id);
+    return fresh ? isLanded : !isLanded && shelfOpen.peek() && shelf.peek().some(row => row.id === d.id);
+  };
   const readable = canOpenInReader(d);
+  const opening = openingDownloads.value.includes(d.id);
+  // Labs, Ask from where it asked, round sixty-four (core/askDownload.ts `downloadOriginLine`): where the download came from, the
+  // same line as its row in the Downloads list, for as long as that row is listed. Only shown; the drag never carries it.
+  const origin = d.private ? undefined : downloadOriginOf(d.id);
+  const from = origin ? downloadOriginLine(origin) : "";
   return (
     <div class={`dll-card${fresh ? " fresh" : ""}`} role="listitem" draggable={!!payload} data-download={d.id}
       title={payload ? `Drag ${d.name} into another pane or app` : d.name}
       onDragStart={(e) => {
         const dt = e.dataTransfer;
-        if (!payload || !dt) { e.preventDefault(); return; }
+        const current = currentCard() ? reviewedDownload(d) : undefined;
+        const transfer = current && dragPayload(current);
+        if (!transfer || !dt) { e.preventDefault(); return; }
         dt.effectAllowed = "copy";
-        for (const [type, value] of Object.entries(payload)) dt.setData(type, value);
+        for (const [type, value] of Object.entries(transfer)) dt.setData(type, value);
       }}
-      onDragEnd={(e) => { const effect = e.dataTransfer?.dropEffect; if (fresh && effect && effect !== "none") settle(d.id); }}>
+      onDragEnd={(e) => { const effect = e.dataTransfer?.dropEffect; if (fresh && currentCard() && effect && effect !== "none") settle(d.id); }}>
       <span class="dll-kind" aria-hidden="true">{kindOf(d.name)}</span>
       <div class="dll-main">
         <div class="dll-name">{d.name}</div>
         <div class="dll-sub">{fresh ? <><Icon name="check" size={11} /> Landed · </> : null}{cardLine(d)}</div>
+        {from && <div class="dll-sub dll-from" data-download-from="" title={from}>{from}</div>}
       </div>
       <div class="dll-acts">
-        {readable && <Button size="sm" kind="ghost" label={`Open ${d.name} in Reader`} onClick={() => void openDownloadInReader(d)}>Open</Button>}
-        {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => { if (await copyText(d.path!)) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location"); }} />}
+        {readable && <Button size="sm" kind="ghost" label={opening ? `Opening ${d.name} in Reader` : `Open ${d.name} in Reader`} disabled={opening} onClick={() => { if (currentCard()) void openDownloadInReader(d); }}>{opening ? "Opening…" : "Open"}</Button>}
+        {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => {
+          const path = currentCard() ? reviewedDownload(d)?.path : undefined;
+          if (!path) return;
+          const current = () => currentCard() && reviewedDownload(d)?.path === path;
+          const copied = await copyText(path, current);
+          if (current()) {
+            if (copied) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location");
+          }
+        }} />}
         {fresh
-          ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => settle(d.id)} />
-          : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => takeOffShelf(d.id)} />}
+          ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => { if (currentCard()) settle(d.id); }} />
+          : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => { if (currentCard()) takeOffShelf(d.id); }} />}
       </div>
     </div>
   );

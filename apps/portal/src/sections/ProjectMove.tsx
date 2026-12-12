@@ -3,7 +3,7 @@
 // dialog makes the owner decide, per person, who they become here, then shows
 // the receipt: what moved, what stayed, and who has access now. All rules live
 // in the server; ../projectmove holds the pure helpers and the wire types.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, FilePicker, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
@@ -31,25 +31,46 @@ function Excluded({ items, title = "Stays behind" }: { items: MoveExcluded[]; ti
 /** Preview, choose shared artifacts, then download the bundle. */
 export function ExportProjectDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const res = useResource<ExportPreview>(() => api.previewProjectExport(projectId), [projectId]);
-  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [picked, setPicked] = useState<{ project: string; ids: Set<string> } | null>(null);
+  const exactPick = useRef<typeof picked>(null);
   const [busy, wrap] = useBusy();
-  const chosen = (p: ExportPreview) => picked ?? new Set(p.artifacts.filter((a) => a.selected).map((a) => a.id));
-  const save = (p: ExportPreview) => wrap(() => run(
-    { done: (b: MoveBundle) => `Saved ${bundleFileName(b.manifest)}` },
-    async () => {
-      const b = await api.exportProject(projectId, [...chosen(p)]);
-      if (!downloadText(bundleFileName(b.manifest), JSON.stringify(b, null, 2), "application/json")) throw new Error("The browser blocked the download.");
-      return b;
-    },
-    onClose,
-  ));
+  const lifetime = useMemo(() => new AbortController(), [projectId]);
+  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
+  const exporting = useRef(false);
+  const close = () => { if (!lifetime.signal.aborted) { lifetime.abort(); onClose(); } };
+  const chosen = (p: ExportPreview, choice = picked) => choice?.project === p.project.id
+    ? choice.ids : new Set(p.artifacts.filter((a) => a.selected).map((a) => a.id));
+  const save = async (p: ExportPreview) => {
+    if (lifetime.signal.aborted || exporting.current || p.project.id !== projectId) return;
+    exporting.current = true;
+    try {
+      await wrap(() => run(
+        { done: (b: MoveBundle) => `Saved ${bundleFileName(b.manifest)}`, signal: lifetime.signal },
+        async () => {
+          const b = await api.exportProject(projectId, [...chosen(p, exactPick.current)]);
+          if (!lifetime.signal.aborted && !downloadText(bundleFileName(b.manifest), JSON.stringify(b, null, 2), "application/json")) {
+            throw new Error("The browser blocked the download.");
+          }
+          return b;
+        },
+        close,
+      ));
+    } finally { exporting.current = false; }
+  };
   return (
-    <Dialog title="Export project" sub="Preview what travels before a file is made." width={600} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !res.data} onClick={() => res.data && save(res.data)}>{busy ? "Exporting…" : "Export"}</Button></>}>
+    <Dialog title="Export project" sub="Preview what travels before a file is made." width={600} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || !res.data} onClick={() => res.data && save(res.data)}>{busy ? "Exporting…" : "Export"}</Button></>}>
       <Async res={res}>
         {(p) => {
           const sel = chosen(p);
-          const toggle = (id: string, on: boolean) => { const n = new Set(sel); on ? n.add(id) : n.delete(id); setPicked(n); };
+          const toggle = (id: string, on: boolean) => {
+            if (lifetime.signal.aborted || exporting.current || p.project.id !== projectId) return;
+            const ids = new Set(chosen(p, exactPick.current));
+            if (on) ids.add(id); else ids.delete(id);
+            const next = { project: p.project.id, ids };
+            exactPick.current = next;
+            setPicked(next);
+          };
           const eligible = eligibleArtifacts(p);
           const blocked = p.artifacts.filter((a) => !a.eligible);
           return (
@@ -87,12 +108,16 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
     showOptions(next);
   };
   const { workspaceId, name, choice } = options;
+  const destinations = useRef(workspaces);
+  destinations.current = workspaces;
+  const destinationAvailable = workspaces.some(w => w.id === workspaceId);
   const [picked, setPicked] = useState<{ bundle: MoveBundle; read: number } | null>(null);
   const bundle = picked?.bundle;
   const [fileErr, setFileErr] = useState("");
   const [reading, setReading] = useState(false);
   const [fileName, setFileName] = useState("");
   const fileRead = useRef(0);
+  const composingName = useRef<number>();
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [busy, wrap] = useBusy();
   const importing = useRef(false);
@@ -129,10 +154,10 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
     onClose();
   };
   const submit = async () => {
-    if (importing.current || reading || !picked || picked.read !== fileRead.current) return;
+    if (importing.current || reading || !picked || picked.read !== fileRead.current || composingName.current === picked.read) return;
     const selected = currentOptions.current;
     const reviewedMap = identityMap(picked.bundle.manifest.identities, selected.choice);
-    if (!reviewedMap || !selected.workspaceId) return;
+    if (!reviewedMap || !destinations.current.some(w => w.id === selected.workspaceId)) return;
     importing.current = true;
     try {
       await wrap(() => run(
@@ -146,7 +171,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
 
   return (
     <Dialog title="Import project" sub="Nothing is shared until you say who each person becomes here." width={600} onClose={busy ? undefined : close}
-      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || reading || !bundle || !map || !workspaceId} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || reading || !bundle || !map || !destinationAvailable} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <FilePicker label="Project file (.miniproject.json)" accept=".json,application/json" disabled={busy} onFiles={(fs) => void pick(fs[0])} />
         {reading && <p role="status">Reading the selected project file…</p>}
@@ -155,8 +180,19 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
         {bundle && (
           <>
             <Section title={`From: ${bundle.manifest.source.projectName}`} sub={countsText(bundle.manifest.counts)}>{null}</Section>
-            <Select label="Into workspace" disabled={busy} value={workspaceId} options={workspaces.map((w) => ({ value: w.id, label: w.name }))} onChange={value => { if (!importing.current) editOptions(prev => ({ ...prev, workspaceId: value })); }} />
-            <Field label="Name here (optional)" disabled={busy} value={name} onInput={value => { if (!importing.current) editOptions(prev => ({ ...prev, name: value })); }} placeholder={bundle.manifest.source.projectName} />
+            <Select label="Into workspace" disabled={busy} value={destinationAvailable ? workspaceId : ""}
+              options={[{ value: "", label: "Choose a workspace…" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]}
+              onChange={value => { if (!importing.current) editOptions(prev => ({ ...prev, workspaceId: value })); }} />
+            {!destinationAvailable && <Note>Choose an available workspace to continue.</Note>}
+            <Field label="Name here (optional)" disabled={busy} value={name}
+              onInput={value => { if (!importing.current) editOptions(prev => ({ ...prev, name: value })); }}
+              onCompositionStart={() => { if (!importing.current && picked?.read === fileRead.current) composingName.current = picked.read; }}
+              onCompositionEnd={value => {
+                if (importing.current || picked?.read !== fileRead.current || composingName.current !== picked.read) return;
+                editOptions(prev => ({ ...prev, name: value }));
+                composingName.current = undefined;
+              }}
+              placeholder={bundle.manifest.source.projectName} />
             <Section title="Who is who here" sub="Source access never carries over. Leave someone behind and their assignments are reported, not applied.">
               {ids.map((i) => (
                 <Select key={i.sourceUserId} label={`${i.name} (${usedAsText(i.usedAs)})`} disabled={busy} value={choice[i.sourceUserId] === undefined ? "" : choice[i.sourceUserId] ?? "-"}

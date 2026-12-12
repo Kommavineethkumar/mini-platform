@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { botLook } from "@mini/kit";
 import type { DeadLetterEntry } from "../src/core/types";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
-import { BotStudioModal, botHealthTone } from "../src/ui/BotStudio";
+import { BotStudioModal } from "../src/ui/BotStudio";
 import { BotHeader } from "../src/ui/bots/Header";
 import { Chat } from "../src/ui/Chat";
 import { useCtl } from "../src/ui/common";
@@ -112,10 +112,11 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(root.querySelector(".bs-studio .bs-sidebar")).not.toBeNull();
     expect([...root.querySelectorAll(".bs-bot")].map((b) => b.querySelector("b")!.textContent).sort()).toEqual(["Relay", "Scout"]);
     expect(root.querySelector('.bs-bot[aria-current="true"]')!.textContent).toContain("Scout");
-    expect(root.querySelectorAll(".bs-bot .bs-dot.ok")).toHaveLength(2);
+    // A bot that has never run is in the neutral colour, and says so in the words the chat header uses.
+    expect([...root.querySelectorAll(".bs-bot .bs-dot")].map((d) => [d.className.trim(), d.getAttribute("aria-label")])).toEqual([["bs-dot", "No runs yet"], ["bs-dot", "No runs yet"]]);
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest", "Code Reviewer", "PR & Test Watchdog", "Docs Maintainer", "Custom Bot"]);
-    expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity"]);
+    expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]);
     expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
     expect(panel("overview").hidden).toBe(false);
     // Profile is who the bot is; its numbers are under Activity.
@@ -154,7 +155,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(made).toEqual({ ...identity, look: { seed: expect.any(String) } });
     // the face in the preview is the one the bot is saved with
     expect(previewHue).toBe(String(botLook(made?.look?.seed ?? "").hue));
-    expect(tabs()).toHaveLength(5);
+    expect(tabs()).toHaveLength(6);
   });
 
   it("The bot's header opens Bot Studio from its menu; Edit profile opens the same Studio on the Builder", async () => {
@@ -174,15 +175,6 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(settings.querySelector(".bs-studio")).not.toBeNull();
     expect(panel("builder").hidden).toBe(false);
     expect(byLabel("Edit bot role")).not.toBeNull();
-  });
-
-  it("botHealthTone: danger when the circuit is open or the last run failed, warn while running or waiting", () => {
-    const s = { sessions: {}, runs: {} } as never;
-    expect(botHealthTone(s, { id: "a" }).tone).toBe("ok");
-    expect(botHealthTone(s, { id: "a", lastStatus: "running" }).tone).toBe("warn");
-    expect(botHealthTone(s, { id: "a", lastStatus: "waiting" }).tone).toBe("warn");
-    expect(botHealthTone(s, { id: "a", lastStatus: "error" }).tone).toBe("danger");
-    expect(botHealthTone(s, { id: "a", lastStatus: "done", botHealth: { circuitOpen: true, consecutiveFailures: 3, totalRuns: 3, successRuns: 0, failedRuns: 3 } }).tone).toBe("danger");
   });
 });
 
@@ -375,14 +367,14 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect(o.querySelector(".bs-health-strip")!.textContent).toContain("Success rate25%");
     expect(o.querySelector(".bs-health-strip")!.textContent).toContain("Consecutive failures3");
     expect(o.querySelector('.bs-circuit[role="alert"]')!.textContent).toContain("3 failures in a row.");
-    expect(root.querySelector('.bs-bot[aria-current="true"] .bs-dot.danger')).not.toBeNull();
+    expect(root.querySelector('.bs-bot[aria-current="true"] .bs-dot.danger')?.getAttribute("aria-label")).toBe("Stopped after repeated failures");
     const spy = vi.spyOn(c, "resetBotCircuitBreaker");
     await act(async () => { btn("Let it run again")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(spy).toHaveBeenCalledWith(id);
     expect(o.querySelector(".bs-circuit")).toBeNull();
     expect(stored(data, id).botHealth).toMatchObject({ consecutiveFailures: 0, totalRuns: 4 });
     expect(stored(data, id).botHealth.circuitOpen).toBeUndefined();
-    expect(root.querySelector('.bs-bot[aria-current="true"] .bs-dot.ok')).not.toBeNull();
+    expect(root.querySelector('.bs-bot[aria-current="true"] .bs-dot.danger')).toBeNull();
     expect(o.textContent).toContain("Scout runs by itself again.");
   });
 
@@ -486,7 +478,9 @@ describe("agent.css", () => {
     const used = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!))];
     // A property the sheet declares for itself (the hero card's glass, the artwork palette) is as defined as the kit's.
     const own = (v: string) => new RegExp(`${v}\\s*:`).test(css);
-    expect(used.filter((v) => !tokens.includes(`${v}:`) && !tokens.includes(`${v} :`) && !own(v))).toEqual([]);
+    // A look variable (--c-*) is emitted by the shell and the SDK, not declared in the kit; each is read with a fallback (tools/check-look-adoption.mjs).
+    const look = (v: string) => v.startsWith("--c-");
+    expect(used.filter((v) => !look(v) && !tokens.includes(`${v}:`) && !tokens.includes(`${v} :`) && !own(v))).toEqual([]);
   });
 });
 

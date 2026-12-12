@@ -32,7 +32,12 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
   const [history, setHistory] = useState<api.PartnerProposalPage>();
   const [historyUnavailable, setHistoryUnavailable] = useState(false);
   const [historyProblem, setHistoryProblem] = useState("");
-  const [sendPreview, setSendPreview] = useState<api.PartnerProposalPreview>();
+  const [sendPreview, showSendPreview] = useState<api.PartnerProposalPreview>();
+  const exactSendPreview = useRef<api.PartnerProposalPreview>();
+  const setSendPreview = (next: api.PartnerProposalPreview | undefined) => {
+    exactSendPreview.current = next;
+    showSendPreview(next);
+  };
   const [pendingSend, setPendingSend] = useState<string>();
   const [delivery, setDelivery] = useState<api.PartnerProposalReceipt>();
   const [counterReview, setCounterReview] = useState<api.PartnerCounterView>();
@@ -130,6 +135,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     await Promise.all([refresh(), refreshHistory()]);
   }
   async function confirmSend(p: api.PartnerProposalPreview) {
+    if (exactSendPreview.current !== p) return;
     setPendingSend(p.requestId);
     setSendPreview(undefined);
     try {
@@ -302,9 +308,14 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
             {page.drafts.map(d => <li class="portal-row" key={d.requestId}>
               <span>{d.recipient} · {fmtTime(d.savedAt)}</span>{" "}
               <Button disabled={busy || !!pending || !!pendingSend} label={`Open draft for ${d.recipient}`} onClick={() => void act(async () => {
+                setOpened(undefined);
                 setSendPreview(undefined);
                 const v = await api.openPartnerWork(account, org, d.requestId);
-                if (alive.current && v.requestId === d.requestId && v.state === "privateDraft") setOpened(v);
+                if (!alive.current) return;
+                if (v?.requestId !== d.requestId || v.state !== "privateDraft" || v.candidate?.recipient?.address !== d.recipient) {
+                  throw new Error("Portal did not return the selected partner draft.");
+                }
+                setOpened(v);
               })}>Open draft</Button>
             </li>)}
           </ul>
@@ -326,7 +337,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
                 ["Message",<span style={{whiteSpace:"pre-wrap"}}>{sendPreview.body}</span>]]} />
               <Note icon="warn">A delivered message cannot be recalled. It is a proposal, not accepted work.</Note>
               {sendPreview.blockers.map(b => <Note key={b.code} icon="warn">{b.message}</Note>)}
-              <Button disabled={busy} onClick={() => setSendPreview(undefined)}>Cancel message preview</Button>{" "}
+              <Button disabled={busy} onClick={() => { if (!locked.current && exactSendPreview.current === sendPreview) setSendPreview(undefined); }}>Cancel message preview</Button>{" "}
               <Button kind="primary" disabled={busy || !!pending || !!pendingSend || sendPreview.blockers.length > 0} onClick={() => void act(() => confirmSend(sendPreview))}>Confirm and send proposal</Button>
             </Section>}
             <Button kind="danger" disabled={busy || !!pending || !!pendingSend} onClick={() => void act(async () => {
@@ -389,7 +400,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
             </li>)}
           </ul>
           {counterAttempt && <Button disabled={busy} onClick={() => void act(() => checkCounterDecision(counterAttempt))}>Check counteroffer decision</Button>}
-          {withdrawalAttempt && <Button disabled={busy} onClick={() => void act(() => checkWithdrawal(withdrawalAttempt))}>Check withdrawal receipt</Button>}
+          {withdrawalAttempt && <Button disabled={busy} onClick={() => void act(() => checkWithdrawal(withdrawalAttempt))}>Check that the withdrawal was saved</Button>}
           <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => refreshHistory())}>Latest proposals</Button>{" "}
           {history?.next && <Button disabled={busy || !!counterAttempt || !!withdrawalAttempt} onClick={() => void act(() => refreshHistory(history.next ?? undefined))}>Older proposals</Button>}
         </Section>}

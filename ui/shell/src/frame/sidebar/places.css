@@ -11,3 +11,17 @@
 .sb-place-status.moved { color: var(--warn-ink); }
 /* Another place on the same page as the row above it ("Bulk API, halfway down"): set in under its page's first place. */
 .sb-place-more { --l: 1; }
+/* A small page with the spot marked (the hub's place tiles, Places.tsx `SpotPage`): how far down its page a Browser place's spot
+   is, as the Browser said (state/gravitySpots.ts). Faint lines stand for the page's text; the accent bar is the spot. */
+.sb-place-page { position: relative; flex: none; width: 10px; height: 13px; border: 1px solid var(--line-2); border-radius: var(--r-2xs); overflow: hidden;
+  background: repeating-linear-gradient(to bottom, transparent 0 2px, var(--line) 2px 3px); background-color: var(--raised); }
+.sb-place-mark { position: absolute; left: 0; right: 0; height: 2px; top: calc(var(--spot, 0) * (100% - 2px)); background: var(--sb-accent); }
+/* The kept spot on the favourite tile (PinSpot.tsx): the same small page in the tile's lower left corner, away from the badge
+   (upper right) and the corner pin (lower right). The page's other places are quieter marks. At the place it is a button that
+   goes back to the spot, with a larger hit area than the page itself. */
+.sb-pin-spot { position: absolute; left: 3px; bottom: 3px; display: grid; padding: 0; border: 0; background: none; color: inherit; border-radius: var(--r-2xs); cursor: default; }
+button.sb-pin-spot::before { content: ""; position: absolute; inset: -5px; }
+button.sb-pin-spot:hover .sb-place-page { border-color: var(--sb-accent); }
+button.sb-pin-spot:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
+span.sb-pin-spot { pointer-events: none; }
+.sb-place-mark.sb-place-other { height: 1px; background: var(--sb-label3); }

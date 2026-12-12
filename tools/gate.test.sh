@@ -241,6 +241,9 @@ CHROME_PATH="$work/no-chrome" CHROME="" rgate "$work/c17e.out"
 check "case 17: the default set lists browser-test" has '^MISSING browser-test ' "$work/c17e.out"
 CHROME_PATH="$work/no-chrome" CHROME="" rgate "$work/c17f.out" --fast
 check "case 17: --fast does not" lacks_step browser-test "$work/c17f.out"
+# Final review C-6: a --fast summary names the steps it did not run; a full run says nothing of the kind.
+check "case 17: --fast summary names the steps not run" has '^not run (--fast): browser-test build cargo-build cargo-deny$' "$work/c17f.out"
+check "case 17: a full run has no not-run line" sh -c "! grep -q '^not run' '$work/c17e.out'"
 rm -f "$repo/package.json"
 
 if [ "$fails" -ne 0 ]; then echo "$fails check(s) failed"; exit 1; fi

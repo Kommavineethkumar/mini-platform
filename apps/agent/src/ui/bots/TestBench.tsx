@@ -111,45 +111,50 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
 export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: UiState; conv: Conversation; seed?: BenchSeed; onChanged?: () => void }) {
   const triggers = conv.botTriggers ?? [];
   const cases = conv.botTestCases ?? [];
-  const [triggerId, setTriggerId] = useState("");
-  const [event, setEvent] = useState("");
-  const [payload, setPayload] = useState("");
-  const [prompt, setPrompt] = useState("");
+  const [draft, paintDraft] = useState({ triggerId: "", event: "", payload: "", prompt: "" });
+  const latestDraft = useRef(draft);
+  const setDraft = (next: typeof draft) => {
+    latestDraft.current = next;
+    paintDraft(next);
+  };
+  const edit = (field: keyof typeof draft, value: string) => setDraft({ ...latestDraft.current, [field]: value });
+  const { triggerId, event, payload, prompt } = draft;
   const [out, setOut] = useState<BotTestOutput | undefined>();
   const [ran, setRan] = useState("");
+  const [resultDraft, setResultDraft] = useState<typeof draft>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [name, setName] = useState("");
-  const [contains, setContains] = useState("");
-  const [lacks, setLacks] = useState("");
-  const [maxSteps, setMaxSteps] = useState("");
-  const [noWrites, setNoWrites] = useState(false);
-  const [asking, setAsking] = useState<BotTestCase | undefined>();
+  const [caseDraft, paintCaseDraft] = useState({ name: "", contains: "", lacks: "", maxSteps: "", noWrites: false });
+  const latestCase = useRef(caseDraft);
+  const setCase = <K extends keyof typeof caseDraft>(key: K, value: (typeof caseDraft)[K]) => {
+    latestCase.current = { ...latestCase.current, [key]: value };
+    paintCaseDraft(latestCase.current);
+  };
+  const { name, contains, lacks, maxSteps, noWrites } = caseDraft;
+  const [asking, setAsking] = useState<{ botId: string; test: BotTestCase }>();
   const [results, setResults] = useState<Record<string, boolean>>({});
   const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => {
     if (!seed) return;
     const i = seed.input;
-    setTriggerId(i.triggerId ?? "");
-    setEvent(i.event ?? "");
-    setPayload(i.payload === undefined ? "" : json(i.payload));
-    setPrompt(i.prompt ?? "");
+    setDraft({ triggerId: i.triggerId ?? "", event: i.event ?? "", payload: i.payload === undefined ? "" : json(i.payload), prompt: i.prompt ?? "" });
     setOut(undefined);
     setError("");
     setNote(seed.note ?? "");
   }, [seed?.n]);
-  let payloadError = "";
-  if (payload.trim()) {
+  const validatePayload = (value: string) => {
+    if (!value.trim()) return "";
     try {
-      const v: unknown = JSON.parse(payload);
-      if (!v || typeof v !== "object" || Array.isArray(v)) payloadError = "The sample must be a JSON object.";
+      const v: unknown = JSON.parse(value);
+      return !v || typeof v !== "object" || Array.isArray(v) ? "The sample must be a JSON object." : "";
     } catch {
-      payloadError = "The sample is not valid JSON.";
+      return "The sample is not valid JSON.";
     }
-  }
-  const formInput = (): Omit<BotTestInput, "botId"> => ({
+  };
+  const payloadError = validatePayload(payload);
+  const formInput = ({ triggerId, event, payload, prompt }: typeof draft): Omit<BotTestInput, "botId"> => ({
     ...(triggerId ? { triggerId } : event.trim() ? { event: event.trim() } : {}),
     ...(payload.trim() ? { payload } : {}),
     ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
@@ -162,15 +167,17 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     try { await fn(); }
     finally { inFlight.current = false; setBusy(false); }
   };
-  const fire = async (input: Omit<BotTestInput, "botId">, label: string, signal: AbortSignal): Promise<BotTestOutput | undefined> => {
+  const fire = async (input: Omit<BotTestInput, "botId">, label: string, signal: AbortSignal, testedDraft?: typeof draft): Promise<BotTestOutput | undefined> => {
+    const current = () => !signal.aborted && (!testedDraft || latestDraft.current === testedDraft);
     try {
       const res = await runSandbox(c, conv, input, signal);
-      if (signal.aborted) return undefined;
+      if (!current()) return undefined;
       setOut(res);
       setRan(label);
+      setResultDraft(testedDraft);
       return res;
     } catch (e) {
-      if (!signal.aborted) setError(errText(e));
+      if (current()) setError(errText(e));
       return undefined;
     }
   };
@@ -186,9 +193,12 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     }
   });
   const run = () => {
-    if (inFlight.current || payloadError) return;
-    if (!triggerId && !event.trim() && !prompt.trim()) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
-    void test(signal => fire(formInput(), "", signal));
+    if (inFlight.current) return;
+    const current = latestDraft.current;
+    if (validatePayload(current.payload)) return;
+    const input = formInput(current);
+    if (!input.triggerId && !input.event && !input.prompt) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
+    void test(signal => fire(input, "", signal, current));
   };
   const runCase = async (t: BotTestCase, signal: AbortSignal) => {
     const res = await fire({ testCaseId: t.id }, t.label, signal);
@@ -208,7 +218,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   const store = async (next: BotTestCase[], done: string): Promise<boolean> => {
     setError("");
     try {
-      await saveBotTestCases(c, conv.id, next);
+      await saveBotTestCases(c, conv.id, next, cases);
       setResults((r) => Object.fromEntries(Object.entries(r).filter(([id]) => {
         const was = cases.find((t) => t.id === id);
         const now = next.find((t) => t.id === id);
@@ -225,21 +235,31 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   };
   const saveCase = () => {
     if (inFlight.current) return;
+    const reviewedCase = latestCase.current;
+    const { name, contains, lacks, maxSteps, noWrites } = reviewedCase;
     if (!name.trim()) { setError("Name the test case."); return; }
-    if (payloadError) { setError(payloadError); return; }
-    if (!triggerId && !event.trim() && !prompt.trim()) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
+    const current = latestDraft.current;
+    const problem = validatePayload(current.payload);
+    if (problem) { setError(problem); return; }
+    const input = formInput(current);
+    if (!input.triggerId && !input.event && !input.prompt) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
     const steps = Number(maxSteps);
+    if (maxSteps.trim() && (!Number.isSafeInteger(steps) || steps < 1)) {
+      setError("Use a whole number of at least 1 for the step limit, or leave it blank.");
+      return;
+    }
     const expect: NonNullable<BotTestCase["expect"]> = {
       ...(parseList(contains).length ? { contains: parseList(contains) } : {}),
       ...(parseList(lacks).length ? { notContains: parseList(lacks) } : {}),
-      ...(maxSteps.trim() && Number.isInteger(steps) && steps > 0 ? { maxSteps: steps } : {}),
+      ...(maxSteps.trim() ? { maxSteps: steps } : {}),
       ...(noWrites ? { noMutations: true } : {}),
     };
-    const made = testCaseOf(name, formInput(), expect, cases);
+    const made = testCaseOf(name, input, expect, cases);
     const replaces = cases.some((t) => t.id === made.id);
     if (!replaces && cases.length >= MAX_BOT_TEST_CASES) { setError(`A bot keeps at most ${MAX_BOT_TEST_CASES} test cases.`); return; }
     void exclusively(async () => {
-      if (await store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`)) setName("");
+      const saved = await store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`);
+      if (saved && latestCase.current === reviewedCase) setCase("name", "");
     });
   };
   const picked = triggers.find((t) => t.id === triggerId);
@@ -248,13 +268,13 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
       <section class="bs-card" aria-label="Sandbox test bench">
         <div class="bs-card-title"><Icon name="shield" size={13} />Sandbox Test Bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
         <div class="bs-fields">
-          <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { setTriggerId(v); setError(""); }} />
-          {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => setEvent(e.currentTarget.value)} /></label></div>}
+          <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { edit("triggerId", v); setError(""); }} />
+          {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => edit("event", e.currentTarget.value)} /></label></div>}
         </div>
         {picked?.filter && <div class="hint">This trigger only takes events where {Object.entries(picked.filter).map(([k, v]) => `${k}=${v}`).join(", ")}.</div>}
-        <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Test sample data" aria-invalid={!!payloadError || undefined} value={payload} placeholder={'Sample data (optional JSON), such as { "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
+        <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Test sample data" aria-invalid={!!payloadError || undefined} value={payload} placeholder={'Sample data (optional JSON), such as { "status": "failed", "branch": "main" }'} onInput={(e) => { edit("payload", e.currentTarget.value); setError(""); }} />
         {payloadError && <div class="bs-error" role="alert">{payloadError}</div>}
-        <textarea class="inp" rows={2} aria-label="Test prompt override" value={prompt} maxLength={BOT_LIMITS.triggerPrompt} placeholder={triggerId ? "Prompt override (optional). Given, it runs even when the trigger's filter would skip." : "What to tell the bot (needed without an event topic)"} onInput={(e) => { setPrompt(e.currentTarget.value); setError(""); }} />
+        <textarea class="inp" rows={2} aria-label="Test prompt override" value={prompt} maxLength={BOT_LIMITS.triggerPrompt} placeholder={triggerId ? "Prompt override (optional). Given, it runs even when the trigger's filter would skip." : "What to tell the bot (needed without an event topic)"} onInput={(e) => { edit("prompt", e.currentTarget.value); setError(""); }} />
         <div class="bs-row">
           <Button kind="primary" icon="play" disabled={busy || !!payloadError} onClick={run}>{busy ? "Testing…" : "Run sandbox test"}</Button>
           <Button icon="stop" disabled={!busy || !abort.current} onClick={() => abort.current?.abort()}>Stop test</Button>
@@ -265,12 +285,12 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         <fieldset class="bs-group bs-add">
           <legend class="lbl">Save as a regression test case</legend>
           <div class="bs-fields">
-            <div><label class="lbl">Name<input class="inp" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setName(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">Answer must contain<input class="inp" value={contains} placeholder="rollback, main" onInput={(e) => setContains(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">Answer must not contain<input class="inp" value={lacks} placeholder="all clear" onInput={(e) => setLacks(e.currentTarget.value)} /></label></div>
-            <div><NumberField label="At most this many steps" min={1} step={1} steppers={false} placeholder="No limit" value={maxSteps.trim() === "" || !Number.isFinite(Number(maxSteps)) ? null : Number(maxSteps)} onInput={(v) => setMaxSteps(v === null ? "" : String(v))} /></div>
+            <div><label class="lbl">Name<input class="inp" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setCase("name", e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must contain<input class="inp" value={contains} placeholder="rollback, main" onInput={(e) => setCase("contains", e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must not contain<input class="inp" value={lacks} placeholder="all clear" onInput={(e) => setCase("lacks", e.currentTarget.value)} /></label></div>
+            <div><NumberField label="At most this many steps" min={1} step={1} steppers={false} placeholder="No limit" value={maxSteps.trim() === "" || !Number.isFinite(Number(maxSteps)) ? null : Number(maxSteps)} onInput={(v) => setCase("maxSteps", v === null ? "" : String(v))} /></div>
           </div>
-          <Checkbox checked={noWrites} onChange={setNoWrites} label="Must not write or send anything" />
+          <Checkbox checked={noWrites} onChange={value => setCase("noWrites", value)} label="Must not write or send anything" />
           <div class="bs-row"><Button size="sm" icon="bookmark" disabled={busy} onClick={saveCase}>Save test case</Button><span class="muted">{cases.length} of {MAX_BOT_TEST_CASES} saved</span></div>
         </fieldset>
       </section>
@@ -292,7 +312,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
                 </span>
                 {t.id in results && <Chip tone={results[t.id] ? "ok" : "danger"}>{results[t.id] ? "Passed" : "Failed"}</Chip>}
                 <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void test(signal => runCase(t, signal))}>Run case</Button>
-                <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking(t)} />
+                <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking({ botId: conv.id, test: t })} />
               </li>
             ))}
           </ul>
@@ -300,20 +320,25 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
       </section>
       {asking && (
         <Confirm
-          title={`Delete the test "${asking.label}"?`}
+          title={`Delete the test "${asking.test.label}"?`}
           body="It will no longer be checked after changes. This cannot be undone."
           confirmLabel="Delete test"
           onCancel={() => setAsking(undefined)}
           onConfirm={() => exclusively(async () => {
-            const t = asking;
+            const t = asking.test;
             setAsking(undefined);
+            const current = cases.find(x => x.id === t.id);
+            if (asking.botId !== conv.id || !current || JSON.stringify(current) !== JSON.stringify(t)) {
+              setError("This test case changed. Review it again before deleting.");
+              return;
+            }
             await store(cases.filter((x) => x.id !== t.id), `Deleted “${t.label}”.`);
           })}
         />
       )}
       <section class="bs-card bsx-bench-out" aria-label="Sandbox result" aria-live="polite">
         <div class="bs-card-title">Sandbox result{ran ? <span class="muted">{ran}</span> : null}</div>
-        {out ? <BenchOutput out={out} /> : <div class="muted">{busy ? "Running in the sandbox…" : s.sessions[conv.id]?.running ? `${conv.title} is running for real right now; a sandbox test does not disturb it.` : "Run a test to see the trigger match, the prompt, simulated writes, memory changes and handoffs."}</div>}
+        {out && (!resultDraft || resultDraft === draft) ? <BenchOutput out={out} /> : <div class="muted">{busy ? "Running in the sandbox…" : s.sessions[conv.id]?.running ? `${conv.title} is running for real right now; a sandbox test does not disturb it.` : "Run a test to see the trigger match, the prompt, simulated writes, memory changes and handoffs."}</div>}
       </section>
     </div>
   );

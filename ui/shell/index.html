@@ -19,13 +19,19 @@
   } catch {}
   // ...and the chosen theme pack: its stylesheet and marks, so the first frame is drawn in the pack and not in Classic.
   // The built-in packs are rendered into this page at build time (bootPacks.ts) from the shell's own pack code; a pack of the
-  // person's own comes from the copy applyThemePack keeps (mini.packBoot). The bundle then writes the same sheet into the same
+  // person's own comes from the copy applyThemePack keeps: mini.packBoot.v2 for a format 2 pack, mini.packBoot for a format 1
+  // pack. They are two keys because a shell from before format 2 paints whatever mini.packBoot holds for the chosen id before
+  // it finds it cannot read that pack (spec 5.4), so a format 2 sheet must not be there. The bundle then writes the same sheet into the same
   // <style id="mini-theme-pack"> and the same marks, so nothing changes when it arrives.
   try {
     const id = JSON.parse(localStorage.getItem("mini.themePack") || "null");
     if (typeof id === "string" && !/[?&]preview=/.test(location.search)) {
       let p = Object.hasOwn(BOOT_PACKS, id) ? BOOT_PACKS[id] : null;
-      if (!p) { const c = JSON.parse(localStorage.getItem("mini.packBoot") || "null"); if (c && c.id === id && typeof c.css === "string") p = c; }
+      // (a copy under mini.packBoot that a build from before the split wrote for a format 2 pack is still used for that one launch)
+      for (const key of ["mini.packBoot.v2", "mini.packBoot"]) {
+        if (p) break;
+        try { const c = JSON.parse(localStorage.getItem(key) || "null"); if (c && c.id === id && typeof c.css === "string") p = c; } catch {}
+      }
       if (p) {
         const st = document.createElement("style"); st.id = "mini-theme-pack"; st.textContent = p.css; document.head.appendChild(st);
         for (const k in p.attrs) document.documentElement.setAttribute(k, p.attrs[k]);

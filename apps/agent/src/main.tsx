@@ -1,5 +1,6 @@
 import { Empty, Spinner } from "@mini/kit";
 import { CABLE_IN, CABLE_UNDO } from "./core/cable";
+import { PALETTE_SKILL, PALETTE_SKILLS, skillNameOf, skillsForPalette } from "./core/paletteSkills";
 import { mini } from "@mini/sdk";
 import "./ui/agent.css";
 import "./ui/look.css";
@@ -10,7 +11,7 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { publishSidebar } from "./ui/sidebar";
-import { watchSeams } from "./seams";
+import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
@@ -116,27 +117,44 @@ async function boot() {
     await c.load();
     return;
   }
+  if (view === "background-ai") {
+    const { BackgroundSettingsPage } = await import("./ui/BackgroundAi");
+    render(<BackgroundSettingsPage c={c} />, root);
+    return;
+  }
   if (view === "panel") {
     const { Panel } = await import("./ui/Panel");
     render(<Panel c={c} />, root);
   } else {
     render(<Chat c={c} />, root);
   }
-  // Living seams (labs): what lands in the message box from another pane, by kind only.
-  watchSeams();
+  // Living seams (labs): what lands in the message box from another pane, by kind only, with a token so the seam's ledger
+  // can take it back out; a quote from the pane beside this one waits there as a draft. Only the shell sends these.
+  watchSeams(undefined, answerSeams(mini, c).landing);
+  // Round seventy: a copy or drag out of a chat names the chat and the message (ids only), so the seam's ledger can lead back.
+  placeChatSeams(c);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
-  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(launch) || !!params.conversationId });
-  c.applyLaunch(launch);
+  // Customs (labs), round fifty-nine: a crossing from another Room is used once, so a Room reopened later does not put the
+  // question back; a fresh start from there opens an empty new chat.
+  const handed = await c.claimArrival(launch);
+  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(handed) || !!params.conversationId });
+  c.applyLaunch(handed);
   // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
   c.applyReplayParams(init.view?.params);
+  // Replay (labs): opened from a rewind tick in the Trust ledger, at that run's chat and turn. It only looks.
+  void c.openReplayRun(init.view?.params);
   // Opened to manage a bot (Stream's companions): its Bot Studio, over its chat.
   if (params.studio === true && params.conversationId && c.state.conv?.id === params.conversationId && c.state.conv.bot) c.openBotStudio(params.conversationId);
   c.watchHandoffs();
   publishSidebar(mini, c);
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });
+  // Skills as palette rows (SRC-21, core/paletteSkills.ts): only the shell sends these. The list is what "/" lists here;
+  // starting one puts `/name ` at the start of the message box, as "/" does. Nothing is sent.
+  mini.handle(PALETTE_SKILLS, async () => skillsForPalette(await c.paletteSkills()));
+  mini.handle(PALETTE_SKILL, async (input: unknown) => c.startSkill(skillNameOf(input)));
   // Patch cables (labs, core/cable.ts): only the shell sends these; a cable's text is a draft in the message box, never sent.
   mini.handle(CABLE_IN, async (input: unknown) => c.cableIn(input));
   mini.handle(CABLE_UNDO, async (input: unknown) => c.cableUndo(input));

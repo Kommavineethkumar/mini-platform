@@ -1,8 +1,8 @@
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
 import { explain } from "./core";
 import type { Milestone, Task } from "./core";
-import type { BoardApi } from "./portal";
+import type { BoardApi, MilestonePatch } from "./portal";
 import { isDay, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import { focusOnMount, ProgressMark } from "./parts";
 
@@ -61,78 +61,140 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     title: milestone?.title ?? "", description: milestone?.description ?? "", due: milestone?.dueDate ?? "",
     status: milestone?.status ?? "open",
   }));
+  const initialDraft = useRef(draft);
   const currentDraft = useRef(draft);
   const edit = (patch: Partial<typeof draft>) => {
+    if (!active.current || !canWrite || operation.current) return;
     currentDraft.current = { ...currentDraft.current, ...patch };
     setDraft(currentDraft.current);
   };
+  const composing = useRef(false);
+  const [isComposing, showComposing] = useState(false);
+  const startComposition = () => {
+    if (!active.current || !canWrite || operation.current) return;
+    composing.current = true; showComposing(true);
+  };
+  const finishComposition = (field: "title" | "description", value: string) => {
+    edit({ [field]: value });
+    composing.current = false;
+    showComposing(false);
+  };
   const { title, description, due, status } = draft;
   const [saving, setSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState<symbol>();
+  const [confirmDelete, setConfirmDelete] = useState<{ token: symbol; review: string; title: string }>();
   const operation = useRef<symbol | "write">();
-  const openDelete = () => { if (!operation.current) { operation.current = Symbol(); setConfirmDelete(operation.current); } };
+  const active = useRef(true);
+  useLayoutEffect(() => () => { active.current = false; }, []);
+  const leave = (then: () => void) => {
+    if (!active.current || operation.current) return;
+    active.current = false;
+    then();
+  };
+  const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
+  const openDelete = () => {
+    if (!active.current || !milestone || operation.current) return;
+    operation.current = Symbol();
+    setConfirmDelete({ token: operation.current, review: deleteReview(milestone), title: milestone.title });
+  };
   const cancelDelete = () => {
-    if (!confirmDelete || operation.current !== confirmDelete) return;
+    if (!confirmDelete || operation.current !== confirmDelete.token) return;
     operation.current = undefined;
     setConfirmDelete(undefined);
   };
   const begin = () => { operation.current = "write"; setSaving(true); setError(null); };
-  const end = () => { operation.current = undefined; setSaving(false); };
+  const end = () => { operation.current = undefined; if (active.current) setSaving(false); };
+  const finish = () => {
+    if (!active.current) return;
+    active.current = false;
+    onChanged();
+    onBack();
+  };
   const [error, setError] = useState<string | null>(null);
   const mine = milestone ? tasks.filter((t) => t.milestoneId === milestone.id) : [];
   const p = milestone ? milestoneProgress(milestone, tasks, doneColumn) : null;
 
-  const canSave = ({ title, description, due, status }: typeof draft) => !!title.trim() &&
-    (!milestone || title.trim() !== milestone.title || description !== (milestone.description ?? "") ||
-      (due || null) !== (milestone.dueDate ?? null) || status !== milestone.status);
-  const ready = canSave(draft) && !saving;
+  const changes = ({ title, description, due, status }: typeof draft): MilestonePatch => {
+    const initial = initialDraft.current;
+    return {
+      ...(title.trim() !== initial.title.trim() ? { title: title.trim() } : {}),
+      ...(description !== initial.description ? { description } : {}),
+      ...(due !== initial.due ? { dueDate: due || null } : {}),
+      ...(status !== initial.status ? { status } : {}),
+    };
+  };
+  const conflicts = (patch: MilestonePatch) => {
+    if (!milestone) return [];
+    const initial = initialDraft.current;
+    const changed = <T,>(submitted: T | undefined, original: T, latest: T) =>
+      submitted !== undefined && original !== latest && submitted !== latest;
+    return [
+      changed(patch.title, initial.title.trim(), milestone.title) ? "title" : null,
+      changed(patch.description, initial.description, milestone.description ?? "") ? "description" : null,
+      changed(patch.dueDate, initial.due || null, milestone.dueDate ?? null) ? "target date" : null,
+      changed(patch.status, initial.status, milestone.status) ? "status" : null,
+    ].filter(Boolean);
+  };
+  const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
+  const fieldsLocked = !canWrite || saving || !!confirmDelete;
+  const ready = canSave(draft) && !saving && !isComposing;
 
   const save = async () => {
     const submitted = currentDraft.current;
-    if (!canWrite || !canSave(submitted) || operation.current) return;
-    const { title, description, due, status } = submitted;
+    if (!active.current || !canWrite || composing.current || !canSave(submitted) || operation.current) return;
+    const patch = changes(submitted);
+    const conflicting = conflicts(patch);
+    if (conflicting.length) {
+      setError(`Milestone changed since you opened it: ${conflicting.join(", ")}. Your draft is still here. Review the latest milestone before replacing those fields.`);
+      return;
+    }
+    const { title, description, due } = submitted;
     begin();
     try {
-      if (milestone) await api.updateMilestone(milestone.id, { title: title.trim(), description, dueDate: due || null, status });
+      if (milestone) await api.updateMilestone(milestone.id, patch);
       else await api.createMilestone({ title: title.trim(), ...(description.trim() ? { description } : {}), ...(due ? { dueDate: due } : {}) });
-      onChanged();
-      onBack();
-    } catch (e) { setError(explain(e)); } finally { end(); }
+      finish();
+    } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
   };
   const remove = async () => {
-    if (!canWrite || !milestone || !confirmDelete || operation.current !== confirmDelete) return;
+    if (!active.current || !canWrite || !milestone || !confirmDelete || operation.current !== confirmDelete.token) return;
+    if (deleteReview(milestone) !== confirmDelete.review) {
+      cancelDelete();
+      setError("Milestone changed. Review it again before deleting.");
+      return;
+    }
     begin();
     setConfirmDelete(undefined);
-    try { await api.deleteMilestone(milestone.id); onChanged(); onBack(); }
-    catch (e) { setError(explain(e)); } finally { end(); }
+    try { await api.deleteMilestone(milestone.id); finish(); }
+    catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
   };
 
   return (
     <>
-      <Sheet label={milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone ? "Milestone" : "New milestone"} width={440} onClose={() => { if (!operation.current) onClose(); }}
+      <Sheet label={milestone ? `Milestone: ${milestone.title}` : "New milestone"} title={milestone ? "Milestone" : "New milestone"} width={440} onClose={() => leave(onClose)}
         sub={p ? <ProgressMark done={p.done} total={p.total} /> : undefined}
         footer={
           <>
             {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving}>Delete</Button>}
             <span class="grow" />
-            <Button onClick={() => { if (!operation.current) onBack(); }} disabled={saving}>Back</Button>
+            <Button onClick={() => leave(onBack)} disabled={saving}>Back</Button>
             {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
           </>
         }>
         <div class="sheet-body">
           <div class="kv">
             <label for="ms-title">Title</label>
-            <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={!canWrite} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
-              onInput={(e) => edit({ title: e.currentTarget.value })} />
+            <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={fieldsLocked} placeholder="Release 1.4" ref={milestone ? undefined : focusOnMount}
+              onInput={(e) => edit({ title: e.currentTarget.value })} onCompositionStart={startComposition}
+              onCompositionEnd={(e) => finishComposition("title", e.currentTarget.value)} />
             <span class="k">Target date</span>
             <div class="due-row">
-              <DateField ariaLabel="Target date" value={due} disabled={!canWrite} min="1970-01-01" max="2200-12-31" onInput={due => edit({ due })} />
-              {due && canWrite && <button type="button" class="btn ghost sm" onClick={() => edit({ due: "" })}>Clear</button>}
+              <DateField ariaLabel="Target date" value={due} disabled={fieldsLocked} min="1970-01-01" max="2200-12-31" onInput={due => edit({ due })} />
+              {due && canWrite && <button type="button" class="btn ghost sm" disabled={fieldsLocked} onClick={() => edit({ due: "" })}>Clear</button>}
             </div>
             {milestone && (
               <>
                 <label for="ms-status">Status</label>
-                <select id="ms-status" class="inp" value={status} disabled={!canWrite} onChange={(e) => edit({ status: e.currentTarget.value === "closed" ? "closed" : "open" })}>
+                <select id="ms-status" class="inp" value={status} disabled={fieldsLocked} onChange={(e) => edit({ status: e.currentTarget.value === "closed" ? "closed" : "open" })}>
                   <option value="open">Open</option>
                   <option value="closed">Closed</option>
                 </select>
@@ -141,8 +203,9 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
           </div>
           <div>
             <label class="lbl" for="ms-desc">Description</label>
-            <textarea id="ms-desc" class="inp notes" rows={3} value={description} readOnly={!canWrite} maxLength={2000} placeholder={canWrite ? "What this milestone is for" : "No description"}
-              onInput={(e) => edit({ description: e.currentTarget.value })} />
+            <textarea id="ms-desc" class="inp notes" rows={3} value={description} readOnly={fieldsLocked} maxLength={2000} placeholder={canWrite ? "What this milestone is for" : "No description"}
+              onInput={(e) => edit({ description: e.currentTarget.value })} onCompositionStart={startComposition}
+              onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
           </div>
           <ErrorNote error={error} />
           {milestone && (
@@ -150,14 +213,15 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
               <div class="cap">Tasks on this board · {mine.length}</div>
               {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
-                <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`} onClick={() => onOpenTask(t)}>{t.title}</button></li>
+                <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`}
+                  disabled={saving || !!confirmDelete} onClick={() => leave(() => onOpenTask(t))}>{t.title}</button></li>
               ))}</ul>
             </div>
           )}
         </div>
       </Sheet>
       {confirmDelete && milestone && (
-        <Dialog title="Delete this milestone?" sub={milestone.title} width={380} onClose={cancelDelete}
+        <Dialog title="Delete this milestone?" sub={confirmDelete.title} width={380} onClose={cancelDelete}
           footer={<><Button onClick={cancelDelete}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>
           <span class="muted">Its tasks stay on the board and simply lose the milestone.</span>
         </Dialog>

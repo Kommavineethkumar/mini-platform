@@ -183,7 +183,7 @@ export function Shortcuts(props: PageProps) {
         </SettingGroup>
       )}
 
-      <SettingGroup id="hyper-key" title="Hyper key" sub={hyper ? `Hyper is ${hyperKeys(os)} held together. Almost nothing else uses it.` : undefined}>
+      <SettingGroup id="hyper-key" title={hyper ? "A spare key for shortcuts" : undefined} sub={hyper ? `The Hyper key: ${hyperKeys(os)} held together. Almost nothing else uses it.` : undefined}>
         {hyper ? (
           <>
             <Setting id="hyper-caps" title="Caps Lock is Hyper" sub={`Hold Caps Lock instead of ${hyperKeys(os)}. Typing in capitals then needs Shift.`}
@@ -195,7 +195,7 @@ export function Shortcuts(props: PageProps) {
                 <p>Mini never changes another app's keys, and holding {notesOs === "mac" ? "⌥" : "Alt"} alone is never used: it belongs to Copy as call.</p>
               </div>
             </div>
-            <Setting id="hyper-hold" title="Hold Hyper" sub="Every Hyper chord lights up on the part of this window it acts on."
+            <Setting id="hyper-hold" title="Show the shortcut map" sub="While you hold the Hyper key or this button, every Hyper shortcut lights up on the part of this window it acts on."
               control={<button type="button" class="btn sm" aria-pressed={mapButtonHeld.value}
                 onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId); mapButtonHeld.value = true; }}
                 onPointerUp={() => { mapButtonHeld.value = false; }} onPointerCancel={() => { mapButtonHeld.value = false; }}
@@ -206,7 +206,7 @@ export function Shortcuts(props: PageProps) {
               control={<Toggle label="Keep the map lit" on={mapKeepLit.value} onChange={(v) => { mapKeepLit.value = v; say(v ? "The Hyper map is lit." : "The Hyper map is off."); }} />} />
           </>
         ) : (
-          <Setting id="hyper-lab" title="Hyper key" sub="Caps Lock as Hyper, a Hyper chord for every action, and a map of the window. It is in Labs."
+          <Setting id="hyper-lab" title="A spare key for shortcuts" sub="The Hyper key: Caps Lock as one extra key, a shortcut on it for every action, and a map of the window. It is an experiment in Labs."
             control={<Button size="sm" onClick={() => props.navigate("settings", { section: "labs", row: "lab-hyper" })}>Open Labs</Button>} />
         )}
       </SettingGroup>

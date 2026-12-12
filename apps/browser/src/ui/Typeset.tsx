@@ -23,7 +23,8 @@ import { anchorAt, findMatches, jumpPage, keyTurn, nextMatch, pageAtX, pageCount
 import { readerFinder, type FindResult } from "../typesetFind";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, setHighlightNote, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
-import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar } from "./Highlights";
+import { mini } from "../mini";
+import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 import type { ReaderPrefs, ReaderZoom } from "./Reader";
 
 type Marks = ReturnType<typeof marksByBlock>;
@@ -42,6 +43,8 @@ export interface TypesetProps {
   pageZoom?: number;
   /** Pinch to shorten (Labs, `labsZoom`), as the plain Reader has it: the length switch, and a pinch shortens the article. */
   zoom?: ReaderZoom;
+  /** The tab in front, for what Kin knows about the page on the rail (Highlights.tsx `RailProps.tab`). */
+  tab?: RailTab;
 }
 
 /** The width of `ref`'s element, kept up to date as the pane resizes (0 until it is measured, or where nothing measures). */
@@ -145,7 +148,7 @@ function NoteView({ n, lit }: { n: ArticleNote; lit: boolean }) {
 }
 
 /** One of your margin notes. Hover or focus it to light up the passage; press it to edit. */
-function MineView({ m, onLight, onEdit, onSave, onCancel }: { m: MarginNote; onLight(id: string | null): void; onEdit(id: string): void; onSave(id: string, text: string): void; onCancel(): void }) {
+function MineView({ m, onLight, onEdit, onSave, onCancel }: { m: MarginNote; onLight(id: string | null): void; onEdit(id: string): void; onSave(id: string, text: string): Promise<boolean>; onCancel(): void }) {
   return (
     <div class={`ts-mine hl-${m.color}`} onMouseEnter={() => onLight(m.id)} onMouseLeave={() => onLight(null)}
       onFocusIn={() => onLight(m.id)} onFocusOut={() => onLight(null)}>
@@ -168,14 +171,22 @@ function rows(blocks: readonly Block[]): { from: number; to: number }[] {
   return out;
 }
 
-export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom }: TypesetProps) {
+export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom, tab }: TypesetProps) {
   const scrollEl = useRef<HTMLDivElement>(null);
   const paged = prefs.paged === true;
   const pageEl = useRef<HTMLDivElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   const marking = !!page;
   useEffect(() => { if (marking) void loadHighlights(); }, [marking]);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [edit, paintEditing] = useState<{ id: string; original?: string } | null>(null);
+  const activeEdit = useRef<typeof edit>(null);
+  const editing = edit?.id ?? null;
+  const workspace = mini.context?.workspace;
+  const setEditing = (id: string | null) => {
+    activeEdit.current = id === null ? null : { id, original: items.find((h) => h.id === id)?.note };
+    paintEditing(activeEdit.current);
+  };
+  useLayoutEffect(() => () => { activeEdit.current = null; }, [article.url, page?.private, workspace]);
   const [lit, setLit] = useState<string | null>(null);
   const [litNote, setLitNote] = useState<string | null>(null);
   const [rail, setRail] = useState(false);
@@ -195,10 +206,11 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const geom = paged ? pageGeom(pane.width, pane.height, scale) : null;
   const wide = paged ? false : scrollWide;
   // Pinch to shorten: a new article starts in full; your highlights stay word for word in the short version.
-  const [level, setLevel] = useState<ZoomLevel>("full");
-  useEffect(() => setLevel("full"), [article.url]);
-  // Pinch to shorten switched off: back to the article as written, so turning it on again does not start shortened.
-  useEffect(() => { if (!zoom) setLevel("full"); }, [!!zoom]);
+  const [length, setLength] = useState<{ url: string; level: ZoomLevel }>();
+  const level = length?.url === article.url ? length.level : "full";
+  const setLevel = (next: ZoomLevel) => setLength({ url: article.url, level: next });
+  // Do not let the previous article's selection start a request before this reset.
+  useEffect(() => setLength(undefined), [article.url, !!zoom]);
   const plain = useMemo(() => (zoom ? article.blocks.map((b) => b.text).join("\n\n") : ""), [article.blocks, !!zoom]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const justify = prefs.justify !== false && canJustify(article.lang);
@@ -230,9 +242,11 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     if (flash.current) clearTimeout(flash.current);
     flash.current = setTimeout(() => setLitNote(null), FLASH_MS);
   };
-  const save = (id: string, text: string) => {
-    setEditing(null);
-    if (page) void setHighlightNote(page, id, text).catch((e) => quietToast((e as Error).message));
+  const save = async (id: string, text: string) => {
+    if (!page || !edit || edit.id !== id || activeEdit.current !== edit || workspace !== mini.context?.workspace) return false;
+    const saved = await setHighlightNote(page, id, text, edit.original);
+    if (saved && activeEdit.current === edit && workspace === mini.context?.workspace) setEditing(null);
+    return saved;
   };
 
   // ---- Pages. `at` is the first page of the view (even in a spread); `anchor` is the place in the text the reader is at, kept
@@ -318,8 +332,11 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   // A wheel or a trackpad swipe turns one view at a time (a pinch, with Ctrl, is the length switch's).
   const wheel = useRef({ sum: 0, until: 0 });
   const onWheel = (e: WheelEvent) => {
-    if (!geomRef.current || e.ctrlKey) return;
-    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!geomRef.current || e.ctrlKey || (e.target as Element | null)?.closest?.(".hl-rail")) return;
+    // Compare distances in the same units: some wheel devices report lines or pages, not pixels.
+    const unit = e.deltaMode;
+    const scale = unit === WheelEvent.DOM_DELTA_LINE ? 40 : unit === WheelEvent.DOM_DELTA_PAGE ? 800 : 1;
+    const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * scale;
     const w = wheel.current;
     const now = Date.now();
     if (now < w.until) { w.sum = 0; return; }
@@ -351,15 +368,15 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   };
 
   // ---- Find in page (typesetFind.ts): the find bar searches this article while it is shown, and a match lands on its page.
-  const found = useRef<{ q: string; i: number; matches: Match[] }>({ q: "", i: -1, matches: [] });
+  const found = useRef<{ q: string; i: number; matches: Match[]; blocks?: typeof article.blocks }>({ q: "", i: -1, matches: [] });
   const finder = useRef<(text: string, backwards: boolean) => FindResult>(() => ({ found: false, count: 0 }));
   finder.current = (text, backwards) => {
     if (!text) { found.current = { q: "", i: -1, matches: [] }; markFound(null); return { found: false, count: 0 }; }
-    const fresh = text !== found.current.q;
+    const fresh = text !== found.current.q || found.current.blocks !== article.blocks;
     const matches = fresh ? findMatches(article.blocks, text) : found.current.matches;
     const from = geomRef.current ? anchor.current?.block ?? 0 : scrollAnchor.current;
     const i = nextMatch(matches.length, fresh ? -1 : found.current.i, backwards, fresh, matches, from);
-    found.current = { q: text, i, matches };
+    found.current = { q: text, i, matches, blocks: article.blocks };
     const m = matches[i];
     if (!m) { markFound(null); return { found: false, count: 0 }; }
     const el = inEl.current?.querySelector<HTMLElement>(`[data-b="${m.block}"]`);
@@ -380,7 +397,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     return () => { if (readerFinder.peek() === f) readerFinder.value = null; markFound(null); };
   }, []);
   // A new article, or another length, starts a new search.
-  useEffect(() => { found.current = { q: "", i: -1, matches: [] }; markFound(null); }, [article.url, level]);
+  useEffect(() => { found.current = { q: "", i: -1, matches: [] }; markFound(null); }, [article.url, article.blocks, level]);
 
   const content = (b: Block, i: number) => <Content b={b} i={i} marks={marks} notes={noteMap} lit={lit} onRef={showNote} />;
   const one = (b: Block, i: number, indent: boolean): JSX.Element => {
@@ -461,7 +478,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jump(); } else if (e.key === "Escape") setTyped(null); }} onBlur={() => setTyped(null)} />
         {railButton}
       </nav>}
-      {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage}
+      {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} onNote={setEditing} />}
     </div>

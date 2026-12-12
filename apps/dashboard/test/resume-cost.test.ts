@@ -29,6 +29,7 @@ vi.mock("../src/host", () => ({ createHost: () => h.host }));
 vi.mock("../src/bridge", async (orig) => ({ ...(await orig<typeof import("../src/bridge")>()), createBridge: () => ({ onLibrary: () => {}, onDashWrite: () => () => {}, send: () => {} }) }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: async () => ({}), settings: {},
+  handle: () => () => {}, // Copy as call (ui/pastedTile.ts) answers the shell through a handler
   get context() { return h.context; },
   kv: {
     async get(k: string, ws: string) { h.calls.push("kv.get"); return structuredClone(h.data.get(`${ws}/${k}`) ?? null); },

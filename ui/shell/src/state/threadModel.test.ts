@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  NO_CONTEXT, NO_PILE, appContext, appRank, buildLensStacks, buildLensTabs, buildThread, defaultLens, isBack, isLens, onScreenApps, paneColumns, paneMap,
+  NO_CONTEXT, NO_PILE, appContext, appRank, buildLensStacks, buildLensTabs, buildThread, defaultLens, isBack, isLens, onScreenApps, onScreenKeys, paneColumns, paneMap,
 } from "./threadModel";
-import { LAYOUTS, isLayout, type SbEntry } from "./sidebarModel";
+import { LAYOUTS, isLayout, keyOf, type SbEntry } from "./sidebarModel";
 import type { ShellLayout, ViewItem } from "./layout";
 
 // Saturday, October 24 2026, 3:42 PM local time (the design's clock). This part of the day began at 12 PM.
@@ -42,6 +42,9 @@ describe("layouts and lenses", () => {
 });
 
 describe("defaultLens", () => {
+  it("keeps Browser on Tabs while its last tab is replaced", () => {
+    expect(defaultLens(BROWSER, entries.filter(e => e.appId !== BROWSER))).toBe("tabs");
+  });
   it("is Day for mostly tabs, Stacks for mostly tasks or items, Tabs for mostly chats, runs or sessions", () => {
     expect(defaultLens(BROWSER, entries)).toBe("day");
     expect(defaultLens(NOTES, entries)).toBe("stacks");
@@ -82,6 +85,39 @@ describe("appContext", () => {
   it("lists the apps on screen from the layout: columns, dock and sidebar panel, not hidden columns", () => {
     const l: ShellLayout = { mode: 2, items: [item("a", BROWSER), item("b", NOTES), item("c", AGENT), item("d", "dev.mini.term", { slot: "dock" }), item("p", "dev.mini.clock", { slot: "sidebar-panel" })] };
     expect(onScreenApps(l).sort()).toEqual([BROWSER, "dev.mini.clock", NOTES, "dev.mini.term"]);
+  });
+});
+
+describe("onScreenKeys", () => {
+  const row = (appId: string, id: string, o: Partial<SbEntry> = {}): SbEntry => ({ appId, id, kind: "tab", title: id, state: { active: true }, ...o });
+  it("counts the active row of the one pane, also with a single pane", () => {
+    const l: ShellLayout = { mode: 1, items: [item("a", BROWSER)] };
+    const front = row(BROWSER, "front");
+    const owned = row(BROWSER, "owned", { ownerInstance: "a" });
+    expect(onScreenKeys(l, [front, owned])).toEqual(new Set([keyOf(front), keyOf(owned)]));
+  });
+  it("leaves out a row whose view is hidden: a column past the split, or a view that is gone", () => {
+    const l: ShellLayout = { mode: 1, items: [item("a", BROWSER), item("b", NOTES)] };
+    const hidden = row(NOTES, "n", { ownerInstance: "b" });
+    const gone = row(BROWSER, "x", { ownerInstance: "closed" });
+    const unowned = row(NOTES, "m");
+    expect(onScreenKeys(l, [hidden, gone, unowned]).size).toBe(0);
+  });
+  it("counts neither row when two visible views show one app and the rows name no view", () => {
+    const l: ShellLayout = { mode: 2, items: [item("a", BROWSER), item("b", BROWSER)] };
+    expect(onScreenKeys(l, [row(BROWSER, "one"), row(BROWSER, "two")]).size).toBe(0);
+    const named = row(BROWSER, "named", { ownerInstance: "b" });
+    expect(onScreenKeys(l, [row(BROWSER, "one"), named])).toEqual(new Set([keyOf(named)]));
+  });
+  it("counts the dock's and the sidebar panel's rows", () => {
+    const l: ShellLayout = { mode: 1, items: [item("a", BROWSER), item("d", "dev.mini.term", { slot: "dock" }), item("p", "dev.mini.clock", { slot: "sidebar-panel" })] };
+    const docked = row("dev.mini.term", "s1", { kind: "session" });
+    const panel = row("dev.mini.clock", "timer", { ownerInstance: "p" });
+    expect(onScreenKeys(l, [docked, panel])).toEqual(new Set([keyOf(docked), keyOf(panel)]));
+  });
+  it("never counts a row that is not active", () => {
+    const l: ShellLayout = { mode: 1, items: [item("a", BROWSER)] };
+    expect(onScreenKeys(l, [row(BROWSER, "bg", { state: {} }), row(BROWSER, "bg2", { ownerInstance: "a", state: { active: false } }), { appId: BROWSER, id: "bare", kind: "tab", title: "bare" }]).size).toBe(0);
   });
 });
 

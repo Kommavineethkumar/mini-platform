@@ -73,6 +73,10 @@ const key = async (el: Element | Document, k: string, o: KeyboardEventInit = {})
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 const btn = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string, within: ParentNode = document) => within.querySelector<T>(`[aria-label="${label}"]`);
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 const need = <T,>(value: T | null | undefined, what: string): T => {
   if (value == null) throw new Error(`missing ${what}`);
   return value;
@@ -384,10 +388,11 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => (opts?.dryRun
       ? { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 1, errors: [], conflicts: [{ path: "src/b.ts", action: "editor.write.v1", reason: "modified_since_run" }],
+          reviewedFiles: [{ path: "src/b.ts", action: "editor.write.v1", sha256: "fixture-digest" }],
           steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" }, { path: "src/b.ts", action: "editor.write.v1", op: "skip", reason: "It was changed after the run." }] }
-      : { restored: opts?.force ? 2 : 1, errors: [] }));
+      : { restored: opts?.reviewed?.length ? 2 : 1, errors: [] }));
     await show(c);
-    await click(byLabel("Rewind the files this run changed: Before the edit", root));
+    await click(byLabel("Review what undoing would do: Before the edit", root));
     await settle();
     const panel = document.querySelector<HTMLElement>(".ag-rewind")!;
     expect(restore).toHaveBeenCalledTimes(1);
@@ -402,11 +407,45 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await click(panel.querySelector('input[type="checkbox"]'));
     await click(btn("Restore files", panel));
     await settle();
-    expect(restore).toHaveBeenLastCalledWith("cp_1", { force: true });
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { reviewed: [{ path: "src/b.ts", action: "editor.write.v1", sha256: "fixture-digest" }] });
     expect(panel.textContent).toContain("Put back 2 files.");
+    await act(async () => {
+      need(panel.querySelector<HTMLInputElement>('input[type="checkbox"]'), "overwrite checkbox").click();
+      need(btn("Restore files", panel), "restore button").click();
+    });
+    expect(restore).toHaveBeenLastCalledWith("cp_1", {});
   });
 
-  it("rewindFiles through the controller: a file changed since the run is a conflict unless forced", async () => {
+  it("a turn that changed files shows a receipt with line counts, and Undo asks once before putting files back", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    const conflicts = [{ path: "src/b.ts", action: "editor.write.v1", reason: "modified_since_run" }];
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation((async (_id: string, o?: { dryRun?: boolean }) => (o?.dryRun
+      ? { restored: 0, errors: [], steps: [{ path: "src/a.ts", op: "restore" }], conflicts }
+      : { restored: 1, errors: [], conflicts })) as never);
+    await show(c);
+    const row = need(root.querySelector<HTMLElement>(".ag-rewind-row"), "the rewind row");
+    expect(row.querySelector(".ag-receipt")?.textContent).toBe("1 file +1 −1");
+    await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
+    await settle();
+    // Arming only checks: nothing is written, and the question names what edited-since files do to the count.
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { dryRun: true });
+    expect(row.textContent).toContain("Put back 1 of 1 file? 1 edited since is left alone.");
+    expect(document.activeElement?.textContent).toBe("Yes, undo");
+    await click(btn("Keep changes", row));
+    expect(restore).toHaveBeenCalledTimes(1);
+    await click(byLabel("Undo this turn's changes to 1 file: Before the edit", row));
+    await settle();
+    await click(btn("Yes, undo", row));
+    await settle();
+    expect(restore).toHaveBeenLastCalledWith("cp_1");
+    expect(row.textContent).toContain("Put back 1 file. 1 changed since and was left alone.");
+    // Done: the receipt no longer offers a second Undo.
+    expect(byLabel("Undo this turn's changes to 1 file: Before the edit", row)).toBeFalsy();
+  });
+
+  it("rewindFiles through the controller: a file changed since the run is a conflict without a matching review", async () => {
     const { c, mini } = await setup();
     const calls: [string, unknown][] = [];
     const invoke = async (action: string, input: unknown) => {
@@ -429,19 +468,54 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(dry.steps).toMatchObject([{ path: "src/a.ts", op: "skip" }]);
     expect(dry.restored).toBe(0);
     expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
-    const forced = await c.restoreCheckpointFiles("cp_1", { force: true });
+    expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toBeUndefined();
+    const forced = await c.restoreCheckpointFiles("cp_1", { reviewed: dry.reviewedFiles });
     expect(forced.errors).toEqual([]);
     expect(forced.restored).toBe(1);
     expect(calls).toContainEqual(["editor.write.v1", { path: "src/a.ts", content: "before" }]);
+    expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toEqual([expect.stringContaining("src/a.ts")]);
     expect((await c.restoreCheckpointFiles("cp_gone")).errors).toEqual(["That checkpoint is no longer kept."]);
+  });
+
+  it("the receipt's Undo puts back untouched files for real and never writes a file edited since the turn", async () => {
+    const { c, mini } = await setup();
+    type Input = { path: string } & Record<string, unknown>;
+    const calls: [string, Input][] = [];
+    const current: Record<string, string> = { "src/a.ts": "after", "src/b.ts": "edited by hand" };
+    const invoke = async (action: string, input: Input) => {
+      calls.push([action, input]);
+      return action === "editor.read.v1" ? { status: "ok", output: { content: current[input.path] } } : { status: "ok", output: {} };
+    };
+    mini.actions.list = (async () => [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }]) as never;
+    const storageCap = mini.cap;
+    mini.cap = (async (cap: string, op: string, arg: { action: string; input: Input }) => {
+      if (cap === "storage.kv" && op === "compareExchange") return storageCap(cap, op, arg);
+      if (cap === "actions.invoke" && op === "invoke") return invoke(arg.action, arg.input);
+      return { actions: [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }] };
+    }) as never;
+    mini.invoke = invoke as never;
+    const second = { ...snapshot, path: "src/b.ts", beforeContent: "b before", afterContent: "b after" };
+    await seed(c, chat({ checkpoints: [{ ...checkpoint, files: [snapshot, second] }] as never }), [editRun()]);
+    await show(c);
+    const row = need(root.querySelector<HTMLElement>(".ag-rewind-row"), "the rewind row");
+    await click(byLabel("Undo this turn's changes to 2 files: Before the edit", row));
+    await vi.waitFor(() => expect(row.textContent).toContain("Put back 1 of 2 files? 1 edited since is left alone."));
+    expect(calls.some(([a]) => a === "editor.write.v1")).toBe(false);
+    await click(btn("Yes, undo", row));
+    await settle();
+    const writes = calls.filter(([a]) => a === "editor.write.v1").map(([, input]) => input);
+    expect(writes).toEqual([{ path: "src/a.ts", content: "before" }]);
+    expect(row.textContent).toContain("Put back 1 file. 1 changed since and was left alone.");
+    expect((await c.store.getConversation(need(c.state.conv, "the open chat").id))?.fileNotes).toEqual([expect.stringContaining("src/a.ts")]);
   });
 
   it("Inspector: a changed file can be reverted on its own, and project instruction files are listed", async () => {
     const { c, views } = await setup();
     await seed(c, chat({ checkpoints: [checkpoint] as never, projectContext: { files: [{ path: "AGENTS.md", bytes: 1234, loadedAt: Date.now() }], text: "Be brief." } }), [editRun()]);
-    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => (opts?.force
+    const seen = { path: "src/a.ts", action: "editor.write.v1", sha256: "reviewed-fixture-version" };
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => (opts?.reviewed
       ? { restored: 1, errors: [] }
-      : { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 1, errors: [], conflicts: [{ path: "src/a.ts", action: "editor.write.v1", reason: "modified_since_run" }], steps: [] }));
+      : { checkpointId: id, plan: [], restored: 0, deleted: 0, skipped: 1, errors: [], conflicts: [{ path: "src/a.ts", action: "editor.write.v1", reason: "modified_since_run" }], reviewedFiles: [seen], steps: [] }));
     await show(c);
     await click(byLabel("Inspector", root.querySelector(".ag-head")!));
     const pane = () => root.querySelector<HTMLElement>("aside.ag-inspector")!;
@@ -456,7 +530,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(pane().querySelector('.ag-change [role="alert"]')!.textContent).toContain("This file was changed after the run");
     await click(byLabel("Revert src/a.ts anyway", pane()));
     await settle();
-    expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"], force: true });
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { paths: ["src/a.ts"], reviewed: [seen] });
     expect(pane().querySelector('.ag-change .ag-change-note')!.textContent).toBe("Reverted to how it was before the run.");
 
     await click(tab("Context"));
@@ -465,6 +539,62 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(files.textContent).toContain("1,234 bytes");
     await click(byLabel("Open AGENTS.md in Editor", files));
     expect(views[views.length - 1]).toMatchObject({ app: "dev.mini.editor", params: { path: "AGENTS.md" } });
+  });
+
+  it("Inspector: leaving a file conflict retires its old approval and the new approval sends once", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    const seen = { path:"src/a.ts", action:"editor.write.v1", sha256:"reviewed-fixture-version" };
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementation(async (id, opts) => opts?.reviewed
+      ? { restored:1, errors:[] }
+      : { checkpointId:id, plan:[], restored:0, deleted:0, skipped:1, errors:[], conflicts:[], reviewedFiles:[seen], steps:[] });
+    await show(c);
+    await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));
+    const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
+    const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
+    await click(tab("Changes"));
+    await click(byLabel("Revert src/a.ts", pane()));
+    await settle();
+    const stale = need(byLabel<HTMLButtonElement>("Revert src/a.ts anyway", pane()), "stale approval");
+    await act(() => { tab("Run").click(); stale.click(); });
+    expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1", { paths:["src/a.ts"] });
+    await click(tab("Changes"));
+    await click(byLabel("Revert src/a.ts", pane()));
+    await settle();
+    const approve = need(byLabel<HTMLButtonElement>("Revert src/a.ts anyway", pane()), "new approval");
+    await act(() => { approve.click(); approve.click(); });
+    await settle();
+    expect(restore.mock.calls.filter(([, opts]) => opts?.reviewed)).toEqual([
+      ["cp_1", { paths:["src/a.ts"], reviewed:[seen] }],
+    ]);
+  });
+
+  it("Inspector: an in-flight bulk restore blocks a file revert on another tab", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ checkpoints: [checkpoint] as never }), [editRun()]);
+    let finish!: () => void;
+    const pending = new Promise<{ restored:number; errors:string[] }>(resolve => {
+      finish = () => resolve({ restored:1, errors:[] });
+    });
+    const restore = vi.spyOn(c, "restoreCheckpointFiles").mockImplementationOnce(() => pending)
+      .mockResolvedValue({ restored:1, errors:[] });
+    await show(c);
+    await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));
+    const pane = () => need(root.querySelector<HTMLElement>("aside.ag-inspector"), "Inspector");
+    const tab = (name: string) => need([...pane().querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(t => t.textContent === name), name);
+    try {
+      await click(byLabel("Restore files of checkpoint Before the edit", pane()));
+      await click(tab("Changes"));
+      const revert = need(byLabel<HTMLButtonElement>("Revert src/a.ts", pane()), "file revert");
+      expect(revert.disabled).toBe(true);
+      await act(() => { revert.dispatchEvent(new MouseEvent("click", { bubbles:true })); });
+      expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
+    } finally {
+      await act(async () => { finish(); await pending; });
+    }
+    await vi.waitFor(() => expect(byLabel<HTMLButtonElement>("Revert src/a.ts", pane())?.disabled).toBe(false));
+    await click(byLabel("Revert src/a.ts", pane()));
+    expect(restore.mock.calls).toEqual([["cp_1"], ["cp_1", { paths:["src/a.ts"] }]]);
   });
 
   it("Context says so when no project instructions are loaded", async () => {
@@ -674,6 +804,29 @@ it("distinguishes a failed output search from no matches and ignores an older qu
   expect(sheet()?.querySelector(".out-match")).toBeNull();
 });
 
+it("shows retention rather than search failure when Agent output is gone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const read = vi.fn().mockResolvedValueOnce("old held needle").mockResolvedValueOnce(undefined)
+    .mockResolvedValue("new exact needle");
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Retention search" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Retention search"));
+  const input = () => must(byLabel<HTMLInputElement>("Search the full output", sheet()));
+  await show("out:fixture:expired");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("old held needle"));
+  await type(input(), "needle");
+  await vi.waitFor(() => expect(input().disabled).toBe(true));
+  expect(sheet().textContent).toContain("This output is no longer kept.");
+  expect(sheet().textContent).not.toContain("Search failed");
+  expect(sheet().querySelector(".out-match")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
+
+  await show("out:fixture:current");
+  await type(input(), "needle");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("new exact needle"));
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
 it("retries the same failed output search without retyping or running anything", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = "first line\nneedle in the saved result";
@@ -744,6 +897,29 @@ it("keeps the latest search when an earlier output jump finishes late", async ()
   }
 });
 
+it("does not start a retained Load more action after closing full output", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"first output ".padEnd(20_000, "a")}next page`;
+  const read = vi.fn(async () => output);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Manual output" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Manual output"));
+  const more = () => must([...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+  await show("out:fixture:closed");
+  await vi.waitFor(() => expect(more()).toBeTruthy());
+  const retained = more();
+  await act(() => { must(btn("Close", sheet())).click(); retained.click(); });
+  await settle(10);
+  expect(read).toHaveBeenCalledTimes(1);
+
+  await show("out:fixture:reopened");
+  await vi.waitFor(() => expect(more()).toBeTruthy());
+  await click(more());
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output));
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(store.set).not.toHaveBeenCalled();
+});
+
 it("stops reading pages for a search jump when full output closes", async () => {
   const { OutputViewer } = await import("../src/ui/run/OutputViewer");
   const output = `${"x\n".repeat(10_000)}target on the next page\n`;
@@ -753,11 +929,11 @@ it("stops reading pages for a search jump when full output closes", async () => 
     .mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
   const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
   const show = (ref: string) => act(() => render(<OutputViewer store={store} outputRef={ref} title="Pending jump" onClose={() => {}} />, root));
-  const sheet = () => byLabel("Full output of Pending jump")!;
+  const sheet = () => must(byLabel("Full output of Pending jump"), "the full output sheet");
   try {
     await show("out:fixture:old");
     await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
-    await type(byLabel<HTMLInputElement>("Search the full output", sheet())!, "target");
+    await type(must(byLabel<HTMLInputElement>("Search the full output", sheet()), "the output search field"), "target");
     await vi.waitFor(() => expect(sheet().querySelector(".out-match")?.textContent).toContain("target on the next page"));
     await click(sheet().querySelector(".out-match"));
     await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
@@ -771,6 +947,32 @@ it("stops reading pages for a search jump when full output closes", async () => 
     await show("out:fixture:new");
     await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("new output"));
     expect(read).toHaveBeenCalledTimes(4);
+  } finally { release(output); }
+});
+
+it("keeps the latest match selected when an older jump finishes late", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `target nearby\n${"x\n".repeat(10_000)}target far away\n`;
+  let release!: (value: string) => void;
+  const pending = new Promise<string>(resolve => { release = resolve; });
+  const read = vi.fn(async () => output).mockResolvedValueOnce(output).mockResolvedValueOnce(output).mockReturnValueOnce(pending);
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:matches" title="Two matches" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Two matches"), "the full output sheet");
+  const matches = () => [...sheet().querySelectorAll(".out-match")];
+  const focus = () => sheet().querySelector(".out-focus")?.textContent;
+  try {
+    await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+    await type(must(byLabel<HTMLInputElement>("Search the full output", sheet()), "the output search field"), "target");
+    await vi.waitFor(() => expect(matches()).toHaveLength(2));
+    await click(matches()[1]);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await click(matches()[0]);
+    await vi.waitFor(() => expect(focus()).toBe("target nearby"));
+    release(output);
+    await settle(10);
+    expect(focus()).toBe("target nearby");
+    expect(read).toHaveBeenCalledTimes(3);
   } finally { release(output); }
 });
 
@@ -804,6 +1006,37 @@ it("keeps saved-output matches and offers an exact retry when a jump cannot load
   expect(sheet()?.textContent).not.toContain("Could not load line 10,001");
   expect(read).toHaveBeenCalledTimes(4);
   expect(store.set).not.toHaveBeenCalled();
+});
+
+it("cannot copy the old page after Agent discovers that its saved output is gone", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const fixture = `${"old first page ".padEnd(20_000, "a")}old tail`;
+  const clipboard = vi.fn(async (_text: string) => {});
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: clipboard } });
+  cleanups.push(() => {
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+  const read = vi.fn().mockResolvedValueOnce(fixture).mockResolvedValueOnce(undefined).mockResolvedValueOnce("new output");
+  const store = { get: <T,>() => read() as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (outputRef: string) => act(() => render(<OutputViewer store={store} outputRef={outputRef} title="Pruned output" onClose={() => {}} />, root));
+  const sheet = () => must(byLabel("Full output of Pruned output"));
+  const copy = (label: string) => byLabel<HTMLButtonElement>(label, sheet());
+  await show("out:fixture:pruned");
+  await vi.waitFor(() => expect(copy("Copy what is loaded")?.disabled).toBe(false));
+  const retained = must(copy("Copy what is loaded"));
+  await click([...sheet().querySelectorAll("button")].find(b => b.textContent?.includes("Load more")));
+  await vi.waitFor(() => expect(sheet().textContent).toContain("This output is no longer kept."));
+  await click(retained);
+  await settle(10);
+  expect(clipboard).not.toHaveBeenCalled();
+  expect(copy("Copy output")?.disabled).toBe(true);
+
+  await show("out:fixture:kept");
+  await vi.waitFor(() => expect(sheet().querySelector(".out-text")?.textContent).toBe("new output"));
+  await click(copy("Copy output"));
+  expect(clipboard).toHaveBeenCalledExactlyOnceWith("new output");
 });
 
 it("never copies blank output while loading or unavailable and copies only the confirmed page", async () => {

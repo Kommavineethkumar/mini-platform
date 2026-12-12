@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Field, KV, Section, TextArea } from "@mini/kit";
+import { Button, Disclosure, Field, KV, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Note, Page, run, useBusy, PageHead } from "../kitx";
 import { can } from "../perms";
@@ -22,7 +22,13 @@ export function Organisation() {
   const [draft, paintDraft] = useState({ name: savedName, color: savedColor, logo: savedLogo });
   const currentDraft = useRef(draft);
   const writing = useRef(false);
+  const composingName = useRef(false);
   const [busy, wrap] = useBusy();
+  // Advanced holds the four set-up-once sections. It opens by itself when any of them is in use, and the person's own choice wins after that.
+  const [inUse, setInUse] = useState<Record<string, boolean>>({});
+  const [advanced, setAdvanced] = useState<boolean>();
+  const mark = (key: string) => (on: boolean) => setInUse((x) => (!!x[key] === on ? x : { ...x, [key]: on }));
+  const anyInUse = Object.values(inUse).some(Boolean);
   const setDraft = (next: typeof draft) => { currentDraft.current = next; paintDraft(next); };
   const edit = (next: Partial<typeof draft>) => {
     if (!writing.current) setDraft({ ...currentDraft.current, ...next });
@@ -36,7 +42,7 @@ export function Organisation() {
   const logoBad = logoProblem(logo);
   const save = async () => {
     const next = currentDraft.current;
-    if (!editable || writing.current || !dirty(next) || !next.name.trim() || badColor(next.color) || logoProblem(next.logo)) return;
+    if (!editable || writing.current || composingName.current || !dirty(next) || !next.name.trim() || badColor(next.color) || logoProblem(next.logo)) return;
     writing.current = true;
     try {
       await wrap(() => run({ done: "Organisation saved" }, () => api.patchOrg(org, {
@@ -47,11 +53,13 @@ export function Organisation() {
 
   return (
     <Page>
-      <PageHead title="Organisation" sub="Name, colour and logo appear on invitations and in the Portal header." right={editable ? <Button kind="primary" disabled={busy || !dirty(draft) || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
+      <PageHead title="Organisation" sub="Name, colour and logo appear on invitations and at the top of this app." right={editable ? <Button kind="primary" disabled={busy || !dirty(draft) || !name.trim() || colorBad || !!logoBad} onClick={save}>Save changes</Button> : undefined} />
       {!editable && <Note icon="lock">Only owners and admins can change the organisation.</Note>}
       <div class="portal-orggrid">
         <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 560 }}>
-          <Field label="Name" value={name} disabled={!editable || busy} onInput={name => edit({ name })} error={!name.trim() ? "An organisation needs a name." : undefined} />
+          <Field label="Name" value={name} disabled={!editable || busy} onInput={name => edit({ name })}
+            onCompositionStart={() => { composingName.current = true; }}
+            onCompositionEnd={name => { composingName.current = false; edit({ name }); }} error={!name.trim() ? "An organisation needs a name." : undefined} />
           <div>
             <div class="lbl">Colour</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
@@ -62,25 +70,29 @@ export function Organisation() {
             {colorBad && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Use a hex colour such as #1f4fd1.</div>}
           </div>
           <div>
-            <TextArea label="Logo (SVG)" rows={5} mono value={logo} disabled={!editable || busy} onInput={logo => edit({ logo })} placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>' />
-            {logoBad ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{logoBad}</div> : <div class="hint">Optional. Square works best. Scripts are not allowed.</div>}
+            <TextArea label="Logo" rows={5} mono value={logo} disabled={!editable || busy} onInput={logo => edit({ logo })} placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>' />
+            {logoBad ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{logoBad}</div> : <div class="hint">Optional. Paste the code of an SVG image. Square works best. Scripts are not allowed.</div>}
             {logo.trim() && !logoBad && <div style={{ marginTop: "var(--sp-25)", display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><img alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo.trim())}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} /><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Preview</span>{editable && <Button size="sm" kind="ghost" disabled={busy} onClick={() => edit({ logo: "" })}>Remove logo</Button>}</div>}
           </div>
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
           <Section title="About">
-            <KV keyWidth={90} rows={[["Short name", <span class="mono">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", s.role]]} />
+            <KV keyWidth={100} rows={[["Name in links", <span class="mono" title="Short name (slug)">{info?.slug ?? "—"}</span>], ["Created", info?.createdAt ? fmtDate(info.createdAt) : "—"], ["Portal", s.portalHost || "—"], ["Your role", s.role]]} />
           </Section>
         </div>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: "var(--sp-5)" }}>
         <AccessSettings />
         <BotSharing editable={editable} />
-        <FederationSettings />
-        <SsoSection editable={editable} />
-        <IdentityGroupsSection editable={editable} />
-        <WebhooksSection editable={editable} />
+        <Disclosure id="org-advanced" title="Advanced" sub="Mail with other organisations, company sign-in, directory groups and security tools" open={advanced ?? anyInUse} onToggle={setAdvanced}>
+          <div class="portal-fold-stack">
+            <FederationSettings onInUse={mark("mail")} />
+            <SsoSection editable={editable} onInUse={mark("sso")} />
+            <IdentityGroupsSection editable={editable} onInUse={mark("groups")} />
+            <WebhooksSection editable={editable} onInUse={mark("webhooks")} />
+          </div>
+        </Disclosure>
       </div>
     </Page>
   );

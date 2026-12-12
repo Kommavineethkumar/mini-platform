@@ -4,9 +4,10 @@
 // the checked restore. Undo then writes them again as the step left them, while they are still untouched. A step done
 // outside Mini is marked and never offered.
 import { Button, Icon } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ReapplyResult } from "../core/replay";
 import type { StepTakeBack } from "../core/replay-step";
+import { LEASH_BEFORE } from "../core/replay-leash";
 import type { WorldStep } from "../core/replay-world";
 import type { Conversation, RewindFilesResult, RewindPlanStep } from "../core/types";
 
@@ -42,7 +43,13 @@ export function planLine(p: RewindPlanStep): string {
 const going = (plan: RewindFilesResult) => plan.plan.filter((p) => p.op !== "skip").length;
 
 export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Conversation; step: WorldStep }) {
-  const [phase, setPhase] = useState<Phase>({ at: "idle" });
+  const [phase, showPhase] = useState<Phase>({ at: "idle" });
+  const current = useRef<Phase>();
+  useLayoutEffect(() => {
+    current.current = phase;
+    return () => { current.current = undefined; };
+  }, []);
+  const setPhase = (next: Phase) => { current.current = next; showPhase(next); };
   const [error, setError] = useState("");
   const opener = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLFieldSetElement>(null);
@@ -67,42 +74,53 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
   if (step.simulated || !step.files.length) return null;
 
   const close = () => {
+    if (current.current !== phase || phase.at === "doing" || phase.at === "undoing") return;
     setPhase({ at: "idle" });
     setError("");
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
     raf(() => focusIn(opener.current, "Take back this step"));
   };
   const check = async () => {
+    if (current.current !== phase || phase.at !== "idle") return;
     setError("");
-    setPhase({ at: "checking" });
+    const pending = { at: "checking" } as const;
+    setPhase(pending);
     try {
       const r = await c.replayStepCheck(conv, step.id);
+      if (current.current !== pending) return;
       setPhase(r.ok ? { at: "checked", scope: r.scope, plan: r.plan } : { at: "refused", reason: r.reason });
     } catch (e) {
+      if (current.current !== pending) return;
       setPhase({ at: "idle" });
       setError(`Mini could not check this step: ${errText(e)}`);
     }
   };
   const confirm = async () => {
-    if (phase.at !== "checked") return;
+    if (current.current !== phase || phase.at !== "checked") return;
     setError("");
-    setPhase({ ...phase, at: "doing" });
+    const pending = { ...phase, at: "doing" } as const;
+    setPhase(pending);
     try {
       const r = await c.replayTakeBackStep(conv, step.id);
+      if (current.current !== pending) return;
       if (r.ok) setPhase({ at: "done", scope: r.scope, result: r.result });
       else { setPhase({ at: "checked", scope: phase.scope, plan: phase.plan }); setError(r.reason); }
     } catch (e) {
+      if (current.current !== pending) return;
       setPhase({ at: "checked", scope: phase.scope, plan: phase.plan });
       setError(errText(e));
     }
   };
   const undo = async () => {
-    if (phase.at !== "done") return;
+    if (current.current !== phase || phase.at !== "done") return;
     setError("");
-    setPhase({ ...phase, at: "undoing" });
+    const pending = { ...phase, at: "undoing" } as const;
+    setPhase(pending);
     try {
-      setPhase({ at: "undone", undo: await c.replayUndoStep(conv, phase.scope, phase.result.changed) });
+      const result = await c.replayUndoStep(conv, phase.scope, phase.result.changed);
+      if (current.current === pending) setPhase({ at: "undone", undo: result });
     } catch (e) {
+      if (current.current !== pending) return;
       setPhase({ at: "done", scope: phase.scope, result: phase.result });
       setError(errText(e));
     }
@@ -148,6 +166,7 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
             ))}
           </ul>
           {going(phase.plan) === 0 && <span>Nothing this step changed can go back on its own.</span>}
+          {going(phase.plan) > 0 && <span class="muted" data-leash-before>{LEASH_BEFORE}</span>}
           <div style={row}>
             {going(phase.plan) > 0 && (
               <Button size="sm" kind="primary" disabled={phase.at === "doing"} onClick={() => void confirm()}>

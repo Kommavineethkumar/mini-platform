@@ -4,7 +4,7 @@
 // the device offers speech recognition, Research and Ensemble as removable chips, and where the run works under the box.
 // The pure part is shades.ts. Nothing here lets the agent do more: a request is reviewed exactly as before.
 import { Button, Chip, Icon } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { RiskPill } from "./AskCard";
 import { answerQuestion, inShell, reviewRequest } from "./askBridge";
 import { openRequests } from "./common";
@@ -93,7 +93,8 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
     );
   }
   if (line?.kind === "ask") {
-    return <AskLine c={c} line={line} step={stepById(run, line.stepId)} now={now} />;
+    const step = stepById(run, line.stepId);
+    return <AskLine key={JSON.stringify([run?.id, line.stepId, step?.request])} c={c} line={line} step={step} now={now} />;
   }
   if (after) {
     return (
@@ -131,14 +132,17 @@ export const LINE_CHOICES = 4;
  */
 function AskLine({ c, line, step, now }: { c: Controller; line: { text: string; since: number; stepId: string }; step: ReturnType<typeof stepById>; now: number }) {
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({});
+  const active = useRef(true);
+  useLayoutEffect(() => () => { active.current = false; }, []);
   const ask = step?.ask;
   const choices = (ask?.choices ?? []).filter((x) => x && typeof x.id === "string" && typeof x.label === "string");
   const single = !(ask?.allowText === true && (ask.questions?.length ?? 0) > 0);
   const inline = !!step?.request && inShell() && single && choices.length > 0 && choices.length <= LINE_CHOICES;
   const pick = async (id: string) => {
-    if (!step?.request || state.busy || state.done) return;
+    if (!active.current || !step?.request || state.busy || state.done) return;
     setState({ busy: id });
     const r = await answerQuestion(step.request, "answer", { choiceId: id });
+    if (!active.current) return;
     if (r.ok) setState({ done: "Answered. The agent carries on…" });
     else {
       setState({ error: r.error });

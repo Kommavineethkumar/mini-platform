@@ -5,10 +5,12 @@ import { request as httpRequest } from "node:http";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { normGatewayRequest, setAccount } from "./portal";
+import { GatewayEstimateReview } from "./sections/GatewayEstimateReview";
 import { Gateway } from "./sections/Gateway";
-import type { GatewayUsage } from "./types";
+import type { GatewayProvider, GatewayUsage } from "./types";
 import { PortalError } from "./host";
+import { ToastHost } from "./kitx";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 
 // Untyped JSON as decoded from the portal wire (JSON.parse's own return type).
@@ -24,10 +26,10 @@ type Host = Awaited<ReturnType<Fixture["open"]>>;
 type Kv = Awaited<ReturnType<Host["appKv"]>>;
 const fixtures: Fixture[] = [];
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), go: vi.fn(), role: "admin", account: "fixture", org: "org-1", person: "fixture-synthetic", context: {workspace:"fixture-workspace"}, device: {} as { kv?: Kv }, kv: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), kvRead: vi.fn(), go: vi.fn(), role: "admin", account: "fixture", org: "org-1", person: "fixture-synthetic", context: {workspace:"fixture-workspace"}, device: {} as { kv?: Kv }, kv: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, role: fx.role, me: { user: { id: fx.person } }, isOperator: false, go: fx.go }) }));
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { context:fx.context, portal: { request: fx.request }, kv: {
-  get: async (key: string, workspace: string) => fx.device.kv ? fx.device.kv.get(key, workspace) : fx.kv.get(workspace + key),
+  get: async (key: string, workspace: string) => { await fx.kvRead(key, workspace); return fx.device.kv ? fx.device.kv.get(key, workspace) : fx.kv.get(workspace + key); },
   compareExchange: async (key: string, before: unknown, after: unknown, workspace: string) => {
     if (fx.device.kv) return fx.device.kv.compareExchange(key, before, after, workspace);
     const address = workspace + key;
@@ -41,14 +43,15 @@ const root = document.createElement("div");
 let revision: number, budget: number, calls: number, supported: boolean, loseConfirmation: boolean;
 const route = "/orgs/org-1/gateway";
 let budgetCapacity: GatewayUsage["budgetCapacity"];
+let providers: GatewayProvider[];
 beforeEach(() => {
   fx.account = "fixture";
   fx.org = "org-1";
-  fx.person = "fixture-synthetic"; fx.kv.clear();
+  fx.person = "fixture-synthetic"; fx.kv.clear(); fx.kvRead.mockReset();
   setAccount(fx.account);
   fx.role = "admin";
   fx.go.mockReset();
-  revision = 1; budget = 2_000_000; calls = 0; supported = true; loseConfirmation = false; budgetCapacity = undefined;
+  revision = 1; budget = 2_000_000; calls = 0; supported = true; loseConfirmation = false; budgetCapacity = undefined; providers = [];
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string, body?: { workspaceBudgetsMicros: Record<string, number>; expectedUpdatedAt?: number | null }) => {
     if (path === route && (method === "GET" || method === "PUT")) {
       if (method === "PUT" && body) {
@@ -60,7 +63,7 @@ beforeEach(() => {
       }
       return {
         ...(supported ? { supportsConditionalSave: true } : {}),
-        gateway: { enabled: false, updatedAt: revision, workspaceBudgetsMicros: { "ws-1": budget } },
+        gateway: { enabled: false, updatedAt: revision, workspaceBudgetsMicros: { "ws-1": budget }, providers },
         usage: { requests: calls, budgetCapacity },
         canManage: fx.role === "admin",
       };
@@ -93,6 +96,29 @@ const type = (value: string) => act(async () => {
 const save = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Save changes");
 const refresh = () => act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
 
+it("saves changes to the exact provider rows after rapid removals and edits", async () => {
+  providers = [
+    { id: "a", kind: "anthropic", keySet: true, baseUrl: null },
+    { id: "b", kind: "openai", keySet: true, baseUrl: null },
+    { id: "c", kind: "google", keySet: true, baseUrl: null },
+  ];
+  await mount();
+  const first = need(root.querySelector<HTMLButtonElement>('button[aria-label^="Remove provider 1"]'), "first provider");
+  const second = need(root.querySelector<HTMLButtonElement>('button[aria-label^="Remove provider 2"]'), "second provider");
+  const edit = need(root.querySelectorAll<HTMLInputElement>('input[placeholder="https://"]')[2], "third provider URL");
+  await act(() => {
+    first.click();
+    second.click();
+    edit.value = "https://fixture.example";
+    edit.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const save = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save changes"), "save");
+  await act(() => { save.click(); });
+  const writes = fx.request.mock.calls.filter(([, method, path]) => method === "PUT" && path === route);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.[3]).toMatchObject({ expectedUpdatedAt: 1, providers: [{ id: "c", kind: "google", baseUrl: "https://fixture.example" }] });
+});
+
 it("a usage-only refresh updates the totals without losing a typed budget", async () => {
   await mount();
   await type("12.34");
@@ -107,6 +133,69 @@ it("a usage-only refresh updates the totals without losing a typed budget", asyn
     providers: [], expectedUpdatedAt: 1,
   })));
   await vi.waitFor(() => expect(save()?.disabled).toBe(true));
+});
+
+it("reopens an unreadable saved Gateway correction check without recording it again", async () => {
+  const request = normGatewayRequest({ id: "correction-fixture", workspaceId: "ws-1", reason: "usage_attested_correction" });
+  const address = `${fx.context.workspace}gateway-estimate-correction:${createHash("sha256")
+    .update(JSON.stringify([fx.account, fx.person, fx.org, fx.context.workspace, request.id])).digest("hex")}`;
+  const saved = { witness: "a".repeat(64) };
+  fx.kv.set(address, saved);
+  fx.kvRead.mockRejectedValueOnce(new Error("Temporary local read failure"));
+  await act(() => render(h(GatewayEstimateReview, { account: fx.account, person: fx.person, org: fx.org, request,
+    close: () => {}, onRefresh: () => {} }), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t read the saved correction check."));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  expect(button("Check that the correction was saved")?.disabled).toBe(true);
+  const retry = need(button("Retry saved correction check"), "Retry correction");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("A correction check is saved."));
+  expect(button("Check that the correction was saved")?.disabled).toBe(false);
+  expect(fx.kvRead).toHaveBeenCalledTimes(2);
+  expect(fx.kv.get(address)).toEqual(saved);
+  expect(fx.request).not.toHaveBeenCalled();
+});
+
+it("requires fresh Gateway estimate confirmation after editing a reviewed amount", async () => {
+  const settledAt = Date.UTC(2026, 0, 1), requestId = "estimate-fixture";
+  const before = { costMicros: 10000, inputTokens: 10, outputTokens: 20 };
+  const review = { requestId, workspaceId: "ws-1", usageStatus: "booked_estimate", settledAt, billingDay: "2026-01-01",
+    billingMonth: "2026-01", providerReference: "req_fixture_usage", supportsEstimateCorrection: true, ...before };
+  const request = normGatewayRequest({ id: requestId, workspaceId: review.workspaceId, updatedAt: settledAt, ...before });
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (path.endsWith("/estimate-review") && method === "GET") return review;
+    if (path.endsWith("/estimate-correction") && method === "POST") {
+      return { receipt: { ...review, ...body, before, recordedBy: fx.person, recordedAt: settledAt } };
+    }
+    throw new Error("Unexpected correction fixture request");
+  });
+  await act(() => render(h(GatewayEstimateReview, { account: fx.account, person: fx.person, org: fx.org, request,
+    close: () => {}, onRefresh: () => {} }), root));
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Record correction");
+  await vi.waitFor(() => expect(button()?.disabled).toBe(true));
+  const input = (label: string) => need([...root.querySelectorAll<HTMLInputElement>("input")].find(el =>
+    el.getAttribute("aria-label") === label || el.closest("label")?.textContent?.trim() === label), label);
+  const type = (label: string, value: string) => {
+    const el = input(label); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const confirm = () => {
+    const box = input("Confirm exact correction"); box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  await act(() => type("Correction provider case", "case_fixture"));
+  await act(() => type("Actual cost (USD)", "0.025"));
+  await act(() => type("Actual input tokens", "123"));
+  await act(() => type("Actual output tokens", "0"));
+  await act(() => confirm());
+  await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  await act(async () => { type("Actual cost (USD)", "0.04"); button()?.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(writes()).toHaveLength(0);
+  expect(fx.kv.size).toBe(0);
+  expect(button()?.disabled).toBe(true);
+  await act(() => confirm());
+  await act(() => button()?.click());
+  await vi.waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.[3]).toMatchObject({ after: { costMicros: 40000, inputTokens: 123, outputTokens: 0 } });
 });
 
 it("shows only confirmed capacity and preserves a budget draft while the reservation settles", async () => {
@@ -263,6 +352,128 @@ it("keeps a member's budget read-only", async () => {
   expect(save()).toBeUndefined();
 });
 
+it("compares one exact Gateway run and its latest reported counts", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  const path = "/orgs/org-1/gateway/reconcile";
+  fx.request.mockImplementation(async (account, method, url, body) => {
+    if (url === path) return { runId: body.runId, verdict: "match", explain: "Compared fixture run" };
+    return original(account, method, url, body);
+  });
+  await mount();
+  const field = (label: string) => need(root.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`), label);
+  const change = (label: string, value: string) => {
+    const input = field(label);
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const compare = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare"), "Compare");
+  await vi.waitFor(() => expect(field("Run id")).toBeTruthy());
+  await act(() => { change("Run id", "old-run"); });
+  const old = compare();
+  await act(() => { change("Run id", ""); old.click(); });
+  const reads = () => fx.request.mock.calls.filter(([, , url]) => url === path);
+  expect(reads()).toHaveLength(0);
+  await act(() => { change("Run id", "pre-filled"); });
+  const next = compare();
+  await act(() => {
+    change("Run id", " exact-run ");
+    change("Run reported inputTokens", "9.5");
+    next.click();
+  });
+  expect(reads()).toHaveLength(0);
+  expect(root.textContent).toContain("Enter whole numbers");
+  await act(() => { change("Run reported inputTokens", "1"); });
+  expect(next.disabled).toBe(false);
+  await act(() => {
+    change("Run reported inputTokens", "9007199254740992");
+    next.click();
+  });
+  expect(reads()).toHaveLength(0);
+  await act(() => { change("Run reported inputTokens", "2"); });
+  expect(next.disabled).toBe(false);
+  await act(() => {
+    change("Run reported inputTokens", "35");
+    change("Run reported outputTokens", "9");
+    change("Run reported requests", "2");
+    next.click();
+    next.click();
+  });
+  expect(reads().map(([, method, , body]) => [method, body])).toEqual([["POST", {
+    runId: "exact-run", inputTokens: 35, outputTokens: 9, requests: 2,
+  }]]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Compared fixture run"));
+});
+
+it("does not show a delayed Gateway comparison beside a changed run draft", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  const path = "/orgs/org-1/gateway/reconcile";
+  const reply = (runId: string, explain: string) => ({ runId, verdict: "match", explain });
+  let finish = () => {};
+  const held = new Promise(resolve => { finish = () => resolve(reply("pending-run", "Old comparison receipt")); });
+  fx.request.mockImplementation(async (account, method, url, body) => {
+    if (url === path) return body.runId === "pending-run" ? held : reply(body.runId, "Current comparison receipt");
+    return original(account, method, url, body);
+  });
+  await mount();
+  const field = () => need(root.querySelector<HTMLInputElement>('input[aria-label="Run id"]'), "Run id");
+  const change = (value: string) => act(() => {
+    const input = field();
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const compare = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare"), "Compare");
+  await vi.waitFor(() => expect(field()).toBeTruthy());
+  await change("pending-run");
+  await act(() => { compare().click(); });
+  await change("latest-run");
+  await act(async () => {
+    finish();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(root.textContent).not.toContain("Old comparison receipt");
+  await act(() => { compare().click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Current comparison receipt"));
+  expect(root.textContent).not.toContain("Old comparison receipt");
+  await change("next-run");
+  expect(root.textContent).not.toContain("Current comparison receipt");
+  expect(fx.request.mock.calls.filter(([, , url]) => url === path).map(x => x[3]?.runId)).toEqual(["pending-run", "latest-run"]);
+});
+
+it("does not show a Gateway save from the previous organization", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  let finish = () => {};
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "PUT" && path === route) await held;
+    if (path === "/orgs/org-2/gateway" && method === "GET") {
+      return { gateway: { enabled: false, updatedAt: 9, workspaceBudgetsMicros: { "ws-1": 8_000_000 } },
+        usage: { requests: 0 }, canManage: true, supportsConditionalSave: true };
+    }
+    return original(account, method, path.replace("/orgs/org-2/", "/orgs/org-1/"), body);
+  });
+  const show = () => act(async () => { render(h("div", {}, h(Gateway, {}), h("div", { id: "gateway-fixture-toast" }, h(ToastHost, {}))), root); });
+  const notice = () => root.querySelector('#gateway-fixture-toast')?.textContent ?? "";
+  await show();
+  await vi.waitFor(() => expect(read().value).toBe("2"));
+  await act(() => {
+    for (const b of root.querySelectorAll("button")) if (b.textContent === "Dismiss") b.click();
+  });
+  expect(notice()).not.toContain("AI budgets saved");
+  await type("3");
+  await act(() => { need(save(), "Save changes").click(); });
+  expect(fx.request.mock.calls.filter(([, method]) => method === "PUT")).toHaveLength(1);
+  fx.org = "org-2";
+  await show();
+  await vi.waitFor(() => expect(read().value).toBe("8"));
+  await act(async () => {
+    finish();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(budget).toBe(3_000_000);
+  expect(notice()).not.toContain("AI budgets saved");
+  expect(read().value).toBe("8");
+});
+
 it("does not carry a budget draft into a different Portal account", async () => {
   await mount();
   await type("12.34");
@@ -336,6 +547,26 @@ it("opens the existing workspace route without transmitting rehearsal or Gateway
   await act(async () => { findReviews()?.click(); });
   expect(fx.go).toHaveBeenCalledExactlyOnceWith("workspaces");
   expect(fx.request.mock.calls).toHaveLength(callsBefore);
+});
+
+it("checks the latest Gateway budget before navigation or Save in the same repaint", async () => {
+  await mount();
+  const setBudget = (value: string) => {
+    const input = read();
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(async () => { setBudget("12"); findReviews()?.click(); });
+  expect(fx.go).not.toHaveBeenCalled();
+  expect(savedWrites()).toHaveLength(0);
+  await act(async () => { setBudget("not a budget"); save()?.click(); });
+  expect(savedWrites()).toHaveLength(0);
+  expect(root.textContent).toContain("Fix the highlighted fields");
+  await type("13");
+  await act(async () => { setBudget("14.25"); save()?.click(); });
+  await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("fixture", "PUT", route,
+    expect.objectContaining({ workspaceBudgetsMicros: { "ws-1": 14_250_000 }, expectedUpdatedAt: 1 })));
+  expect(savedWrites()).toHaveLength(1);
 });
 
 it("does not leave Gateway with an unsaved budget draft or after the account has changed", async () => {
@@ -530,7 +761,7 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
     await vi.waitFor(() => expect(root.textContent).toContain("A correction check is saved"));
     expect(checks).toEqual([]);
     expect(button("Send the same correction again")).toBeUndefined();
-    await click("Check correction receipt");
+    await click("Check that the correction was saved");
     if (correctionRetry) {
       await vi.waitFor(() => expect(root.textContent).toContain("No correction receipt was found."));
       await vi.waitFor(() => expect(button("Send the same correction again")?.disabled).toBe(true));
@@ -551,7 +782,7 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
       await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t verify the correction."));
       expect(await saved()).toEqual(journalShape);
       wrongCase = false;
-      await click("Check correction receipt");
+      await click("Check that the correction was saved");
     }
     await vi.waitFor(() => expect(root.textContent).toContain(`Recorded correction for ${id}`));
     expect(root.textContent).toContain("$0.025001");
@@ -596,7 +827,7 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
   expect(checks).toEqual([]);
   if (closure) {
     expect(button("Close this review and keep the hold")).toBeUndefined();
-    await click(`Check ${kind} receipt`);
+    await click(`Check that the ${kind} was saved`);
     await vi.waitFor(() => expect(button("Close this review and keep the hold")?.disabled).toBe(false));
     expect(await saved()).toEqual(journalShape);
     expect(closureWrites).toEqual([]);
@@ -665,7 +896,7 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
   if (binary) expect(await saved("member")).toBeUndefined();
   await vi.waitFor(() => expect(root.textContent).toContain(booking ? "An administrator recorded provider-confirmed usage" : "Hold released"));
   expect(button(`Review recorded ${kind}`)).toBeUndefined();
-  expect(button(`Check ${kind} receipt`)).toBeUndefined();
+  expect(button(`Check that the ${kind} was saved`)).toBeUndefined();
   if (profiles.admin) {
     const profile = profiles.admin;
     const oldPid = profile.host.pid;
@@ -680,12 +911,12 @@ it.skipIf(!process.env.MINI_P131_GATEWAY)(`recovers a lost committed Gateway ${p
   await click(`Review recorded ${kind}`);
   await vi.waitFor(() => expect(root.textContent).toContain(`A ${kind} check is saved`));
   expect(checks).toEqual([]);
-  await click(`Check ${kind} receipt`);
+  await click(`Check that the ${kind} was saved`);
   await vi.waitFor(() => expect(root.textContent).toContain(`Mini couldn’t verify the ${kind}.`));
   expect(await saved()).toEqual(journalShape);
   expect(root.textContent).not.toContain(`Recorded ${kind} for`);
   wrongCase = false;
-  await click(`Check ${kind} receipt`);
+  await click(`Check that the ${kind} was saved`);
   await vi.waitFor(() => expect(root.textContent).toContain(`Recorded ${kind} for ${id}`));
   if (booking) expect(root.textContent).toContain("$0.025001");
   expect(checks).toEqual([route,route]);

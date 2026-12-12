@@ -1,29 +1,39 @@
 // Fleet Home: every bot's state at a glance, ready-made bots in one click, and packs in and out as `.bot.json`.
-import { Button, Checkbox, Chip, EmptyPanel, Icon, Spinner } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+// AGT-48: the chips Needs you / Idle / Scheduled filter the list, and a "Next run" column says when each bot runs next;
+// each row keeps its detailed state (Circuit open, Needs attention, Recovering, Paused, On demand, Healthy).
+import { Button, Checkbox, Chip, ChipGroup, EmptyPanel, Icon, Spinner } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
-import { scopeLabel } from "../bot";
+import { type BotTone, TILE_WORDS, botHealth, failedRunsWait, failuresInARow, runtimeStanding, scopeLabel, whenText } from "../bot";
 import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
-import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
+import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState, type FleetBot } from "./actions";
 import { archetypeTemplate } from "./draft";
 import { LoadFailed } from "./LoadFailed";
+import { nextRunAt } from "./roster";
 
 /** A bot's one-word state in the fleet, and the colour it is said in. */
-export interface FleetTone { tone: "" | "ok" | "warn" | "danger"; label: string }
+export interface FleetTone { tone: BotTone; label: string }
 
 /**
- * What is wrong comes first (an open circuit, dead letters, failures it is recovering from); then whether it runs by
- * itself at all: every trigger it has switched off is Paused, no trigger is On demand, and only then Healthy.
+ * The words and colour come from the shared vocabulary in `ui/bot.ts`, so a bot reads the same here as in its chat.
+ * Only On demand is Fleet's own: it says how a bot starts, and never hides trouble.
  */
 export function fleetTone(b: BotRuntimeState): FleetTone {
-  if (b.circuitState === "open") return { tone: "danger", label: "Circuit open" };
-  if (b.deadLetterCount) return { tone: "danger", label: "Needs attention" };
-  if (b.circuitState === "half_open") return { tone: "warn", label: "Recovering" };
-  if (b.paused) return { tone: "warn", label: "Paused" };
-  if (b.triggerCount === 0) return { tone: "", label: "On demand" };
-  return { tone: "ok", label: "Healthy" };
+  const st = runtimeStanding(b);
+  if (st.why === "ready" && b.triggerCount === 0) return { tone: "", label: TILE_WORDS.onDemand };
+  return botHealth(st);
+}
+
+/** The small line under a bot's name in the fleet: its role, how many triggers are on, and what is wrong, in the words the chip uses. */
+export function fleetSubline(b: Pick<BotRuntimeState, "role" | "triggerCount" | "consecutiveFailures" | "deadLetterCount">): string {
+  return [
+    b.role,
+    `${b.triggerCount} trigger${b.triggerCount === 1 ? "" : "s"} on`,
+    b.consecutiveFailures ? failuresInARow(b.consecutiveFailures) : "",
+    b.deadLetterCount ? failedRunsWait(b.deadLetterCount) : "",
+  ].filter(Boolean).join(" · ");
 }
 
 /** The fleet's counts, each with the colour it is shown in when it is not zero. A bot is in one of the first three. */
@@ -35,29 +45,75 @@ export function fleetStats(list: readonly BotRuntimeState[]): [label: string, co
   return [
     ["Bots", list.length],
     ["Running by themselves", count((b) => !b.paused && b.triggerCount > 0)],
-    ["On demand", count((b) => !b.paused && b.triggerCount === 0)],
-    ["Paused", paused, paused ? "warn" : undefined],
-    ["Circuits open", open, open ? "danger" : undefined],
-    ["Dead letters", dead, dead ? "danger" : undefined],
+    [TILE_WORDS.onDemand, count((b) => !b.paused && b.triggerCount === 0)],
+    [TILE_WORDS["triggers-off"], paused, paused ? "warn" : undefined],
+    [TILE_WORDS.circuit, open, open ? "danger" : undefined],
+    [TILE_WORDS.retry, dead, dead ? "danger" : undefined],
   ];
+}
+
+/** The three simple groups the fleet's chips filter by. A bot is in exactly one. */
+export type FleetGroup = "needs-you" | "idle" | "scheduled";
+
+export const FLEET_GROUPS: { value: FleetGroup; label: string }[] = [
+  { value: "needs-you", label: "Needs you" },
+  { value: "idle", label: "Idle" },
+  { value: "scheduled", label: "Scheduled" },
+];
+
+/**
+ * Which chip a bot is under. Needs you: something waits on the person (an open circuit, dead letters, a run that waits
+ * for an answer or that failed). Otherwise Scheduled when a schedule that is switched on says when it runs next, else
+ * Idle (on demand, paused, or only woken by events). The detailed state stays on the row (`fleetTone`).
+ */
+export function fleetGroup(b: BotRuntimeState, next: number | undefined, waiting = false): FleetGroup {
+  if (waiting || b.circuitState === "open" || b.deadLetterCount > 0 || b.lastStatus === "waiting" || b.lastStatus === "error") return "needs-you";
+  return next !== undefined && !b.paused ? "scheduled" : "idle";
+}
+
+/** The fleet's "Next run" cell: when its soonest switched-on schedule fires, or a dash when nothing is scheduled. */
+export function fleetNextRun(next: number | undefined, now = Date.now()): string {
+  return next === undefined ? "—" : whenText(next, now);
 }
 
 /** Bots out as a pack: copy it, or save it as a file. */
 export function PackExport({ c, ids, label = "Export pack" }: { c: Controller; ids: readonly string[]; label?: string }) {
   const [pack, setPack] = useState<BotPackV2 | undefined>();
-  const [tests, setTests] = useState(true);
-  const [state, setState] = useState(false);
+  const [{ includeTests, includeState }, setOptions] = useState({ includeTests: true, includeState: false });
+  const exportOptions = useRef({ includeTests, includeState });
+  const generation = useRef(0);
+  const exporting = useRef(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   const [busy, setBusy] = useState(false);
+  const idKey = JSON.stringify(ids);
+  useLayoutEffect(() => {
+    setPack(undefined);
+    setNote(undefined);
+    return () => { generation.current++; };
+  }, [c, idKey]);
+  const change = (key: keyof typeof exportOptions.current, value: boolean) => {
+    generation.current++;
+    exportOptions.current = { ...exportOptions.current, [key]: value };
+    setOptions(exportOptions.current);
+    setPack(undefined);
+    setNote(undefined);
+  };
   const make = async () => {
+    if (exporting.current || !ids.length) return;
+    exporting.current = true;
+    const started = generation.current;
     setBusy(true);
     setNote(undefined);
     try {
-      setPack(await exportBots(c, ids, { includeTests: tests, includeState: state }));
+      const next = await exportBots(c, ids, exportOptions.current);
+      if (generation.current === started) setPack(next);
     } catch (e) {
-      setPack(undefined);
-      setNote({ ok: false, text: errText(e) });
+      if (generation.current === started) {
+        setPack(undefined);
+        setNote({ ok: false, text: errText(e) });
+      }
     } finally {
+      exporting.current = false;
       setBusy(false);
     }
   };
@@ -65,8 +121,8 @@ export function PackExport({ c, ids, label = "Export pack" }: { c: Controller; i
   return (
     <div class="bsx-pack-export">
       <div class="bs-row">
-        <Checkbox checked={tests} onChange={(v) => { setTests(v); setPack(undefined); }} label="Include test cases" />
-        <Checkbox checked={state} onChange={(v) => { setState(v); setPack(undefined); }} label="Include working memory as starter state" />
+        <Checkbox checked={includeTests} onChange={(v) => change("includeTests", v)} label="Include test cases" />
+        <Checkbox checked={includeState} onChange={(v) => change("includeState", v)} label="Include working memory as starter state" />
       </div>
       <div class="bs-row">
         <Button size="sm" icon="upload" disabled={busy || !ids.length} onClick={() => void make()}>{label}</Button>
@@ -163,9 +219,10 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
 
 /** The fleet at a glance. `onStart` opens the create flow on a template: a ready-made bot is made there, not on a click here. */
 export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiState; onSelect: (id: string) => void; onStart: (template: string) => void }) {
-  const [fleet, setFleet] = useState<BotRuntimeState[] | undefined>();
+  const [fleet, setFleet] = useState<FleetBot[] | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
   const [rev, setRev] = useState(0);
+  const [only, setOnly] = useState<FleetGroup | undefined>();
   const stampOf = s.convs.filter((x) => x.bot).map((x) => `${x.id}:${x.updatedAt}`).join(",");
   useEffect(() => {
     let on = true;
@@ -174,6 +231,12 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
   }, [stampOf, rev, s.deadLetters.length]);
   const list = fleet ?? [];
   const stats = fleetStats(list);
+  const now = Date.now();
+  const rows = list.map((b) => {
+    const next = nextRunAt({ botTriggers: b.triggers }, now);
+    return { b, next, group: fleetGroup(b, next, !!s.sessions[b.id]?.waiting) };
+  });
+  const shown = only ? rows.filter((r) => r.group === only) : rows;
   return (
     <div class="bsx-fleet">
       <section class="bs-card" aria-label="Fleet health">
@@ -183,22 +246,34 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
             {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k} data-stat={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           </dl>
         )}
-        {failed !== undefined ? <LoadFailed what="your bots" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? (
-          <ul class="bsx-list bsx-fleet-list">
-            {list.map((b) => {
-              const t = fleetTone(b);
-              return (
-                <li key={b.id}>
-                  <button type="button" class="bsx-fleet-row" data-bot={b.id} data-circuit={b.circuitState} onClick={() => onSelect(b.id)}>
-                    <span class={`bs-dot ${t.tone}`} aria-hidden="true" />
-                    <span class="bd-text"><span class="bd-t">{b.title}</span><span class="bd-s">{[b.role, `${b.triggerCount} trigger${b.triggerCount === 1 ? "" : "s"} on`, b.consecutiveFailures ? `${b.consecutiveFailures} failure${b.consecutiveFailures === 1 ? "" : "s"} in a row` : "", b.deadLetterCount ? `${b.deadLetterCount} dead letter${b.deadLetterCount === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</span></span>
-                    <Chip tone={t.tone || "neutral"}>{t.label}</Chip>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : <EmptyPanel size="compact" icon={null} title="No bots yet." body="Start with a ready-made one below." />}
+        {failed === undefined && fleet && list.length > 0 && (
+          <ChipGroup label="Show bots" class="bsx-fleet-chips">
+            {FLEET_GROUPS.map((g) => (
+              <Chip key={g.value} pressed={only === g.value} tone={g.value === "needs-you" && rows.some((r) => r.group === "needs-you") ? "warn" : "neutral"} count={rows.filter((r) => r.group === g.value).length} onClick={() => setOnly((o) => (o === g.value ? undefined : g.value))}>{g.label}</Chip>
+            ))}
+          </ChipGroup>
+        )}
+        {failed !== undefined ? <LoadFailed what="your bots" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? shown.length ? (
+          <>
+            <div class="bsx-fleet-head" aria-hidden="true"><span>Bot and state</span><span>Next run</span></div>
+            <ul class="bsx-list bsx-fleet-list">
+              {shown.map(({ b, next, group }) => {
+                const t = fleetTone(b);
+                return (
+                  <li key={b.id}>
+                    <button type="button" class="bsx-fleet-row" data-bot={b.id} data-circuit={b.circuitState} data-group={group} onClick={() => onSelect(b.id)}>
+                      <span class={`bs-dot ${t.tone}`} aria-hidden="true" />
+                      <span class="bd-text"><span class="bd-t">{b.title}</span><span class="bd-s">{fleetSubline(b)}</span></span>
+                      <Chip tone={t.tone || "neutral"}>{t.label}</Chip>
+                      <span class="bsx-fleet-next" data-next={next ?? ""}><span class="visually-hidden">Next run: </span>{fleetNextRun(next, now)}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : <EmptyPanel size="compact" icon={null} title={`No bots are ${FLEET_GROUPS.find((g) => g.value === only)?.label.toLowerCase() ?? "here"}.`} announce secondary={{ label: "Show every bot", onClick: () => setOnly(undefined) }} />
+          : <EmptyPanel size="compact" icon={null} title="No bots yet." body="Start with a ready-made one below." />}
       </section>
       <section class="bs-card" aria-label="Ready-made bots">
         <div class="bs-card-title">Ready-made bots<span class="muted">Triggers, test cases and starter memory included</span></div>

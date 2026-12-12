@@ -18,11 +18,11 @@ const offer: CoverageOffer = { id:"offer", taskId:task.id, offeredBy:"lead", off
 
 function mount(client: PortalClient, meId = "backup", reviewed = task, workflow = "rule", sender?: {
   reviewer: string; people: Array<{id:string; name:string; email:string; role:string}>;
-}, storage?: CoverageReceiptStore, enabled = true) {
+}, storage?: CoverageReceiptStore, enabled = true, writable = true) {
   const api = boardApi(client, { account:meId, workspace:"work", project:"proj" });
   return act(async () => render(<ReviewCoverage key={meId} task={reviewed} meId={meId} workflow={workflow} reviewColumn="review"
     people={sender?.people ?? []} defaultReviewer={sender?.reviewer} controls={api.reviewCoverage} readTask={api.readTaskReview}
-    receiptStore={storage} enabled={enabled} writable/>, root));
+    receiptStore={storage} enabled={enabled} writable={writable}/>, root));
 }
 
 const find = (word: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === word);
@@ -140,6 +140,32 @@ it("pins the chosen teammate and checks an uncertain send without offering anoth
   expect(request.mock.calls.filter(([method]) => method === "POST").map(([, path]) => path)).toEqual([
     "/tasks/task/review-coverage", "/tasks/task/review-coverage/offer/decision"
   ]);
+});
+
+it("blocks an old Decline control after an acceptance reply is lost", async () => {
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage:2, offer };
+    if (method === "GET" && path.endsWith("/offer")) return { offer };
+    if (method === "POST") throw new Error("Confirmation lost");
+    return saved;
+  });
+  await mount({ request:request as PortalClient["request"] });
+  await click("Open review offer");
+  await vi.waitFor(() => expect(find("Accept review")).toBeDefined());
+  const accept = find("Accept review"), decline = find("Decline review");
+  if (!accept || !decline) throw new Error("Missing coverage decision controls");
+  await act(async () => {
+    accept.click();
+    for (let n = 0; n < 12; n++) await Promise.resolve();
+    decline.click();
+  });
+  expect(request.mock.calls.filter(([method]) => method === "POST").map(([, path]) => path)).toEqual([
+    "/tasks/task/review-coverage/offer/accept",
+  ]);
+  expect(root.textContent).toContain("Could not confirm the decision");
+  await click("Check review offer");
+  expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
+  await vi.waitFor(() => expect(find("Open review offer")).toBeDefined());
 });
 
 it("P104 checks the declined original offer instead of attaching to a later one", async () => {
@@ -454,3 +480,108 @@ it.skipIf(!opt)("P104 real lost reply recovers the declined offer while a second
     expect((await ask(f.token, "GET", route)).offer).toMatchObject({ id:next.id, status:"offered" });
   } finally { await host?.close(); }
 }, 30_000);
+
+it("retries an unavailable Team Board coverage read without accepting or resending an offer", async () => {
+  let reads = 0;
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method !== "GET" || !path.endsWith("/review-coverage")) throw new Error("Unexpected coverage action");
+    if (++reads === 1) throw new Error("Synthetic coverage list temporarily unavailable");
+    return { reviewCoverage:2, offer };
+  });
+  await mount({ request: request as PortalClient["request"] });
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not check review coverage"));
+  expect(find("Open review offer")).toBeUndefined();
+  const retry = find("Retry review coverage");
+  if (!retry) throw new Error("Missing coverage retry");
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(find("Open review offer")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("Could not check review coverage");
+  expect(request.mock.calls.map(([method, path]) => [method, path])).toEqual(Array.from({ length: 2 }, () => ["GET", "/tasks/task/review-coverage"]));
+});
+
+it("recovers an unreadable private coverage check without asking Portal or rewriting the receipt", async () => {
+  const receipt = { toUserId: "backup", requestId: "review_request_fixture", reviewedTaskRevision: revision, workflowRevision: "rule" };
+  const storage: CoverageReceiptStore = {
+    read: vi.fn().mockRejectedValueOnce(new Error("Temporary private storage refusal")).mockResolvedValueOnce(receipt),
+    save: vi.fn().mockResolvedValue(false),
+    clear: vi.fn().mockResolvedValue(false),
+  };
+  const request = vi.fn();
+  await mount({ request }, "lead", { ...task, column: "done" }, "new-rule", undefined, storage, false);
+  await vi.waitFor(() => expect(root.textContent).toContain("could not read the saved review offer check"));
+  expect(find("Check sent offer")).toBeUndefined();
+  const retry = find("Retry saved offer check");
+  if (!retry) throw new Error("Missing retry for private coverage check");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(find("Check sent offer")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("could not read the saved review offer check");
+  expect(storage.read).toHaveBeenCalledTimes(2);
+  expect(storage.save).not.toHaveBeenCalled();
+  expect(storage.clear).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("requires a fresh Team Board coverage preview after the recipient changes", async () => {
+  const lead = { reviewer: "lead", people: [
+    { id: "backup", name: "Backup", email: "backup@fixture.test", role: "member" },
+    { id: "other", name: "Other", email: "other@fixture.test", role: "member" },
+  ] };
+  const request = vi.fn(async (method: string, path: string, body?: unknown) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer: null };
+    if (method === "POST" && path.endsWith("/review-coverage")) return { offer: { ...offer, offeredTo: (body as { toUserId: string }).toUserId } };
+    return saved;
+  });
+  const device = receiptDevice();
+  await mount({ request: request as PortalClient["request"] }, "lead", task, "rule", lead, device.scope("lead"));
+  await choose("backup");
+  await click("Preview review offer");
+  await vi.waitFor(() => expect(find("Send review offer")?.disabled).toBe(false));
+  const send = find("Send review offer");
+  const select = root.querySelector("select");
+  if (!send || !select) throw new Error("Missing review controls");
+  await act(async () => {
+    select.value = "other";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    send.click();
+  });
+  const writes = () => request.mock.calls.filter(([method]) => method === "POST");
+  expect(writes()).toEqual([]);
+  expect(find("Send review offer")).toBeUndefined();
+  await click("Preview review offer");
+  expect(root.textContent).toContain("other@fixture.test");
+  await click("Send review offer");
+  await vi.waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.[2]).toMatchObject({ toUserId: "other" });
+}, 5000);
+
+it("does not send a review offer if edit access changes while the receipt is saved", async () => {
+  const lead = { reviewer: "lead", people: [
+    { id: "backup", name: "Backup", email: "backup@fixture.test", role: "member" },
+  ] };
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer: null };
+    if (method === "POST") return { offer };
+    return saved;
+  });
+  const client = { request: request as PortalClient["request"] };
+  const original = receiptDevice().scope("lead");
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const storage = { ...original, save: vi.fn(async (submission: Parameters<typeof original.save>[0]) => {
+    await pending;
+    return original.save(submission);
+  }) };
+  await mount(client, "lead", task, "rule", lead, storage);
+  await choose("backup");
+  await click("Preview review offer");
+  await click("Send review offer");
+  expect(storage.save).toHaveBeenCalledTimes(1);
+  await mount(client, "lead", task, "rule", lead, storage, true, false);
+  await act(async () => finish());
+  const writes = () => request.mock.calls.filter(([method]) => method === "POST");
+  await vi.waitFor(() => expect(writes().length + Number(root.textContent?.includes("Nothing was sent"))).toBe(1));
+  expect(writes()).toEqual([]);
+  expect(await original.read()).toBeUndefined();
+  expect(root.textContent).toContain("Nothing was sent");
+  expect(find("Check sent offer")).toBeUndefined();
+});

@@ -73,6 +73,13 @@ const mountBar = async (list = [{ id: "t1", app: SYS.id, widget: "summary" }], s
 const chips = () => Array.from(root.querySelectorAll<HTMLButtonElement>("button[data-tbwg]"));
 
 describe("Add to top bar in the Widget Gallery", () => {
+  it("S-06: does not ask for a widget of an app that is not installed in this workspace", async () => {
+    const watch = vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 });
+    await mountBar([{ id: "t1", app: SYS.id, widget: "summary" }, { id: "t2", app: "dev.elsewhere.board", widget: "cards" }]);
+    expect(watch.mock.calls.at(-1)?.[1]).toEqual([{ app: SYS.id, widget: "summary", input: undefined }]);
+    expect(topbarWidgets.value).toHaveLength(2);
+  });
+
   it("is offered only to a widget that declares the top bar, and saves it in the core settings", async () => {
     await act(async () => { render(h(WidgetsPage, props()), root); });
     await settle();

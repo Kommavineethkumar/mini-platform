@@ -110,6 +110,12 @@ impl Browser {
     }
 }
 
+#[derive(Default)]
+struct HistorySteps {
+    serial: tokio::sync::Mutex<()>,
+    committed: tokio::sync::Notify,
+}
+
 #[derive(Clone)]
 struct Tab {
     adopted: bool,
@@ -139,6 +145,7 @@ struct Tab {
     generation: u64,
     stream_started_at: Instant,
     stream_lock: Arc<tokio::sync::Mutex<()>>,
+    history: Arc<HistorySteps>,
     resting: Option<tokio::task::AbortHandle>,
     /// Fingerprint of the last JPEG frame sent to the app in this stream generation (`None`: none yet).
     last_frame: Option<u64>,
@@ -157,6 +164,14 @@ struct Tab {
     sent: Option<Arc<crate::state::Frame>>,
     /// The page's resting PNG was sent and nothing has changed since (no frame, no load): it is at rest, and stays so.
     rested: bool,
+    /// This document's load has been reported to the app as "loaded". Chrome ends one load with both
+    /// `Page.loadEventFired` and `Page.frameStoppedLoading` (and a back/forward-cache restore with the latter alone),
+    /// and apps count "loaded" reports to tell one document from the next, so each document is reported once.
+    settled: bool,
+    /// How many "navigated" reports are still waiting for their history read ([`Chromium::navigation_event`]).
+    announcing: u32,
+    /// A "loaded" is held until those are out, so the app has the document's address before it hears the load ended.
+    owed: bool,
     cursor: String,
     muted: bool,
     audio: HashMap<(String,i64),bool>,
@@ -1106,6 +1121,7 @@ impl Chromium {
                         generation: 0,
                         stream_started_at: Instant::now(),
                         stream_lock: Arc::new(tokio::sync::Mutex::new(())),
+                        history: Arc::default(),
                         resting: None,
                         last_frame: None,
                         shot: None,
@@ -1114,6 +1130,9 @@ impl Chromium {
                         deferred: None,
                         sent: None,
                         rested: false,
+                        settled: false,
+                        announcing: 0,
+                        owed: false,
                         cursor: String::new(),
                         muted: false,
                         audio: HashMap::new(),
@@ -1347,21 +1366,33 @@ impl Chromium {
     }
 
     pub async fn history(&self, id: &str, app: &str, instance: Option<&str>, delta: i64) -> MiniResult<Value> {
+        // Serialize only history steps. An adoption may still rebind the page while this caller queues.
+        let original = self.tab_of(id, app)?;
+        let generation = original.owner_snapshot(instance)?;
+        let _step = original.history.serial.lock().await;
         let (t, b, guard) = self.owned_by_view(id, app, instance).await?;
+        t.check_owner(instance, generation)?;
         // The history list is the browser's (a dialog does not hold it), so it is read under the lock; the step itself is
         // issued under it and awaited after it (a `beforeunload` prompt can hold it open).
         let h = b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session)).await?;
         let cur = h["currentIndex"].as_i64().unwrap_or(0);
-        let mut navigated = false;
-        if let Some(e) = h["entries"].as_array().and_then(|a| a.get((cur + delta).max(-1) as usize)).filter(|_| cur + delta >= 0) {
+        let entry = h["entries"].as_array().and_then(|a| a.get(usize::try_from(cur + delta).ok()?));
+        // Chrome accepts the step before the new page is active and can refuse even a history read
+        // during the swap. Arm before issuing so an immediate cache restore also wakes us.
+        let committed = t.history.committed.notified();
+        if let Some(e) = entry {
             let issued = b.cdp.issue("Page.navigateToHistoryEntry", json!({ "entryId": e["id"] }), Some(&t.session))?;
             drop(guard);
             issued.wait().await?;
-            navigated = true;
         }
+        let navigated = entry.is_some();
         let index = cur + if navigated { delta } else { 0 };
         let len = h["entries"].as_array().map_or(0, Vec::len) as i64;
         self.update(id, |t| { t.can_go_back = index > 0; t.can_go_forward = index + 1 < len; });
+        if navigated {
+            // A cancelled or stalled navigation may never commit. The result still reports acceptance.
+            let _ = tokio::time::timeout(Duration::from_secs(1), committed).await;
+        }
         Ok(json!({ "navigated": navigated, "canGoBack": index > 0, "canGoForward": index + 1 < len }))
     }
 
@@ -1719,7 +1750,7 @@ impl Chromium {
                 self.screencast_frame(&id, p, Some((pack, store, ev.session_id.as_deref(), ev.received_at)));
             }
             "Page.frameNavigated" => {
-                let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
+                let Some((id, _)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
                 let f = &p["frame"];
                 if f.get("parentId").is_some_and(|v| !v.is_null()) {
                     return;
@@ -1729,14 +1760,18 @@ impl Chromium {
                 self.update(&id, |t| {
                     t.url = url.clone();
                     t.main_frame = f["id"].as_str().map(String::from);
+                    t.history.committed.notify_waiters();
+                    // A new document either way; one restored from the back/forward cache is already complete.
+                    t.settled = bfcache;
+                    t.owed = false;
                     if bfcache {
                         t.loading = false;
                         t.rested = false;
                     }
                 });
-                self.navigation_event(&id, false);
+                self.navigation_event(&id);
                 if bfcache {
-                    self.page_event(&t.app_id, &id, "loaded", json!({"url":url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward}));
+                    self.loaded_event(&id);
                     self.resting_frame(&id);
                 }
                 let me = self.clone();
@@ -1752,7 +1787,8 @@ impl Chromium {
                 }
                 let url = p["url"].as_str().unwrap_or("").to_string();
                 self.update(&id, |t| t.url = url.clone());
-                self.navigation_event(&id, false);
+                t.history.committed.notify_waiters();
+                self.navigation_event(&id);
             }
             "Page.frameStartedLoading" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
@@ -1762,15 +1798,23 @@ impl Chromium {
                 self.update(&id, |t| {
                     t.loading = true;
                     t.rested = false;
+                    t.settled = false;
+                    t.owed = false;
                 });
                 self.page_event(&t.app_id, &id, "loading", json!({ "url": t.url }));
             }
             "Page.loadEventFired" | "Page.frameStoppedLoading" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
                 if ev.method == "Page.frameStoppedLoading" && t.main_frame.as_deref() != p["frameId"].as_str() { return; }
-                self.update(&id, |t| t.loading = false);
-                self.page_event(&t.app_id, &id, "loaded", json!({ "url": t.url, "title": t.title, "canGoBack":t.can_go_back,"canGoForward":t.can_go_forward }));
-                self.navigation_event(&id, true);
+                let mut first = false;
+                self.update(&id, |t| {
+                    t.loading = false;
+                    first = !std::mem::replace(&mut t.settled, true);
+                });
+                // Whichever of the two ends the load first reports it; the other must not count as another document.
+                if first {
+                    self.loaded_event(&id);
+                }
                 self.resting_frame(&id);
                 self.later_title(&id);
             }
@@ -1801,7 +1845,7 @@ impl Chromium {
                 if let Some(url) = info["url"].as_str().filter(|s| !s.is_empty() && *s != t.url) {
                     let url = url.to_string();
                     self.update(&id, |t| t.url = url.clone());
-                    self.navigation_event(&id, false);
+                    self.navigation_event(&id);
                 }
             }
             "Target.targetCreated" => {

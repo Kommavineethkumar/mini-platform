@@ -112,6 +112,26 @@ Packs and frames override layers 2 and 3 only, never layer 1 (see §3, §4).
 ### 2.5 When a literal is allowed
 Allowed: 0; 1px hairlines (`--bw`); `50%`/`100%`; layout math with a stated reason; one-off illustration geometry; values inside a theme frame's own stylesheet (each frame has 90–264 literal px values today and some hex: tint 40, wall 14, sheet 7; research/theme-frames-branch.md). Everything else must resolve to a token. Enforcement is §6.
 
+### 2.6 Control rules (Project 1: controls respond)
+
+Three rules for how a control looks and answers. Unlike the rest of this spec they were checked against code: each names the test that fails when a stylesheet breaks it. They cover `ui/kit/src` and `ui/shell/src` (CSS and kit inline styles); `apps/*` and `packages/*` get them through the kit classes, and their own literals are counted in the P1 notes ("Follow-up"), not changed. Frame packs under `ui/shell/src/frame/frames/` keep their own feel and are outside the tests.
+
+**Radius grammar.** One kind of control has one corner radius, and it is a token. Only literal radii moved; a rule already on a token stayed where it was (chips, icon buttons and `.mk-swap-ib` are `--r-sm`; segmented controls, tabs and pills keep theirs).
+
+| Kind | Radius | Rules the test pins (a few of them) |
+|---|---|---|
+| Button, input, search field | `--r-md` (8) | `.btn`, `.btn.lg`, `.inp`, `.search-pill`, `.ed-btn`, `.ed-ib`, `.ed-scopebar button`, the editor, layout picker, auto look, share and quick style buttons and inputs |
+| Selectable row in a list | `--r-md` (8) | `.sb-item`, `.sb-r`, `.sb-lay`, `.sb-pilerow`, `.sb-inbox-row`, settings nav `.row`, `.pal-item`, `.wv-row`, `.sl-opt` |
+| Tile | `--r-lg` (10) | `.sb-pin`, `.app-btn.sb-pin`, and the rail's `.sidebar.rail .app-btn` (a tile, not a button) |
+| Menu row | `--r-xs` (4) | `.mi` |
+| Cards, popovers, dialogs | on the scale | not pinned |
+
+Left on `--r-md` although it is an app button: the plain `.app-btn` (the 28 px icon button of the strip), which was already on a token. A pack's radius scale now applies to every rule in the table (Poster's buttons are square). Test: `ui/shell/src/radiusGrammar.test.ts` (one row per rule in `GRAMMAR`, reads kit and shell CSS; there is no separate kit file).
+
+**One disabled opacity.** A disabled control is dimmed by `--op-disabled` (`tokens.css`, `0.4`) and by nothing else: the `:disabled`, `[aria-disabled]`, `[data-disabled]`, `.disabled`, `.is-disabled` and `.is-unavailable` rules, and inline `opacity` in kit and shell components. A disabled kit control (`.btn`, `.ib`, chips, switches, checkboxes, tabs, segments) has no hover, no press and no kit tooltip (it keeps the OS `title`). For `.btn`, "disabled" here is `:disabled` only: a `.btn` with `aria-disabled="true"` has no plain or ghost press colour, and still takes the hover shadow (`.btn:hover:not(:disabled)`), the press scale and, on a primary or danger button, the press brightness. Some shell controls still have a hover or press rule without a disabled exclusion, listed in the P1 notes' follow-up list (section 2), and the tests do not cover them. Where a container is disabled, only one level is dimmed. `1` and `initial` are allowed in a disabled rule because they take a dimming away. Not a disabled control, so not dimmed by the token: a placeholder or preview, a drag ghost, an unavailable engine tile's icon, a stale-title dim, a pending or working mark; the test's `KEEPS` list for such rules is empty today (nothing it scans was found to be one). Test: `ui/shell/src/disabledOpacity.test.ts`.
+
+**Press.** Controls that scale (buttons, icon buttons, tiles and pills) shrink to `--press-scale` (`.97`) over `--t-press`; rows, segments, tabs, checkboxes, radios, switches and chips answer a press with a colour change and do not scale. Under reduced motion and off `--press-scale` is `1`, and every button still answers a press with a colour (a ghost to `--press`, a plain one a step past its fill). Full wording in `motion.md` § 4 "Press". Test: `ui/shell/src/pressScale.test.ts` (every `:active` scale reads the token; the token is `.97`, and `1` under both reduced forms); the colour rules are pinned by `ui/kit/src/rowStates.test.ts` (rows, segments, tabs, plain and ghost buttons), `ui/kit/src/switch.test.tsx`, `ui/kit/src/checkRadio.test.tsx` and `ui/kit/src/parts/chip.test.tsx`.
+
 ---
 
 ## 3. Theme system

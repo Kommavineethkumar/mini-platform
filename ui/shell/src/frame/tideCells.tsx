@@ -40,9 +40,10 @@ const shown = new Map<string, { key: string; at: number }>();
 /**
  * Note the request toasts on screen now: `rows` are [request id, card, place from the front of the stack]. A request whose
  * card or place changed starts its guard again; one no longer shown is forgotten, so a snoozed or held request that comes
- * back is guarded afresh.
+ * back is guarded afresh. The place may also say which buttons sit beside Approve (a Go to that came or went,
+ * frame/tideAskGoTo.ts), so a change there starts the guard again too.
  */
-export function noteShown(rows: readonly (readonly [string, ApprovalCard | undefined, number])[], now = Date.now()): void {
+export function noteShown(rows: readonly (readonly [string, ApprovalCard | undefined, number | string])[], now = Date.now()): void {
   const live = new Set<string>();
   for (const [id, card, place] of rows) {
     live.add(id);

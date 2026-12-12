@@ -141,7 +141,7 @@ describe("Arc-style", () => {
     tab("Old but active", { lastActiveAt: t(7), state: { active: false, audible: true } }),
     { appId: "dev.mini.agent", id: "chat1", kind: "chat", title: "Find flights", lastActiveAt: t(11) },
     { appId: "dev.mini.agent", id: "chat2", kind: "chat", title: "Summarise PRs", lastActiveAt: t(15), state: { agent: true, loading: true } },
-    { appId: "dev.mini.agent", id: "run1", kind: "run", title: "Searching fares", parentId: "chat1", state: { agent: true } },
+    { appId: "dev.mini.agent", id: "run1", kind: "run", title: "Searching fares", parentId: "chat1", state: { agent: true, loading: true } },
     tab("Flights to SFO", { parentId: "chat1", state: { agent: true }, lastActiveAt: t(11, 5) }),
     { appId: "dev.mini.terminal", id: "s1", kind: "session", title: "zsh · mini" },
     { appId: "dev.mini.teamboard", id: "k1", kind: "task", title: "Ship the sidebar" },

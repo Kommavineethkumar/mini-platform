@@ -1,7 +1,7 @@
 // One surface in Canvas, the pure parts: the param that opens a board on a sticky, what a board is called elsewhere, when a board
 // cannot hold a linked sticky, the sticky a note becomes, and what a delete here says of the note.
 import { describe, expect, it } from "vitest";
-import { buildTree, type Doc, type Shape, type ShapeId } from "../src/model";
+import { buildTree, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import { STICKY_H, STICKY_W, boardWhere, deletedWords, openLabel, separateWords, stickyHeight, stickyShape, surfaceRefusal, surfaceShapeParam, textOfShape } from "../src/surface";
 
 const ok = { team: false, copy: false, readOnly: false, status: "open", full: false };
@@ -42,6 +42,17 @@ describe("One surface in Canvas", () => {
     expect(textOfShape(withSticky, "a:2")).toBe("Plan\nfirst line");
     expect(textOfShape(withSticky, "a:1")).toBeUndefined();
     expect(textOfShape(withSticky, "a:9")).toBeUndefined();
+  });
+
+  it("centres a tall note linked from Notes at the requested Canvas insertion point", () => {
+    const doc: Doc = new Map();
+    const at = { x: 480, y: 420 };
+    const text = Array.from({ length: 32 }, (_, i) => `Review item ${i + 1}`).join("\n");
+    const sticky = stickyShape(doc, buildTree(doc), at, text) as BoxShape;
+    expect(sticky.h).toBeGreaterThan(STICKY_H);
+    expect(Math.abs(sticky.x + sticky.w / 2 - at.x)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(sticky.y + sticky.h / 2 - at.y)).toBeLessThanOrEqual(0.5);
+    expect(sticky.text).toBe(text);
   });
 
   it("a delete here says the note stays", () => {

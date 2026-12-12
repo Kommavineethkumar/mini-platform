@@ -10,17 +10,24 @@ import { createProgressGate } from "./progressGate";
 import { findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScript, figuresWanted, readFigures, withFigures, type Article } from "./core/reader";
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
+import { paneBudget } from "./core/pageBudget";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
 import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
-import { createLasso, cropBox, type LassoState } from "./lasso";
+import { pictureSize } from "./core/designPick";
+import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
+import { seamPassages, withPassage } from "./seamPassage";
 import { KV, type Tab } from "./core/types";
+import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
-import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
-import { allowedForTask, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
+import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
+import { followPopupEvent, notePopup } from "./askPopup";
+import { noteDownloadStart } from "./askDownload";
+import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
 import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
@@ -29,17 +36,19 @@ import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewIns
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
-import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
+import { forgetTabRead, noteLoaded, readOnGoing, startLookAgain } from "./lookAgain";
 import { startKeptMarks } from "./lookAgainMarks";
+import { pageLeftBy, startPageSignIns } from "./lookAgainPageSignIn";
 import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
 import { noteCrash } from "./core/pageFailure";
-import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
-import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
+import { engineFailureText, needsAsk, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
+import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
+import { noteFrameLoad, readFrameHref } from "./frameRefused";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
 import { heldTabs as profileHeld, holdIfProfileMissing, projectsSupported } from "./profileState";
@@ -102,9 +111,6 @@ const earlyEvents = new Map<string, WebviewEvent[]>();
 let pendingCreates = 0;
 export const inspectedTabs = new Set<string>();
 export const owners = signal<Owners>({});
-let lastBounds: Bounds = { x: 0, y: 0, w: 800, h: 600 };
-/** The page box in the view's own pixels: what an off-screen engine renders into (no window offset). */
-let lastLocal: Bounds = { x: 0, y: 0, w: 800, h: 600 };
 /** Scroll positions to put back once a reopened page has loaded. */
 /** `create`'s `project`: a tab in a project profile opens in that project's own engine store (core/identity.ts). */
 export function projectArg(tab: Pick<Tab, "private" | "agent" | "profile">): { project?: string } {
@@ -113,6 +119,13 @@ export function projectArg(tab: Pick<Tab, "private" | "agent" | "profile">): { p
 }
 
 const scrollRestore = new Map<string, { x: number; y: number }>();
+/**
+ * Flow BRW-29: a tab that went to sleep in this view, with where its page was scrolled (null when at the top or unread). Kept apart
+ * from `scrollRestore` because closing the page clears that; moved there when the tab's page is made again (`ensurePage`).
+ */
+const sleptAt = new Map<string, ScrollAt | null>();
+/** Tabs whose page is being made again after sleeping: true when a scroll position is to be restored. Read once it has loaded. */
+const waking = new Map<string, boolean>();
 /** The third-party cookie setting as the host spells it (CONTRACT § 3.1.1). */
 export const cookiePolicy = (): "allow" | "block" => (settings.value.blockThirdPartyCookies ? "block" : "allow");
 const dpr = () => Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
@@ -182,13 +195,18 @@ export function scheduleBounds() {
   boundsRaf = requestAnimationFrame(() => { boundsRaf = 0; void applyBounds(); });
 }
 
-async function measure(fresh = false): Promise<Bounds | null> {
-  if (!container) return null;
+async function measure(): Promise<Bounds | null> {
+  const r = standalone ? null : await iframeRect();
+  if (!container || (!standalone && !r)) return null;
   const box = container.getBoundingClientRect();
-  if (standalone) return { x: box.left, y: box.top, w: box.width, h: box.height };
-  const r = fresh ? await refreshRect() : await iframeRect();
-  if (!r) return null;
-  return { x: r.x + box.left, y: r.y + box.top, w: box.width, h: box.height };
+  if (!r) return { x: box.left, y: box.top, w: box.width, h: box.height };
+  // During a split the shell can shrink the frame before the page box has reflowed.
+  const left = Math.max(0, box.left), top = Math.max(0, box.top);
+  return {
+    x: r.x + left, y: r.y + top,
+    w: Math.max(0, Math.min(r.w, box.left + box.width) - left),
+    h: Math.max(0, Math.min(r.h, box.top + box.height) - top),
+  };
 }
 
 const boundsKey = (b: Bounds, scale?: number) => `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}${scale ? `@${scale}` : ""}`;
@@ -201,32 +219,19 @@ async function place(id: string, b: Bounds, scale?: number) {
 const isOff = (info?: PageInfo) => info?.adapter === "offscreen";
 // Visible hands (overlay.ts): the engine draws it in place on native pages; off-screen pages get the Browser's own layer.
 setEngineHandsCheck((wvId) => { const tabId = wvToTab.get(wvId); return !!tabId && pages.value[tabId]?.adapter === "native"; });
-const boundsOf = (info: PageInfo) => (isOff(info) ? lastLocal : lastBounds);
-const scaleOf = (info: PageInfo) => (isOff(info) ? dpr() : undefined);
-
 function measureBox(): Bounds | null {
   if (!container) return null;
   const box = container.getBoundingClientRect();
   return { x: 0, y: 0, w: box.width, h: box.height };
 }
 
+// Serialize placement and visibility so an old resize cannot race a new tab's first show.
+let layoutDirty = false;
 async function applyBounds(fresh = false) {
   const cur = activeTab.value && pages.value[activeTab.value.id];
-  if (cur?.wvId && isOff(cur)) {
-    // An off-screen engine renders into the box itself: its size is all that matters, not where the window is.
-    const box = measureBox();
-    if (!box || box.w < 2 || box.h < 2) return;
-    lastLocal = box;
-    await place(cur.wvId, box, dpr());
-    return;
-  }
-  if (mode.value !== "native") return;
-  const b = await measure(fresh);
-  if (!b || b.w < 2 || b.h < 2) return;
-  lastBounds = b;
-  const t = activeTab.value;
-  const id = t && pages.value[t.id]?.wvId;
-  if (id) await place(id, b);
+  if (fresh && !isOff(cur ?? undefined) && !standalone) await refreshRect();
+  layoutDirty = true;
+  await sync();
 }
 
 // ---------------------------------------------------------------- role and ownership
@@ -409,7 +414,7 @@ function commitPending(tabId: string) {
     const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
     const oldId = p.replacing.wvId;
     if (oldId) {
-      wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       void wv.close(oldId).catch(() => {});
       dropTabPrompts(tabId);
       for (const hook of closedHooks) { try { hook(tabId, oldId); } catch { /* cleanup */ } }
@@ -946,7 +951,7 @@ export function ensurePage(tab: Tab): Promise<void> {
     // A navigation that ran while we waited for ownership has already placed (and maybe loaded) the page.
     if (held(tab.id)) return;
     const target = targetFor(tab);
-    const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, siteOf(tab.url)), declinedFor(tab.id));
+    const ask = askFor(tab, target);
     if (ask) {
       // A site rule sends this tab to another engine: wait for the person before opening anything.
       const had = pages.value[tab.id]?.askEngine;
@@ -954,6 +959,7 @@ export function ensurePage(tab: Tab): Promise<void> {
       return;
     }
     if (pages.value[tab.id]?.askEngine) setPage(tab.id, { askEngine: undefined });
+    noteWaking(tab.id);
     if (target.kind === "native" && mode.value === "iframe") {
       const failure = iframeIsolationError(tab) ?? (pendingTransferOwners.get(tab.id)?.wvId ? iframeReplacementError : undefined);
       if (failure) { setPage(tab.id, { failed: failure, loading: false }); return; }
@@ -972,9 +978,9 @@ const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Sett
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = epochOf(tab.id);
   const off = target.kind === "offscreen";
-  let b = off ? (measureBox() ?? lastLocal) : ((await measure()) ?? lastBounds);
-  // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
-  if (b.w < 200 || b.h < 200) b = { x: 0, y: 0, w: 1000, h: 700 };
+  let b = off ? measureBox() : await measure();
+  // Hidden agent work needs a viewport even without a mounted pane. First show measures again.
+  if (!b || b.w < 2 || b.h < 2) b = { x: 0, y: 0, w: 1000, h: 700 };
   // An engine that is a program Mini has to start can take a while the first time: say so, instead of an empty page.
   if (off) setPage(tab.id, { starting: shortName(engineById(target.id)), failed: undefined, failedEngine: undefined });
   wv.onEvent(onEvent);
@@ -1014,7 +1020,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
         (timer as unknown as { unref?: () => void }).unref?.();
         pendingCommits.set(tab.id, { kind: "switch", destWvId: id, replacing, nextEngineOpt: optsEngine, targetInfo: target.info, timer });
       } else if (replacing.wvId) {
-        wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
+        failDownloadsFor(replacing.wvId); wvToTab.delete(replacing.wvId); forgetPageAudio(replacing.wvId); sentBounds.delete(replacing.wvId); sentVis.delete(replacing.wvId); closeSurface(replacing.wvId);
         await wv.close(replacing.wvId).catch(() => {});
         dropTabPrompts(tab.id);
         for (const hook of closedHooks) { try { hook(tab.id, replacing.wvId); } catch { /* cleanup */ } }
@@ -1041,7 +1047,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     wvToTab.set(id, tab.id);
     sentBounds.set(id, boundsKey(b, offscreen ? dpr() : undefined));
     setPage(tab.id, { wvId: id, loading: made.loading ?? true, canBack: made.canGoBack, canForward: made.canGoForward, elsewhere: false, askEngine: undefined, loadStart: Date.now(), failed: undefined, failedEngine: undefined, starting: undefined, adapter: offscreen ? "offscreen" : "native", engine: made.engine ?? target.id });
-    if (offscreen) { openSurface(id, tab.id); startFrames(); lastLocal = b; } else lastBounds = b;
+    if (offscreen) { openSurface(id, tab.id); startFrames(); }
     loads.accepts(tab.id, made.loadVersion);
     for (const event of earlyEvents.get(id) ?? []) onEvent(event);
     earlyEvents.delete(id);
@@ -1134,6 +1140,34 @@ export function retryPage(tabId: string) {
   return ensurePage(t);
 }
 
+/** Where the page area sits in the app frame (viewport px), or null before it is mounted. */
+export const pageContainerRect = (): DOMRect | null => container?.getBoundingClientRect() ?? null;
+
+/**
+ * A PNG of `rect` (app-frame viewport px) cut from the tab's page as shown now, or null when it cannot be had (no native view, no
+ * app frame, the capture failed, the area misses the page). With `maxSide` the crop is drawn scaled down so its longest side is at
+ * most that many pixels. Which tabs may be pictured at all is the caller's rule: this only reads what the engine hands back.
+ */
+export async function capturePageRect(tabId: string, rect: PageRect, maxSide?: number): Promise<{ mediaType: "image/png"; data: string } | null> {
+  const info = pages.value[tabId];
+  const c = pageContainerRect();
+  if (!c || !info?.wvId || isOff(info) || typeof document === "undefined") return null;
+  const shot = await wv.capture(info.wvId).catch(() => undefined);
+  const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
+  if (!src) return null;
+  const img = new Image();
+  img.src = src;
+  await img.decode().catch(() => undefined);
+  const box = cropBox(rect, c, img.naturalWidth, img.naturalHeight);
+  if (!box) return null;
+  const size = maxSide === undefined ? { w: box.w, h: box.h } : pictureSize(box.w, box.h, maxSide);
+  const cv = document.createElement("canvas");
+  cv.width = size.w; cv.height = size.h;
+  cv.getContext("2d")?.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, size.w, size.h);
+  const data = cv.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
+  return data ? { mediaType: "image/png", data } : null;
+}
+
 const closedHooks = new Set<(tabId: string, wvId?: string) => void>();
 /** Run `fn` whenever a tab's page is closed (to drop what was remembered about it). */
 export const onPageClosed = (fn: (tabId: string, wvId?: string) => void) => { closedHooks.add(fn); };
@@ -1156,7 +1190,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     clearTimeout(pending.timer);
     if (pending.kind === "switch" && pending.replacing.wvId) {
       const oldId = pending.replacing.wvId;
-      wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
+      failDownloadsFor(oldId); wvToTab.delete(oldId); loadVersion.delete(oldId); pendingLoads.delete(oldId); forgetPageAudio(oldId); sentBounds.delete(oldId); sentVis.delete(oldId); closeSurface(oldId);
       await wv.close(oldId).catch(() => {});
     }
   }
@@ -1168,7 +1202,7 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
     if (owner?.wvId === info.wvId && owner.instance !== viewInstance() && Date.now() - owner.at < OWNER_TTL) { detachPage(tabId); return; }
   }
   for (const f of closedHooks) { try { f(tabId, info?.wvId); } catch { /* a hook must not stop a close */ } }
-  if (info?.wvId) { wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
+  if (info?.wvId) { failDownloadsFor(info.wvId); wvToTab.delete(info.wvId); loadVersion.delete(info.wvId); pendingLoads.delete(info.wvId); forgetPageAudio(info.wvId); sentBounds.delete(info.wvId); sentVis.delete(info.wvId); closeSurface(info.wvId); await wv.close(info.wvId).catch(() => {}); }
   const { [tabId]: _p, ...rest } = pages.value; pages.value = rest;
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
@@ -1182,12 +1216,35 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   void opts;
 }
 
-export async function sleepTab(tabId: string) {
+export async function sleepTab(tabId: string, stillAllowed?: () => boolean) {
+  // BRW-29: where the page was scrolled, read (briefly) before it goes, so waking it lands there instead of at the top.
+  const at = pages.value[tabId]?.wvId && !isOff(pages.value[tabId]) ? await readScroll(tabId, 300) : undefined;
+  if (stillAllowed && !stillAllowed()) return;
   await dispatch({ type: "sleep", id: tabId });
-  if (tabs.value.tabs.find((t) => t.id === tabId)?.sleeping) await closePage(tabId);
+  if (tabs.value.tabs.find((t) => t.id === tabId)?.sleeping) {
+    await closePage(tabId);
+    for (const id of sleptAt.keys()) if (!tabs.value.tabs.some((t) => t.id === id)) sleptAt.delete(id);
+    sleptAt.set(tabId, worthRestoring(at) ? at : null);
+  }
+}
+
+/** BRW-29: the tab's page is being made again after it slept: queue its scroll position for the load and note that it is waking. */
+function noteWaking(tabId: string) {
+  if (!sleptAt.has(tabId)) return;
+  const at = sleptAt.get(tabId);
+  sleptAt.delete(tabId);
+  if (worthRestoring(at)) scrollRestore.set(tabId, at);
+  waking.set(tabId, worthRestoring(at));
 }
 
 // ---------------------------------------------------------------- visibility sync
+
+function wantedPageId() {
+  const act = activeTab.value;
+  if (!visible.value || cover.value || ownHidden || !act || isInternal(act.url)) return;
+  const info = pages.value[act.id];
+  return info && !info.failed && !info.askEngine ? info.wvId : undefined;
+}
 
 let syncing = false, syncAgain = false;
 export function scheduleSync() { void sync(); }
@@ -1197,21 +1254,25 @@ async function sync() {
   try {
     do {
       syncAgain = false;
-      const act = activeTab.value;
-      // While a pop-up of the Browser is open its page is hidden behind a still (`occludeOwnPage`).
-      const showActive = visible.value && !cover.value && !ownHidden && !!act && !isInternal(act.url) && !pages.value[act.id]?.failed && !pages.value[act.id]?.askEngine;
+      const resize = layoutDirty;
+      layoutDirty = false;
+      const active = wantedPageId();
       for (const [tabId, info] of Object.entries(pages.value)) {
-        if (!info.wvId) continue;
-        const want = showActive && tabId === act!.id;
-        if (want) {
-          await place(info.wvId, boundsOf(info), scaleOf(info));
-          if (pages.value[tabId]?.wvId !== info.wvId) continue;
-          if (ownHidden) {
-            if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
-            continue;
-          }
-          if (sentVis.get(info.wvId) !== true) { sentVis.set(info.wvId, true); await wv.show(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
-        } else if (sentVis.get(info.wvId) !== false) { sentVis.set(info.wvId, false); await wv.hide(info.wvId).catch(() => { sentVis.delete(info.wvId!); }); }
+        const id = info.wvId;
+        if (!id) continue;
+        let want = active === id;
+        if (want && (resize || sentVis.get(id) !== true)) {
+          const b = isOff(info) ? measureBox() : await measure();
+          if (pages.value[tabId]?.wvId !== id) continue;
+          if (b && b.w >= 2 && b.h >= 2) {
+            await place(id, b, isOff(info) ? dpr() : undefined);
+            if (layoutDirty || pages.value[tabId]?.wvId !== id) continue;
+            want = sentBounds.has(id) && wantedPageId() === id;
+          } else want = false;
+        }
+        if (sentVis.get(id) === want) continue;
+        sentVis.set(id, want);
+        await (want ? wv.show(id) : wv.hide(id)).catch(() => { sentVis.delete(id); });
       }
     } while (syncAgain);
   } finally { syncing = false; }
@@ -1319,9 +1380,9 @@ function lifeView(): LifeView {
     hasPage: (id) => !!p[id]?.wvId || !!frames[id],
     audible: audible.value,
     // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
-    protect: (id) => {
-      const t = tabs.value.tabs.find((x) => x.id === id);
-      return !t || isInternal(t.url) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
+    protect: ({ id, url }) => {
+      if (!canPlace(owners.value, id, viewInstance(), Date.now()) || owners.value[id]?.transferring) return true;
+      return isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
         || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;
     },
   };
@@ -1355,7 +1416,6 @@ export function startPageEffects() {
       ownersChannel.onmessage = () => { void ownershipBeat().catch(() => {}); };
     }
   } catch { /* opaque-origin sandboxes may disallow BroadcastChannel; the ownership timer remains active */ }
-  const timers: ReturnType<typeof setInterval>[] = [];
   // UI-only timers run only while the shell shows this frame (`activeInterval`); the rest also work for a parked Browser.
   const uiTimers: (() => void)[] = [];
   // A mini without `activeInterval` (a test double) gets a plain timer; the callbacks below also check visibility themselves.
@@ -1366,8 +1426,10 @@ export function startPageEffects() {
     return () => clearInterval(t);
   };
   const docHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+  const documentHidden = signal(docHidden());
+  const shown = computed(() => visible.value && !documentHidden.value);
   const checkBounds = () => {
-    if (!visible.value || docHidden()) return;
+    if (!shown.value) return;
     if (mode.value === "native" || isOff((activeTab.value && pages.value[activeTab.value.id]) || undefined)) void applyBounds(true);
   };
   // Layout safety net: the shell pushes `rect` on layout changes and the container and window are observed, so this is
@@ -1375,19 +1437,25 @@ export function startPageEffects() {
   uiTimers.push(whileShown(checkBounds, BOUNDS_BACKSTOP_MS));
   // Not a poll: ownership claims are leases (OWNER_TTL) that other views and devices read, so a view that holds pages
   // renews them. With nothing held and nothing shown it stays asleep. Other views' changes arrive on `ownersChannel`.
-  timers.push(setInterval(() => {
-    if (!visible.value && docHidden() && heldTabs().length === 0 && !pendingCommits.size && !pendingTransferOwners.size && !taking.size) return;
+  const ownershipTimer = setInterval(() => {
+    if (!shown.value && heldTabs().length === 0 && !pendingCommits.size && !pendingTransferOwners.size && !taking.size) return;
     void ownershipBeat().catch(() => {});
-  }, OWNERSHIP_BEAT_MS));
+  }, OWNERSHIP_BEAT_MS);
   // Chromium reports sound with `audible` events (pageAudio.ts skips its pages); other engines are asked, but only while
   // someone can see the indicator or an agent tab may be making sound. The tab manager asks once more before a discard.
-  timers.push(setInterval(() => {
-    if ((!visible.value || docHidden()) && !tabs.value.tabs.some((t) => t.agent)) return;
+  const needsAudioPoll = computed(() => {
+    if (!shown.value && !tabs.value.tabs.some((t) => t.agent)) return false;
     const curPages = pages.value;
-    const hasUnmuted = tabs.value.tabs.some((t) => !t.muted && !!curPages[t.id]?.wvId);
-    if (!hasUnmuted && audible.value.size === 0) return;
-    void pollAudible();
-  }, AUDIO_POLL_MS));
+    return tabs.value.tabs.some((t) => {
+      const p = curPages[t.id];
+      return p?.wvId && !p.loading && p.adapter !== "offscreen" && (!t.muted || audible.value.has(t.id));
+    });
+  });
+  uiTimers.push(effect(() => {
+    if (!needsAudioPoll.value) return;
+    const timer = setInterval(() => void pollAudible(), AUDIO_POLL_MS);
+    return () => clearInterval(timer);
+  }));
   // Prompts expire at known times: one timer for the next expiry, none while there are no prompts.
   let promptTimer: ReturnType<typeof setTimeout> | undefined;
   const stopPromptTimer = () => { if (promptTimer !== undefined) clearTimeout(promptTimer); promptTimer = undefined; };
@@ -1402,14 +1470,22 @@ export function startPageEffects() {
     loadTimer = setTimeout(() => { loadTimer = undefined; void reconcileLoading().catch(() => {}).finally(armLoading); }, wait);
   };
   // Coming back to a hidden document: catch up on what the paused timers would have done.
-  const onDocVisible = () => { if (!docHidden()) { checkBounds(); sweepPrompts(); } };
+  const onDocVisible = () => {
+    documentHidden.value = docHidden();
+    if (!documentHidden.value) { checkBounds(); sweepPrompts(); }
+  };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onDocVisible);
-  let lastOpen = 0, lastMax = settings.value.maxLiveTabs;
+  let lastOpen = 0, lastPeers = 0, lastMax = settings.value.maxLiveTabs;
   const lifecycle = createTabManager({
     view: lifeView,
     settings: () => settings.value,
+    paneBudget: (max) => {
+      const local = new Set<string>();
+      for (const p of Object.values(pages.value)) if (p.wvId) local.add(p.wvId);
+      return paneBudget(max, viewInstance(), local, () => owners.value, wv.list);
+    },
     discard: sleepTab,
-    formDirty: (id) => evalIn<boolean>(id, FORM_DIRTY_SCRIPT).then((v) => v === true),
+    formDirty: (id) => evalIn<unknown>(id, FORM_DIRTY_SCRIPT).then((v) => typeof v === "boolean" ? v : undefined),
     refreshAudio: pollAudible,
     onPressure: (cb) => {
       // The host broadcasts `memoryPressure` ({ level }) from the desktop's pressure monitor. A host that does not send
@@ -1419,15 +1495,19 @@ export function startPageEffects() {
   });
   setLocalOcclusion(occludeOwnPage);
   uiTimers.push(whileShown(() => {
-    if (!visible.value || docHidden() || cover.value) return;
+    if (!shown.value || cover.value) return;
     const t = activeTab.value;
     if (t && !t.private && pages.value[t.id]?.wvId) scheduleThumb(t.id, 0);
   }, 60_000, { resume: "never" }));
   const lassoState = (): LassoState => {
     const t = activeTab.value, info = t ? pages.value[t.id] : undefined;
-    return { tab: t, appVisible: visible.value, pageShown: !!info?.wvId && !info.loading && !info.failed && !info.askEngine && !cover.value && occlusionHolders().length === 0 };
+    return { tab: t, appVisible: shown.value, pageShown: !!info?.wvId && !info.loading && !info.failed && !info.askEngine && !cover.value && occlusionHolders().length === 0 };
   };
-  const lasso = createLasso({ state: lassoState, evalIn, container: () => container?.getBoundingClientRect() ?? null, report: (s) => mini.ui.reportSelection(s) });
+  const lasso = createLasso({ state: lassoState, evalIn, container: () => container?.getBoundingClientRect() ?? null, report: (s, page) => {
+    // Living seams: a selection in the page's own text is kept under a session id, so a quote or send made from it leads back to the passage.
+    const passage = page ? seamPassages.keep(page.tab.id, page.tab.url, page.text, page.spot) : null;
+    withPassage(page?.tab.id, passage, () => mini.ui.reportSelection(s));
+  } });
   // Lasso area picker: the shell sends the frame a dragged area; answer with a picture of that part of the page. A private tab, an agent
   // tab, a sleeping or covered page and a page that cannot be captured all answer null (the shell says so); no private pixels leave.
   // A host without the area picker (an older shell bridge, or a test double) simply never asks; starting the Browser must not depend on it.
@@ -1435,25 +1515,13 @@ export function startPageEffects() {
     const st = lassoState(), t = st.tab, info = t ? pages.value[t.id] : undefined;
     const c = container?.getBoundingClientRect();
     if (!t || !c || !info?.wvId || t.private || t.agent || t.sleeping || !st.appVisible || isOff(info)) return null;
-    const shot = await wv.capture(info.wvId).catch(() => undefined);
-    const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
-    if (!src || typeof document === "undefined") return null;
-    const img = new Image();
-    img.src = src;
-    await img.decode().catch(() => undefined);
-    const box = cropBox(rect, c, img.naturalWidth, img.naturalHeight);
-    if (!box) return null;
-    const cv = document.createElement("canvas");
-    cv.width = box.w; cv.height = box.h;
-    cv.getContext("2d")?.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
-    const data = cv.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
-    return data ? { mediaType: "image/png" as const, data } : null;
+    return capturePageRect(t.id, rect);
   });
   const onHide = () => hideAllPages();
   if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
   const timersStop = () => {
     lasso.stop(); unCaptureArea?.(); setLocalOcclusion(null); ownersChannel?.close(); ownersChannel = undefined;
-    timers.forEach(clearInterval); for (const stop of uiTimers) stop();
+    clearInterval(ownershipTimer); for (const stop of uiTimers) stop();
     stopPromptTimer(); if (loadTimer !== undefined) clearTimeout(loadTimer); loadTimer = undefined; lifecycle.stop();
     if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide);
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onDocVisible);
@@ -1464,6 +1532,8 @@ export function startPageEffects() {
     startLookAgain(),
     // Look again (Labs): marks the person left up are drawn again while changes on their page are unseen.
     startKeptMarks(),
+    // Look again (Labs): a sign-in on a page's own form keeps that site out too (lookAgainPageSignIn.ts).
+    startPageSignIns(() => visible.peek(), undefined, whileShown),
     effect(() => {
       const q = prompts.value;
       untracked(() => {
@@ -1474,6 +1544,13 @@ export function startPageEffects() {
       });
     }),
     effect(() => { void pages.value; untracked(armLoading); }),
+    // Reuse the existing ownership beat to notice split panes. A renewed lease alone needs no budget work.
+    effect(() => {
+      const me = viewInstance();
+      const peers = Object.values(owners.value).filter((o) => o?.wvId && o.instance !== me && !o.transferring).length;
+      if (peers > lastPeers && lastOpen > 1 && lastMax > 1 && lastOpen + peers > lastMax) lifecycle.pageOpened();
+      lastPeers = peers;
+    }),
     // A new open page (any engine, or an iframe) may take the count past the budget.
     effect(() => {
       const open = Object.values(pages.value).filter((p) => p.wvId).length + Object.keys(iframeSrc.value).length;
@@ -1512,7 +1589,7 @@ export function startPageEffects() {
       const open = new Set(tabs.value.tabs.map((t) => t.id));
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
       // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
-      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); endBeforeMarks(tabs.value.tabs); });
+      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); endBeforeMarks(tabs.value.tabs); endPopupOpenerMarks(tabs.value.tabs); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),
@@ -1538,6 +1615,9 @@ export function startPageEffects() {
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  // Look again (Labs): the page is being left for good, so read it once more before the engine is sent on.
+  void readOnGoing(tabId).catch(() => false);
+  pageLeftBy(tabId, "browser");
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId)!;
   if (isInternal(url)) { forgetBlocked(tabId); return; }
@@ -1577,7 +1657,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
     } catch (e) {
       endLoad(info.wvId, pending);
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) {
-        setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress });
+        setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed: (e as Error).message || "The page could not load." });
       }
       throw e;
     }
@@ -1746,11 +1826,19 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
   await ensurePage(destination);
 }
 
+/** The question before a site rule moves this tab to another engine, or null: asking is off, the person already answered for this
+ *  tab, or they answered "Always" for this site's rule (ENG-06). */
+function askFor(tab: Tab, target: Target): AskFor | null {
+  const host = siteOf(tab.url);
+  const ask = settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, host) && !alwaysSite(tab.url, target.id);
+  return needsAsk(target, host, ask, declinedFor(tab.id));
+}
+
 async function followEngineRule(tab: Tab): Promise<boolean> {
   const info = pages.value[tab.id];
   const target = targetFor(tab);
   if (!info?.wvId || !target.id || target.id === info.engine || tab.engine) return false;
-  const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, siteOf(tab.url)), declinedFor(tab.id));
+  const ask = askFor(tab, target);
   if (ask) setPage(tab.id, { askEngine: ask });
   else await reopenTab(tab.id);
   return true;
@@ -1791,7 +1879,40 @@ export async function acceptEngine(tabId: string) {
   if (t) { if (held(tabId)) await reopenTab(tabId); else await ensurePage(t); }
 }
 
-/** The person answered "Open here": keep the tab in the usual engine, and do not ask again for this site in this tab. */
+/**
+ * The person answered "Always open {site} in {engine}" (ENG-06): the site rule is saved as the site menu saves it (so Settings ›
+ * Browser engine › Engine per site lists it and it can be removed there or from the site menu), that rule stops asking, and this
+ * tab opens there now. Never offered for a private tab: nothing about a private tab is kept. If the save fails, the tab still
+ * opens there this once and the person is told the question will come back.
+ */
+export async function alwaysEngine(tabId: string) {
+  const ask = pages.value[tabId]?.askEngine;
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (!ask || !t) return;
+  if (t.private) { await acceptEngine(tabId); return; }
+  const host = ruleHostOf(siteRules.value, t.url) ?? ask.host;
+  const name = shortName(engineById(ask.engine));
+  let saved = false;
+  try {
+    await alwaysOpen(host, ask.engine);
+    saved = true;
+    quietToast(`${host} now always opens in ${name}, without asking. To undo, choose “Stop opening ${host} in ${name}” in the site menu.`);
+  } catch {
+    quietToast(`Mini could not save that, so it will ask again next time. This tab opens in ${name} now.`);
+  }
+  const now = pages.value[tabId]?.askEngine;
+  // Only the question that was answered: a tab that went elsewhere meanwhile keeps its own question.
+  if (now && now.engine === ask.engine && now.host === ask.host) await acceptEngine(tabId);
+  // Other tabs waiting on the same question for this rule have their answer too.
+  if (saved) {
+    for (const other of tabs.value.tabs) {
+      const q = other.id !== tabId ? pages.value[other.id]?.askEngine : undefined;
+      if (q && q.engine === ask.engine && alwaysSite(other.url, q.engine)) await acceptEngine(other.id);
+    }
+  }
+}
+
+/** The person answered "Stay here": keep the tab in the usual engine, and do not ask again for this site in this tab. */
 export async function declineEngine(tabId: string) {
   const ask = pages.value[tabId]?.askEngine;
   if (!ask) return;
@@ -1821,6 +1942,8 @@ function reconcileNavigation(tabId: string, id: string, version: number, result?
 }
 
 export async function control(tabId: string, op: "back" | "forward" | "reload" | "stop") {
+  // Look again (Labs): Back, Forward and Reload leave the page for good, so it is read once more before the engine is sent on.
+  if (op !== "stop") { void readOnGoing(tabId).catch(() => false); pageLeftBy(tabId, "browser"); }
   const info = pages.value[tabId];
   if (info?.wvId) {
     bumpLoad(info.wvId);
@@ -1948,8 +2071,9 @@ export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = 
 
 // ---------------------------------------------------------------- background chores (icon, thumbnail, sound)
 
-export async function pollAudible() {
-  if (visible.value || tabs.value.tabs.some((t) => t.agent)) await pollPageAudio(() => pages.value, () => tabs.value.tabs, evalIn);
+export function pollAudible() {
+  // needsAudioPoll gates the interval. A one-time check before discarding must also run in parked panes.
+  return pollPageAudio(() => pages.value, () => tabs.value.tabs, evalIn);
 }
 
 export async function setTabMuted(tabId: string, muted?: boolean) {
@@ -2018,15 +2142,15 @@ export function scheduleThumb(tabId: string, delay = 1800) {
     if (!t || !id || t.private || tabId !== activeTab.value?.id || !visible.value || cover.value || occlusionHolders().length > 0) return;
     // An off-screen page is already a canvas here: no round trip to the host, and no full-size PNG (thumbs.ts scales the
     // canvas straight down to the small JPEG it keeps).
-    const cap = isOff(pages.value[tabId]) ? async () => ({ source: surfaceOf(id)?.canvas ?? null }) : () => wv.capture(id);
+    const cap = isOff(pages.value[tabId]) ? async () => ({ source: surfaceOf(id)?.canvas ?? null }) : () => wv.capture(id, { thumbnail: true });
     void maybeCapture(tabId, cap);
   }, delay));
 }
 
 function afterLoad(tabId: string) {
   const t = tabs.value.tabs.find((x) => x.id === tabId);
-  if (!t || t.private) return;
-  void fetchIcon(t.url, (s) => evalIn(tabId, s));
+  if (!t || t.private || t.peek) return;
+  if (!t.agent) void fetchIcon(t.url, (s) => evalIn(tabId, s));
   scheduleThumb(tabId);
   // Look again (Labs): with the switch on, read the page's text a moment from now and keep it (lookAgain.ts decides).
   noteLoaded(tabId, (s) => evalIn(tabId, s), undefined, () => docCacheIn(tabId));
@@ -2035,6 +2159,12 @@ function afterLoad(tabId: string) {
 }
 
 // ---------------------------------------------------------------- events
+
+/** Labs, Ask from where it asked (askPopup.ts): where a pop-up tab is now and whether its page has finished loading. */
+function popupTabAt(tabId: string): { url: string; loaded: boolean } | null {
+  const t = tabs.peek().tabs.find((x) => x.id === tabId);
+  return t ? { url: t.url, loaded: (pages.peek()[tabId]?.loadCompletion ?? 0) > 0 } : null;
+}
 
 /** True while an agent drives the tab: its prompts are the agent's to answer or hand to the person. */
 const agentDriven = (t: { agent: boolean; control?: string }) => t.agent && t.control !== "person";
@@ -2065,6 +2195,8 @@ function onEvent(e: WebviewEvent) {
       commitPending(tabId);
     }
   }
+  // Labs, Ask from where it asked (askPopup.ts `followPopupEvent`): a pop-up still opening follows its own redirects, so its mark stays.
+  if (askWhereOn.peek()) followPopupEvent(tabId, e);
   switch (e.event) {
     case "navigated":
       if (e.loading === false) { bumpLoad(e.id); pendingLoads.delete(e.id); fire(tabId); setPage(tabId, { loading: false }); }
@@ -2084,6 +2216,11 @@ function onEvent(e: WebviewEvent) {
       bumpLoad(e.id);
       pendingLoads.delete(e.id);
       const on = e.loading ?? true;
+      // Look again (Labs): a load started, as when a link in the page is followed; where the engine says so before the old page
+      // goes, it is read once more (lookAgain.ts keeps the reading only if it came from the page this visit kept).
+      if (on) void readOnGoing(tabId).catch(() => false);
+      // Look again (Labs): a load the Browser did not ask for, while a password box held text, is a sign-in on the page's own form.
+      if (on) pageLeftBy(tabId, "page");
       if (!on) fire(tabId);
       setPage(tabId, on ? { loading: true, loadStart: pages.value[tabId]?.loading ? pages.value[tabId]?.loadStart : Date.now(), progress: undefined } : { loading: false, progress: undefined });
       break;
@@ -2112,7 +2249,12 @@ function onEvent(e: WebviewEvent) {
         const front = !tab.agent && visible.value && activeTab.value?.id === tabId;
         void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}), ...(tab.profile ? { profile: tab.profile } : {}) });
         const host = hostOf(e.url) || "a page";
-        quietToast(front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`, front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } });
+        const plain = front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`;
+        const action = front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } };
+        // Labs, Ask from where it asked (askPopup.ts): the note also says what on the opener page was just used, or that Mini
+        // couldn't tell. The pop-up itself opened above exactly as before.
+        if (askWhereOn.peek()) void notePopup({ opener: tab, tabId: id, url: e.url, front, plain, action, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast, tabOpen: (t) => tabs.peek().tabs.some((x) => x.id === t), tabAt: popupTabAt });
+        else quietToast(plain, action);
       }
       break;
     case "download": {
@@ -2122,6 +2264,12 @@ function onEvent(e: WebviewEvent) {
         if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
         else if (e.state === "started") void wv.stop(e.id).catch(() => {});
         if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
+      } else if (e.state === "started" && askWhereOn.peek()) {
+        // Labs, Ask from where it asked (askDownload.ts): the note also says what on the page was just used, or that Mini couldn't
+        // tell. The download itself went on above exactly as before; the organization's own line, when it has one, is said first.
+        const policyLine = policy.rule === "ask" && policy.note ? policy.note : "";
+        if (policyLine) quietToast(policyLine);
+        void noteDownloadStart({ tab, rowId: row.id, name: row.name, say: !policyLine, plain: `Downloading ${row.name}`, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast });
       } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
       else if (e.state === "completed") quietToast(`${row.name} downloaded`);
       else if (e.state === "failed") quietToast(`${row.name} didn't download`);
@@ -2139,6 +2287,7 @@ function onEvent(e: WebviewEvent) {
     case "loadError": setPage(tabId, { loading: false, failed: e.error || e.message || "The page could not load." }); break;
     case "closed": {
       forgetPageAudio(e.id);
+      failDownloadsFor(e.id);
       closeSurface(e.id);
       wvToTab.delete(e.id);
       loadVersion.delete(e.id);
@@ -2202,6 +2351,8 @@ export function onFrameLoad(tabId: string) {
   else if (tab && !tab.title) { const h = hostOf(tab.url); if (h) void dispatch({ type: "update", id: tabId, patch: { title: h } }); }
   // A same-origin frame can also be read for its address and icon.
   try { const href = frame(tabId)?.contentWindow?.location.href; if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } }); } catch { /* cross-origin */ }
+  // SET-39 (Labs, off by default): a site that refused to be embedded leaves a readable blank frame; the page then says so.
+  noteFrameLoad(tabId, iframeSrc.value[tabId], readFrameHref(frame(tabId)));
   afterLoad(tabId);
   fire(tabId);
 }
@@ -2209,6 +2360,12 @@ export function onFrameLoad(tabId: string) {
 function restorePageScroll(tabId: string) {
   const back = scrollRestore.get(tabId);
   if (back) { scrollRestore.delete(tabId); void evalIn(tabId, `window.scrollTo(${back.x}, ${back.y})`).catch(() => {}); }
+  // BRW-29: a tab that woke from sleep says so once its page is back (only the tab in front, quietly, inside the Browser).
+  const woke = waking.get(tabId);
+  if (woke === undefined) return;
+  waking.delete(tabId);
+  const note = wakeNote({ scrolled: woke && !!back, inFront: tabs.value.activeId === tabId });
+  if (note) quietToast(note);
 }
 
 function fire(tabId: string) { loads.finish(tabId); }

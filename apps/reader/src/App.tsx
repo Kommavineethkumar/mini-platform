@@ -3,7 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
-import { api, explain } from "./api";
+import { activeContext, api, explain, sameWorkspace } from "./api";
+import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
@@ -12,7 +13,10 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
+import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { usePlaces } from "./usePlaces";
+import { gravityLab } from "./placeLight";
+import { useGravityPlace } from "./placePane";
 import type { ActiveReview, ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 import type { PdfDocument } from "./pdf";
@@ -92,16 +96,20 @@ export function App() {
   // or replaced document ends the presentation without a second state to keep in step.
   const [presentGen, setPresentGen] = useState<number | null>(null);
   const [settledFind, setQuery] = useState("");
-  const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const [popover, renderPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const menuVisit = useRef(0);
+  const reviewedMenuVisit = menuVisit.current;
+  const setPopover = (next: typeof popover) => { menuVisit.current++; renderPopover(next); };
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const [recent, setRecent] = useState<DocRecord[]>([]);
   const [notice, setNotice] = useState("");
-  const agentPending = useRef(false);
-  const [sendingToAgent, setSendingToAgent] = useState(false);
-  const notesPending = useRef(false);
-  const [savingToNotes, setSavingToNotes] = useState(false);
+  const agentPending = useRef<number>();
+  const notesPending = useRef<number>();
+  const [, paintHandoffs] = useState(0);
+  const sendingToAgent = agentPending.current === s.generation;
+  const savingToNotes = notesPending.current === s.generation;
   const [announce, setAnnounce] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -247,6 +255,22 @@ export function App() {
   // ---- boot: preferences, library, theme, size, params -------------------------------------------------------
   /** The pins (set below, every render): a hand-off that named its source tells them where the PDF came from. */
   const placesRef = useRef<ReturnType<typeof usePlaces> | null>(null);
+  /** Living seams: session ids for the PDFs a copy or drag here came from (seams.ts), in this frame's memory only. */
+  const docRefs = useRef(new DocRefs());
+  // Living seams: a copy or drag names the PDF in front by its session id and the page (and paragraph) the selection
+  // starts on, never the words or the path. Asked at each copy or drag start; a PDF with no workspace path names nothing.
+  useEffect(() => placeSeams(() => {
+    const st = session.state;
+    if (st.status !== "ready" || !st.path) return null;
+    let at: ReturnType<typeof selectionSpot> = null;
+    try { at = selectionSpot(rootRef.current, window.getSelection()); } catch { at = null; }
+    const page = at?.page ?? st.page;
+    return readerPlace({ path: st.path, page, block: blockOrdinal(st.model ?? st.preview, at?.blockId, page) }, docRefs.current, activeContext());
+  }), []);
+  // Living seams (round seventy-two): on the person's press of "Quote into ..." the shell asks which paper and page a quote
+  // from here comes from (`seam.cite { place }`), so it lands as "Deep-sea vents, p. 12" rather than "From Reader". Only
+  // the shell sends it, only with the lab on; the answer is read from the PDF open here and nothing changes.
+  useEffect(() => mini.handle(SEAM_CITE, (input: unknown) => readerCite(input, docRefs.current, activeContext(), sameWorkspace, session.state)), []);
   useEffect(() => {
     void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});
@@ -255,6 +279,17 @@ export function App() {
     const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
+      // Living seams (labs): "Go to where it came from" hands back the place a copy here was lifted from, `{ docRef, page }`.
+      const back = seamTarget(p, docRefs.current, activeContext(), sameWorkspace);
+      if (back === "gone") { mini.ui.toast?.(SEAM_GONE); return; }
+      if (back) {
+        // The paragraph is known only while that PDF is the one open here; otherwise the page is as close as it gets.
+        const st = session.state;
+        const id = st.path === back.path ? blockIdAt(st.model ?? st.preview, back.page, back.block) : undefined;
+        if (id) blockTarget.current = id;
+        void session.openPath(back.path, back.page).catch((e) => setNotice(explain(e)));
+        return;
+      }
       const ref = reviewTarget(p);
       if (ref) { void openReview(ref); return; }
       const target = openTarget(p);
@@ -297,6 +332,16 @@ export function App() {
     const offs = (Object.keys(handlers) as (keyof typeof handlers)[]).map((id) => mini.handle(id, handlers[id] as never));
     return () => offs.forEach((off) => off());
   }, []);
+
+  // The bar knows the pane: a dry run of going to a page, opening, searching, switching the view, forgetting a recent PDF or
+  // saving preferences, drawn from what the view already holds when the shell asks (BarDryRun.tsx, barPreview.ts).
+  const dryRun = useBarDryRun(() => {
+    const st = session.state;
+    return {
+      status: st.status, path: st.path, name: st.name, title: st.title, pages: st.pages, page: st.page, model: st.model,
+      textless: st.textless, extracted: st.extracted, outline: st.outline, view: ui.current.view(), prefs: prefsRef.current, recent,
+    };
+  });
 
   // ---- title, announcements, reading position ---------------------------------------------------------------
   useEffect(() => {
@@ -389,11 +434,13 @@ export function App() {
   // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the
   // view moves. Written only on the person's press: More › Pin and Remember this spot, or the sidebar row's menu.
   const places = usePlaces({
-    session, pages: pagesHandle, openedAt: () => lastGen.current, view: () => ui.current.view(),
+    session, pages: pagesHandle, openedAt: () => lastGen.current, view: () => ui.current.view(), rotation: () => session.state.rotation,
     sizing: () => ({ fit: prefsRef.current.fit, zoom: prefsRef.current.zoom }), setSizing: (z) => change(z),
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice,
   });
   placesRef.current = places;
+  // Gravity, Pins as places (placePane.ts): tell the shell which pinned PDF this pane shows, so going back to it opens here.
+  useGravityPlace(places.pinned ? places.rowNow() ?? null : null, gravityLab);
 
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
@@ -467,10 +514,23 @@ export function App() {
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
+  const [findComposing, setFindComposing] = useState(false);
+  const findComposition = useRef(false);
+  const markFindComposition = (on: boolean) => { findComposition.current = on; setFindComposing(on); };
   const typedFind = findText.trim();
-  const findPending = !!typedFind && typedFind !== settledFind;
-  const query = findOpen && typedFind === settledFind ? settledFind : "";
-  useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
+  const findPending = !findComposing && !!typedFind && typedFind !== settledFind;
+  const query = findOpen && !findComposing && typedFind === settledFind ? settledFind : "";
+  useEffect(() => {
+    if (findComposing) return;
+    const t = setTimeout(() => { if (!findComposition.current) setQuery(typedFind); }, 160);
+    return () => clearTimeout(t);
+  }, [typedFind, findComposing]);
+  useEffect(() => {
+    if ((!findOpen || presenting) && findComposition.current) {
+      markFindComposition(false);
+      setFindText("");
+    }
+  }, [findOpen, presenting]);
   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const [cursor, setCursor] = useState(0);
   const liveCursor = useRef(0);
@@ -484,7 +544,7 @@ export function App() {
     say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
   };
   // Another document starts with no query.
-  useEffect(() => { setFindText(""); setQuery(""); }, [s.generation]);
+  useEffect(() => { markFindComposition(false); setFindText(""); setQuery(""); }, [s.generation]);
 
   // Page view finds in the pages' own text as they are read, and marks the hits on the pages. Its options are not saved.
   const [matchCase, setMatchCase] = useState(false);
@@ -505,7 +565,7 @@ export function App() {
     observePage(g.page);
   }, [pf.go]);
   const stepFind = (dir: 1 | -1) => {
-    if (!query || (findRef.current && findRef.current.value.trim() !== query)) return;
+    if (findComposition.current || !query || (findRef.current && findRef.current.value.trim() !== query)) return;
     if (view !== "page") { stepHit(dir); return; }
     const r = pf.step(dir);
     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
@@ -546,13 +606,14 @@ export function App() {
   };
   const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
 
+  const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
-    if (!model || agentPending.current || s.generation !== session.state.generation) return;
+    if (!model || agentPending.current === s.generation || !currentMenuPage()) return;
     const page = model.pages[s.page - 1];
     const sel = selectionText().trim();
     const text = sel || page?.text || "";
-    agentPending.current = true;
-    setSendingToAgent(true);
+    agentPending.current = s.generation;
+    paintHandoffs(n => n + 1);
     setPopover("");
     setNotice("");
     const unconfirmed = "Could not confirm the handoff. Check Agent before trying again.";
@@ -565,17 +626,19 @@ export function App() {
     } catch {
       if (s.generation === session.state.generation) setNotice(unconfirmed);
     } finally {
-      agentPending.current = false;
-      setSendingToAgent(false);
+      if (agentPending.current === s.generation) {
+        agentPending.current = undefined;
+        if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
+      }
     }
   };
   const sendToNotes = async () => {
-    if (!model || notesPending.current || s.generation !== session.state.generation) return;
+    if (!model || notesPending.current === s.generation || !currentMenuPage()) return;
     const sel = selectionText().trim();
     const c = citation(s.title, model, s.page, sel || undefined);
     const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
-    notesPending.current = true;
-    setSavingToNotes(true);
+    notesPending.current = s.generation;
+    paintHandoffs(n => n + 1);
     setPopover("");
     setNotice("");
     const unconfirmed = "Could not confirm the save. Check Notes before trying again.";
@@ -589,13 +652,15 @@ export function App() {
     } catch {
       if (s.generation === session.state.generation) setNotice(unconfirmed);
     } finally {
-      notesPending.current = false;
-      setSavingToNotes(false);
+      if (notesPending.current === s.generation) {
+        notesPending.current = undefined;
+        if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
+      }
     }
   };
   const citationRequest = useRef(0);
   const copyCitation = async () => {
-    if (!model || s.generation !== session.state.generation || s.page !== session.state.page) return;
+    if (!model || !currentMenuPage()) return;
     const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
     const request = ++citationRequest.current;
     const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;
@@ -646,7 +711,7 @@ export function App() {
   keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) return;
+      if (e.isComposing || e.keyCode === 229 || (findComposition.current && e.target === findRef.current)) return;
       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
       if (layers.current.print) {
@@ -752,9 +817,20 @@ export function App() {
           <div class="lg-body">
             <Icon name="search" size={14} />
             <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
+              onCompositionStart={() => markFindComposition(true)}
+              onCompositionEnd={(e) => {
+                if (!findComposition.current) return;
+                setFindText(e.currentTarget.value);
+                markFindComposition(false);
+              }}
+              onBlur={() => {
+                if (!findComposition.current) return;
+                setFindText(settledFind);
+                markFindComposition(false);
+              }}
               onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
               onKeyDown={(e) => {
-                if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                if (e.key !== "Enter" || findComposition.current || e.isComposing || e.keyCode === 229) return;
                 e.preventDefault();
                 if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
               }} />
@@ -790,7 +866,10 @@ export function App() {
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
-          <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
+          <button type="button" role="menuitem" onClick={() => {
+            if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
+            setPopover(""); setReview(null); session.close();
+          }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
       )}
       {ready && !presenting && sidebar && (
@@ -834,6 +913,7 @@ export function App() {
           {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
         </div>
       )}
+      {dryRun && !presenting && <BarDryRunView run={dryRun} />}
       {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
       <div class="sr" role="status" aria-live="polite">{announce}</div>
     </div>

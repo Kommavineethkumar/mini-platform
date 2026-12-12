@@ -1,8 +1,12 @@
 // The Browser's side of Mini's sidebar: publish every tab as a `shell.sidebar` entry and answer what the person does there
 // (`sidebar.activate/close/snooze/move/action`). The shell draws the list; this file only keeps the entries true.
+// Today's closed tabs (the Shift+Cmd+T ring) are published too, as `closed:` entries, for the shell's Earlier fold and
+// its time ribbon (flows TAB-33, TAB-11); activating one, or its Reopen action, reopens it through the same path. Only while
+// the shell says the "Closed tabs in the sidebar" lab is on (closedTabsLab.ts; off by default): the sidebar list is also read
+// by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, CommandError, diffEntries, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, closedEntries, CommandError, MAX_ENTRIES, REOPEN_ACTION, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
@@ -16,7 +20,9 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closeTab, copyAndToast, duplicateTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
+import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { CLOSED_CAP, isClosedId } from "./core/closed";
+import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
 import { placeSpots } from "./placeSpot";
@@ -33,6 +39,7 @@ let sent: Map<string, SentEntry> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let inflight = false, again = false;
 let backoffUntil = 0;
+let generation = 0;
 export const publishStats = { sets: 0, upserts: 0, removes: 0, errors: 0, ownerReads: 0 };
 
 /**
@@ -48,7 +55,9 @@ async function freshOwners(now: number, force: boolean): Promise<void> {
   if (owners.value !== ownersSeen) { ownersSeen = owners.value; ownersSeenAt = now; }
   if (!force && now - ownersSeenAt < OWNERS_FRESH_MS) return;
   publishStats.ownerReads++;
+  const started = generation;
   const latest = await mini.kv.get<Owners>(KV.owners).catch(() => undefined);
+  if (generation !== started) return;
   ownersSeenAt = Date.now();
   if (latest && JSON.stringify(latest) !== JSON.stringify(owners.value)) owners.value = latest;
   ownersSeen = owners.value;
@@ -66,12 +75,12 @@ const pagesShape = computed(() => {
 
 /**
  * What the sidebar is told about each tab's holder. A page held here reports its own live state; a holder that stopped
- * refreshing (closed, crashed) is not believed about loading any more, so its last "loading" cannot spin for good.
+ * refreshing (closed, crashed) is not a source of live loading, audio or agent prompts.
  */
 function entryOwners(now: number) {
   const me = viewInstance();
   const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }> = {};
-  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, asking: undefined };
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, asking: undefined };
   for (const [id, p] of Object.entries(pages.value)) {
     if (!p.wvId) continue;
     const o = owners.value[id];
@@ -81,7 +90,28 @@ function entryOwners(now: number) {
   return out;
 }
 
-export const currentEntries = (now = Date.now()): SidebarEntry[] =>
+/**
+ * Re-read the closed ring when the set of tabs changed since it was last read: a tab closed (or reopened) in another Browser
+ * view wrote the ring there, and this view would otherwise publish its own older copy over it. One storage read per change
+ * of the set, none per page event.
+ */
+let closedSeenFor: string | null = null;
+async function freshClosed(force: boolean): Promise<void> {
+  // Lab off: nothing closed is published, so nothing to read; turning it on reads the ring afresh.
+  if (!closedTabsOn.value) { closedSeenFor = null; return; }
+  const ids = tabs.value.tabs.map((t) => t.id).sort().join("\u0001");
+  if (!force && ids === closedSeenFor) return;
+  closedSeenFor = ids;
+  await loadClosed().catch(() => {});
+}
+
+export const currentEntries = (now = Date.now()): SidebarEntry[] => {
+  const live = liveEntries(now);
+  if (!closedTabsOn.value) return live;
+  return [...live, ...closedEntries(closedList.value, { now, icons: siteIcons.value, room: MAX_ENTRIES - live.length })];
+};
+
+const liveEntries = (now: number): SidebarEntry[] =>
   buildEntries(tabs.value, {
     now,
     activeId: activeTab.value?.id ?? null,
@@ -101,34 +131,46 @@ export async function publishNow(): Promise<void> {
   if (inflight) { again = true; return; }
   if (Date.now() < backoffUntil) { schedulePublish(backoffUntil - Date.now() + 50); return; }
   inflight = true;
+  const started = generation;
   try {
     do {
       again = false;
-      // A full resync (first publish, new workspace, after an error) starts from storage's owners map.
       await freshOwners(Date.now(), sent === null);
+      if (generation !== started) return;
+      await freshClosed(sent === null);
+      if (generation !== started) return;
       const next = currentEntries();
-      if (sent === null) {
+      const d = diffEntries(sent ?? new Map(), next);
+      // Closing a tab can shift every following index. Publish the new order and removal together.
+      if (sent === null || (d.remove.length && d.upsert.length)) {
         await sidebarCap("set", { entries: next });
         publishStats.sets++;
-        sent = diffEntries(new Map(), next).json;
-      } else {
-        const d = diffEntries(sent, next);
-        if (d.upsert.length) { await sidebarCap("upsert", { entries: d.upsert }); publishStats.upserts++; }
-        if (d.remove.length) { await sidebarCap("remove", { ids: d.remove }); publishStats.removes++; }
-        sent = d.json;
+      } else if (d.upsert.length) {
+        await sidebarCap("upsert", { entries: d.upsert });
+        publishStats.upserts++;
+      } else if (d.remove.length) {
+        await sidebarCap("remove", { ids: d.remove });
+        publishStats.removes++;
       }
+      if (generation !== started) return;
+      sent = d.json;
     } while (again);
   } catch (e) {
+    if (generation !== started) return;
     // The host may not offer shell.sidebar yet (an older host, a plain browser): stay quiet, retry later, resync in full.
     publishStats.errors++;
     sent = null;
     backoffUntil = Date.now() + 15_000;
     if (publishStats.errors === 1) console.info("[browser] sidebar entries not published:", (e as Error).message);
-  } finally { inflight = false; }
+  } finally {
+    inflight = false;
+    if (generation !== started && again) schedulePublish(0);
+  }
 }
 
-export function schedulePublish(ms = 300) {
-  if (timer) return;
+export function schedulePublish(ms = 16) {
+  if (timer && (ms > 0 || Date.now() < backoffUntil)) return;
+  if (timer) clearTimeout(timer);
   timer = setTimeout(() => { timer = null; void publishNow(); }, ms);
 }
 
@@ -137,11 +179,11 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
-  const offCtx = mini.on("context", () => { sent = null; schedulePublish(0); });
+  const offCtx = mini.on("context", () => { resetPublished(); schedulePublish(0); });
   return () => { stop(); offCtx(); if (timer) { clearTimeout(timer); timer = null; } };
 }
 
@@ -149,7 +191,7 @@ export function startSidebarPublisher(): () => void {
 const hasHost = () => typeof location !== "undefined" && new URLSearchParams(location.search).has("host");
 
 /** Forget what the host holds (tests, and after the host restarts). */
-export const resetPublished = () => { sent = null; backoffUntil = 0; ownersSeen = undefined; ownersSeenAt = 0; };
+export const resetPublished = () => { generation++; sent = null; backoffUntil = 0; ownersSeen = undefined; ownersSeenAt = 0; closedSeenFor = null; };
 
 // ---------------------------------------------------------------- snooze wake-up (headless worker + this view)
 
@@ -163,11 +205,12 @@ export async function dropWakeScheduleIfIdle(): Promise<void> {
 
 // ---------------------------------------------------------------- commands
 
-async function perform(e: Effect): Promise<void> {
+/** Run one effect of a planned command. A close the person can undo answers `undo` for the command's result (flow TAB-03). */
+async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
   const tab = tabs.value.tabs.find((t) => t.id === e.id);
   switch (e.kind) {
     case "activate": mini.ui.focus(); break;
-    case "close": await closeTab(e.id); break;
+    case "close": if (await closeTab(e.id)) return { undo: UNDO_CLOSE_ACTION }; break;
     case "mute": await setTabMuted(e.id, e.muted); break;
     case "retryMute": await retryTabMute(e.id); break;
     case "duplicate": await duplicateTab(e.id); break;
@@ -217,9 +260,28 @@ async function perform(e: Effect): Promise<void> {
 }
 
 /** One sidebar command from the shell. Returns what the shell gets back in `commandResult`. */
-export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string }> {
+export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
   // Another Browser view may have changed the tab list since this one looked.
   await refreshTabs().catch(() => {});
+  const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  // Kin's question before a press: which of these closed tabs Reopen could still bring back. Reads only; publishes nothing.
+  if (name === "sidebar.action" && a.action === KIN_KEPT_ACTION) return { ok: true, kept: await keptKinTabs(a.ids) };
+  // Kin's "Reopen" names a tab that is closed, so it is not planned against the open tabs.
+  if (name === "sidebar.action" && a.action === KIN_REOPEN_ACTION) {
+    const back = typeof a.id === "string" ? await reopenKinTab(a.id) : null;
+    if (!back) throw new MiniApiError("not_found", "That tab is no longer in recently closed tabs, so it can't be reopened.");
+    schedulePublish(0);
+    return { ok: true, ...back };
+  }
+  // Undo of a close from the sidebar (flow TAB-03): the tab is closed, so it is not planned against the open tabs.
+  if (name === "sidebar.action" && a.action === UNDO_CLOSE_ACTION) {
+    const back = typeof a.id === "string" ? await undoCloseTab(a.id) : null;
+    // Not `not_found`: the shell would take that for "no handler here" and ask another frame, which has nothing either.
+    if (!back) throw new MiniApiError("conflict", "That tab is no longer in recently closed tabs, so it can't be brought back.");
+    schedulePublish(0);
+    return { ok: true, ids: [back] };
+  }
+  if (isClosedId(a.id)) return closedCommand(name, a);
   let plan;
   try { plan = planCommand(tabs.value, name, args, { now: Date.now(), uid }); }
   catch (e) {
@@ -227,10 +289,32 @@ export async function handleSidebarCommand(name: string, args: unknown): Promise
     throw e;
   }
   if (plan.actions.length) await dispatch(...plan.actions);
-  for (const e of plan.effects) await perform(e);
+  let extra: { undo?: string } = {};
+  for (const e of plan.effects) extra = { ...extra, ...(await perform(e)) };
   // The tab list changed on disk: publish without waiting for the effect's debounce so the sidebar answers at once.
   schedulePublish(0);
-  return { ok: true, ...plan.result };
+  return { ok: true, ...plan.result, ...(name === "sidebar.close" ? extra : {}) };
+}
+
+/**
+ * A command on one of today's closed tabs (a `closed:` entry). `sidebar.activate` and the `reopen` action open it again through
+ * Shift+Cmd+T's path (`reopenClosed`); `ids` (with `activate`, at most the ring's size) reopens several at once, which is how the
+ * shell's "Reopen this hour" works. A closed tab cannot be closed, snoozed or moved.
+ */
+async function closedCommand(name: string, a: Record<string, unknown>): Promise<{ ok: true; ids: string[] }> {
+  const id = a.id as string;
+  // With the lab off no closed tab is published, so none can be asked for by its sidebar id.
+  if (!closedTabsOn.value) throw new MiniApiError("conflict", "Closed tabs are not shown in the sidebar.");
+  const reopen = name === "sidebar.activate" || (name === "sidebar.action" && a.action === REOPEN_ACTION);
+  if (!reopen) throw new MiniApiError("conflict", "That tab is closed. Reopen it first.");
+  const more = name === "sidebar.activate" && Array.isArray(a.ids) ? a.ids.filter(isClosedId).slice(0, CLOSED_CAP) : [];
+  const want = [...new Set([id, ...more])];
+  const back = await reopenClosed(want);
+  schedulePublish(0);
+  // Not `not_found`: the shell would take that for "no handler here" and ask another frame, which has nothing either.
+  if (!back.length) throw new MiniApiError("conflict", "That tab is no longer in recently closed tabs.");
+  if (name === "sidebar.activate") mini.ui.focus();
+  return { ok: true, ids: back.map((b) => b.id) };
 }
 
 export function registerSidebarCommands() {

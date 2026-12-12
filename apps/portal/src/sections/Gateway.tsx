@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, IconButton, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, run, useBusy, useResource, PageHead } from "../kitx";
@@ -10,6 +10,7 @@ import { toPortalError } from "../host";
 import type { GatewayCapacity, GatewayConfig, GatewayView, Workspace } from "../types";
 import { GatewayRequests } from "./GatewayRequests";
 import { StrategyRehearsal } from "./StrategyRehearsal";
+import { MY_SPEND_PRIVACY, Meter } from "./MyAiSpend";
 
 export function Gateway() {
   const s = useSession();
@@ -57,6 +58,8 @@ function CapacityDetail({ capacity }: { capacity: GatewayCapacity }) {
   </div>;
 }
 
+const providerKey = (p: ProviderDraft): string => p.id ? `saved:${p.id}` : `draft:${p.draftKey}`;
+
 function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refreshing }: {
   view: GatewayView; account: string; org: string; workspaces: Workspace[]; onSaved: (v: GatewayView) => void; onRefresh: () => void; refreshing: boolean;
 }) {
@@ -64,7 +67,10 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
   const canEdit = view.canManage && can(s.role, "gateway.manage");
   const [rehearsal, setRehearsal] = useState(false);
   const saved = view.gateway;
-  const [edit, setEdit] = useState<{ base: GatewayConfig; draft: GatewayDraft }>();
+  const [edit, renderEdit] = useState<{ base: GatewayConfig; draft: GatewayDraft }>();
+  const latestEdit = useRef<typeof edit>();
+  const providerSequence = useRef(0);
+  const setEdit = (next: typeof edit) => { latestEdit.current = next; renderEdit(next); };
   const [recovery, setRecovery] = useState<"stale" | "unknown">();
   const [compared, setCompared] = useState<number | null>();
   const savedVersion = saved.updatedAt ?? null;
@@ -73,6 +79,13 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
   const [showErrors, setShowErrors] = useState(false);
   const [busy, wrap] = useBusy();
   const lock = useRef(false);
+  const [lifetime] = useState(() => new AbortController());
+  const signal = lifetime.signal;
+  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
+  const inScope = () => {
+    if (api.getAccount() !== account) lifetime.abort();
+    return !signal.aborted;
+  };
   const guarded = canEdit && view.supportsConditionalSave;
   const editable = guarded && !busy;
   const draft = (canEdit ? edit?.draft : undefined) ?? draftFromConfig(saved);
@@ -81,36 +94,41 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
   const dirty = !!edit && isDirty(draft, edit.base);
   const leaveBlocked = busy || dirty || stale || !!recovery;
   const update = (next: (form: GatewayDraft) => GatewayDraft) => {
-    if (!editable || lock.current) return;
-    setEdit((prior) => {
-      const base = prior?.base ?? saved;
-      return { base, draft: next(prior?.draft ?? draftFromConfig(base)) };
-    });
+    if (!editable || lock.current || !inScope()) return;
+    const prior = latestEdit.current;
+    const base = prior?.base ?? saved;
+    setEdit({ base, draft: next(prior?.draft ?? draftFromConfig(base)) });
   };
   const set = <K extends keyof GatewayDraft>(k: K, v: GatewayDraft[K]) => update((d) => ({ ...d, [k]: v }));
-  const setProvider = (i: number, patch: Partial<ProviderDraft>) => update((d) => ({ ...d, providers: d.providers.map((p, j) => (j === i ? { ...p, ...patch } : p)) }));
+  const setProvider = (key: string, patch: Partial<ProviderDraft>) => update(d => ({
+    ...d, providers: d.providers.map(p => providerKey(p) === key ? { ...p, ...patch } : p),
+  }));
+  const removeProvider = (key: string) => update(d => ({ ...d, providers: d.providers.filter(p => providerKey(p) !== key) }));
+  const addProvider = () => update(d => d.providers.length >= 10 ? d : ({
+    ...d, providers: [...d.providers, { ...blankProvider(), draftKey: ++providerSequence.current }],
+  }));
   const err = (e?: string) => (showErrors ? e : undefined);
   const whenCurrent = (action: () => Promise<void>) => {
-    if (!canEdit || lock.current || api.getAccount() !== account) return;
+    if (!canEdit || lock.current || !inScope()) return;
     lock.current = true;
     return wrap(async () => {
       try { await action(); } finally { lock.current = false; }
     });
   };
   const acceptSaved = (next: GatewayView) => {
-    if (api.getAccount() !== account) return;
+    if (!inScope()) return;
     setEdit(undefined); setRecovery(undefined); setCompared(undefined); setShowErrors(false); onSaved(next);
   };
   const loadCurrent = () => whenCurrent(async () => {
-    await run({ done: "Current Gateway settings loaded" }, async () => {
+    await run({ done: "Current Gateway settings loaded", signal }, async () => {
       acceptSaved(await api.gateway(org, account));
     });
   });
   const compareCurrent = () => whenCurrent(async () => {
     setCompared(undefined);
-    await run({ done: "Current Gateway budgets checked" }, async () => {
+    await run({ done: "Current Gateway budgets checked", signal }, async () => {
       const current = await api.gateway(org, account);
-      if (api.getAccount() !== account) throw new Error("The Portal account changed. Reopen Gateway settings.");
+      if (!inScope()) return;
       const revision = current.gateway.updatedAt ?? null;
       if ((revision ?? -1) < (latestVersion.current ?? -1)) throw new Error("Portal settings changed during the check. Compare again.");
       onSaved(current); // Refresh saved facts, not the administrator's draft.
@@ -119,15 +137,17 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
     });
   });
   const save = () => {
-    if (!editable || !edit || !dirty || stale || recovery) return;
+    const current = latestEdit.current;
+    if (!editable || !current || current.base.updatedAt !== saved.updatedAt || recovery || !isDirty(current.draft, current.base)) return;
     setShowErrors(true);
-    if (hasErrors(errors)) return;
+    if (hasErrors(validateGateway(current.draft))) return;
     return whenCurrent(async () => {
-      await run({ done: "AI Gateway saved" }, async () => {
+      await run({ done: "AI budgets saved", signal }, async () => {
         try {
-          const next = await api.putGateway(org, { ...gatewayBody(draft), expectedUpdatedAt: edit.base.updatedAt ?? null }, account);
+          const next = await api.putGateway(org, { ...gatewayBody(current.draft), expectedUpdatedAt: current.base.updatedAt ?? null }, account);
           acceptSaved(next);
         } catch (error) {
+          if (!inScope()) return;
           const e = toPortalError(error);
           if (e.status === 409 && (e.detail as { reason?: string } | undefined)?.reason === "gateway_changed") setRecovery("stale");
           else if (e.status === 0 || e.status === 408 || e.status >= 500) setRecovery("unknown");
@@ -153,7 +173,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
 
   return (
     <>
-      <PageHead icon="cpu" title="AI Gateway" sub="Give members models without handing out provider keys. Booking, estimates, and joint reservations share the same monthly limits."
+      <PageHead icon="cpu" title="AI budgets" sub="Give members models without handing out provider keys. Booking, estimates, and joint reservations share the same monthly limits."
         right={guarded ? <Button kind="primary" disabled={busy || !dirty || stale || !!recovery} onClick={save}>Save changes</Button> : <Pill kind={saved.enabled ? "ok" : "neutral"} dot>{saved.enabled ? "On" : "Off"}</Pill>} />
       {!canEdit && <Note icon="lock">Only owners and admins can change the gateway. You can see the budget and your own spend.</Note>}
       {canEdit && !view.supportsConditionalSave && <Note icon="lock">Update Portal to edit Gateway settings without overwriting another administrator’s changes.</Note>}
@@ -182,7 +202,9 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
             <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
               <Button size="sm" onClick={() => setRehearsal(true)}>Open rehearsal file</Button>
               <Button size="sm" disabled={leaveBlocked || rehearsal} onClick={() => {
-                if (!leaveBlocked && !rehearsal && !lock.current && api.getAccount() === account) s.go("workspaces");
+                const current = latestEdit.current;
+                if (current && isDirty(current.draft, current.base)) return;
+                if (!leaveBlocked && !rehearsal && !lock.current && inScope()) s.go("workspaces");
               }}>Find shared rehearsal reviews</Button>
             </div>
             <p class="hint">In Workspaces, choose the team and open Rehearsal reviews. To share a new comparison, open Agent services and prepare it from a service you own.</p>
@@ -206,9 +228,13 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
             <div class="hint">Leave empty to allow any model your providers offer.</div>
           </Section>
 
-          <Section title="Upstream providers" sub="keys stay on the portal" right={editable && draft.providers.length < 10 ? <Button size="sm" icon="plus" onClick={() => set("providers", [...draft.providers, blankProvider()])}>Add provider</Button> : undefined}>
+          <Section title="AI providers" sub="Upstream providers. Keys stay on the portal." right={editable && draft.providers.length < 10 ? <Button size="sm" icon="plus" onClick={addProvider}>Add provider</Button> : undefined}>
             {draft.providers.length === 0 && <EmptyState icon="key" title="No provider yet" sub="Add the provider whose models your organisation pays for. Members never see its key." />}
-            {draft.providers.map((p, i) => <ProviderCard key={p.id ?? `new${i}`} p={p} index={i} editable={editable} error={err(errors.provider?.[i])} onChange={(patch) => setProvider(i, patch)} onRemove={() => set("providers", draft.providers.filter((_, j) => j !== i))} />)}
+            {draft.providers.map((p, i) => {
+              const key = providerKey(p);
+              return <ProviderCard key={key} p={p} index={i} editable={editable} error={err(errors.provider?.[i])}
+                onChange={patch => setProvider(key, patch)} onRemove={() => removeProvider(key)} />;
+            })}
           </Section>
         </div>
 
@@ -238,6 +264,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               <span class="muted" style={{ fontSize: 12.5 }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
             </div>
             <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${saved.perMemberDailyMicros > 0 ? `${today.pct}%` : "no limit"}`} />
+            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{MY_SPEND_PRIVACY}</div>
           </Card>
           {saved.updatedAt ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Last changed {fmtTime(saved.updatedAt)}{saved.updatedBy?.name ? ` by ${saved.updatedBy.name}` : ""}.</div> : null}
         </aside>
@@ -297,10 +324,6 @@ function BudgetComparison({ base, current, draft, workspaces }: {
   </Section>;
 }
 
-function Meter({ pct, level, label }: { pct: number; level: string; label: string }) {
-  return <div class="portal-meter" data-level={level} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={level === "none" ? undefined : pct}><span style={{ width: level === "none" ? "100%" : `${pct}%` }} /></div>;
-}
-
 function ProviderCard({ p, index, editable, error, onChange, onRemove }: { p: ProviderDraft; index: number; editable: boolean; error?: string; onChange: (patch: Partial<ProviderDraft>) => void; onRemove: () => void }) {
   const hasKey = p.keySet && !p.removeKey;
   return (
@@ -313,7 +336,7 @@ function ProviderCard({ p, index, editable, error, onChange, onRemove }: { p: Pr
       </div>
       <div class="portal-provider">
         <Select label="Kind" value={p.kind} options={PROVIDER_KINDS} disabled={!editable || !!p.id} onChange={(v) => onChange({ kind: v })} />
-        <Field label="Base URL (optional)" placeholder="https://" mono disabled={!editable} value={p.baseUrl} onInput={(v) => onChange({ baseUrl: v })} />
+        <Field label="Provider address (optional)" hint="The base URL. Leave empty for the provider's usual address." placeholder="https://" mono disabled={!editable} value={p.baseUrl} onInput={(v) => onChange({ baseUrl: v })} />
         <div style={{ gridColumn: "1 / -1" }}>
           <Field label={p.keySet ? "Replace API key" : "API key"} type="password" mono disabled={!editable} value={p.secret} placeholder={hasKey ? "Leave empty to keep the current key" : "Paste the key"} name={`provider-key-${index}`}
             onInput={(v) => onChange({ secret: v, removeKey: false })}

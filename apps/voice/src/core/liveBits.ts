@@ -1,0 +1,29 @@
+// Small pure pieces shared by the controller, the provider and Voice's own view: the closing countdown (VOI-02) and the history rows'
+// Replay and Stop (VOI-06). Kept apart so the view does not pull the controller in.
+
+/** The last stretch of the 90 s of silence that ends a session, counted down where the person can see it ("Closing in N s"). */
+export const CLOSING_WARN_MS = 15_000;
+/** Seconds left at which the countdown is said again to a screen reader (besides once when it starts): not every second. */
+export const CLOSING_SAY_AT: readonly number[] = [10, 5];
+
+/** What a screen reader hears at `left` seconds: the start of the countdown, a few marks on the way, else nothing new. */
+export function closingAnnouncement(left: number, first: boolean): string | null {
+  if (first) return `Voice closes in ${left} seconds of silence. Choose Keep listening to stay.`;
+  return CLOSING_SAY_AT.includes(left) ? `Closing in ${left} seconds.` : null;
+}
+
+/** The history row of session `n` (the provider names rows by the session that asked). */
+export const historyId = (n: number) => `h${n}`;
+
+/** What Replay says happened, from the `say` call's answer (undefined when Voice did not answer). */
+export function replayMessage(r: { spoken?: boolean; reason?: string } | undefined): string {
+  if (!r) return "Voice did not answer. Try again.";
+  if (r.spoken) return "Replaying the answer.";
+  switch (r.reason) {
+    case "busy": return "Voice is listening. Replay when it has finished.";
+    case "replies_off": return "Speak replies is off, so the answer is shown instead.";
+    case "unsupported": return "This device has no voice to read it, so the answer is shown instead.";
+    case "empty": return "There is nothing to replay.";
+    default: return "The answer could not be replayed.";
+  }
+}

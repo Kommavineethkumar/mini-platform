@@ -11,7 +11,7 @@
 .cn-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-1); }
 .cn-acts .sl-btn { min-height: 26px; padding: 0 var(--sp-25); }
 .cn-time { appearance: auto; }
-.cn-stone { transition: border-color var(--dur-base, 160ms) ease, background-color var(--dur-base, 160ms) ease; }
+.cn-stone { transition: border-color var(--t-swap, 0ms), background-color var(--t-swap, 0ms); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .cn-stone { transition: none; } }
 :root[data-motion="reduced"] .cn-stone { transition: none; }
 @media (forced-colors: active) { .cn-stone { border-color: CanvasText; } }

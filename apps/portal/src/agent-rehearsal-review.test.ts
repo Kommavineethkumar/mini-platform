@@ -11,6 +11,7 @@ import { agentRehearsalConfig } from "@mini/types";
 import { setAccount, type ManagedAgentService } from "./portal";
 import { PrepareRehearsalShare } from "./sections/PrepareRehearsalShare";
 import { AgentRehearsalReview } from "./sections/AgentRehearsalReview";
+import { suite } from "./strategyRehearsal";
 
 // Untyped JSON as decoded from the portal wire (JSON.parse's own return type).
 type Wire = ReturnType<typeof JSON.parse>;
@@ -82,7 +83,44 @@ it("does not show a previously opened comparison after the selected actor change
   expect(evidence()).toBeNull();
 });
 
-it("retires a cancelled rehearsal decision before repaint and posts only the latest fresh feedback", async () => {
+it("does not record a pilot recommendation from a cancelled confirmation", async () => {
+  const row = { id:"asr_pilot_fixture", service:{ id:"svc", name:"Pilot rehearsal", revision:2 }, decision:null, publishedAt:1 };
+  const configs = { current:agentRehearsalConfig("standard"), candidate:agentRehearsalConfig("codex-wire") };
+  const publication = { ...row, published:true, portalVerifiedReplay:false, failed:false, incomplete:false,
+    author:{ id:"author", name:"Author" }, reviewer:{ id:"reviewer", name:"Reviewer" },
+    providerWorkspace:{ id:"eng", name:"Engineering" }, reviewerWorkspace:{ id:"ops", name:"Operations" },
+    comparisonDigest:"a".repeat(64), reviewBinding:"b".repeat(64),
+    comparison:{ fixtureDigest:"c".repeat(64), names:{ current:"standard", candidate:"codex-wire" }, configs, rows:[] } };
+  const plan = { kind:"mini.agent.synthetic-pilot-plan.v1", state:"draft_only", publicationId:row.id, serviceId:"svc", serviceRevision:2,
+    comparisonDigest:publication.comparisonDigest, fixtureDigest:publication.comparison.fixtureDigest, reviewBinding:publication.reviewBinding,
+    planDigest:"d".repeat(64), acknowledgmentRecordedAt:2, people:{ owner:{ userId:"author", workspaceId:"eng" },
+      independentReviewer:{ userId:"reviewer", workspaceId:"ops" } }, cases:[], lanes:configs,
+    limits:{ mode:"offline_fixtures_only", attemptsPerCasePerLane:1, maxFixtureAttempts:0, liveProviderCalls:0, productionTraffic:0, workspaceWrites:0 },
+    stopWhen:["service_or_participant_changed","required_check_failed","unexpected_unconfirmed_usage","fixture_limits_exceeded","live_access_required"],
+    onStop:"leave_current_configuration_unchanged", requiresSeparateDecisions:["owner","independentReviewer"], portalVerifiedReplay:false };
+  const saved = { plan, sharedAt:3, current:true, executionAuthorized:false, yourRole:"independentReviewer", state:"awaiting_decisions" };
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return { ...saved, canDecide:false, decisions:[{ role:"independentReviewer", choice:"recommend", recordedAt:4 }] };
+    if (path.endsWith("/pilot-plan")) return { ...saved, canDecide:true, decisions:[] };
+    if (path.endsWith(row.id)) return { publication, decision:null, pilotPlanVersion:1 };
+    return { rehearsals:[row], nextBefore:null };
+  });
+  const posts = () => fx.request.mock.calls.filter(call => call[1] === "POST");
+  await show("recipient", "reviewer", "ops", true);
+  await click(/Open Pilot rehearsal/);
+  await click("Check saved pilot plan");
+  await click("Recommend this pilot plan");
+  const fieldset = need(root.querySelector('[aria-label="Confirm pilot plan action"]'), "pilot confirmation");
+  const button = (label: string) => need([...fieldset.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  await act(async () => { button("Cancel").click(); button("Confirm pilot Recommend").click(); });
+  expect(posts()).toEqual([]);
+  await click("Recommend this pilot plan");
+  await click("Confirm pilot Recommend");
+  await vi.waitFor(() => expect(text()).toContain("Reviewer: Recommend"));
+  expect(posts()).toEqual([["recipient", "POST", `/agent-service-rehearsals/${row.id}/pilot-plan-decision`, { planDigest:plan.planDigest, choice:"recommend" }]]);
+});
+
+it.each(["Cancel decision", "Close"])("retires a rehearsal decision after %s before repaint and posts only the latest fresh feedback", async (dismiss) => {
   const row = { id: "asr_current", service: { id: "svc", name: "Current rehearsal", revision: 2 },
     decision: null, publishedAt: 1, otherWorkspaceName: "Engineering" };
   const publication = { ...row, published: true, portalVerifiedReplay: false, failed: false, incomplete: false,
@@ -106,11 +144,17 @@ it("retires a cancelled rehearsal decision before repaint and posts only the lat
   await typeFeedback("Discard this private note.");
   const oldConfirm = button("Confirm decision");
   await act(async () => {
-    button("Cancel decision").click();
+    button(dismiss).click();
     oldConfirm.click();
     await new Promise<void>(resolve => setTimeout(resolve, 0));
   });
   expect(posts()).toHaveLength(0);
+  expect(fx.receipts.size).toBe(0);
+  if (dismiss === "Close") {
+    await act(async () => { render(null, root); });
+    await show("receiver", "reviewer", "ops", true);
+    await click(/Open Current rehearsal/);
+  }
   await click("Request changes");
   expect(editor()?.value).toBe("");
   await typeFeedback("Earlier words");
@@ -211,6 +255,55 @@ it("never replaces the selected team's reviewers with a delayed earlier team res
   expect(text()).not.toContain("Retired selection");
   await select("Named reviewer", "second-reviewer");
   expect(fx.request.mock.calls.map(call => call[1])).toEqual(["GET","GET"]);
+});
+
+it("cannot share a comparison with the previous reviewer after changing the selection", async () => {
+  const team = { id: "support", name: "Support" };
+  const service = ownerService("owner", "eng", [team]);
+  const people = [{ id: "first", name: "First reviewer" }, { id: "second", name: "Second reviewer" }];
+  const report = { kind: "mini.agent.shadow-rehearsal.v1", fixtureDigest: "a".repeat(64),
+    names: { current: "standard", candidate: "codex-wire" },
+    configs: { current: agentRehearsalConfig("standard"), candidate: agentRehearsalConfig("codex-wire") },
+    rows: suite.map(row => ({ id: row.id, team: row.team })) };
+  const preview = (body: Wire) => ({
+    service, reviewerWorkspace: team, providerWorkspace: service.team, author: service.owner,
+    reviewer: people.find(person => person.id === body.reviewerId), comparison: body.comparison,
+    comparisonDigest: "b".repeat(64), reviewBinding: "c".repeat(64), portalVerifiedReplay: false,
+    published: false, failed: false, incomplete: true,
+  });
+  const writes = vi.fn();
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET" && path.includes("/rehearsal-reviewers")) return { service, reviewerWorkspace: team, reviewers: people, nextAfter: null };
+    if (path.endsWith("/rehearsal-preview")) return preview(body);
+    if (path.endsWith("/rehearsals")) {
+      writes(body.preview.reviewerId);
+      return { publication: { ...preview(body.preview), published: true, id: "asr_fixture_publication", publishedAt: 1 } };
+    }
+    throw new Error("Unexpected fixture request");
+  });
+
+  await showPrepare("author", "owner", "eng", service, [team]);
+  const picker = need(root.querySelector<HTMLInputElement>('input[type="file"]'), "rehearsal file picker");
+  const contents = JSON.stringify(report);
+  const file = new File([contents], "fixture.json", { type: "application/json" });
+  Object.defineProperty(file, "text", { value: async () => contents });
+  Object.defineProperty(picker, "files", { configurable: true, value: [file] });
+  await act(() => { picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  await select("Receiving team", team.id);
+  await select("Named reviewer", "first");
+  await click("Preview for reviewer");
+  await click("Share with reviewer");
+  const reviewer = [...root.querySelectorAll("label")].find(label => label.textContent?.includes("Named reviewer"))?.querySelector("select");
+  const stale = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Confirm share");
+  if (!reviewer || !stale) throw new Error("Missing review selection or confirmation");
+  await act(async () => { reviewer.value = "second"; reviewer.dispatchEvent(new Event("change", { bubbles: true })); stale.click(); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 25)); });
+  expect(writes).not.toHaveBeenCalled();
+
+  await click("Preview for reviewer");
+  await click("Share with reviewer");
+  await click("Confirm share");
+  await vi.waitFor(() => expect(writes).toHaveBeenCalledExactlyOnceWith("second"));
 });
 
 const base = process.env.MINI_P106_REVIEW_PORTAL;

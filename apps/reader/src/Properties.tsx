@@ -35,7 +35,13 @@ function pageSizeText(s: { w: number; h: number }): string {
   return `${paper.mm.w} × ${paper.mm.h} mm (${paper.name ? `${paper.name}, ` : ""}${paper.orientation})`;
 }
 
-function date(d: Date | null): ComponentChildren {
+function date(d: Date | null, calendar?: string): ComponentChildren {
+  if (calendar?.length === 4) return calendar;
+  if (calendar) {
+    const day = new Date(`${calendar}${calendar.length === 7 ? "-01" : ""}T00:00:00Z`);
+    const opts: Intl.DateTimeFormatOptions = calendar.length === 7 ? { month: "short", year: "numeric" } : { dateStyle: "medium" };
+    return <time dateTime={calendar}>{day.toLocaleDateString(undefined, { ...opts, timeZone: "UTC" })}</time>;
+  }
   return d ? <time dateTime={d.toISOString()}>{d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time> : ABSENT;
 }
 
@@ -53,8 +59,8 @@ export function Properties(p: PropertiesProps) {
     ["Keywords", read((d) => text(d.keywords))],
     ["Creator", read((d) => text(d.creator))],
     ["Producer", read((d) => text(d.producer))],
-    ["Created", read((d) => date(d.created))],
-    ["Modified", read((d) => date(d.modified))],
+    ["Created", read((d) => date(d.created, d.createdCalendar))],
+    ["Modified", read((d) => date(d.modified, d.modifiedCalendar))],
     ["PDF version", read((d) => text(d.pdfVersion))],
     ["Pages", String(p.pages)],
     [`Page size (page ${p.page})`, p.pageSize ? pageSizeText(p.pageSize) : p.loaded ? ABSENT : LOADING],

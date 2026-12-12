@@ -34,3 +34,32 @@ it.each([false, true])("uses the current placeholder values once unless Back was
     root.remove();
   }
 });
+
+it.each([false, true])("does not insert or run a snippet with unfinished placeholder text (%s)", async (run) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const pick = vi.fn();
+  try {
+    await act(() => render(<SnippetPicker snippets={[{ id: "fixture", name: "Example", text: "Fixture {{name}}", run }]}
+      ended={false} onPick={pick} onSave={() => {}} onClose={() => {}} />, root));
+    await act(() => root.querySelector<HTMLElement>('[role="option"]')?.click());
+    const form = root.querySelector("form"), field = form?.querySelector("input");
+    if (!form || !field) throw new Error("Missing placeholder form");
+    const send = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      field.value = "途";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      send();
+    });
+    expect(pick).not.toHaveBeenCalled();
+    await act(() => {
+      field.value = "東京";
+      field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      send(); send();
+    });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("Fixture 東京", run);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

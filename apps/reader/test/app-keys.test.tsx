@@ -438,7 +438,7 @@ it.each([false, true])("hands the original PDF passage to Agent once (new PDF: %
     });
   }
   await act(() => more().click());
-  expect(askFromPage().disabled).toBe(true);
+  expect(askFromPage().disabled).toBe(!replace);
   expect(saveToNotes().disabled).toBe(false);
   await act(async () => { finish({ ok: false, status: "pending" }); await pending; });
   expect(askFromPage().disabled).toBe(false);
@@ -446,6 +446,34 @@ it.each([false, true])("hands the original PDF passage to Agent once (new PDF: %
   if (replace) expect(host.textContent).not.toContain(waiting);
   else expect(host.textContent).toContain(waiting);
   expect(host.textContent).not.toContain("No Agent is installed");
+});
+
+it.each(["Agent", "Notes"] as const)("lets the new PDF use %s while the earlier handoff is pending", async target => {
+  await prepareNotesPage();
+  const control = target === "Agent" ? askFromPage : saveToNotes;
+  const replies: ((result: { ok: boolean; status: string }) => void)[] = [];
+  const send = vi.fn(() => new Promise(resolve => { replies.push(resolve); }));
+  h.send = send;
+  await act(() => more().click());
+  await act(() => control().click());
+  await act(() => {
+    session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
+    session().goto(2);
+  });
+  await act(() => more().click());
+  expect(control().disabled).toBe(false);
+  await act(() => { const handoff = control(); handoff.click(); handoff.click(); });
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ data: target === "Agent"
+    ? expect.objectContaining({ prompt: "Summarize page 2 of “Next PDF”." })
+    : expect.objectContaining({ title: "Reader: Next PDF" }) }));
+  await act(() => more().click());
+  expect(control().disabled).toBe(true);
+  await act(async () => { replies[0]?.({ ok: false, status: "none" }); });
+  expect(control().disabled).toBe(true);
+  expect(host.textContent).not.toContain(`No ${target}`);
+  await act(async () => { replies[1]?.({ ok: true, status: "handled" }); });
+  expect(control().disabled).toBe(false);
 });
 
 describe("a web link", () => {
@@ -492,6 +520,32 @@ it("keeps Reader Find open and on the same match for composition or held Enter",
     await vi.waitFor(() => expect(count()).toBe("2 of 2"));
     await act(() => { typeKey("Escape"); });
     expect(host.contains(input)).toBe(false);
+  } finally { search.mockRestore(); }
+});
+
+it("does not search or jump to interim IME candidates while the person is composing in Find", async () => {
+  const search = vi.spyOn(session(), "findInPages").mockImplementation((q) => ({
+    hits: [{ page: q === "candidate" ? 3 : 5, ordinal: 0, snippet: q }],
+    searched: 300, total: 300, truncated: false,
+  }));
+  try {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!input) throw new Error("Expected the PDF Find field before starting composition");
+    await act(() => {
+      input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      input.value = "candidate";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle(250);
+    expect(input.value).toBe("candidate");
+    expect(search).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = "committed";
+      input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(search.mock.calls.map(([q]) => q)).toEqual(["committed"]));
+    await vi.waitFor(() => expect(session().state.page).toBe(5));
   } finally { search.mockRestore(); }
 });
 

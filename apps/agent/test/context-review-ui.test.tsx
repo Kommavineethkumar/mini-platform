@@ -73,6 +73,46 @@ describe("context review panel (Prompt 35)", () => {
     expect(launched).toHaveBeenCalledWith("go");
   });
 
+  it("shows when the reviewed Agent run is sending and restores the controls after refusal", async () => {
+    const c = controller();
+    const current = review();
+    let finish!: (accepted: boolean) => void;
+    c.launchReview.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: current } as never} />, root); });
+    const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    try {
+      await act(() => { const launch = button("Launch"); launch.click(); launch.click(); });
+      expect(root.textContent).toContain("Sending this reviewed run");
+      expect(button("Launch").disabled).toBe(true);
+      expect(button("Remove").disabled).toBe(true);
+      expect(c.launchReview).toHaveBeenCalledTimes(1);
+    } finally { await act(async () => { finish?.(false); await Promise.resolve(); }); }
+    expect(root.textContent).not.toContain("Sending this reviewed run");
+    expect(button("Launch").disabled).toBe(false);
+    expect(button("Remove").disabled).toBe(false);
+  });
+
+  it("shows an unconfirmed launch and does not allow the same review to launch again", async () => {
+    const c = controller();
+    const first = review();
+    const launched = vi.fn();
+    c.launchReview.mockRejectedValueOnce(new Error("Fixture launch reply was interrupted"));
+    const draw = (contextReview: ContextReviewState) => render(
+      <ContextReviewPanel c={c as never} s={{ contextReview } as never} onLaunched={launched} />, root);
+    const launch = () => need([...root.querySelectorAll("button")].find(b => b.textContent === "Launch"), "Launch");
+    await act(() => draw(first));
+    await act(async () => launch().click());
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("check the chat before trying again");
+    expect(launch().disabled).toBe(true);
+    await act(async () => launch().click());
+    expect(c.launchReview).toHaveBeenCalledTimes(1);
+    expect(launched).not.toHaveBeenCalled();
+
+    await act(() => draw(review({ text: "Fresh review" })));
+    await act(async () => launch().click());
+    expect(launched).toHaveBeenCalledExactlyOnceWith("Fresh review");
+  });
+
   it("lets a reviewer identify captures with the same title and URL without leaking them to consumption history", async () => {
     const c = controller();
     const prefix = "A shared introductory paragraph that is longer than the attachment chip preview. ";
@@ -271,6 +311,19 @@ describe("controller review steps (Prompt 35)", () => {
     expect(other.state.contextReview).toBeUndefined();
   });
 
+  it("Cancel forgets the exact saved review after Review again cannot refresh it", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    await reviews.openReview(h, "Private context draft to cancel");
+    vi.spyOn(h, "runOptions").mockImplementationOnce(() => { throw new Error("Fixture preview refused"); });
+    await reviews.refreshReview(h);
+    expect(h.state.contextReview?.error).toContain("Fixture preview refused");
+    await reviews.discardReview(h);
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview).toBeUndefined();
+    expect(sent).toEqual([]);
+  });
+
   it("Cancel still forgets the exact saved review after its recheck fails", async () => {
     const p = agentsHost({ current: "ALPHA-RULES" });
     const { h } = fakeHost(p, conv);
@@ -282,6 +335,31 @@ describe("controller review steps (Prompt 35)", () => {
     await reviews.discardReview(h);
     await reviews.restoreReview(h, "c1");
     expect(h.state.contextReview).toBeUndefined();
+  });
+
+  it.each(["edit", "refresh"] as const)("does not start another launch by trying to %s the same context review while Launch is pending", async (action) => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h } = fakeHost(p, conv, [brief]);
+    await reviews.openReview(h, "One review request");
+    const original = need(h.state.contextReview, "original review");
+    const item = need(original.preview.items.find(x => x.kind === "attachment"), "review attachment");
+    let release!: (accepted: boolean) => void;
+    const held = new Promise<boolean>(resolve => { release = resolve; });
+    const send = vi.spyOn(h, "sendReviewed").mockImplementation(() => held);
+    const first = reviews.launchReview(h, undefined, original);
+    try {
+      if (action === "edit") await reviews.toggleItem(h, item.id, original);
+      else await reviews.refreshReview(h, original);
+      const latest = need(h.state.contextReview, "visible review");
+      const second = reviews.launchReview(h, undefined, latest);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(latest).toBe(original);
+      release(false);
+      expect(await second).toBe(false);
+    } finally { release(false); await first; }
+    await reviews.toggleItem(h, item.id, original);
+    expect(h.state.contextReview?.removed).toEqual([item.id]);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("does not delete a newer review saved by another view while Launch is pending", async () => {
@@ -322,6 +400,31 @@ describe("controller review steps (Prompt 35)", () => {
     if (change === "edit") expect(h.state.contextReview?.removed).toEqual([item.id]);
     else expect(h.state.contextReview).toBeUndefined();
     expect(sent).toHaveLength(0);
+  });
+
+  it("only checks the same Agent context review once while Review again is pending", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    await reviews.openReview(h, "Review exactly this message");
+    const original = need(h.state.contextReview, "original review");
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const tools = vi.spyOn(p, "listTools").mockImplementation(async () => { await held; return p.actions; });
+
+    const first = reviews.refreshReview(h, original);
+    const second = reviews.refreshReview(h, original);
+    try {
+      await vi.waitFor(() => expect(tools).toHaveBeenCalled());
+      expect(tools).toHaveBeenCalledTimes(1);
+      expect(h.state.contextReview).toBe(original);
+    } finally { release(); await Promise.all([first, second]); }
+
+    const refreshed = need(h.state.contextReview, "refreshed review");
+    expect(refreshed).not.toBe(original);
+    expect(refreshed.text).toBe(original.text);
+    await reviews.refreshReview(h, refreshed);
+    expect(tools).toHaveBeenCalledTimes(2);
+    expect(sent).toEqual([]);
   });
 
   it("does not put an old refresh error onto a newer context review", async () => {

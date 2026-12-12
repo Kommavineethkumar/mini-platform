@@ -94,18 +94,45 @@ describe("the drag glow", () => {
     act(() => { recordAppLift({ app: N, item: "n" }, { via: "drag", ended: true }); });
     expect(reaches()).toHaveLength(0);
     act(() => { recordAppLift({ app: B, item: "a" }, { via: "drag", ended: false }); });
-    expect(reaches().map((r) => r.style.gridColumn)).toEqual(["2"]);
+    expect(reaches().map((r) => r.style.gridColumn)).toEqual(["2", "4"]); // the far divider too (round sixty-six)
     act(() => { recordAppLift({ app: B, item: "a" }, { via: "drag", ended: true }); });
   });
-  it("lights the dock's top edge for a drag from the dock", () => {
+  it("lights the dock's top edge for a drag from the dock, and the divider out of the column it sits under", () => {
     labSeams.value = true;
     show(withDock);
     act(() => { recordAppLift({ app: T, item: "t" }, { via: "drag", ended: false }); });
     const r = reaches();
-    expect(r).toHaveLength(1);
-    expect(r[0]?.dataset.edge).toBe("dock");
-    expect(r[0]?.style.gridRow).toBe("2");
+    expect(r).toHaveLength(2);
+    const edge = must(r.find((x) => x.dataset.edge === "dock"), "dock edge glow");
+    expect(edge.style.gridRow).toBe("2");
+    const divider = must(r.find((x) => x.dataset.edge === undefined), "divider glow");
+    expect(divider.style.gridColumn).toBe("2");
+    expect(divider.dataset.far).toBeUndefined();
     act(() => { recordAppLift({ app: T, item: "t" }, { via: "drag", ended: true }); });
+  });
+  it("lights the far divider too, more quietly, for a drag from the first of three columns (round sixty-six)", () => {
+    labSeams.value = true;
+    show(three);
+    act(() => { recordAppLift({ app: B, item: "a" }, { via: "drag", ended: false }); });
+    const r = reaches();
+    expect(r.map((x) => x.style.gridColumn)).toEqual(["2", "4"]);
+    expect(r.map((x) => x.dataset.far !== undefined)).toEqual([false, true]);
+    for (const x of r) expect(x.getAttribute("aria-hidden")).toBe("true");
+    act(() => { recordAppLift({ app: B, item: "a" }, { via: "drag", ended: true }); });
+    expect(reaches()).toHaveLength(0);
+    act(() => { recordAppLift({ app: T, item: "x" }, { via: "drag", ended: false }); });
+    expect(reaches().map((x) => x.dataset.far !== undefined)).toEqual([true, false]);
+    act(() => { recordAppLift({ app: T, item: "x" }, { via: "drag", ended: true }); });
+  });
+  it("lights the same dividers a drop into the far pane is then drawn on", () => {
+    labSeams.value = true;
+    show(three);
+    act(() => { recordAppLift({ app: B, item: "a" }, { via: "drag", ended: false }); });
+    const lit = reaches().map((x) => x.style.gridColumn);
+    act(() => { recordAppLift({ app: B, item: "a" }, { via: "drag", ended: true }); });
+    act(() => { recordSeam({ from: { app: B, item: "a" }, to: { app: T, item: "x" }, kind: "drop", content: "link" }); });
+    const drawn = [...root.querySelectorAll<HTMLElement>(".seam-mark[data-seam]")].map((m) => m.style.gridColumn);
+    expect(drawn).toEqual(lit);
   });
   it("lights nothing with the lab off, and goes out when it is turned off mid-drag", () => {
     show(three);

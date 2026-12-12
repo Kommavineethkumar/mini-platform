@@ -1,0 +1,7 @@
+/* Tide's settled line in the island's card (frame/Island.tsx, state/tideSettled.ts): a request this window was showing
+   that was answered on the phone, by an admin, or lapsed. Quieter than a waiting request's row: no wash, muted ink. */
+.isl-settled { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-25); border-radius: var(--r-lg); font-size: var(--fs-sm); color: var(--muted); }
+.isl-settled-icon { display: flex; flex: none; }
+.isl-settled-icon[data-icon="check"] { color: var(--ok-ink); }
+.isl-settled-icon[data-icon="x"] { color: var(--danger-ink); }
+.isl-settled-text { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--ink); }

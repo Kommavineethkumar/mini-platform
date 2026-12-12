@@ -17,10 +17,12 @@ function targetText(r: AuditRow): string {
 
 export function Audit() {
   const s = useSession();
-  return <ScopedAudit key={JSON.stringify([s.account, s.org.id])} session={s} />;
+  // Device and other detail links can change the filters while the log is already open.
+  const linked = s.nav?.section === "audit" ? s.nav.params : {};
+  return <ScopedAudit key={JSON.stringify([s.account, s.org.id, linked.action, linked.target, linked.range])} session={s} linked={linked} />;
 }
 
-function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> }) {
+function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSession>; linked: Record<string, string> }) {
   const org = bare(s.org.id);
   const active = useRef(false);
   useLayoutEffect(() => {
@@ -28,9 +30,9 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
     return () => { active.current = false; };
   }, []);
   const [actor, setActor] = useState("");
-  const [action, setAction] = useState("");
-  const [range, setRange] = useState("24h");
-  const [target, setTarget] = useState("");
+  const [action, setAction] = useState(() => linked.action ?? "");
+  const [range, setRange] = useState(() => RANGES.find((r) => r.value === linked.range)?.value ?? "24h");
+  const [target, setTarget] = useState(() => linked.target ?? "");
   const [open, setOpen] = useState<AuditRow | null>(null);
   const dAction = useDebounced(action, 300);
   const dTarget = useDebounced(target, 200);
@@ -87,10 +89,10 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
 
   return (
     <Page>
-      <PageHead title="Audit log" sub="Every admin, member, agent and system action in this organisation. No secret values are ever logged." />
-      <div class="portal-toolbar" role="search" aria-label="Filter the audit log">
+      <PageHead title="Activity" sub="Every admin, member, agent and system action in this organisation. No secret values are ever logged." />
+      <div class="portal-toolbar" role="search" aria-label="Filter activity">
         <Select label="" width={190} value={actor} options={actorOptions} onChange={changeFilter(setActor)} />
-        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Action, for example member. or policy.publish" />
+        <SearchBox value={action} onInput={changeFilter(setAction)} placeholder="Filter by action, for example member or policy" />
         <SearchBox value={target} onInput={changeFilter(setTarget)} placeholder="Target, for example an email or app id" />
         <Select label="" width={160} value={range} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
         <Button icon="refresh" onClick={() => res.reload()}>Refresh</Button>
@@ -118,9 +120,9 @@ function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> })
       </Async>
       {open && (
         <Sheet title={`Event ${open.id.slice(0, 12)}`} sub={`${open.action} · ${fmtTime(open.at)}`} onClose={() => setOpen(null)}
-          footer={<CopyButton text={JSON.stringify(open, null, 2)} label="Copy JSON" />}>
+          footer={<CopyButton text={JSON.stringify(open, null, 2)} label="Copy details" />}>
           <pre class="mono" style={{ margin: 0, padding: "var(--sp-3) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--wash)", fontSize: "var(--fs-sm)", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(open, null, 2)}</pre>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}><Icon name="lock" size={12} /> Secret values are never written to the audit log.</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}><Icon name="lock" size={12} /> Secret values are never written to the activity log.</div>
         </Sheet>
       )}
     </Page>

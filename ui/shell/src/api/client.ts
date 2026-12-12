@@ -2,7 +2,7 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats, StainKeptList,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
@@ -138,6 +138,8 @@ export interface InstallReview {
   capabilities: { id: string; reason?: string; constraints?: unknown; label?: string; autoGranted: boolean; perUse?: boolean }[];
   scope: { kind: string; id?: string };
   source?: string;
+  /** The package's SHA-256, as the host computed it from the bytes it will install. */
+  sha256?: string;
   expiresAt?: number;
   /** Set when installing would take over another app's id: the app it removes, and the host's warning (shown above Install). */
   replaces?: ExistingApp;
@@ -168,6 +170,7 @@ export function normalizeReview(raw: any): InstallReview {
     capabilities: Array.isArray(raw?.capabilities) ? raw.capabilities.map((c: any) => ({ id: String(c.id), reason: c.reason || undefined, constraints: c.constraints, label: c.label, autoGranted: Boolean(c.autoGranted), perUse: c.perUse === true ? true : undefined })) : [],
     scope: raw?.scope ?? { kind: "user" },
     source: raw?.source,
+    ...(typeof raw?.sha256 === "string" && /^[0-9a-f]{64}$/i.test(raw.sha256) ? { sha256: raw.sha256.toLowerCase() } : {}),
     expiresAt: raw?.expiresAt,
     ...(raw?.replaces && typeof raw.replaces === "object" ? { replaces: raw.replaces as ExistingApp } : {}),
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
@@ -184,7 +187,9 @@ export interface UpdateOfferWire {
   permissionsAdded: AddedPermission[]; whatsNew?: string | null; policy: UpdatePolicy; pinned?: string | null;
   error?: { message: string; at?: number; version?: string } | null; firstSeenAt?: number | null;
 }
-/** `GET /api/v1/app-update`: Mini's own version and the newer one the last check found (a notice and a link, never an install). */
+/** How far fetching the newer Mini has got (host: `app_update_stage.rs`). `ready` is a downloaded file that matched the signed checksum. */
+export type AppUpdateStageState = "available" | "downloading" | "ready" | "failed";
+/** `GET /api/v1/app-update`: Mini's own version and the newer one the last check found, and how far its download has got. */
 export interface AppUpdateStatus {
   current: string;
   /** False in a build without a release repository: nothing is ever requested. */
@@ -193,9 +198,13 @@ export interface AppUpdateStatus {
   enabled: boolean;
   checkedAt: number | null;
   available: { version: string; url: string; prerelease: boolean; published: string | null } | null;
+  /** Only when `available` is set. `error` is a sentence for the person when the state is `failed`. */
+  stage: { state: AppUpdateStageState; error: string | null } | null;
+  /** False in a build without a release page or release key: it cannot check a download, so none is offered. */
+  canDownload: boolean;
   error: string | null;
 }
-export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string }[]; checkedAt?: number }
+export interface UpdatesPayload { updates: UpdateOfferWire[]; probation?: { appId: string; version: string; scope?: { kind: string; id?: string | null }; at?: number }[]; checkedAt?: number }
 export interface VaultItemMeta { id: string; kind: "login" | "api_key" | "note" | "portal_token"; title: string; site?: string; username?: string; provider?: string; createdAt: number; updatedAt: number }
 export interface SessionInfo { appId: string; id: string; title: string; status: "running"; startedAt: number; kind?: string; cwd?: string }
 export interface ExternalAgent { id: string; name: string; kind: string; status: string; createdAt: number; lastSeenAt?: number }
@@ -204,6 +213,8 @@ export interface AcpStatus {
   authMethodsOffered: boolean;
   models: string[];
   usage: ProviderQuotaWindow[] | null;
+  /** When `usage` was read (ms). A check that got no quota answer keeps the last reading and this time. */
+  usageAt?: number;
   checkedAt: number;
 }
 export type AcpUsageSample =
@@ -216,6 +227,10 @@ export interface AcpRegistration {
   canSignIn: boolean;
   status: AcpStatus | null;
   history: AcpUsageSample[];
+  /** The last check failed: the agent is unreachable until one succeeds. */
+  checkError?: { reason: string; at: number } | null;
+  /** The detected agent this registration came from (`claude`, `codex`, …), if it came from one. */
+  detectedId?: string | null;
 }
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string; speech?: { transcribe?: string; speak?: string; voice?: string } }
 
@@ -399,7 +414,7 @@ export function normalizeDetected(raw: unknown): DetectedView {
   return { locked: r.locked === true, agents, envProviders };
 }
 /** `GET /portal/local`: the portal Mini runs for a team on this computer. */
-export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null }
+export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null; demoAccounts?: { email: string; role: string; password?: string | null }[] }
 
 const HTTP_ONLY: RequestInit = { cache: "no-store" };
 
@@ -423,16 +438,35 @@ export type EnvironmentView = {
   link: LinkState;
 };
 
-export interface HostStatus { version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }
+export interface HostStatus {
+  version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[];
+  /** The host API version ("v1"), the embedded shell's SHA-256 and whether the host runs in development mode (Settings › About). */
+  api?: string; shellBuild?: string; dev?: boolean;
+}
 
 /** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
 export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
-/** A chat platform the agent can be reached from ("telegram"). The bot token is never part of it; `hasToken` says one is stored. */
+/** One secret a chat platform needs from the owner. `help` is one plain line on where to find it, or empty. Never carries a value. */
+export interface ChannelCredentialField { key: string; label: string; help: string }
+/**
+ * A chat platform the agent can be reached from. No credential value is ever part of it. `hasToken` says nothing more has to
+ * be saved before it can be turned on: every field of `credentials` is stored, or the platform has none.
+ */
 export interface Channel {
   id: string; name: string; state: "off" | "connecting" | "on" | "error"; error?: string; hasToken: boolean; enabled: boolean;
+  /** The secrets to ask for, in order. Empty for a platform that needs none. */
+  credentials: ChannelCredentialField[];
+  /** False when the platform cannot run on this computer; `unavailableReason` says why ("Needs macOS"). */
+  available: boolean; unavailableReason?: string;
+  /** Plain text on how to set the platform up, one step per line. May be empty. */
+  setupHelp: string;
+  /** What the platform calls an account's id ("Telegram ID"). */
+  accountLabel: string;
   bot?: { handle: string }; accounts: ChannelAccount[];
   /** A pairing code is live until `expiresAt` (RFC 3339). The code itself comes once, from `pairChannel`. */
   pairing?: { expiresAt: string };
+  /** For a platform that delivers by webhook: what to paste into the platform's settings so messages reach Mini. */
+  webhook?: { url: string; verifyToken: string };
 }
 /** A one-time pairing code, returned only when it is made. `expiresAt` is RFC 3339. */
 export interface ChannelPairing { code: string; expiresAt: string }
@@ -537,11 +571,13 @@ export const api = {
   relayDevices: () => req<{ devices: RelayDevice[] }>("GET", "/api/v1/relay/devices"),
   forgetRelayDevice: (id: string) => req<{ forgotten: true }>("DELETE", `/api/v1/relay/devices/${encodeURIComponent(id)}`),
   relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
+  /** Follow host apps for this Relay session (the host fills in the caller's own session): the Remote app's existing command. */
+  setRelayFollow: (enabled: boolean) => req<{ ok: boolean; followHostApps: boolean; relaySession: string }>("POST", "/api/v1/remote/act", { op: "set_relay_follow", enabled }),
   setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
 
   // Channels: trusted shell controls; the bot token goes in and never comes back.
   channels: () => req<{ channels: Channel[] }>("GET", "/api/v1/channels"),
-  setChannel: (id: string, body: { token?: string; enabled?: boolean }) => req<Channel>("PUT", `/api/v1/channels/${encodeURIComponent(id)}`, body),
+  setChannel: (id: string, body: { token?: string; credentials?: Record<string, string>; enabled?: boolean }) => req<Channel>("PUT", `/api/v1/channels/${encodeURIComponent(id)}`, body),
   removeChannel: (id: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}`),
   pairChannel: (id: string) => req<ChannelPairing>("POST", `/api/v1/channels/${encodeURIComponent(id)}/pair`, {}),
   connectChannelAccount: (id: string, accountId: string) => req<unknown>("POST", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}/connect`, {}),
@@ -556,6 +592,8 @@ export const api = {
     return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
   },
   app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string } }>("GET", `/api/v1/apps/${id}`),
+  /** Which of these program names are on this computer, found the way Mini finds the programs it starts. */
+  programsOnPath: (names: string[]) => req<{ programs: Record<string, boolean> }>("GET", `/api/v1/catalog/programs${q({ names: names.join(",") })}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
   catalogWithStatus: async (): Promise<CatalogWithStatus> => {
     const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", "/api/v1/catalog?context=current&includeStatus=1");
@@ -591,6 +629,8 @@ export const api = {
   // updates (AK6): the offers, one click to update, the per-app policy, and the shell's report that the new version started.
   appUpdate: () => req<AppUpdateStatus>("GET", "/api/v1/app-update"),
   appUpdateCheck: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/check"),
+  /** Start fetching the newer Mini; answers at once with stage `downloading`, the end comes as the `app.update.stage` event. */
+  appUpdateDownload: () => req<AppUpdateStatus>("POST", "/api/v1/app-update/download"),
   updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
   updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string }; expectedSource?: string; expectedSha256?: string } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);
@@ -676,6 +716,13 @@ export const api = {
     try { return await req<StainStats>("GET", "/api/v1/trust/stain-stats"); }
     catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
   },
+  /** What Stain's origin index keeps (Labs "Stain", Settings › Labs › Stain). The lab off, or an older host (404): `null`. */
+  stainKept: async (): Promise<StainKeptList | null> => {
+    try { return await req<StainKeptList>("GET", "/api/v1/trust/stain-origins"); }
+    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+  },
+  /** Forget one entry `stainKept` listed, in every run that kept it, or everything Stain kept (`"all"`). */
+  forgetStainKept: (which: { id: string } | "all") => req<{ forgotten: number }>("POST", "/api/v1/trust/stain-origins/forget", which === "all" ? { all: true } : { id: which.id }),
   /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
   trustExport: async (): Promise<TrustExport | null> => {
     try { return await req<TrustExport>("GET", "/api/v1/trust/export"); }
@@ -785,11 +832,14 @@ export const api = {
   },
   background: () => req<unknown>("GET", "/api/v1/background"),
   backgroundResume: () => req("POST", "/api/v1/background/resume"),
+  /** The link clicked outside Mini that the host holds for the shell, given once (state/hostLinks.ts). */
+  linksTake: () => req<{ url: string | null }>("POST", "/api/v1/links/take", {}),
   notifications: () => req<unknown>("GET", "/api/v1/notifications"),
   notificationsTest: () => req("POST", "/api/v1/notifications/test"),
   acpRegistrations: () => req<AcpRegistration[]>("GET", "/api/v1/models/acp"),
   registerAcp: (body: { name: string; command: string; args: string[]; profile?: [string, string] }) => req<AcpRegistration>("POST", "/api/v1/models/acp", body),
-  checkAcp: (id: string) => req<AcpStatus>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/check`),
+  /** `quiet`: a refresh nobody asked for. If it fails the host records nothing, so the agent is not marked unreachable. */
+  checkAcp: (id: string, opts?: { quiet?: boolean }) => req<AcpStatus>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/check${opts?.quiet ? "?quiet=1" : ""}`),
   setAcpTurns: (id: string, allowTurns: boolean) => req<AcpRegistration>("PATCH", `/api/v1/models/acp/${encodeURIComponent(id)}`, { allowTurns }),
   signInAcp: (id: string) => req<{ sessionId: string; instruction: string | null }>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/login`),
   acpRegistry: () => req<import("../pages/settings/AcpRegistry").AcpRegistryRow[]>("GET", "/api/v1/models/acp/registry"),

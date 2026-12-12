@@ -3,7 +3,7 @@
    colours as --mt-* custom properties. The textures repeat the chrome's own (frame/materials.css) at the swatch's scale. */
 .mt-host { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .mt-tray { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: var(--sp-15); }
-.mt-sw { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: var(--sp-1) var(--sp-05); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink2); font: inherit; cursor: grab; touch-action: manipulation; }
+.mt-sw { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: var(--sp-1) var(--sp-05); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: transparent; color: var(--ink2); font: inherit; cursor: grab; touch-action: manipulation; }
 .mt-sw:active { cursor: grabbing; }
 .mt-sw:hover { background: var(--ns-row-active, var(--hover)); }
 .mt-sw[aria-checked="true"] { color: var(--ink); background: color-mix(in srgb, var(--sys-accent) 10%, transparent); }
@@ -32,14 +32,14 @@
 .mt-set { flex: 1 1 100%; min-width: 0; }
 .mt-set .mt-tray { grid-template-columns: repeat(auto-fill, minmax(72px, 96px)); }
 .mt-set .mt-note { color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; }
-.mt-set .mt-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: default; }
+.mt-set .mt-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: default; }
 .mt-set .mt-btn:hover { background: var(--ns-row-active, var(--hover)); }
 .mt-set .mt-btn.primary { background: var(--accent-fill); color: var(--on-accent); font-weight: var(--fw-semibold); }
 .mt-set .mt-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .mt-set .mt-undo-t { font-size: var(--fs-sm); }
 
 /* Theme from a photo */
-.mt-photo { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--fill, var(--hover)); }
+.mt-photo { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill, var(--hover)); }
 .mt-drop { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-25); border-radius: var(--r-md); border: 1px dashed var(--hair3); }
 .mt-drop.hot { border-color: var(--focus-ring); background: color-mix(in srgb, var(--sys-accent) 8%, transparent); }
 .mt-drop-t { margin: 0; color: var(--ink2); line-height: 1.35; }
@@ -62,7 +62,7 @@
 .mt-checks tr[data-result="nudged"] td:last-child { color: var(--warn-ink); }
 .mt-checks tr[data-result="fail"] td:last-child { color: var(--danger-ink); font-weight: var(--fw-semibold); }
 .mt-apply { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.mt-apply .qs-btn:disabled { opacity: .45; }
+.mt-apply .qs-btn:disabled { opacity: var(--op-disabled); }
 .mt-why { flex: 1; min-width: 0; color: var(--muted); line-height: 1.35; }
 
 @media (forced-colors: active) {

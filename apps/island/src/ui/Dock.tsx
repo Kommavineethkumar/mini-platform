@@ -116,7 +116,7 @@ export function Dock(p: DockProps) {
     <div class="dock" data-open={open ? "1" : undefined} data-empty={empty ? "1" : undefined}>
       <div ref={inner} class="dock-in">
         {/* Under Liquid Glass the pill is a glass capsule like the band's others (main.tsx tracks it; the card is opaque). */}
-        <div class="pill-wrap" data-glass="" data-glass-id="pill" data-glass-depth="1">
+        <div class="pill-wrap" data-glass="" data-glass-id="pill" data-glass-depth="1" data-mini-region="pill" data-mini-region-label="Activity pill">
           {top ? (
             <button type="button" class="pill" aria-haspopup="dialog" aria-expanded={open} aria-label={`${describe(top, now)}. ${open ? "Close" : "Open"} activity${holdOn ? `. ${HOLD_HINT}` : ""}`}
               title={holdOn ? `Click for every entry. ${HOLD_HINT}.` : undefined} data-urgent={top.priority === "urgent" ? "1" : undefined} data-hold={holdOn ? "1" : undefined}
@@ -135,7 +135,7 @@ export function Dock(p: DockProps) {
               ? <button type="button" class="pill idle" aria-label={`Mini is idle. ${HOLD_HINT}`} title={`${HOLD_HINT}.`} data-hold="1" {...holdProps}><Icon name="agent" size={13} /><span class="d-title">Mini</span></button>
               : <span class="pill idle" aria-label="Mini is idle"><Icon name="agent" size={13} /><span class="d-title">Mini</span></span>
           )}
-          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
+          {p.voiceButton && p.voiceUp && <button type="button" class="vbtn" aria-label="Start voice" data-mini-region="voice-button" data-mini-region-label="Voice button" onClick={p.onStartVoice}><Icon name="mic" size={13} />{!top && <span>Voice</span>}</button>}
         </div>
         {open && all.length > 0 && (
           <div class="card" role="dialog" aria-label="Activity">

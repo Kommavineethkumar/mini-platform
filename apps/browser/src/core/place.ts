@@ -125,6 +125,11 @@ export interface Spot {
   nearTop?: number;
   /** How tall the page was (CSS pixels), to say roughly where on it a place is ("halfway down"). Older spots have none. */
   h?: number;
+  /**
+   * The block in `near` is the paragraph the person pointed at (right-click or long press, Pin this place from the page's
+   * menu), not just the one at the top of the view. Going back lights it for a moment. Only with `near`; older spots have none.
+   */
+  pick?: true;
   /** When it was kept (ms). */
   at: number;
 }
@@ -135,10 +140,27 @@ const BLOCKS = "p,h1,h2,h3,h4,h5,h6,li,pre,blockquote,dt,dd,td,th,figcaption,sum
 const lit = (v: unknown) => JSON.stringify(v);
 const fold = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** The script that reads where the page is: `{x, y, sel?, pre?, near?, nearTop?}`. Reads only; changes nothing in the page. */
-export function captureSpotScript(): string {
+/** A point in the page's view (CSS pixels), where the person pointed: right-click or long press on the page. */
+export interface PagePoint { x: number; y: number }
+
+/** A point fit for a page script: finite, rounded, never negative; null for anything else. */
+export function pagePoint(v: unknown): PagePoint | null {
+  if (!v || typeof v !== "object") return null;
+  const r = v as Record<string, unknown>;
+  const x = clampN(r.x, 0, SPOT_LIMITS.offset), y = clampN(r.y, 0, SPOT_LIMITS.offset);
+  return x === null || y === null ? null : { x, y };
+}
+
+/**
+ * The script that reads where the page is: `{x, y, h, sel?, pre?, near?, nearTop?, pick?}`. Reads only; changes nothing in
+ * the page. With `at` (where the person pointed, from the page's own menu) the block under that point is the one kept
+ * ("click a paragraph, press Pin this place"), marked `pick`; when nothing with text is there, the block at the top of the
+ * view, as without it.
+ */
+export function captureSpotScript(at?: PagePoint | null): string {
+  const p = pagePoint(at);
   return `(function(){
-var MS=${SPOT_LIMITS.sel},MP=${SPOT_LIMITS.pre},MN=${SPOT_LIMITS.near},B=${lit(BLOCKS)};
+var MS=${SPOT_LIMITS.sel},MP=${SPOT_LIMITS.pre},MN=${SPOT_LIMITS.near},B=${lit(BLOCKS)},AT=${lit(p)};
 function fold(s){return String(s||'').replace(/\\s+/g,' ').trim();}
 var se=document.scrollingElement||document.documentElement;
 var out={x:Math.round(window.scrollX||0),y:Math.round(window.scrollY||0),h:Math.round(se?se.scrollHeight:0)};
@@ -146,20 +168,38 @@ try{var s=window.getSelection&&window.getSelection();
   if(s&&s.rangeCount&&!s.isCollapsed){var t=fold(s.toString());
     if(t){out.sel=t.slice(0,MS);
       try{var r=s.getRangeAt(0),pr=document.createRange();pr.setStart(document.body,0);pr.setEnd(r.startContainer,r.startOffset);out.pre=fold(pr.toString()).slice(-MP);}catch(e){}}}}catch(e){}
-var els=document.querySelectorAll(B),vh=window.innerHeight||0;
+if(AT){try{var hit=document.elementFromPoint(AT.x,AT.y),bl=hit&&hit.closest?hit.closest(B):null;
+  if(bl){var bt=fold(bl.textContent);if(bt.length>=8){out.near=bt.slice(0,MN);out.nearTop=Math.round(bl.getBoundingClientRect().top);out.pick=true;}}}catch(e){}}
+var els=out.pick?[]:document.querySelectorAll(B),vh=window.innerHeight||0;
 for(var i=0;i<els.length&&i<20000;i++){var b=els[i].getBoundingClientRect();if(b.height<=0||b.bottom<=4)continue;if(b.top>=vh)break;
   var tx=fold(els[i].textContent);if(tx.length<8)continue;out.near=tx.slice(0,MN);out.nearTop=Math.round(b.top);break;}
 return out;})()`;
 }
 
+/** How long the paragraph stays lit after going back to a place, before it fades (ms). */
+export const PLACE_LIT_MS = 2400;
+/** How long the fade takes (none under reduced motion: it just goes). */
+export const PLACE_LIT_FADE_MS = 600;
+/** The attribute on the light's host in the page, so a new light replaces an old one. */
+export const PLACE_LIT_ATTR = "data-mini-place-lit";
+// style-ok: colours and sizes drawn inside third-party pages, where Mini's tokens do not exist
+const LIT_CSS = "position:absolute;box-sizing:border-box;border-radius:6px;background:rgba(255,196,0,.18);box-shadow:0 0 0 2px rgba(255,170,0,.55);pointer-events:none;margin:0;padding:0";
+// style-ok: the light's host must sit above the page's own layers
+const LIT_HOST_CSS = "all:initial;position:absolute;left:0;top:0;width:0;height:0;overflow:visible;pointer-events:none;z-index:2147483647";
+
 /**
  * The script that brings the page back to `spot`. With `fallback` false it only acts on what it finds (a page still drawing
  * is tried again later); with `fallback` true it also scrolls to the kept offset when the passage is gone. Answers
- * `{sel, near: "found" | "missing" | "none", moved}`.
+ * `{sel, near: "found" | "missing" | "none", moved, lit}`.
+ *
+ * With `light` (Gravity on) and the spot found, the paragraph is lit for `PLACE_LIT_MS` ("you land exactly there, with the
+ * paragraph lit"): the block that holds the kept passage, or the block the person pointed at (`pick`). Never when the spot
+ * moved, and never the block that only sat at the top of the view. The light is a box drawn over the page in a closed shadow
+ * root that ignores the pointer and goes by itself; nothing of the page is changed.
  */
-export function restoreSpotScript(spot: Spot, fallback: boolean): string {
+export function restoreSpotScript(spot: Spot, fallback: boolean, light = false): string {
   return `(function(){
-var S=${lit({ x: spot.x, y: spot.y, sel: spot.sel ?? "", pre: spot.pre ?? "", near: spot.near ?? "", nearTop: spot.nearTop ?? 0 })},FB=${fallback ? "true" : "false"},B=${lit(BLOCKS)};
+var S=${lit({ x: spot.x, y: spot.y, sel: spot.sel ?? "", pre: spot.pre ?? "", near: spot.near ?? "", nearTop: spot.nearTop ?? 0, pick: spot.pick === true && !!spot.near })},FB=${fallback ? "true" : "false"},B=${lit(BLOCKS)},LT=${light ? "true" : "false"};
 function fold(s){return String(s||'').replace(/\\s+/g,' ').trim();}
 var vh=window.innerHeight||0,res={sel:S.sel?'missing':'none',near:S.near?'missing':'none'};
 var nearEl=null;
@@ -183,6 +223,18 @@ res.moved=res.sel==='missing'||(res.sel==='none'&&res.near==='missing');
 if(!res.moved&&res.sel==='none'&&res.near==='none'){var se=document.scrollingElement||document.documentElement;
   if(se&&Math.max(0,se.scrollHeight-vh)<S.y-40)res.moved=true;else window.scrollTo(S.x,S.y);}
 if(res.moved&&FB&&res.near!=='found')window.scrollTo(S.x,S.y);
+res.lit=false;
+if(LT&&!res.moved){try{var blk=null;
+  if(range){var c=range.startContainer;c=c&&c.nodeType===1?c:c&&c.parentElement;blk=c&&c.closest?c.closest(B):null;}
+  else if(S.pick&&nearEl)blk=nearEl;
+  if(blk){var old=document.querySelectorAll('[${PLACE_LIT_ATTR}]');for(var o=0;o<old.length;o++)old[o].remove();
+    var r2=blk.getBoundingClientRect(),host=document.createElement('div');host.setAttribute('${PLACE_LIT_ATTR}','');host.setAttribute('aria-hidden','true');
+    host.style.cssText=${lit(LIT_HOST_CSS)};
+    var root=host.attachShadow?host.attachShadow({mode:'closed'}):host,box=document.createElement('div');
+    var calm=false;try{calm=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);}catch(e){}
+    box.style.cssText=${lit(LIT_CSS)}+';left:'+Math.round(r2.left+(window.scrollX||0)-4)+'px;top:'+Math.round(r2.top+(window.scrollY||0)-4)+'px;width:'+Math.round(r2.width+8)+'px;height:'+Math.round(r2.height+8)+'px'+(calm?'':';transition:opacity ${PLACE_LIT_FADE_MS}ms ease');
+    root.appendChild(box);(document.documentElement||document.body).appendChild(host);res.lit=true;
+    setTimeout(function(){if(calm){host.remove();return;}box.style.opacity='0';setTimeout(function(){host.remove();},${PLACE_LIT_FADE_MS});},${PLACE_LIT_MS});}}catch(e){}}
 return res;})()`;
 }
 
@@ -206,7 +258,7 @@ export function readSpot(raw: unknown, now: number): Spot | null {
   if (sel) { spot.sel = sel; const pre = text(r.pre, SPOT_LIMITS.pre); if (pre) spot.pre = pre; }
   const near = text(r.near, SPOT_LIMITS.near);
   const nearTop = clampN(r.nearTop, -SPOT_LIMITS.offset, SPOT_LIMITS.offset);
-  if (near && nearTop !== null) { spot.near = near; spot.nearTop = nearTop; }
+  if (near && nearTop !== null) { spot.near = near; spot.nearTop = nearTop; if (r.pick === true) spot.pick = true; }
   const h = clampN(r.h, 0, SPOT_LIMITS.offset);
   if (h) spot.h = h;
   return spot;
@@ -221,6 +273,7 @@ export function isSpot(v: unknown): v is Spot {
   if (!n("x", 0) || !n("y", 0) || !n("at", 0) || !s("sel", SPOT_LIMITS.sel) || !s("pre", SPOT_LIMITS.pre) || !s("near", SPOT_LIMITS.near)) return false;
   if (r.near !== undefined && !n("nearTop", -SPOT_LIMITS.offset)) return false;
   if (r.h !== undefined && !n("h", 0)) return false;
+  if (r.pick !== undefined && (r.pick !== true || r.near === undefined)) return false;
   return true;
 }
 

@@ -89,6 +89,32 @@ describe("One surface on the Team board", () => {
   });
   afterEach(() => { render(null, host); });
 
+  it("keeps task search focused through a composing or held Escape", async () => {
+    await open();
+    const input = need(host.querySelector<HTMLInputElement>('[aria-label="Search tasks"]'), "task search");
+    const pressEscape = (options: KeyboardEventInit = {}) => input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options }),
+    );
+    await act(() => {
+      input.focus();
+      input.value = "Plan";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    for (const options of [{ isComposing: true }, { keyCode: 229 }]) {
+      await act(() => { pressEscape(options); });
+      expect(input.value).toBe("Plan");
+      expect(document.activeElement).toBe(input);
+    }
+    await act(() => { pressEscape(); });
+    expect(input.value).toBe("");
+    await act(() => { pressEscape({ repeat: true }); });
+    expect(document.activeElement).toBe(input);
+    await act(() => { pressEscape(); });
+    expect(document.activeElement).not.toBe(input);
+    expect(sdk.mini.portal.request).not.toHaveBeenCalled();
+    expect(sdk.mini.kv.set).not.toHaveBeenCalled();
+  });
+
   it("says hello, and with the lab off shows nothing new", async () => {
     await open();
     expect(sent("surface.hello").length).toBeGreaterThan(0);
@@ -114,6 +140,26 @@ describe("One surface on the Team board", () => {
     expect(made).toMatchObject({ notes: "for Thursday", column: "doing", writtenBy: ["external:One surface"] });
     expect(answer).toEqual({ place: { scope: KEY, item: made.id, where: "Personal board", params: { taskId: made.id } } });
     expect(host.querySelector(`[data-task="${made.id}"]`)).not.toBeNull();
+  });
+
+  it("keeps the first note in its confirmation when two surface takes arrive together", async () => {
+    await open();
+    await state({ on: true, objects: [] });
+    const take = need(sdk.handlers.get("surface.take"), "surface.take handler");
+    let first: unknown, second: unknown;
+    await act(() => {
+      void Promise.resolve(take({ id: "obj_one01", text: "First note" })).then(answer => { first = answer; });
+      void Promise.resolve(take({ id: "obj_two02", text: "Second note" })).then(answer => { second = answer; });
+    });
+    await tick();
+    expect(document.body.textContent).toContain("First note");
+    expect(document.body.textContent).not.toContain("Second note");
+    expect(second).toEqual({ refused: "The board is already asking about another note. Try again in a moment." });
+
+    await act(() => need(button(/^Put on board$/), "Put on board").click());
+    await tick();
+    expect(saved().tasks.map(t => t.title)).toEqual(["Plan", "First note"]);
+    expect(first).toMatchObject({ place: { scope: KEY, where: "Personal board" } });
   });
 
   it("'Not now' puts nothing on the board and says why", async () => {

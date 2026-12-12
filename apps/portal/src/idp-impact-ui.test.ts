@@ -481,3 +481,23 @@ it("removes only the chosen group mapping even if its button is clicked again af
   await vi.waitFor(() => expect(mappings).toEqual([original[0], original[2]]));
   expect(fx.request.mock.calls.filter(([, method]) => method === "PUT")).toHaveLength(1);
 });
+
+it("previews the exact snapshot entered immediately before preview", async () => {
+  const snapshots: unknown[] = [];
+  fx.request.mockImplementation(async (_account, method, route: string, body) => {
+    if (method === "GET") return fixtureRead(route);
+    expect(route).toMatch(/\/preview$/);
+    snapshots.push(body);
+    return basicPlan();
+  });
+  await mount();
+  const snapshot = root.querySelector("textarea");
+  if (!snapshot) throw new Error("Missing identity snapshot field");
+  const preview = need(button("Preview"), "Preview");
+  await act(() => {
+    snapshot.value = '{"eng":["most-recent-fixture"]}';
+    snapshot.dispatchEvent(new Event("input", { bubbles: true }));
+    preview.click();
+  });
+  expect(snapshots).toEqual([{ groups: { eng: ["most-recent-fixture"] } }]);
+});

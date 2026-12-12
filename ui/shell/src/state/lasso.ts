@@ -2,11 +2,12 @@
 // `lasso`), the selection an app reported, and running a shortcut on it. The pure model is lassoActions.ts; the panel that draws
 // all this is frame/Lasso.tsx. Every side effect goes through `LassoDeps`, so the run logic is tested without a shell.
 import { signal } from "@preact/signals";
-import type { InvokeRequest, InvokeResponse } from "@mini/types";
+import type { InvokeRequest, InvokeResponse, LassoRunAction } from "@mini/types";
+import type { SeamPlace } from "@mini/types/seam";
 import { api, explain } from "../api/client";
 import { sendIntent } from "../frame/IntentChooser";
 import {
-  actionInputFor, DEFAULT_PREFS, freeTextPrompt, LASSO_KEY, parsePrefs, promptFor, serializePrefs, urlFor,
+  actionInputFor, BUILTIN_ACTIONS, DEFAULT_PREFS, freeTextPrompt, LASSO_KEY, parsePrefs, promptFor, serializePrefs, urlFor,
   type LassoAction, type LassoContext, type LassoPrefs,
 } from "./lassoActions";
 import { openUrl } from "./openUrl";
@@ -54,6 +55,13 @@ export interface LassoSelection {
   rect: Box; url?: string; title?: string;
   /** The pane (layout item id) the selection was made in, when the shell knows it: a send records it as the seam's source (Living seams). */
   item?: string;
+  /**
+   * Living seams: where in its app the text was selected, as the app's own view params (`mini.seam.place`, ids only), kept
+   * only with the lab on (`seamQuote.ts` `selectionSeamPlace`). A quote across a seam records it, and so does a send from the
+   * card (round sixty-two: a shortcut that sends an intent, or an answer handed to the Agent), so the ledger's "Go to
+   * where it came from" hands it back to that pane alone, on the person's press.
+   */
+  place?: SeamPlace;
 }
 
 export const lassoSelection = signal<LassoSelection | null>(null);
@@ -157,7 +165,8 @@ export interface LassoDeps {
   toast(text: string, opts?: { icon?: string }): void;
   openUrl(url: string): boolean;
   /** Deliver an intent as the app the selection came from (frame/IntentChooser.tsx: handlers, remembered choice, approvals). */
-  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string, fromItem?: string): Promise<{ ok: boolean }>;
+  /** `place` (Living seams): where in its app the selection was made, ids only, for the seam's "Go to where it came from". */
+  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string, fromItem?: string, place?: SeamPlace): Promise<{ ok: boolean }>;
   invoke(r: InvokeRequest): Promise<InvokeResponse>;
   agentInstalled(): boolean;
   /** How long an answer in the panel may take, ms. */
@@ -168,7 +177,7 @@ export const realDeps: LassoDeps = {
   copy: (text) => navigator.clipboard.writeText(text),
   toast: (text, opts) => { toast(text, opts); },
   openUrl: (url) => openUrl(url),
-  sendIntent: (from, intent, data, handler, fromItem) => sendIntent(from, intent, data, false, handler, fromItem),
+  sendIntent: (from, intent, data, handler, fromItem, place) => sendIntent(from, intent, data, false, handler, fromItem, place),
   invoke: (r) => api.invoke(r),
   agentInstalled: () => !!appById.value.get(AGENT_APP)?.enabled,
   timeoutMs: 120_000,
@@ -210,7 +219,8 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
     if (run?.kind === "intent") {
       show({ status: "running", label });
       const data: Record<string, unknown> = { text: sel.text, title: noteTitle(sel), ...(sel.url ? { url: sel.url } : {}) };
-      await (sel.item ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item) : d.sendIntent(sel.app, run.intent, data, run.handler));
+      await (sel.item && sel.place ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place)
+        : sel.item ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item) : d.sendIntent(sel.app, run.intent, data, run.handler));
       finish();
       return;
     }
@@ -231,7 +241,8 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
     if (mode === "agent") {
       show({ status: "running", label });
       const attach = sel.image ? { attachments: [{ kind: "image", title: "Selected region", mediaType: sel.image.mediaType, data: sel.image.data }] } : {};
-      await (sel.item ? d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }, undefined, sel.item) : d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }));
+      await (sel.item && sel.place ? d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }, undefined, sel.item, sel.place)
+        : sel.item ? d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }, undefined, sel.item) : d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }));
       finish();
       return;
     }
@@ -250,4 +261,29 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
   } catch (e) {
     show({ status: "error", label, error: explain(e) });
   }
+}
+
+// ---------------------------------------------------------------- from another menu (flow BRW-21)
+
+/**
+ * The card's shortcut `id` as a press on its row would run it: the person's own version when they kept one (an edited prompt), else the
+ * built-in. With the card turned off in Settings there is no panel to answer in, so a prompt's answer goes to the Agent instead.
+ */
+export function lassoActionFor(prefs: LassoPrefs, id: LassoRunAction): LassoAction | null {
+  const a = prefs.actions.find((x) => x.id === id && x.run.kind === "prompt") ?? BUILTIN_ACTIONS.find((x) => x.id === id) ?? null;
+  if (!a) return null;
+  return !prefs.enabled && a.run.kind === "prompt" ? { ...a, run: { ...a.run, answer: "agent" } } : a;
+}
+
+/**
+ * The Browser's right-click menu ran Summarize, Translate or Explain on its selection: the card opens on that text at once (where the
+ * menu was) and runs the same shortcut through `runLasso`, so the answer, the errors and the Agent hand-off are the card's own. A run
+ * already in flight is left alone.
+ */
+export async function runLassoOn(sel: LassoSelection, id: LassoRunAction, d: LassoDeps = realDeps): Promise<void> {
+  if (lassoRun.peek().status === "running" || sel.kind !== "text" || !sel.text.trim()) return;
+  const action = lassoActionFor(lassoPrefs.peek(), id);
+  if (!action) return;
+  openLassoWith(sel);
+  await runLasso(action, d);
 }

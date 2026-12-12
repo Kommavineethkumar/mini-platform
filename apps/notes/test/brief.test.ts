@@ -1,8 +1,9 @@
 // The project brief (handoff Prompt 31): two people on one project, each on their own device, writing one brief.
 // The rooms are the SDK's real `mini.collab` rooms; only the portal is a stand-in (`brief-portal.ts`) that keeps the
 // portal's compare-and-set, merge and permission rules.
-import { describe, expect, it } from "vitest";
-import { briefSession, diffLines, draftStore, joinSections, orderedSections, shareAsBrief, splitSections, validSection, type BriefRoom } from "../src/brief";
+import { describe, expect, it, vi } from "vitest"
+import { MiniApiError } from "@mini/sdk";
+import { briefSession, diffLines, MAX_HEADING, MAX_SECTIONS, draftStore, joinSections, orderedSections, initializeSharedBrief, shareAsBrief, splitSections, validSection, type BriefRoom, type Section } from "../src/brief";
 import { briefPortal } from "./brief-portal";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -33,6 +34,15 @@ describe("sections", () => {
     expect(splitSections(joinSections(parts))).toEqual(parts);
   });
 
+  it("keeps heading-shaped lines inside fenced examples in their original brief section", () => {
+    const bashExample = ["````bash", "# Keep the local cache", "```", "## Still inside the longer fence", "````"].join("\n");
+    const markdownExample = ["~~~markdown", "## Example heading", "~~~"].join("\n");
+    const body = [bashExample, markdownExample].join("\n\n");
+    const parts = splitSections(["# Goal", body, "# Risks", "None."].join("\n").replace(/\n/g, "\r\n"));
+    expect(parts).toEqual([{ heading: "Goal", body }, { heading: "Risks", body: "None." }]);
+    expect(splitSections(joinSections(parts))).toEqual(parts);
+  });
+
   it("rejects entries that are not sections", () => {
     expect(validSection("s1", { id: "s1", heading: "H", body: "b" })).toBeNull();
     expect(validSection("s1", { id: "s2", heading: "H", body: "b" })).not.toBeNull();
@@ -52,6 +62,29 @@ describe("making a note shared", () => {
     const { roomA, roomB } = await twoWriters();
     expect(orderedSections(roomB).map((s) => s.heading)).toEqual(["Goal", "Risks"]);
     await expect(shareAsBrief(roomA, "# Other")).rejects.toThrow(/already has a brief/);
+  });
+
+  it("refuses a personal note with too many sections without publishing a prefix", async () => {
+    const portal = briefPortal();
+    const room = await portal.user("usr_ada", "Ada", "member").open();
+    const long = Array.from({ length: MAX_SECTIONS + 1 }, (_, i) => `# Section ${i}\nText.`).join("\n");
+    try {
+      await expect(shareAsBrief(room, long)).rejects.toThrow(/too many sections/);
+      expect(portal.log).toEqual([]);
+      expect(orderedSections(room)).toEqual([]);
+    } finally { room.close(); }
+  });
+
+  it("does not silently shorten a heading in a shared Notes brief", async () => {
+    const portal = briefPortal();
+    const room = await portal.user("usr_ada", "Ada", "member").open();
+    const heading = "z".repeat(MAX_HEADING);
+    try {
+      await expect(shareAsBrief(room, `# ${heading}x\nExact draft`)).rejects.toThrow(/heading is too long/);
+      expect(portal.log).toEqual([]);
+      expect(await shareAsBrief(room, `# ${heading}\nExact draft`)).toMatchObject({ count: 1, confirmed: true });
+      expect(orderedSections(room)[0]).toMatchObject({ heading, body: "Exact draft" });
+    } finally { room.close(); }
   });
 
   it("is refused for someone who can only read", async () => {
@@ -209,5 +242,78 @@ describe("drafts on this device", () => {
     const again = draftStore(store, "scope/1");
     expect((await again.list()).map((d) => d.sectionId)).toEqual(["s1"]);
     expect(await draftStore(store, "scope/2").list()).toEqual([]);
+  });
+});
+
+describe("online first brief initialization", () => {
+  it("trusts the complete first-brief receipt even if a follow-up room read would fail", async () => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const request = vi.fn(async (method: string) => {
+      if (method === "GET") throw new MiniApiError("network_error", "Connection dropped after the share.");
+      return { head: 3, applied: [{ i: 0, seq: 1 }, { i: 1, seq: 2 }, { i: 2, seq: 3 }], rejected: [] };
+    });
+    try {
+      expect(await initializeSharedBrief(room, "# Goal\nShip.\n# Next\nReview.", () => room.scope, request))
+        .toEqual({ count: 2, confirmed: true });
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally { room.close(); }
+  });
+
+  it("does not accept an incomplete or duplicate acknowledgement as proof of sharing", async () => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const request = vi.fn(async (method: string) => method === "POST"
+      ? { head: 2, applied: [{ i: 0, seq: 1 }, { i: 0, seq: 2 }], rejected: [] }
+      : { v: 1, room: "notes.brief", entries: {} });
+    try {
+      expect(await initializeSharedBrief(room, "# Goal\nShip.\n# Next\nReview.", () => room.scope, request))
+        .toEqual({ count: 2, confirmed: false });
+      expect(request.mock.calls.map(call => call[0])).toEqual(["POST", "GET"]);
+    } finally { room.close(); }
+  });
+
+  it("submits reviewed sections once and confirms a lost response by reading the exact entries", async () => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const calls: string[] = [];
+    const batch = vi.spyOn(room, "batch");
+    let submitted: Section[] = [];
+    try {
+      const result = await initializeSharedBrief(room, "# Goal\nShip it.\n# Risks\nNone.", () => room.scope, async (method, path, body) => {
+        calls.push(method);
+        expect(path).toContain("/notes.brief");
+        expect(new URL(path, "http://localhost").searchParams.get("account")).toBe(room.scope.account);
+        expect(new URL(path, "http://localhost").searchParams.get("org")).toBe(room.scope.orgId);
+        if (method === "POST") {
+          expect(path).toContain("/notes-brief-initialize-v1?");
+          submitted = (body as { sections: Section[] }).sections;
+          throw new MiniApiError("network_error", "Lost response.");
+        }
+        expect(path).not.toContain("notes-brief-initialize-v1");
+        return { v: 1, room: "notes.brief", entries: Object.fromEntries(submitted.map((value, i) => [value.id, { value, seq: i + 1, by: room.scope.self?.id }])) };
+      });
+      expect(result).toEqual({ count: 2, confirmed: true });
+      expect(calls).toEqual(["POST", "GET"]);
+      expect(submitted.map(({ heading, body }) => [heading, body])).toEqual([["Goal", "Ship it."], ["Risks", "None."]]);
+      expect(batch).not.toHaveBeenCalled();
+    } finally { room.close(); }
+  });
+
+  it.each([404, 409])("does not fall back, re-send or read after a definite server refusal (%i)", async status => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const request = vi.fn(async () => { throw new MiniApiError("not_found", "Refused.", status); });
+    const batch = vi.spyOn(room, "batch");
+    try {
+      await expect(initializeSharedBrief(room, "Private draft.", () => room.scope, request)).rejects.toThrow(/nothing was shared/i);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(batch).not.toHaveBeenCalled();
+    } finally { room.close(); }
+  });
+
+  it("does not send when the reviewed writer has changed", async () => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const request = vi.fn();
+    try {
+      await expect(initializeSharedBrief(room, "Private draft.", () => ({ ...room.scope, self: { id: "usr_ben", name: "Ben" } }), request)).rejects.toThrow(/nothing was shared/i);
+      expect(request).not.toHaveBeenCalled();
+    } finally { room.close(); }
   });
 });

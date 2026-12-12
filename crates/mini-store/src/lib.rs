@@ -230,6 +230,9 @@ pub struct LocalWorkspace {
     pub created_at: i64,
 }
 
+/// The account on the portal the host runs for personal workspaces. The host creates it; the person never connects it.
+pub const PERSONAL_ACCOUNT_ID: &str = "acct_personal";
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountRow {
@@ -476,10 +479,16 @@ pub(crate) fn next_prefix(prefix: &str) -> Option<String> {
 // ---------------------------------------------------------------- store
 
 const READER_POOL_MAX: usize = 8;
+/// Tries to open one more reader before `checkout` gives up and reports the error.
+const READER_OPEN_ATTEMPTS: u32 = 3;
+const READER_OPEN_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(25);
+/// After `checkout` gives up, later calls fail at once for this long instead of paying the retries again.
+const READER_OPEN_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub(crate) struct PoolInner {
     conns: Vec<Connection>,
     opened: usize,
+    open_failed: Option<(std::time::Instant, MiniError)>,
 }
 
 struct ReaderPool {
@@ -547,20 +556,32 @@ impl ReaderPool {
         conns.push(Self::open_one(path)?);
         Ok(Self {
             path: path.to_path_buf(),
-            inner: Mutex::new(PoolInner { conns, opened: 1 }),
+            inner: Mutex::new(PoolInner {
+                conns,
+                opened: 1,
+                open_failed: None,
+            }),
             cv: Condvar::new(),
             max,
         })
     }
 
-    fn checkout(&self) -> PooledConn<'_> {
+    /// Hands out a pooled reader. A reader that cannot be opened is retried a few times with a short
+    /// sleep, then the open error is returned so callers can fall back instead of spinning.
+    fn checkout(&self) -> MiniResult<PooledConn<'_>> {
+        let mut failures = 0;
         let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         loop {
             if let Some(conn) = guard.conns.pop() {
-                return PooledConn {
+                return Ok(PooledConn {
                     pool: self,
                     conn: Some(conn),
-                };
+                });
+            }
+            match &guard.open_failed {
+                Some((at, e)) if at.elapsed() < READER_OPEN_COOLDOWN => return Err(e.clone()),
+                Some(_) => guard.open_failed = None,
+                None => {}
             }
             if guard.opened < self.max {
                 // Reserve a slot before releasing the lock so parallel readers can open without blocking other checkouts.
@@ -568,15 +589,23 @@ impl ReaderPool {
                 drop(guard);
                 match Self::open_one(&self.path) {
                     Ok(conn) => {
-                        return PooledConn {
+                        return Ok(PooledConn {
                             pool: self,
                             conn: Some(conn),
-                        }
+                        })
                     }
-                    Err(_) => {
+                    Err(e) => {
                         guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
                         guard.opened -= 1;
                         self.cv.notify_one();
+                        failures += 1;
+                        if failures >= READER_OPEN_ATTEMPTS {
+                            guard.open_failed = Some((std::time::Instant::now(), e.clone()));
+                            return Err(e);
+                        }
+                        drop(guard);
+                        std::thread::sleep(READER_OPEN_RETRY_DELAY);
+                        guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
                         continue;
                     }
                 }
@@ -756,7 +785,11 @@ impl Store {
     /// Checkout a concurrent read-only WAL connection when file-backed (falls back to the writer for in-memory stores).
     pub(crate) fn reader(&self) -> ConnRef<'_> {
         match &self.readers {
-            Some(pool) => ConnRef::Reader(pool.checkout()),
+            Some(pool) => match pool.checkout() {
+                Ok(reader) => ConnRef::Reader(reader),
+                // Reads still work through the writer when no reader can be opened.
+                Err(_) => ConnRef::Writer(self.conn()),
+            },
             None => ConnRef::Writer(self.conn()),
         }
     }
@@ -1005,7 +1038,13 @@ impl Store {
         Ok(())
     }
 
+    /// The accounts the person connected. The host's own [`PERSONAL_ACCOUNT_ID`] is left out, so nothing that lists or
+    /// counts accounts sees it; [`Self::account_list_with_personal`] includes it.
     pub fn account_list(&self) -> MiniResult<Vec<AccountRow>> {
+        Ok(self.account_list_with_personal()?.into_iter().filter(|a| a.id != PERSONAL_ACCOUNT_ID).collect())
+    }
+
+    pub fn account_list_with_personal(&self) -> MiniResult<Vec<AccountRow>> {
         let raw = {
             let conn = self.reader();
             let mut st = conn
@@ -3663,6 +3702,44 @@ mod tests {
     }
 
     #[test]
+    fn checkout_of_unopenable_reader_errors_within_bounded_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = ReaderPool {
+            path: dir.path().join("missing.db"),
+            inner: Mutex::new(PoolInner {
+                conns: Vec::new(),
+                opened: 0,
+                open_failed: None,
+            }),
+            cv: Condvar::new(),
+            max: 2,
+        };
+        let started = std::time::Instant::now();
+        assert!(pool.checkout().is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(pool.inner.lock().unwrap().opened, 0);
+    }
+
+    #[test]
+    fn checkout_after_a_failed_open_fails_without_retrying() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = ReaderPool {
+            path: dir.path().join("missing.db"),
+            inner: Mutex::new(PoolInner {
+                conns: Vec::new(),
+                opened: 0,
+                open_failed: None,
+            }),
+            cv: Condvar::new(),
+            max: 2,
+        };
+        assert!(pool.checkout().is_err());
+        let started = std::time::Instant::now();
+        assert!(pool.checkout().is_err());
+        assert!(started.elapsed() < READER_OPEN_RETRY_DELAY);
+    }
+
+    #[test]
     fn migrations_are_idempotent() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("mini.db");
@@ -4973,6 +5050,21 @@ mod tests {
         let got = s.account_list().unwrap();
         assert_eq!(got[0].me["orgs"][0]["id"], "o");
         assert_eq!(got[0].status, "online");
+
+        // The host's own personal account is in the full listing only.
+        s.account_upsert(&AccountRow {
+            id: PERSONAL_ACCOUNT_ID.into(),
+            portal_url: "http://127.0.0.1:7421".into(),
+            ..a.clone()
+        })
+        .unwrap();
+        assert_eq!(
+            s.account_list().unwrap().iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["acct_1"]
+        );
+        assert_eq!(s.account_list_with_personal().unwrap().len(), 2);
+        assert!(s.account_get(PERSONAL_ACCOUNT_ID).unwrap().is_some());
+        assert!(s.account_delete(PERSONAL_ACCOUNT_ID).unwrap());
 
         let previous = Context {
             account: Some(a.id.clone()),

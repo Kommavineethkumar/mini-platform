@@ -14,6 +14,7 @@
 // The listener gets the intent the view was opened with (`init.view.params`) and every later hand-off
 // (`command view.params`). Action handlers need nothing: the intent's data is the action's input.
 import type { IntentDataMap, IntentResult, MiniError, StandardIntent } from "@mini/types";
+import { parseSeamPlace, type SeamPlace } from "@mini/types/seam";
 import { MiniApiError } from "./errors";
 import { isRecord } from "./protocol";
 
@@ -52,14 +53,25 @@ export function intentOf(params: unknown): IntentDelivery | null {
 
 type Requester = (type: string, payload: Record<string, unknown>, timeoutMs: number) => Promise<Record<string, unknown>>;
 
-export function makeIntents(request: Requester, initialParams: () => unknown): MiniIntents {
+/**
+ * Living seams (labs, round sixty-two): a send names where in the app it was made, as a copy does, so the seam's ledger can
+ * lead back there. `placeNow` is the app's `mini.seam.place`, read when the send is made: its own view params for that place,
+ * ids only (`parseSeamPlace`: no words, address or path). A place that is not one, or a placer that throws, adds nothing.
+ */
+const placeOf = (placeNow?: () => SeamPlace | null | undefined): SeamPlace | null => {
+  if (!placeNow) return null;
+  try { return parseSeamPlace(placeNow()); } catch { return null; }
+};
+
+export function makeIntents(request: Requester, initialParams: () => unknown, placeNow?: () => SeamPlace | null | undefined): MiniIntents {
   return {
     async send(req) {
       if (!req || typeof req.intent !== "string" || !NAME.test(req.intent) || !req.intent.includes(".")) {
         throw new MiniApiError("invalid_input", "intent must look like share.url");
       }
       if (!isRecord(req.data)) throw new MiniApiError("invalid_input", "data must be an object");
-      const m = await request("intent.send", { intent: req.intent, data: req.data, ...(req.choose ? { choose: true } : {}) }, INTENT_TIMEOUT_MS);
+      const place = placeOf(placeNow);
+      const m = await request("intent.send", { intent: req.intent, data: req.data, ...(req.choose ? { choose: true } : {}), ...(place ? { place } : {}) }, INTENT_TIMEOUT_MS);
       const error = isRecord(m.error) ? (m.error as unknown as MiniError) : undefined;
       return {
         ok: m.ok === true,

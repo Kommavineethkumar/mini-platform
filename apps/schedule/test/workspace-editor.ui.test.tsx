@@ -6,11 +6,12 @@ import { expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({
   change: undefined as ((scope:{key:string; kind:string}) => void) | undefined,
   room: vi.fn(),
+  workspace: "team:first",
 }));
 vi.mock("@mini/sdk", async (load) => ({
   ...await load<typeof import("@mini/sdk")>(),
   mini: {
-    context:{ account:"fixture", workspace:"team:first" },
+    get context() { return { account: "fixture", workspace: mock.workspace }; },
     collab:{ room:mock.room, onScope:(cb:typeof mock.change) => { mock.change = cb; return () => { mock.change = undefined; }; } },
     ui:{ setTitle:vi.fn() },
     activeInterval:() => () => {},
@@ -31,7 +32,7 @@ it("closes the old schedule editor before the replacement workspace is ready", a
   const firstUpdate = vi.fn(() => new Promise<void>(resolve => { acknowledge = resolve; }));
   const secondUpdate = vi.fn(async () => {});
   const makeRoom = (key:string, workspace:string, update:typeof secondUpdate | typeof firstUpdate) => ({
-    scope:{ key, label:{ workspace }, kind:"workspace" }, status:"connected", close:vi.fn(), update,
+    scope:{ key, label:{ workspace }, kind:"workspace" }, status:"connected", close:vi.fn(), get:() => undefined, update,
   });
   const old = makeRoom("one", "First team", firstUpdate);
   const next = makeRoom("two", "Second team", secondUpdate);
@@ -51,7 +52,7 @@ it("closes the old schedule editor before the replacement workspace is ready", a
     await act(() => button("New event").click());
     await fill("Reviewed in first team");
     await act(() => button("Create event").click());
-    expect(firstUpdate).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ title:"Reviewed in first team" }));
+    expect(firstUpdate).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ title:"Reviewed in first team" }), { ifSeq:0 });
     switched = true;
     await act(() => mock.change?.({ key:"two", kind:"workspace" }));
     expect(root.querySelector(".event-form")).toBeNull();
@@ -111,5 +112,51 @@ it.each(["Day", "Week"])("counts every quick navigation action in %s view", asyn
   } finally {
     await act(() => render(null, root));
     root.remove();
+  }
+});
+
+it("does not send event creation to the first workspace after the shell changes context", async () => {
+  mock.workspace = "team:first";
+  const root = document.body.appendChild(document.createElement("div"));
+  const first = vi.fn(async () => {}), second = vi.fn(async () => {});
+  mock.room.mockImplementation(async (room: string) => {
+    const workspace = mock.workspace;
+    return {
+      scope: { key: workspace, kind: room === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace } },
+      status: "connected", close() {}, get: () => undefined, update: workspace === "team:first" ? first : second,
+    };
+  });
+  const button = (text: string) => {
+    const found = [...root.querySelectorAll("button")].find(element => element.textContent?.trim() === text);
+    if (!found) throw new Error(`Missing ${text}`);
+    return found;
+  };
+  const draft = async (title: string) => {
+    await act(() => button("New event").click());
+    const field = root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]');
+    if (!field) throw new Error("Missing event title");
+    await act(() => { field.value = title; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(button("New event")).toBeDefined());
+    await draft("Draft for old team");
+    const oldCreate = button("Create event");
+    await act(() => {
+      // The shell sets mini.context before the collab.scope notification opens the new room.
+      mock.workspace = "team:second";
+      oldCreate.click();
+    });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).not.toHaveBeenCalled();
+    await act(() => mock.change?.({ key: "team:second", kind: "workspace" }));
+    await vi.waitFor(() => expect(button("New event")).toBeDefined());
+    await draft("Fresh event for second team");
+    await act(() => button("Create event").click());
+    expect(second).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ title: "Fresh event for second team" }), { ifSeq: 0 });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    mock.workspace = "team:first";
   }
 });

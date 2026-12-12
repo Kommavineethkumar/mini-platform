@@ -1,7 +1,7 @@
 // The canvas's chat panel: the room's channel (chat.ts), a composer with @ suggestions of the people here and in the
 // channel, sends that wait offline, and the read mark kept while the panel is open and the window is shown.
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Icon, IconButton, Spinner } from "@mini/kit";
+import { Button, ErrorNote, Icon, IconButton, Spinner, useScrollEdges } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
 import { addressParts, noticeText, userAddress, type Address } from "@mini/types";
 
@@ -65,7 +65,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const [restored, setRestored] = useState(false);
   const savedHint = useId();
   const [loaded, setLoaded] = useState(!draftStorage);
-  const [readFailed, setReadFailed] = useState(false);
+  const [readFailure, showReadFailure] = useState<symbol>();
+  const activeReadFailure = useRef<symbol>();
+  const setReadFailure = (failure?: symbol) => {
+    activeReadFailure.current = failure;
+    showReadFailure(failure);
+  };
   const [readAttempt, setReadAttempt] = useState(0);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -97,7 +102,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
           }
         }
         setLoaded(true);
-      })().catch(() => { if (reading) setReadFailed(true); });
+      })().catch(() => { if (reading) setReadFailure(Symbol()); });
     }
     return () => { reading = false; live.current = false; };
   }, [kv, workspace, key, holdKey, readAttempt]);
@@ -118,7 +123,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const availableDraft = held?.consumesDraft && saved?.id === held.original ? undefined : saved;
   const matchesDraft = (copy: SavedDraft, composer = { text: draft, picked }) =>
     composer.text === copy.text && encodeMentions(composer.text, composer.picked) === encodeMentions(copy.text, copy.picked);
-  const saveDraft = () => write(async () => {
+  const saveDraft = () => !composing.current && write(async () => {
     const { text, picked } = currentDraft.current;
     if (chat.canWrite && text.trim()) await replace({ v: 1, id: crypto.randomUUID(), text, picked });
   });
@@ -174,6 +179,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     return () => document.removeEventListener("visibilitychange", mark);
   }, [chat.items, chat.status]);
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [chat.items.length]);
+  // The log is the "ready" branch only, so the status is part of the key: the box is attached when the branch appears.
+  useScrollEdges(list, `${chat.status}:${chat.items.length}`);
 
   const typed = (el: HTMLTextAreaElement) => {
     editDraft(el.value);
@@ -295,9 +302,13 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       </header>
       <ErrorNote error={chat.error} />
       {problem && <p role="alert" class="chat-note">{problem}</p>}
-      {readFailed && <div class="chat-note">
+      {readFailure && <div class="chat-note">
         <p role="alert">This device could not read the saved draft.</p>
-        <Button type="button" size="sm" onClick={() => { setReadFailed(false); setReadAttempt(n => n + 1); }}>Retry reading draft</Button>
+        <Button type="button" size="sm" onClick={() => {
+          if (closed.current || activeReadFailure.current !== readFailure) return;
+          setReadFailure();
+          setReadAttempt(n => n + 1);
+        }}>Retry reading draft</Button>
       </div>}
       {held && !chat.refusals.some(row => row.clientId === held.attemptId) && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <p>{deliveryConfirmed ? "Portal confirmed delivery. Retry to clear the saved copy on this device without sending again."
@@ -312,7 +323,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       {chat.status === "ready" && (
         <div class="chat-log" role="log" aria-label="Messages" data-mini-region="chat/messages" data-mini-region-label="Chat messages">
           {!chat.items.length && <p class="chat-note">No messages yet. Say something to the people on this canvas.</p>}
-          <ol ref={list}>
+          <ol ref={list} class="mini-scroll-fade">
             {chat.items.filter(m => !m.pending || !chat.refusals.some(row => row.clientId === m.clientId)).map((m) => {
               // The portal's own line ("not delivered"): not something anyone here wrote.
               if (m.notice) return <li key={rowKey(m)} class="chat-note" role="note"><Icon name="warn" size={12} /> {noticeText(m.notice)}</li>;

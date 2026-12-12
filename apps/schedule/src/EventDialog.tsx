@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, untilProblem, type Draft, type Visibility } from "./form";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, dayKey, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
 
 export interface EventDialogProps {
   /** "new" for an event that does not exist yet. */
@@ -77,12 +77,18 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     onClose();
   };
   const dismiss = () => {
-    if (!active.current || writing.current) return;
+    if (!active.current || writing.current || composing.current) return;
     if (reviewingDeletion.current) setDeleteReview(false);
     else closeEditor();
   };
 
-  const value = eventOf(draft, host, known, base);
+  const unchangedTiming = (d: Draft) => d.date === initial.date && d.start === initial.start && d.end === initial.end;
+  const eventFor = (d: Draft) => {
+    const value = eventOf(d, host, known, base);
+    // The form cannot represent a multi-day span or sub-minute precision. Metadata edits must keep both.
+    return value && base && unchangedTiming(d) ? { ...value, start: base.start, end: base.end } : value;
+  };
+  const value = eventFor(draft);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
   const repeatProblem = untilProblem(draft);
   const problem = value ? eventProblem(value) : "Choose a date, a start and an end time.";
@@ -116,18 +122,21 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
   const save = () => {
-    if (!active.current || reviewingDeletion.current) return;
+    if (!active.current || reviewingDeletion.current || composing.current) return;
     setTried(true);
     const exact = currentDraft.current;
-    const event = eventOf(exact, host, known, base);
+    const event = eventFor(exact);
     if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
   };
   const remove = (which: "one" | "all") => {
-    if (reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
+    if (!composing.current && reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
   const when = value ? rangeLabel(value.start, value.end, hour12) : null;
+  const endHint = base && unchangedTiming(draft) && dayKey(base.end) !== dayKey(base.start)
+    ? `Ends on ${dayKey(base.end)}`
+    : endsNextDay(draft) ? "The next day" : undefined;
 
   return (
     <Dialog
@@ -148,7 +157,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           </>
         ) : (
           <>
-            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (!writing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
+            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (active.current && !writing.current && !composing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
@@ -158,7 +167,18 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     >
       <form ref={form} class="event-form"
         onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={() => { composing.current = false; }}
+        onCompositionEnd={e => {
+          if (!composing.current) return;
+          composing.current = false;
+          if (!active.current || readOnly) return;
+          const input = e.target;
+          if (input instanceof HTMLTextAreaElement) patch({ notes: input.value });
+          else if (input instanceof HTMLInputElement) {
+            if (input.name === "schedule-title") patch({ title: input.value });
+            else if (input.name === "schedule-people") patch({ people: input.value });
+            else if (input.name === "schedule-link") patch({ link: input.value });
+          }
+        }}
         onKeyDown={(e) => {
           if (e.defaultPrevented || e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
           if (!(e.target instanceof HTMLInputElement)) return;
@@ -167,7 +187,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
             if (!e.repeat) save();
           }
         }}
-        onSubmit={(e) => { e.preventDefault(); if (!composing.current) save(); }}>
+        onSubmit={(e) => { e.preventDefault(); save(); }}>
         <fieldset disabled={confirming || busy !== null} style={{ display: "contents" }}>
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
@@ -181,7 +201,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           <div class="when-row">
             <Field label="Date" type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
             <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
-            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endsNextDay(draft) ? "The next day" : undefined} />
+            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endHint} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
           <div class="repeat-row">
@@ -200,8 +220,8 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               <p class="when-said">{draft.visibility === "me" ? "Stays on this device. It is not shared and not synced to anyone." : `${audience} can see it.`}</p>
             </div>
           )}
-          <Field label="People" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
-          <Field label="Join link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
+          <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
+          <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
           <div class="live-row">
             <Checkbox
               checked={draft.live && !liveBlocked}

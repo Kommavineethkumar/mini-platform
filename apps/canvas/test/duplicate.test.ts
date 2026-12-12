@@ -6,7 +6,7 @@ import { createCollabRoom, type CollabHost } from "@mini/sdk";
 import { personalCollabScope } from "@mini/types";
 import { boardOf, copyOps, copyTitle, fingerprint, makeCanvasDuplicate, newBoardName, COPY_PREFIX, type DuplicateDeps } from "../src/duplicate";
 import { readRoom, type CanvasRoom, type Coords } from "../src/collab";
-import { validShape, type Shape, type ShapeId } from "../src/model";
+import { validShape, type BoxShape as Shape, type ShapeId } from "../src/model";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -102,6 +102,31 @@ describe("a duplicate for Passing paper", () => {
     const after = await open("canvas.copy.t1");
     expect(after.entries()).toHaveLength(0);
     after.close();
+  });
+
+  it("does not treat an edit arriving before the copy reply as original copy content", async () => {
+    const { dup, deps, open } = setup();
+    const edit = rect({ x: 999 });
+    deps.open = async name => {
+      const room = await open(name);
+      const batch = room.batch.bind(room);
+      if (open.mock.calls.length === 1) vi.spyOn(room, "batch").mockImplementationOnce(async ops => {
+        await batch(ops);
+        await room.update("editor:1", edit);
+      });
+      return room;
+    };
+
+    const copy = await dup.duplicate({ params: null });
+    expect(copy?.params).toEqual({ board: "canvas.copy.t1" });
+    expect(await dup.discard({ params: copy?.params ?? null })).toEqual({
+      deleted: false, reason: "It was changed after it was made, so it stays.",
+    });
+    const after = await open("canvas.copy.t1");
+    try {
+      expect(after.get("editor:1")?.value).toEqual(edit);
+      expect(after.entries()).toHaveLength(3);
+    } finally { after.close(); }
   });
 
   it("never empties a board it did not make, the shared board, or the same copy twice", async () => {

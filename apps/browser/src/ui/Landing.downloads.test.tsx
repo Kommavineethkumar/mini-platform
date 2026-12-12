@@ -53,7 +53,7 @@ describe("Downloads land: unhappy paths", () => {
     await act(() => { btn("Take secret.pdf off the shelf").click(); });
     expect(cards()).toHaveLength(0);
     expect(L.shelf.value).toHaveLength(0);
-    expect(storage.get("browser.downloadShelf")).toEqual([]);
+    expect(storage.has("browser.downloadShelf")).toBe(false);
   });
 
   it("keeps a private removal when a saved removal is read back later", async () => {
@@ -64,6 +64,35 @@ describe("Downloads land: unhappy paths", () => {
     await act(() => { L.takeOffShelf(must(live.downloads.value[0]).id); });
     await act(async () => { await L.openShelf(); });
     expect(L.shelf.value).toHaveLength(0);
+  });
+
+  it("does not forget previous shelf removals when a new removal happens before the list loads", async () => {
+    on(false);
+    await finish("old", "old.pdf");
+    await finish("next", "next.pdf");
+    await act(() => { on(true); });
+    await show();
+    const old = must(live.downloads.value.find(d => d.name === "old.pdf")).id;
+    const next = must(live.downloads.value.find(d => d.name === "next.pdf")).id;
+    const key = "browser.downloadShelf";
+    storage.set(key, [old]);
+    let release!: (value: unknown) => void;
+    const held = new Promise(resolve => { release = resolve; });
+    const get = mini.kv.get.bind(mini.kv);
+    let observed = false;
+    const spy = vi.spyOn(mini.kv, "get").mockImplementation((k, workspace) => {
+      if (k === key && !observed) { observed = true; return held as ReturnType<typeof mini.kv.get>; }
+      return get(k, workspace);
+    });
+    const opened = L.openShelf();
+    try {
+      expect(observed).toBe(true);
+      await act(() => { L.takeOffShelf(next); });
+      release([old]);
+      await opened;
+      await vi.waitFor(() => expect(storage.get(key)).toEqual([next, old]));
+      expect(L.shelf.value).toEqual([]);
+    } finally { release([old]); spy.mockRestore(); }
   });
 
   it("settles the next card even when the strip was closed with the pointer on it", async () => {
@@ -86,6 +115,43 @@ describe("Downloads land: unhappy paths", () => {
     expect(cards().map((c) => c.getAttribute("data-download"))).toHaveLength(2);
     expect(must(cards()[0]).textContent).toContain("b.zip");
     expect(must(cards()[1]).textContent).toContain("a.pdf");
+  });
+
+  it("does not copy a cleared download from an old shelf card", async () => {
+    on(true); await show();
+    await finish("old", "old.pdf", { private: true });
+    await act(() => { btn("Put old.pdf on the shelf").click(); });
+    await act(async () => { await L.openShelf(); });
+    const retained = btn("Copy the location of old.pdf");
+    await act(async () => { live.clearDownloads(); retained.click(); });
+    expect(copyText).not.toHaveBeenCalled();
+    expect(mini.ui.toast).not.toHaveBeenCalled();
+
+    await finish("new", "new.pdf", { private: true });
+    await act(async () => { btn("Copy the location of new.pdf").click(); });
+    expect(copyText).toHaveBeenCalledExactlyOnceWith("/Users/me/Downloads/new.pdf", expect.any(Function));
+  });
+
+  it("retires actions and late copy feedback when a download shelf card is hidden", async () => {
+    on(true); await show();
+    await finish("shelf", "shelf.pdf", { private: true });
+    await act(() => { btn("Put shelf.pdf on the shelf").click(); });
+    await act(async () => { await L.openShelf(); });
+    let finishCopy!: (ok: boolean) => void;
+    vi.mocked(copyText).mockReturnValueOnce(new Promise(resolve => { finishCopy = resolve; }));
+    const copy = btn("Copy the location of shelf.pdf");
+    const open = btn("Open shelf.pdf in Reader");
+    await act(() => copy.click());
+    expect(copyText).toHaveBeenCalledTimes(1);
+    await act(() => { btn("Hide shelf").click(); open.click(); copy.click(); });
+    expect(mini.intents.send).not.toHaveBeenCalled();
+    expect(copyText).toHaveBeenCalledTimes(1);
+    await act(async () => { finishCopy(true); });
+    expect(mini.ui.toast).not.toHaveBeenCalled();
+    expect(mini.ui.toastError).not.toHaveBeenCalled();
+    await act(async () => { await L.openShelf(); });
+    await act(async () => { btn("Open shelf.pdf in Reader").click(); });
+    expect(mini.intents.send).toHaveBeenCalledTimes(1);
   });
 
   it("says so when the location cannot be copied", async () => {

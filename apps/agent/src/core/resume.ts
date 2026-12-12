@@ -68,7 +68,8 @@ export class ExecutionCheckpoint {
   }
 
   static initial(run: Run, conv: Conversation, options: RunOptions): ResumePoint {
-    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, ...savedOptions } = options;
+    // `typed` is not saved either: a restored run, or a handoff built from its options, was not typed by the person
+    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, typed: _typed, ...savedOptions } = options;
     return {
       runId: run.id, conversationId: conv.id, ownerId: OWNER_ID, generation: 0,
       heartbeatAt: Date.now(), historyLength: conv.history.length, stepIndex: run.steps.length, segmentIndex: run.segments.length,
@@ -135,6 +136,16 @@ export class ExecutionCheckpoint {
       this.run.resume.segmentIndex = this.run.segments.length;
       this.run.resume.guardState = this.guardState();
     }
+    await this.save();
+    await this.assertOwned();
+  }
+
+  /** The pending call goes out again under another retry key (or none): saved before it is sent. */
+  async rekey(id: string, idempotencyKey: string | undefined): Promise<void> {
+    const tool = this.run.resume?.pendingTools?.find((entry) => entry.toolUseId === id);
+    if (!tool || tool.result) return;
+    if (idempotencyKey) tool.idempotencyKey = idempotencyKey;
+    else delete tool.idempotencyKey;
     await this.save();
     await this.assertOwned();
   }
@@ -323,7 +334,8 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
     const chat = chats.get(summary.conversationId);
     const unfinishedChat = chat?.lastRunId === summary.id && (chat.lastStatus === "running" || chat.lastStatus === "waiting" || chat.lastStatus === "interrupted");
     if (summary.status !== "running" && summary.status !== "waiting" && summary.status !== "interrupted" && !unfinishedChat) continue;
-    const run = await store.getRun(summary.id);
+    // Leave an unreadable record untouched for a later pass; it cannot stop recovery of other chats.
+    const run = await store.getRun(summary.id).catch(() => undefined);
     if (!run?.resume || run.conversationId !== summary.conversationId) continue;
     if (run.status === "interrupted") {
       const conv = await store.getConversation(run.conversationId);

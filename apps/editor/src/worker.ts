@@ -5,12 +5,14 @@ import { isNoWorkspaceError, projectWidget, scanChanged, type FsListEntry } from
 import { readSession, sessionKey } from "./session";
 import { madeKey, readMade, withMade } from "./place";
 import { KIN_SOURCE_FIELD, kinSourceOf } from "@mini/types";
+import { keepable, readKept, sha256Hex, textHash, undoHint, undoKey, withKept, withoutKept, UNDO_CHANGED, UNDO_GONE, UNDO_MISSING, UNDO_NOT_YOU, UNDO_TEXT_MAX, WRITE_CHANGED, WRITE_MISSING, type EditorUndo, type KeptWrite } from "./undo";
 
 export interface RecentFile { path: string; active?: boolean; line?: number; exists?: boolean }
 
 export type EditorActions = {
-  "editor.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; content: string; size: number } };
-  "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean; kinFrom?: string }; output: { path: string; bytes: number } };
+  "editor.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; content: string; size: number; sha256?: string } };
+  "editor.write.v1": { input: { path: string; content: string; createDirs?: boolean; kinFrom?: string; expectedSha256?: string }; output: { path: string; bytes: number; undo?: EditorUndo } };
+  "editor.write.undo.v1": { input: { id: string; path: string; writtenHash: string }; output: { path: string; bytes: number; restored: true; undo?: EditorUndo } };
   "editor.files.recent.v1": { input: { path?: string } | undefined; output: { workspace: string; files: RecentFile[] } };
   "editor.widget.project.v1": { input: Record<string, never>; output: ReturnType<typeof projectWidget> };
 };
@@ -58,6 +60,77 @@ async function keepMaker(ctx: WorkerCtx, rel: string, maker: { appId: string; id
   }
 }
 
+/**
+ * The text `rel` holds now, when the person is writing over it and it can be kept for the bar's undo (undo.ts `keepable`);
+ * undefined for a new file, a folder, a file too large or not plain text, or any failure to look. Never fails the write.
+ */
+async function textBefore(ctx: WorkerCtx, rel: string): Promise<string | undefined> {
+  try {
+    const st = await ctx.cap<{ kind?: string; size?: number }>("host.fs", "stat", { path: toHostPath(rel) });
+    if (st?.kind === "dir" || (typeof st?.size === "number" && st.size > UNDO_TEXT_MAX * 4)) return undefined;
+    const text = (await ctx.cap<{ content?: unknown }>("host.fs", "read", { path: toHostPath(rel) }))?.content;
+    return keepable(text) ? text : undefined;
+  } catch { return undefined; }
+}
+
+/**
+ * Change the kept copies in this workspace's undo key with a compare-and-swap, so two writes at once both keep theirs.
+ * Answers whether it was stored. Never fails the call it serves.
+ */
+async function changeKept(ctx: WorkerCtx, change: (list: KeptWrite[]) => KeptWrite[]): Promise<boolean> {
+  const key = undoKey(ctx.context?.workspace ?? "");
+  const wrap = (v: unknown) => (v === undefined || v === null ? { present: false } : { present: true, value: v });
+  try {
+    for (let i = 0; i < 5; i++) {
+      const cur = (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value;
+      const list = change(readKept(cur, Date.now()));
+      const next = list.length ? { v: 1, kept: list } : null;
+      const r = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: wrap(cur), replacement: wrap(next) });
+      if (r?.swapped) return true;
+    }
+    ctx.log("undo copy not kept");
+  } catch (e) {
+    ctx.log("undo copy not kept", String((e as Error)?.message ?? e));
+  }
+  return false;
+}
+
+/** Keep `before` as the way back from a write that left `written` in `rel`, and answer the bar's hint, or undefined. */
+async function keepForUndo(ctx: WorkerCtx, rel: string, before: string | undefined, written: string): Promise<EditorUndo | undefined> {
+  if (before === undefined || before === written) return undefined;
+  const entry: KeptWrite = { id: `uw_${crypto.randomUUID()}`, path: rel, before, writtenHash: textHash(written), at: Date.now() };
+  return (await changeKept(ctx, (list) => withKept(list, entry))) ? undoHint(entry) : undefined;
+}
+
+const refuse = (message: string, code = "conflict") => Object.assign(new Error(message), { code });
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/**
+ * A guarded write (`expectedSha256`): refuse (`conflict`) unless `rel` is a file that holds exactly the text whose SHA-256 is
+ * `expected` now, so a write that read the file first never writes over an edit made since, and never makes a file that is
+ * not there. Without `expected`, nothing is checked, as before.
+ */
+async function checkExpected(ctx: WorkerCtx, rel: string, expected: unknown): Promise<void> {
+  if (expected === undefined) return;
+  const want = typeof expected === "string" ? expected.toLowerCase() : "";
+  if (!SHA256.test(want)) throw new Error('"expectedSha256" must be the hex SHA-256 of the file\'s current text');
+  let held: string;
+  try {
+    const st = await ctx.cap<{ kind?: string; size?: number }>("host.fs", "stat", { path: toHostPath(rel) });
+    if (st?.kind === "dir") throw refuse(WRITE_MISSING);
+    if (typeof st?.size === "number" && st.size > HARD_MAX) throw refuse(WRITE_CHANGED);
+    const content = (await ctx.cap<{ content?: unknown }>("host.fs", "read", { path: toHostPath(rel) }))?.content;
+    if (typeof content !== "string") throw refuse(WRITE_CHANGED);
+    held = content;
+  } catch (e) {
+    if ((e as { code?: unknown })?.code === "not_found") throw refuse(WRITE_MISSING);
+    throw e;
+  }
+  if ((await sha256Hex(held)) !== want) throw refuse(WRITE_CHANGED);
+}
+
+const isPerson = (actor: unknown) => (actor as { kind?: unknown } | null | undefined)?.kind === "user";
+
 export default defineWorker<EditorActions>({
   async "editor.read.v1"(input, ctx) {
     const rel = relPath(input?.path);
@@ -67,7 +140,9 @@ export default defineWorker<EditorActions>({
     if (st?.kind === "dir") throw new Error(`${rel} is a folder, not a file`);
     if (typeof st?.size === "number" && st.size > max) throw new Error(`${rel} is ${st.size} bytes; the limit is ${max}. Pass a larger maxBytes (up to ${HARD_MAX}).`);
     const r = await ctx.cap<{ content: string }>("host.fs", "read", { path: toHostPath(rel) });
-    return { path: rel, content: r.content, size: typeof st?.size === "number" ? st.size : r.content.length };
+    // The whole file's text is returned (a larger one is refused above), so its hash is what a guarded write expects.
+    const sha256 = typeof r.content === "string" ? await sha256Hex(r.content) : undefined;
+    return { path: rel, content: r.content, size: typeof st?.size === "number" ? st.size : r.content.length, ...(sha256 ? { sha256 } : {}) };
   },
 
   async "editor.write.v1"(input, ctx) {
@@ -75,13 +150,54 @@ export default defineWorker<EditorActions>({
     if (!rel) throw new Error('"path" must name a file, not the workspace root');
     if (typeof input.content !== "string") throw new Error('"content" must be a string');
     if (input.content.length > HARD_MAX) throw new Error(`content is too large (max ${HARD_MAX} characters)`);
+    // A guarded write: only while the file holds exactly what the caller read (`conflict` otherwise). It keeps no copy
+    // for the bar's Undo unless the person wrote it, as any write; the Agent's own swap has its own 10-second Undo.
+    await checkExpected(ctx, rel, input.expectedSha256);
     // Kin `made`: only a file an agent run creates names the run's chat; writing over a file that was there never does.
     const maker = makerOf(input.kinFrom, ctx.actor);
     const existed = maker ? await existedBefore(ctx, rel) : null;
+    // The bar's one undo: only the person's own write over a file that was there keeps what it held (undo.ts).
+    const before = isPerson(ctx.actor) ? await textBefore(ctx, rel) : undefined;
     await ctx.cap("host.fs", "write", { path: toHostPath(rel), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     ctx.log("wrote", rel);
     if (maker && existed === false) await keepMaker(ctx, rel, maker);
-    return { path: rel, bytes: new TextEncoder().encode(input.content).length };
+    const undo = await keepForUndo(ctx, rel, before, input.content);
+    return { path: rel, bytes: new TextEncoder().encode(input.content).length, ...(undo ? { undo } : {}) };
+  },
+
+  /**
+   * Put a file back as it was before the person's write (the bar's Undo): only the person, only within 10 minutes, and only
+   * while the file still holds exactly what that write left there. The kept copy goes; what the file held is kept in its
+   * place, so the answer offers the write again.
+   */
+  async "editor.write.undo.v1"(input, ctx) {
+    if (!isPerson(ctx.actor)) throw refuse(UNDO_NOT_YOU, "forbidden");
+    const rel = relPath(input?.path);
+    if (!rel) throw new Error('"path" must name a file, not the workspace root');
+    const id = typeof input?.id === "string" ? input.id : "";
+    let held: string;
+    try {
+      const st = await ctx.cap<{ kind?: string; size?: number }>("host.fs", "stat", { path: toHostPath(rel) });
+      if (st?.kind === "dir") throw refuse(UNDO_MISSING);
+      if (typeof st?.size === "number" && st.size > HARD_MAX) throw refuse(UNDO_CHANGED);
+      held = String((await ctx.cap<{ content?: unknown }>("host.fs", "read", { path: toHostPath(rel) }))?.content ?? "");
+    } catch (e) {
+      if ((e as { code?: unknown })?.code === "not_found") throw refuse(UNDO_MISSING);
+      throw e;
+    }
+    const holdsWritten = textHash(held) === input?.writtenHash;
+    const kept = readKept((await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: undoKey(ctx.context?.workspace ?? "") }))?.value, Date.now())
+      .find((k) => k.id === id && k.path === rel && k.writtenHash === input?.writtenHash);
+    // The file no longer holds what was written (a later write, an edit, an undo already run): that comes first.
+    if (!holdsWritten) throw refuse(UNDO_CHANGED);
+    if (!kept) throw refuse(UNDO_GONE);
+    await ctx.cap("host.fs", "write", { path: toHostPath(rel), content: kept.before });
+    ctx.log("put back", rel);
+    // One change of the key: the used copy goes and, when it can be kept, what the file held takes its place.
+    const again: KeptWrite | null = keepable(held) && held !== kept.before ? { id: `uw_${crypto.randomUUID()}`, path: rel, before: held, writtenHash: textHash(kept.before), at: Date.now(), again: true } : null;
+    const stored = await changeKept(ctx, (list) => (again ? withKept(withoutKept(list, kept.id), again) : withoutKept(list, kept.id)));
+    const undo = again && stored ? undoHint(again, true) : undefined;
+    return { path: rel, bytes: new TextEncoder().encode(kept.before).length, restored: true, ...(undo ? { undo } : {}) };
   },
 
   /**

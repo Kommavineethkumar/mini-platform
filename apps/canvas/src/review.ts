@@ -4,23 +4,24 @@
 //
 // Everything here is pure: what an Inspect edit may write, which frame holds a shape, and where comment markers sit.
 // Edits go through the canvas room like any other change, so they are undoable and everyone on the board sees them live.
-import { MAX_TEXT, FILLS, type DocOp, type Doc, type Fill, type Shape, type ShapeId, type ShapeKind, type Tree } from "./model";
+import { kindName } from "./kinds";
+import { KIND_NAME, MAX_TEXT, FILLS, hasField, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type ShapeKind, type Tree, textOf } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
 
 /** The Canvas app's own Labs switch (manifest setting `labsReviewRound`, off by default; also in Settings › Labs). */
 export const LABS_REVIEW_ROUND = "labsReviewRound";
 export const reviewRoundOn = (settings: Record<string, unknown> | undefined): boolean => settings?.[LABS_REVIEW_ROUND] === true;
 
-export const KIND_LABEL: Record<ShapeKind, string> = { rect: "Rectangle", ellipse: "Ellipse", text: "Text", frame: "Frame" };
+export const KIND_LABEL: Record<ShapeKind, string> = KIND_NAME;
 export const FILL_LABEL: Record<Fill, string> = {
   neutral: "Neutral", accent: "Accent", ok: "Green", progress: "Blue", danger: "Red", private: "Purple", none: "None",
 };
 
 /** A shape as a person would name it: its kind, and for text its first line. */
-export function shapeName(s: Pick<Shape, "kind" | "text"> | undefined): string {
+export function shapeName(s: { kind: string; text?: unknown } | undefined): string {
   if (!s) return "a removed shape";
-  const line = s.kind === "text" ? (s.text?.trim().split("\n")[0] ?? "").slice(0, 40) : "";
-  return line ? `Text: ${line}` : KIND_LABEL[s.kind];
+  const line = s.kind === "text" ? (textOf(s)?.trim().split("\n")[0] ?? "").slice(0, 40) : "";
+  return line ? `Text: ${line}` : kindName(s.kind);
 }
 
 // ------------------------------------------------------------------ Inspect
@@ -45,13 +46,13 @@ export function toRadians(deg: number): number {
 }
 
 /** What a number field shows for a shape: rotation in degrees, the rest as stored. */
-export const fieldValue = (s: Shape, f: NumberField): number => (f === "rot" ? toDegrees(s.rot) : s[f]);
+export const fieldValue = (s: BoxShape, f: NumberField): number => (f === "rot" ? toDegrees(s.rot) : s[f]);
 
 /**
  * The patch a typed number makes, or why it cannot be written. Positions and sizes are whole pixels, like every other
  * write on the canvas; a size is at least 1; a rotation is typed in degrees.
  */
-export function numberPatch(field: NumberField, raw: string): { patch: Partial<Shape> } | { problem: string } {
+export function numberPatch(field: NumberField, raw: string): { patch: Partial<BoxShape> } | { problem: string } {
   const text = raw.trim().replace(/(px|°|deg)$/i, "").trim();
   if (!text) return { problem: "Type a number." };
   const n = Number(text);
@@ -66,29 +67,52 @@ export function numberPatch(field: NumberField, raw: string): { patch: Partial<S
   return { patch: { [field]: Math.round(n) } };
 }
 
-export function textPatch(text: string): { patch: Partial<Shape> } | { problem: string } {
+export function textPatch(text: string): { patch: { text: string } } | { problem: string } {
   return text.length > MAX_TEXT ? { problem: `Text is at most ${MAX_TEXT} characters.` } : { patch: { text } };
 }
 
 export const isFill = (v: unknown): v is Fill => typeof v === "string" && (FILLS as readonly string[]).includes(v);
 
 /** The value every shape shares, or `mixed` when they differ (what a field shows for a multiple selection). */
-export function shared<K extends keyof Shape>(shapes: readonly Shape[], key: K): Shape[K] | "mixed" | undefined {
+export function shared<S extends Shape, K extends keyof S>(shapes: readonly S[], key: K): S[K] | "mixed" | undefined {
   if (!shapes.length) return undefined;
-  const first = (shapes[0] as Shape)[key];
+  const first = (shapes[0] as S)[key];
   return shapes.every((s) => s[key] === first) ? first : "mixed";
 }
 
-/** One update per shape that the patch would change: nothing is written for a shape that already has these values. */
-export function patchOps(doc: Doc, ids: readonly ShapeId[], patch: Partial<Shape>): DocOp[] {
+/** What a connector's line style is called in Inspect: `plain` is the absence of `line`, never a stored value. */
+export type LineChoice = "plain" | Line;
+export const LINE_CHOICES: { value: LineChoice; label: string }[] = [
+  { value: "plain", label: "Plain" }, { value: "dashed", label: "Dashed" }, { value: "thick", label: "Thick" },
+];
+
+/** The style every connector shares, or `mixed` when they differ. */
+export const lineChoice = (lines: readonly Connector[]): LineChoice | "mixed" | undefined => {
+  const v = shared(lines, "line");
+  return v === undefined ? (lines.length ? "plain" : undefined) : v;
+};
+
+/** The patch for a chosen style: Plain sets `line` to `undefined`, which `applyOp` stores as no `line` key at all. */
+export const linePatch = (choice: LineChoice): ShapePatch => ({ line: choice === "plain" ? undefined : choice });
+
+/** Anything Inspect can write: a box's fields, or a connector's. */
+export type ShapePatch = Partial<Omit<BoxShape, "kind">> & Partial<Omit<Connector, "kind">>;
+
+/**
+ * One update per shape that the patch would change: nothing is written for a shape that already has these values, and a
+ * shape takes only the fields its kind has (a fill picked for a mixed selection leaves the connectors in it alone).
+ */
+export function patchOps(doc: Doc, ids: readonly ShapeId[], patch: ShapePatch): DocOp[] {
   const ops: DocOp[] = [];
   for (const id of new Set(ids)) {
     const s = doc.get(id);
     if (!s) continue;
-    const changed = (Object.keys(patch) as (keyof Shape)[]).filter((k) => s[k] !== patch[k]);
+    const now = s as unknown as Record<string, unknown>, want = patch as Record<string, unknown>;
+    // A line with no colour could not be seen or picked again, so "None" leaves a connector as it is.
+    const changed = Object.keys(want).filter((k) => hasField(s, k) && now[k] !== want[k] && !(s.kind === "connector" && k === "stroke" && want[k] === "none"));
     if (!changed.length) continue;
     const p: Record<string, unknown> = {};
-    for (const k of changed) p[k] = patch[k];
+    for (const k of changed) p[k] = want[k];
     ops.push({ op: "update", id, patch: p as Partial<Shape> });
   }
   return ops;
@@ -111,12 +135,19 @@ export function frameOf(doc: Doc, tree: Pick<Tree, "parents">, id: ShapeId): Sha
 export const pinOf = (v: Pick<ThreadView, "value">, exists: (id: ShapeId) => boolean): ShapeId =>
   v.value.shape && exists(v.value.shape) ? v.value.shape : v.value.frame;
 
+/** A pin may outlive its original frame if a teammate moved the pinned shape first. */
+function visiblePin(v: ThreadView, exists: (id: ShapeId) => boolean): ShapeId | null {
+  const at = pinOf(v, exists);
+  return v.orphan && at === v.value.frame ? null : at;
+}
+
 /** `tally` (feedback.ts), with threads pinned to a shape counted on that shape. */
 export function pinTally(views: readonly ThreadView[], exists: (id: ShapeId) => boolean): Map<ShapeId, FrameTally> {
   const out = new Map<ShapeId, FrameTally>();
   for (const v of views) {
-    if (v.orphan) continue;
-    const at = pinOf(v, exists), t = out.get(at) ?? { open: 0, total: 0 };
+    const at = visiblePin(v, exists);
+    if (at === null) continue;
+    const t = out.get(at) ?? { open: 0, total: 0 };
     t.total++;
     if (v.pending || !v.value.resolved) t.open++;
     out.set(at, t);
@@ -126,5 +157,5 @@ export function pinTally(views: readonly ThreadView[], exists: (id: ShapeId) => 
 
 /** The threads whose marker is on `id`: for a frame, the ones on the frame itself; for a shape, the ones pinned to it. */
 export function threadsAt(views: readonly ThreadView[], id: ShapeId, exists: (id: ShapeId) => boolean): ThreadView[] {
-  return views.filter((v) => !v.orphan && pinOf(v, exists) === id);
+  return views.filter((v) => visiblePin(v, exists) === id);
 }

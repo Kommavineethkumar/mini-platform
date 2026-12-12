@@ -2,15 +2,16 @@
 // attention (a request waiting, an app's alert, a long task that finished). Off by default; the first time it is turned on the
 // system may ask for permission. The words and decisions are in state/notificationsLogic.ts; the host decides what is true.
 import { useEffect } from "preact/hooks";
-import { Button, ErrorNote, Locked, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { apps, eventTaps } from "../../state/store";
+import { apps, contexts, eventTaps } from "../../state/store";
 import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRows, appsPatch, notificationsOf, patchFor, platformLine } from "../../state/notificationsLogic";
 import { useAction, useLoad } from "../common/hooks";
 import { ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
+import { AgentSound } from "./AgentSound";
 import { TopbarAlerts } from "./TopbarAlerts";
-import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { activeOrgName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export function Notifications(props: PageProps) {
   const load = useLoad(async () => notificationsOf(await api.notifications()), []);
@@ -53,7 +54,8 @@ export function Notifications(props: PageProps) {
         <Setting id="notification-details" title="Show details"
           sub={info?.detailsLocked ? ORG_DETAILS_LOCKED : info?.details ? "On: notifications may include message text." : "Off: only the app and a short line."}
           help={info?.details ? "A notification may include the request or the message text. Anyone who can see your screen can read it." : "A notification shows the app and a short line, for example \"1 approval waiting\"."}
-          control={info?.detailsLocked ? <Locked text="Set by your organization" /> : <Toggle label="Show details" on={!!info?.details} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(DETAILS_KEY, on))} />} />
+          lock={info?.detailsLocked ? { who: activeOrgName(contexts.value) } : undefined}
+          control={<Toggle label="Show details" on={!!info?.details} disabled={!info || off || info.detailsLocked || act.busy} onChange={(on) => void save(patchFor(DETAILS_KEY, on))} />} />
         <Setting id="follow-dnd" title="Follow Do Not Disturb"
           sub={info?.dndMirror ? `On: only urgent things come through${info.miniDnd ? " (Do Not Disturb is on now)" : ""}.` : "Off: Mini's Do Not Disturb leaves notifications alone."}
           help={info?.dndMirror ? "While Mini's Do Not Disturb is on, only urgent things come through. Your computer's own Do Not Disturb is always respected." : "Mini's Do Not Disturb does not hold back notifications. Your computer's own Do Not Disturb still does."}
@@ -65,7 +67,7 @@ export function Notifications(props: PageProps) {
         )}
       </SettingGroup>
       {info?.supported && rows.length > 0 && (
-        <SettingGroup id="notification-apps" title="Per app" sub="Mini's own apps are on; others stay off until you allow them. Requests are always included.">
+        <SettingGroup id="notification-apps" title="Notifications from each app" sub="Mini's own apps are on; others stay off until you allow them. Requests are always included.">
           {rows.map((r) => (
             <Setting key={r.appId} title={r.name}
               sub={r.enabled ? (r.details ? "Notifies, with details" : "Notifies, short line only") : "Off"}
@@ -79,6 +81,7 @@ export function Notifications(props: PageProps) {
         </SettingGroup>
       )}
       </>}
+      <AgentSound />
       <TopbarAlerts />
       <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
     </>

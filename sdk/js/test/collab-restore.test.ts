@@ -24,6 +24,12 @@ describe("retention window", () => {
 });
 
 describe("missingWrites", () => {
+  it("never restores a previous board's receipts into a new board at the same path", () => {
+    const old = { ...set("private", "old board", 100), roomGeneration: "previous" };
+    const current = { ...set("lost", "current board", 100), roomGeneration: "current" };
+    expect(missingWrites([old, current], { roomGeneration: "current", entries: {} }).map(o => o.op === "set" && o.id)).toEqual(["lost"]);
+  });
+
   it("re-sends only what the restored rows predate, compare-and-set against them", () => {
     const sent: SentWrite[] = [
       set("kept", "mine", 100), // the backup has it (same `at`)
@@ -53,6 +59,56 @@ describe("missingWrites", () => {
 });
 
 describe("resend after a restore", () => {
+  it("does not resurrect acknowledged writes after an observed room deletion", async () => {
+    const kv = fakeKv(teamScope("member").workspaceId);
+    const portal = fakePortal();
+    const h = fakeCollabHost(teamScope("member"), { kv, request: portal.request });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("card", { title: "discarded" });
+    const hasReceipts = () => [...kv.store.keys()].some((k) => k.endsWith("/sent"));
+    await vi.waitFor(() => expect(hasReceipts()).toBe(true));
+    portal.drop();
+    h.hostEmit("portal.collab.ops", { room: "board", scopeKey: teamScope("member").key, data: { deleted: true, head: 0 } });
+    await vi.waitFor(() => expect(room.get("card")).toBeUndefined());
+    await vi.waitFor(() => expect(hasReceipts()).toBe(false));
+    const gets = portal.gets();
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(portal.gets()).toBeGreaterThan(gets));
+    await tick();
+    expect(portal.opsPosted()).toHaveLength(1);
+    expect(portal.entries.card).toBeUndefined();
+    room.close();
+    const reopened = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    const before = portal.gets();
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(portal.gets()).toBeGreaterThan(before));
+    expect(portal.opsPosted()).toHaveLength(1);
+    reopened.close();
+  });
+
+  it("cancels a restore if deletion arrives during its read", async () => {
+    const portal = fakePortal();
+    let deleting = false;
+    const h = fakeCollabHost(teamScope("member"), { request: async (method, path, body) => {
+      if (deleting && method === "GET") {
+        deleting = false;
+        portal.drop();
+        h.hostEmit("portal.collab.ops", { room: "board", scopeKey: teamScope("member").key, data: { deleted: true, head: 0 } });
+      }
+      return portal.request(method, path, body);
+    } });
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await room.update("card", { title: "discarded" });
+    await tick();
+    deleting = true;
+    h.hostEmit("portal.resync", { orgId: "org_1", restored: true });
+    await vi.waitFor(() => expect(deleting).toBe(false));
+    await tick();
+    expect(portal.opsPosted()).toHaveLength(1);
+    expect(portal.entries.card).toBeUndefined();
+    room.close();
+  });
+
   it("brings a post-backup write back exactly once, ignores a plain resync, and never re-sends twice", async () => {
     const portal = fakePortal();
     const h = fakeCollabHost(teamScope("member"), { request: portal.request });
@@ -591,6 +647,36 @@ describe("the unfinished re-send mark and refused re-sends", () => {
     const third = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
     expect(third.unsent()).toEqual([]);
     third.close();
+  });
+
+  it("discarding an entry write keeps an arrangement write with the same id, and the other way round (final review B-2)", async () => {
+    const portal = fakePortal();
+    const kv = fakeKv(teamScope("member").workspaceId);
+    const { h } = member(portal, kv);
+    const first = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await first.update("seed", { title: "so the room's keys exist" });
+    await settle();
+    first.close();
+    const unsentKey = ([...kv.store.keys()].find((k) => k.endsWith("/sent")) ?? "").replace("collab/v1/t/", "collab/v1/u/").replace(/\/sent$/, "");
+    const entry = { id: "x", op: "set", value: { title: "an entry" }, code: "conflict", at: 1 } as const;
+    const arrangement = { id: "x", op: "arr", value: ["x"], code: "conflict", at: 2 } as const;
+    kv.store.set(unsentKey, [entry, arrangement]);
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    await vi.waitFor(() => expect(room.unsent()).toHaveLength(2));
+    // A plain id is an entry id, as before.
+    await room.discardUnsent(["x"]);
+    expect(room.unsent()).toEqual([arrangement]);
+    // A write from `unsent()` is matched on what it is: an arrangement key does not take an entry with it.
+    kv.store.set(unsentKey, [entry, arrangement]);
+    room.close();
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    await vi.waitFor(() => expect(again.unsent()).toHaveLength(2));
+    await again.discardUnsent(again.unsent().filter((w) => w.op === "arr"));
+    expect(again.unsent()).toEqual([entry]);
+    expect(kv.store.get(unsentKey)).toEqual([entry]);
+    again.close();
   });
 
   it("merges a refusal that arrives while the room is loading with the unsent writes kept earlier, losing neither", async () => {

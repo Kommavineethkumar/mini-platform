@@ -101,6 +101,17 @@ function ScopedCheckPanel({ project }: { project: string }) {
     } catch (e) { if (active.current) setError(explain(e)); }
     finally { inFlight.current = false; if (active.current) setBusy(false); }
   };
+  const startRun = (checkId: string, retryPeriod?: string) => run(async () => {
+    try {
+      const result = await call<RunResult>("checkin.check.run.v1", {
+        checkId, ...(retryPeriod === undefined ? { trigger: "manual" } : { trigger: "retry", retryPeriod }),
+      });
+      return runMessage(result, retryPeriod);
+    } catch (e) {
+      await reload();
+      throw new Error(`Could not confirm the run from the reply. ${explain(e)}`);
+    }
+  });
   const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
   const mine = schedules.state === "ready" ? schedules.checks.filter(l => l.check.scope.project === project.split("/").pop()) : [];
@@ -113,11 +124,16 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <div class="actions">
         <Button disabled={busy} onClick={() => void run(async () => {
           const paused = c.status === "active";
-          const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
-          if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
-          return paused ? "Check paused." : "Check resumed.";
+          try {
+            const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
+            if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
+            return paused ? "Check paused." : "Check resumed.";
+          } catch (e) {
+            await reload();
+            throw new Error(`Could not confirm ${paused ? "pausing" : "resuming"} the check. ${explain(e)}`);
+          }
         })}>{c.status === "active" ? "Pause" : "Resume"}</Button>
-        <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" })))}>Run this week now</Button>
+        <Button disabled={busy} onClick={() => void startRun(c.id)}>Run this week now</Button>
         <Button disabled={busy} onClick={() => {
           if (active.current && !inFlight.current) reviewRemoval({ checkId: c.id });
         }}>Remove</Button>
@@ -129,9 +145,14 @@ function ScopedCheckPanel({ project }: { project: string }) {
           <Button disabled={busy} onClick={() => {
             if (removalRef.current !== removal) return;
             void run(async () => {
-              const result = await call<{ removed: boolean }>("checkin.check.remove.v1", { checkId: removal.checkId });
-              if (result?.removed !== true) throw new Error("Could not confirm check removal.");
-            }, "Check removed.");
+              let detail = "";
+              try {
+                const result = await call<{ removed: boolean }>("checkin.check.remove.v1", { checkId: removal.checkId });
+                if (result?.removed === true) return "Check removed.";
+              } catch (e) { detail = ` ${explain(e)}`; }
+              await reload();
+              throw new Error(`Could not confirm check removal.${detail}`);
+            });
           }}>Remove check</Button>
         </div>
       </section>}
@@ -153,8 +174,9 @@ function ScopedCheckPanel({ project }: { project: string }) {
               result = await call("checkin.check.approve.v1", { checkId: c.id, period: r.period, reviewedScopeHash: r.scopeHash });
             } catch (error) {
               const code = (error as { code?: string } | null)?.code;
-              if (code === "approval_stale" || code === "scope_changed") await reload();
-              throw error;
+              await reload();
+              if (code === "approval_stale" || code === "scope_changed") throw error;
+              throw new Error(`Could not confirm publication from the approval reply. ${explain(error)}`);
             }
             const saved = result?.run;
             if (saved?.period === r.period) {
@@ -166,7 +188,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
             return "Could not confirm publication for this run.";
           })}>Approve and publish</Button>
         </div> : null}
-        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry", retryPeriod: r.period }), r.period))}>Retry</Button> : null}
+        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void startRun(c.id, r.period)}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
       </details>; })}
     </article>)}
@@ -197,9 +219,14 @@ function ScopedCheckPanel({ project }: { project: string }) {
         <Button kind="primary" disabled={busy} onClick={() => {
           if (!review || review.revision !== edits.current) return;
           void run(async () => {
-            const result = await call<{ note?: string }>("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
-            if (active.current) setReview((current) => current === review ? null : current);
-            return result?.note ? `Check saved. ${result.note}` : "Scheduled. The first digest will wait for your approval.";
+            invalidateReview();
+            try {
+              const result = await call<{ note?: string }>("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
+              return result?.note ? `Check saved. ${result.note}` : "Scheduled. The first digest will wait for your approval.";
+            } catch (e) {
+              await reload();
+              throw new Error(`Could not confirm scheduling. ${explain(e)}`);
+            }
           });
         }}>Schedule</Button>
       </section> : null}

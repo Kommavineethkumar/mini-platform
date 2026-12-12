@@ -1,15 +1,16 @@
 // Conflict-checked file restore for a checkpoint: put back what a run changed, newest change first, from the full
 // out-of-band copies `snapshots.ts` keeps. Before overwriting anything it reads the file (or note) again and compares
-// it with what the run left behind; a file changed since then is reported as a conflict and left alone unless `force`.
+// it with what the run left behind; a file changed since then is reported as a conflict unless its exact current state was reviewed.
+import { diffLines, splitLines } from "./diff";
 import { PATH_WRITERS } from "./files";
 import { contentHash, contentOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore } from "./snapshots";
-import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RunContext } from "./types";
+import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RewindReviewedFile, RunContext } from "./types";
 
 export interface RewindFilesOptions {
   /** Plan and check only: no mutating action is invoked. */
   dryRun?: boolean;
-  /** Overwrite files that changed since the run. */
-  force?: boolean;
+  /** Only overwrite a reviewed file if it still has the reviewed state. */
+  reviewed?: readonly RewindReviewedFile[];
   /** Only these paths (or note ids / `notes/<id>`). */
   paths?: string[];
   /** The task id the host invocations go under (default `rewind:<checkpointId>`). */
@@ -48,6 +49,30 @@ function groupFiles(files: readonly FileSnapshot[]): FileGroup[] {
   return [...groups.values()].sort((a, b) => b.last.at - a.last.at);
 }
 
+/** What a run did to its files, for the one-line receipt under a turn. `lines` is absent when any copy was stored shortened. */
+export interface RunReceipt {
+  files: number;
+  lines?: { added: number; removed: number };
+}
+
+/** Counts the files a run changed and, when every full copy is kept inline, the lines added and removed. */
+export function runReceipt(files: readonly FileSnapshot[]): RunReceipt {
+  const groups = groupFiles(files);
+  let added = 0;
+  let removed = 0;
+  let exact = true;
+  for (const { first, last } of groups) {
+    const before = first.existed ? first.beforeContent : "";
+    const after = last.afterContent;
+    if (before === undefined || after === undefined || first.truncated || first.contentRef || last.afterRef) { exact = false; continue; }
+    for (const op of diffLines(splitLines(before), splitLines(after))) {
+      if (op.kind === "insert") added++;
+      else if (op.kind === "delete") removed++;
+    }
+  }
+  return { files: groups.length, ...(exact ? { lines: { added, removed } } : {}) };
+}
+
 /** What the run left behind, as a hash; undefined when the snapshot does not tell. */
 async function expectedAfterHash(p: Pick<AgentPlatform, "store">, f: FileSnapshot): Promise<string | undefined> {
   if (f.afterSha256) return f.afterSha256;
@@ -76,7 +101,7 @@ export async function readCurrent(p: Pick<AgentPlatform, "invoke">, f: FileSnaps
 /**
  * Restore the files a checkpoint's run changed. Loads each file's full before-content (`contentRef`, else a safe
  * inline copy), re-reads the file and compares it with the run's after-state; a file modified since the run is a
- * `RewindConflict` and is skipped unless `force`. With `dryRun` the exact plan and conflicts come back and no
+ * `RewindConflict` and is skipped without a matching review. With `dryRun` the exact plan and conflicts come back and no
  * mutating action runs.
  */
 export async function rewindFiles(
@@ -149,20 +174,28 @@ export async function restoreSnapshots(
       result.skipped++;
       continue;
     }
-    if (!opts.force) {
-      const expected = await expectedAfterHash(p, last);
-      if (current.state === "unknown" || (current.state === "text" && expected === undefined)) {
-        const reason = "Cannot verify whether the file changed since the run.";
-        result.plan.push({ ...step, op: "skip", reason });
-        result.errors.push(`${path}: ${reason}`);
-        result.skipped++;
-        continue;
-      }
-      const modified = current.state === "missing" || (current.state === "text" && (await contentHash(current.text)) !== expected);
-      if (modified) {
-        conflict(step, "modified_since_run", current.state === "missing" ? "It was removed after the run." : "It was changed after the run.");
-        continue;
-      }
+    const expected = await expectedAfterHash(p, last);
+    if (current.state === "unknown" || (current.state === "text" && expected === undefined)) {
+      const reason = "Cannot verify whether the file changed since the run.";
+      result.plan.push({ ...step, op: "skip", reason });
+      result.errors.push(`${path}: ${reason}`);
+      result.skipped++;
+      continue;
+    }
+    const sha256 = current.state === "missing" ? null : await contentHash(current.text);
+    const approved = opts.reviewed?.find(file => file.path === path && file.action === step.action);
+    if (approved && approved.sha256 !== sha256) {
+      const reason = "It changed since review. Review the file again.";
+      conflict(step, "modified_since_run", reason);
+      result.errors.push(`${path}: ${reason}`);
+      continue;
+    }
+    const modified = sha256 === null || sha256 !== expected;
+    if (modified && !approved) {
+      result.reviewedFiles ??= [];
+      result.reviewedFiles.push({ path, action: step.action, sha256 });
+      conflict(step, "modified_since_run", sha256 === null ? "It was removed after the run." : "It was changed after the run.");
+      continue;
     }
     result.plan.push(step);
     if (opts.dryRun) continue;
@@ -179,4 +212,30 @@ export async function restoreSnapshots(
     }
   }
   return result;
+}
+
+const NOTE_PATHS = 12;
+const NOTE_LINES = 6;
+
+/** Names the files in a note: the first few, then how many more. */
+const nameFiles = (paths: readonly string[]) => (paths.length > NOTE_PATHS ? `${paths.slice(0, NOTE_PATHS).join(", ")} and ${paths.length - NOTE_PATHS} more` : paths.join(", "));
+
+/**
+ * Remember, on the chat, that the person put files back (`back`) or wrote them again as the agent left them (`again`), so
+ * the agent's next message says so. Nothing is added when no file changed. Only the newest few lines are kept.
+ */
+export function noteFileChange(conv: Conversation, how: "back" | "again", changed: readonly string[]): void {
+  const paths = [...new Set(changed)];
+  if (!paths.length) return;
+  const line = how === "back"
+    ? `The person took back some of your earlier changes. These files were put back to how they were before: ${nameFiles(paths)}.`
+    : `The person undid that. These files were written again as you left them: ${nameFiles(paths)}.`;
+  conv.fileNotes = [...(conv.fileNotes ?? []), line].slice(-NOTE_LINES);
+}
+
+/** The note for the agent's next message, and clears it from the chat; undefined when there is none. */
+export function takeFileNotes(conv: Conversation): string | undefined {
+  const notes = conv.fileNotes;
+  delete conv.fileNotes;
+  return notes?.length ? `[Mini: ${notes.join(" ")} Read them again before relying on what you saw earlier.]` : undefined;
 }

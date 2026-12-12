@@ -4,6 +4,7 @@
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
 import { type BotLookInfo, botLookOf } from "@mini/types";
+import type { ExpectedRoutine, RecipesUndo } from "./undo";
 
 export type InputType = "text" | "url" | "choice" | "path";
 export type Mode = "ask" | "full" | "read";
@@ -171,7 +172,7 @@ export const DEFERRED_NOTE = "Deferred during Focus";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", running: "running:", kept: "kept-routine:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -188,7 +189,7 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.terminal": { name: "Terminal", icon: "term" },
   "dev.mini.editor": { name: "Editor", icon: "code" },
   "dev.mini.agent": { name: "Agent", icon: "agent" },
-  "dev.mini.teamboard": { name: "Team board", icon: "kanban" },
+  "dev.mini.teamboard": { name: "Board", icon: "kanban" },
   "dev.mini.recipes": { name: "Recipes", icon: "wand" },
 };
 export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
@@ -307,13 +308,13 @@ export const BUILTIN: Recipe[] = [
   },
   {
     id: "team-board-standup",
-    title: "Team board standup",
-    description: "Your open Team board tasks plus yesterday's activity, as a standup note and a progress comment.",
+    title: "Board standup",
+    description: "Your open Board tasks plus yesterday's activity, as a standup note and a progress comment.",
     icon: "kanban",
     category: "team",
     inputs: [{ name: "blockers", label: "Blockers", type: "text", placeholder: "Optional" }],
     prompt:
-      "Write my standup for {{today}}. Use the activity summary from the steps and my open tasks on the Team board (teamboard.tasks.list.v1). Save it as a note with notes.create.v1 (done, today, blockers: {{blockers}}). Then add one short progress comment with teamboard.task.comment.v1 on the task I worked on most; it is shared with the team, so it asks first.",
+      "Write my standup for {{today}}. Use the activity summary from the steps and my open tasks on the Board (teamboard.tasks.list.v1). Save it as a note with notes.create.v1 (done, today, blockers: {{blockers}}). Then add one short progress comment with teamboard.task.comment.v1 on the task I worked on most; it is shared with the team, so it asks first.",
     steps: [{ label: "Collect activity", action: "recipes.activity.v1", input: { day: "yesterday" } }],
     apps: ["dev.mini.teamboard", "dev.mini.notes"],
     actions: ["recipes.activity.v1", "teamboard.tasks.list.v1", "teamboard.task.comment.v1", "notes.create.v1"],
@@ -985,18 +986,20 @@ export interface RoutineCreateInput {
 
 export type RecipesActions = {
   "recipes.list.v1": { input: { category?: string; q?: string }; output: { recipes: Recipe[] } };
-  "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe } };
-  "recipes.delete.v1": { input: { id: string }; output: { deleted: boolean; reset?: boolean } };
+  "recipes.save.v1": { input: { recipe: Recipe }; output: { recipe: Recipe; undo?: RecipesUndo } };
+  "recipes.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean; reset?: boolean; undo?: RecipesUndo } };
+  "recipes.restore.v1": { input: { id: string; keptAt: number; expectedUpdatedAt?: number }; output: { recipe: Recipe; undo?: RecipesUndo } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[] } };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
-  "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string } };
-  "recipes.routine.pause.v1": { input: { id: string }; output: { routine: Routine } };
-  "recipes.routine.resume.v1": { input: { id: string }; output: { routine: Routine } };
+  "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
+  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
+  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
-  "recipes.routine.delete.v1": { input: { id: string }; output: { deleted: boolean } };
+  "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };
+  "recipes.routine.restore.v1": { input: { id: string; keptAt: number }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
 };
@@ -1108,7 +1111,7 @@ export interface BotInfo { id: string; title: string; role: string; mode: string
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
   if (!b.enabled) return "Disabled";
   if (b.paused) return "Paused";
-  if (/open|trip/i.test(b.circuitState)) return "Circuit open";
+  if (/open|trip/i.test(b.circuitState)) return "Stopped after repeated failures"; // the shared words: apps/agent/src/core/bot-standing-words.ts
   return null;
 }
 
@@ -1160,4 +1163,77 @@ export function describeBotResult(title: string | undefined, res: ReturnType<typ
 export function dedupeKey(o: { routineId?: string; slot?: number; runId: string; step?: number }): string {
   const base = o.routineId && o.slot !== undefined ? `routine:${o.routineId}:${o.slot}` : `run:${o.runId}`;
   return o.step === undefined ? base : `${base}:step:${o.step}`;
+}
+
+// ------------------------------------------------------------------ a failed run, and the app events a routine waits for
+
+/** Why a run did not finish: the first step that failed or was refused, else the run's own error (flow AGT-65). */
+export interface RunFailure {
+  /** 1-based number of the step that failed, when a step did. */
+  step?: number;
+  label?: string;
+  action?: string;
+  reason: string;
+  /** The step was refused (not allowed, or nobody answered), rather than erroring. */
+  denied?: boolean;
+}
+
+/** The failure in a run record, or null for a run that finished (done, handed off, skipped on purpose, or only partly done by a mode's skips). */
+export function runFailure(rec?: RunRecord | null): RunFailure | null {
+  if (!rec) return null;
+  const i = rec.steps.findIndex((s) => s.status === "error" || s.status === "denied");
+  const s = rec.steps[i];
+  if (s) {
+    const denied = s.status === "denied";
+    return { step: i + 1, label: s.label ?? s.action, action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
+  }
+  if (rec.status === "error" || (rec.status === "partial" && rec.error)) return { reason: (rec.error ?? rec.summary ?? "").trim() || "It stopped with an error." };
+  return null;
+}
+
+/** The events a routine can wait for, as apps send them to `recipes.trigger.event.v1`. Any other name can still be typed in. */
+export const KNOWN_EVENTS = ["teamboard.task.assigned", "teamboard.task.moved", "notes.updated", "portal.bot.published"];
+
+/** What each known event means, in words. An event not here is shown by its name. */
+export const EVENT_LABELS: Record<string, string> = {
+  "teamboard.task.assigned": "A task is assigned",
+  "teamboard.task.moved": "A task moves to another column",
+  "notes.updated": "A note changes",
+  "portal.bot.published": "A Bot is published",
+};
+
+const EVENT_APP_NAMES: Record<string, string> = { teamboard: "Team board", portal: "Portal", notes: "Notes", recipes: "Recipes", agent: "Agent", files: "Files", browser: "Browser" };
+
+/** The app an event comes from, read from its first part (`teamboard.task.moved` is the Team board's). */
+export function eventApp(event: string): { appId: string; name: string } {
+  const prefix = event.split(".")[0] ?? event;
+  const appId = `dev.mini.${prefix}`;
+  return { appId, name: APP_INFO[appId]?.name ?? EVENT_APP_NAMES[prefix] ?? prefix };
+}
+
+export interface EventChoice { event: string; label: string; app: string; appId: string }
+
+export function eventChoice(event: string): EventChoice {
+  const { appId, name } = eventApp(event);
+  return { event, label: EVENT_LABELS[event] ?? event, app: name, appId };
+}
+
+/** An event name as an app would send it: two or more dot-separated words. */
+export const looksLikeEvent = (s: string) => /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/i.test(s.trim());
+
+/**
+ * The events to pick from, grouped by app (apps by name, events in the order given), narrowed by a search that matches the
+ * words, the event name or the app. Duplicates and empty names are dropped.
+ */
+export function eventGroups(events: readonly string[], q = ""): { app: string; appId: string; items: EventChoice[] }[] {
+  const s = q.trim().toLowerCase();
+  const groups = new Map<string, { app: string; appId: string; items: EventChoice[] }>();
+  for (const e of new Set(events.map((x) => x.trim()).filter(Boolean))) {
+    const c = eventChoice(e);
+    if (s && !`${c.label} ${c.event} ${c.app}`.toLowerCase().includes(s)) continue;
+    const g = groups.get(c.appId) ?? { app: c.app, appId: c.appId, items: [] };
+    g.items.push(c);
+    groups.set(c.appId, g);
+  }
+  return [...groups.values()].sort((a, b) => a.app.localeCompare(b.app));
 }

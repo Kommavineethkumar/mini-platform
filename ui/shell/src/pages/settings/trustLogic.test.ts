@@ -6,7 +6,7 @@ import {
   HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupCount, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
   lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
   EXPORT_FORMAT, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, hasLiveTwin, isLegacyLine, ledgerRowId,
-  keptMessage, canRenew, canStrike, renewDaysTo, renewRefusal, renewedMessage, isConnectionLine, sessionWords, RENEW_MISSING,
+  gaveMessage, keptEnd, keptLineMessage, canRenew, canStrike, renewDaysTo, renewRefusal, renewedMessage, isConnectionLine, sessionWords, RENEW_MISSING,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -370,10 +370,25 @@ describe("legacy yeses", () => {
     expect(ledgerRowId("rule:r_1")).toBe("tl-line-rule_r_1");
     expect(ledgerRowId("harness:ag_1:2")).toBe("tl-line-harness_ag_1_2");
   });
-  it("say how many were kept and when they end", () => {
-    expect(keptMessage(1, 1, NOW)).toMatch(/^Kept 1 yes for 30 days\. It ends on /);
-    expect(keptMessage(3, 3, NOW)).toMatch(/^Kept 3 yeses for 30 days\. They end on /);
-    expect(keptMessage(2, 3, NOW)).toBe("Kept 2 of 3 yeses for 30 days. The rest still have no end.");
+  it("say how many were given 30 days and the day they end (round sixty-nine)", () => {
+    const end = NOW + 30 * DAY;
+    const day = new Date(end).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
+    expect(gaveMessage(1, 1, end)).toBe(`Gave 1 yes 30 days. It ends on ${day}.`);
+    expect(gaveMessage(3, 3, end)).toBe(`Gave 3 yeses 30 days. They end on ${day}.`);
+    expect(gaveMessage(2, 3, end)).toBe(`Gave 2 of 3 yeses 30 days. They end on ${day}. The rest still have no end.`);
+    expect(gaveMessage(1, 3, end)).toBe(`Gave 1 of 3 yeses 30 days. It ends on ${day}. The rest still have no end.`);
+    expect(gaveMessage(0, 3, end)).toBe("None of these yeses could be kept. Strike any you don't need.");
+    expect(gaveMessage(0, 1, end)).toBe("This yes could not be kept. Strike it if you don't need it.");
+  });
+  it("say which line was kept from its row and the day it ends (round sixty-nine)", () => {
+    const end = NOW + 30 * DAY;
+    const day = new Date(end).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
+    expect(keptLineMessage({ sentence: "Let the agent edit notes" }, end)).toBe(`Kept for 30 days: Let the agent edit notes. It ends on ${day}.`);
+  });
+  it("read the end from what the host sent back, else 30 days from the press (round sixty-nine)", () => {
+    expect(keptEnd([{ expiresAt: NOW + 29 * DAY }, { expiresAt: NOW + 30 * DAY }], NOW)).toBe(NOW + 30 * DAY);
+    expect(keptEnd([{ expiresAt: null }, {}], NOW)).toBe(NOW + 30 * DAY);
+    expect(keptEnd([], NOW + DAY)).toBe(NOW + 31 * DAY);
   });
 });
 
@@ -435,7 +450,7 @@ describe("a vouch record (Labs Stain)", () => {
     const l = vouch();
     expect(l.sentence).toBe("Vouched by you from harbourferries.example: the agent's send to claims.example");
     expect(canRenew(l, NOW)).toBe(false);
-    expect(struckMessage(l)).toBe("Forgot: Vouched by you from harbourferries.example: the agent's send to claims.example. It was for one send, and the next one asks again.");
+    expect(struckMessage(l)).toBe("Forgot: Vouched by you from harbourferries.example: the agent's send to claims.example. Its one send has already gone; this changes no other send.");
     expect(restoreRefusal(new HostError(409, { code: "conflict" as never, message: "x", detail: { reason: "vouch_cannot_restore" } }))).toBe("This record was for one send, so there is nothing to put back.");
     // without the record's own words it says where the send went
     expect(vouch({ vouch: { from: ["a.example", "b.example"], count: 1, of: 1 } }).sentence).toBe("Vouched by you from a.example, b.example: the agent's send to claims.example");
@@ -444,7 +459,7 @@ describe("a vouch record (Labs Stain)", () => {
     const washed = vouch({ vouch: { from: ["harbourferries.example"], to: "claims.example", washed: { count: 2, of: 2 } } });
     expect(washed.sentence).toBe("Washed by you from harbourferries.example: the agent's send to claims.example");
     expect(canRenew(washed, NOW)).toBe(false);
-    expect(struckMessage(washed)).toBe("Forgot: Washed by you from harbourferries.example: the agent's send to claims.example. It was for one send, and the next one asks again.");
+    expect(struckMessage(washed)).toBe("Forgot: Washed by you from harbourferries.example: the agent's send to claims.example. Its one send has already gone; this changes no other send.");
     let rows = Object.fromEntries(detailRows(washed, NOW));
     expect(rows.Washed).toBe("You washed 2 of its 2 marked values");
     expect(rows["Vouched for"]).toBeUndefined();

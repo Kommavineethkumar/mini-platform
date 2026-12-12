@@ -28,7 +28,7 @@
 // the most that must fit in that. Each unit prints its seconds, and a WARN line when it passes 24.
 //
 // FRAME_PACKS=<id,id> visits only those packs (unset: all). The runner kills a file after 90 s, so package.json runs the harness
-// as five shards, frames.<shard>.browser.mjs, each setting FRAME_PACKS and importing this file; only the first keeps
+// as six shards, frames.<shard>.browser.mjs, each setting FRAME_PACKS and importing this file; only the first keeps
 // FRAME_SELFTEST's checks (the others set FRAME_SKIP_SELFTEST=1), so they run once. FRAME_SELFTEST=1 (exactly "1") also
 // runs two checks on the classic shell, then negative controls that must each find a planted fault (a 3000px-wide element, a
 // 10x10px button in the chrome, a selector matching no control, an inert chrome, focus lost when the window narrows); a control
@@ -2425,10 +2425,11 @@ CASES.sheet = async (page, width) => {
   await page.setViewportSize(tallBefore);
   await twoFrames(page);
   if (me && me.h < 34) problems.push(`the account button is ${me.w}x${me.h}px in a 400px tall window, not a 34px circle`);
-  // A switch that is on is lit (the kit paints it with the success green inline), and its thumb stays white on it.
+  // A switch that is on is lit, and its thumb stays white on it. The probe is the kit's own markup: the kit paints "on" with the
+  // success green through a class rule (tokens.css), never inline, and the sheet's plain class rule has to outrank that one.
   const sw = await page.evaluate(() => {
     const b = document.createElement('button');
-    b.className = 'mini-switch'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', 'true'); b.setAttribute('style', 'background:var(--ok);position:absolute;left:0;top:0;width:30px;height:18px');
+    b.className = 'mini-switch'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', 'true'); b.setAttribute('style', 'position:absolute;left:0;top:0;width:30px;height:18px');
     document.body.append(b);
     const lit = getComputedStyle(document.querySelector('.mt-key[aria-current="true"]') || document.body).getPropertyValue('--x-lit').trim();
     const probe = document.createElement('i'); probe.style.background = lit; document.body.append(probe);
@@ -2908,8 +2909,7 @@ CASES.tint = async (page, width) => {
         await pill.click();
         await twoFrames(page);
         const f1 = await field();
-        const want1 = clamp(240, 0.52, 600, f1.pane);
-        if (!near(f1.field, want1)) problems.push(`the focused address field is ${Math.round(f1.field)} wide, wanted clamp(240, 52%, 600) = ${Math.round(want1)}`);
+        if (!f1 || !near(f1.field, f0.field)) problems.push('the address field changed width on focus');
       } else problems.push('no address pill in the field');
     }
   } else {

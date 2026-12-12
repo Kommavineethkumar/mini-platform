@@ -49,7 +49,8 @@ function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<strin
   const toasts: string[] = [];
   const invoked: { action: string; input: any }[] = [];
   const mini = {
-    context: { workspace: "test" }, settings: o.settings ?? {},
+    // Run health off unless a test says otherwise: its backfill sweep is a timer of its own, and the timer-count tests here count the view's timers.
+    context: { workspace: "test" }, settings: { runHealth: false, ...o.settings },
     on(ev: string, cb: (v: any) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
@@ -627,6 +628,8 @@ describe("4 · Images in the composer and in the thread", () => {
     await show(c);
     const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
     await act(() => { btn("Add")!.click(); });
+    expect(root.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("Add to this message");
+    await act(() => { btnStarting("Add an image")?.click(); });
     await act(() => { btnStarting("Image or screenshot…")!.click(); });
     expect(click).toHaveBeenCalled();
     const input = root.querySelector<HTMLInputElement>("input[data-image-picker]")!;
@@ -636,6 +639,7 @@ describe("4 · Images in the composer and in the thread", () => {
     await attaching(c, () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(c.state.attachments.map((x) => x.label)).toEqual(["diagram.png"]);
     await act(() => { btn("Add")!.click(); });
+    await act(() => { btnStarting("Add an image")?.click(); });
     await attaching(c, () => { btnStarting("Browser screenshot")!.click(); });
     expect(invoked.map((x) => x.action)).toContain("browser.screenshot.v1");
     expect(c.state.attachments[1]).toMatchObject({ kind: "image", label: "Browser screenshot", mediaType: "image/png", data: shot });
@@ -1663,7 +1667,7 @@ describe("the hero card of a new chat", () => {
 
   const chipTexts = () => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].map((b) => b.textContent);
 
-  it("offers the skills a slash would list, then starters for the workspace, all as /name chips", async () => {
+  it("offers the person's skills as /name chips, then starters for the workspace in plain words, and no built-in commands", async () => {
     const { c } = await setup({ actions: [action("notes.list.v1"), action("notes.create.v1", "local")] });
     await act(() => c.set({ skills: [skill("standup"), skill("hidden", true), skill("review-pr")] }));
     await show(c);
@@ -1671,24 +1675,24 @@ describe("the hero card of a new chat", () => {
     expect(root.querySelector(".ag-dither.hero")).not.toBeNull();
     expect(root.querySelector(".composer-id")!.textContent).toBe("Agent: works through 1 app");
     expect(root.querySelector(".composer-id .hero-orb canvas")).not.toBeNull();
-    expect(root.querySelector(".hero-skills-h")!.textContent).toBe("Run a skill or ask anything");
-    expect(chipTexts()).toEqual(["/standup", "/review-pr", "/summarize-notes", "/quick-note", "/workspace-brief", "/draft-plan", "/compact"]);
-    // Every chip carries the skill mark, and nothing is written under them.
-    expect([...root.querySelectorAll(".hero-chip")].every((b) => b.querySelector("svg"))).toBe(true);
+    expect(root.querySelector(".hero-skills-h")!.textContent).toBe("Try one of these, or type your own");
+    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Sum up my notes", "Make a note", "What's going on here?", "Make a plan"]);
+    // Only skill chips carry the skill mark, and nothing is written under them.
+    const chips = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")];
+    expect(chips.filter((b) => b.querySelector("svg")).map((b) => b.dataset.slug)).toEqual(["standup", "review-pr"]);
     expect(root.querySelector(".hero-skills")!.textContent).not.toContain("Mini asks you");
     await act(() => btn("/review-pr")!.click());
     expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("/review-pr ");
-    await act(() => btn("/compact")!.click());
-    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("/compact ");
+    expect(btn("/compact")).toBeUndefined();
   });
 
-  it("shows starter chips in a workspace with no skills and no apps, and never more than eight", async () => {
+  it("shows starter chips in a workspace with no skills and no apps, and never more than six", async () => {
     const { c } = await setup();
     await show(c);
-    expect(root.querySelector(".hero-skills-h")!.textContent).toBe("Run a skill or ask anything");
-    expect(chipTexts()).toEqual(["/workspace-brief", "/draft-plan", "/compact"]);
+    expect(root.querySelector(".hero-skills-h")!.textContent).toBe("Try one of these, or type your own");
+    expect(chipTexts()).toEqual(["What's going on here?", "Make a plan"]);
     await act(() => c.set({ skills: Array.from({ length: 12 }, (_, i) => skill(`skill-${i}`)) }));
-    expect(chipTexts()).toHaveLength(8);
+    expect(chipTexts()).toHaveLength(6);
     expect(chipTexts().every((t) => t!.startsWith("/skill-"))).toBe(true);
   });
 
@@ -1696,7 +1700,7 @@ describe("the hero card of a new chat", () => {
     const { c } = await setup({ actions: [action("notes.create.v1", "local")] });
     await show(c);
     const send = vi.spyOn(c, "send");
-    await act(() => btn("/quick-note")!.click());
+    await act(() => btn("Make a note")!.click());
     const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
     expect(input.value).toBe("Make a note: ");
     expect(document.activeElement).toBe(input);
@@ -1707,7 +1711,7 @@ describe("the hero card of a new chat", () => {
   it("sends a complete starter as it is, and the thread that follows is not a hero", async () => {
     const { c } = await setup();
     await show(c);
-    await act(async () => { btn("/workspace-brief")!.click(); });
+    await act(async () => { btn("What's going on here?")!.click(); });
     await settle(30);
     expect(c.state.conv?.items[0]).toMatchObject({ kind: "user", text: "Give me a brief of this workspace and open apps" });
     expect(root.querySelector("main")!.className).not.toContain("ag-hero");
@@ -1729,7 +1733,7 @@ describe("the hero card of a new chat", () => {
     expect(input().value).toBe("Why did this fail?");
     expect(c.state.attachments).toMatchObject([handed]);
     const send = vi.spyOn(c, "send");
-    await act(async () => { btn("/workspace-brief")!.click(); });
+    await act(async () => { btn("What's going on here?")!.click(); });
     await settle(30);
     const first = c.state.conv!.items[0] as { kind: string; text: string; attachments?: unknown[] };
     expect(first).toMatchObject({ kind: "user", text: "Give me a brief of this workspace and open apps" });
@@ -1761,7 +1765,7 @@ describe("the hero card of a new chat", () => {
     await settle(20); // the composer reads the chat's saved draft before it puts the hand-off's words after it
     const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input")!;
     expect(input().value).toBe(words);
-    await act(async () => { btn("/workspace-brief")!.click(); });
+    await act(async () => { btn("What's going on here?")!.click(); });
     await settle(30);
     await idle(c);
     const id = c.state.conv!.id;
@@ -2036,7 +2040,7 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
       emit("command", { name: "view.params", args: { params: { prefill: "Why did this fail?", attachments: [handed] } } });
       await new Promise((r) => setTimeout(r, 10));
     });
-    await act(async () => { btn("/workspace-brief")!.click(); });
+    await act(async () => { btn("What's going on here?")!.click(); });
     await settle(30);
     await idle(c);
     const started = c.state.conv!.id;
@@ -2268,7 +2272,7 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
       if (!held && conv.id !== "conv_1") { held = true; await gate; }
       return save.call(this, conv, o);
     });
-    await act(async () => { btn("/workspace-brief")!.click(); });
+    await act(async () => { btn("What's going on here?")!.click(); });
     await settle(10);
     expect(c.state.conv).toBeUndefined();
     await act(async () => { await c.open("conv_1"); });
@@ -2348,7 +2352,7 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
       if (!held) { held = true; await gate; }
       return save.call(this, conv, o);
     });
-    await act(async () => { btn("/workspace-brief")!.click(); });
+    await act(async () => { btn("What's going on here?")!.click(); });
     await settle(10);
     expect(c.state.conv).toBeUndefined();
     // Still in that new chat, the person presses New straight away.
@@ -2368,6 +2372,50 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     expect(c.state.attachments).toMatchObject([handed]);
     await settle(10);
     expect(input().value).toBe("Why did this fail?");
+  });
+
+  it("flow AGT-04: a message sent while a run is going is asked about, and each answer goes to the run that way", async () => {
+    const { c, mini } = await setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    (mini as { capStream: unknown }).capStream = async function* () {
+      await gate;
+      yield { type: "text", text: "On it." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    const send = vi.spyOn(c, "send");
+    await show(c);
+    const input = () => root.querySelector<HTMLTextAreaElement>("#ag-input") ?? document.createElement("textarea");
+    const enter = async () => { await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
+    const pick = async (label: string) => {
+      const b = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((x) => x.textContent === label);
+      expect(b, label).toBeDefined();
+      await act(async () => { b?.click(); });
+    };
+    await type(input(), "Compare the invoices");
+    await enter();
+    await until(() => expect(c.state.session.running).toBe(true));
+    await type(input(), "then tag them");
+    await enter();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(root.querySelector(".ag-steer-ask")).not.toBeNull();
+    await pick("Queue for next");
+    expect(send).toHaveBeenLastCalledWith("then tag them", { how: "queue", fromDraft: true });
+    await until(() => expect(c.state.session.queue).toMatchObject([{ text: "then tag them", how: "queue" }]));
+    await settle();
+    expect(root.querySelector(".ag-queue-chip")?.textContent).toContain("Queued:");
+    await type(input(), "ignore the cab expenses");
+    await enter();
+    await pick("Steer now");
+    expect(send).toHaveBeenLastCalledWith("ignore the cab expenses", { how: "steer", fromDraft: true });
+    expect(await send.mock.results[2]?.value).toBeTruthy();
+    await settle();
+    expect(input().value).toBe("");
+    // It went to the run as a steer: waiting for the run's next step, or already taken in by it.
+    const st = c.state.session;
+    expect(st.queue.some((q) => q.text === "ignore the cab expenses" && q.how === "steer") || !!st.steered?.length).toBe(true);
+    await act(async () => { release(); });
+    await idle(c);
   });
 
   it("clears a /skill follow-up's draft and chips from the chat its new chat became while the skill was read, without re-queueing the session", async () => {
@@ -2396,6 +2444,10 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     c.set({ attachments: [{ kind: "terminal", label: "Terminal: npm test", text: "Error" } as never] });
     await type(input(), "/report Q3 numbers");
     await enter();
+    // Sent while the first run is going, the Agent asks steer or queue (flow AGT-04, its default): queue it.
+    const queue = [...root.querySelectorAll<HTMLButtonElement>(".ag-steer-ask-pick")].find((b) => b.textContent === "Queue for next");
+    expect(queue).toBeDefined();
+    await act(async () => { queue?.click(); });
     // The chat is created while the skill is still being read: the new chat becomes that chat.
     await act(async () => { releaseSave(); });
     await settle(20);

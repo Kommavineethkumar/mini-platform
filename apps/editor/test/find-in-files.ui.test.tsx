@@ -40,6 +40,81 @@ it.each(["query", "case"] as const)("disables old Editor Find results immediatel
   expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/new.txt", line: 1, column: 1 });
 });
 
+it.each(["query", "case"] as const)("keeps Find usable when the %s is changed and restored before repaint", async change => {
+  document.body.append(root);
+  const pick = vi.fn();
+  const run = vi.fn().mockResolvedValueOnce(result("/fixture/prior.txt")).mockResolvedValueOnce(result("/fixture/current.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={() => {}} />, root); });
+  const input = must(root.querySelector<HTMLInputElement>("input"));
+  const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("prior.txt"));
+  const prior = must(root.querySelector<HTMLElement>('[role="option"]'));
+  await act(() => {
+    if (change === "query") { type("intermediate"); type("needle"); }
+    else {
+      const toggle = must(root.querySelector<HTMLButtonElement>('button[aria-label="Match case"]'));
+      toggle.click();
+      toggle.click();
+    }
+    prior.click();
+  });
+  expect(pick).not.toHaveBeenCalled();
+  expect(input.value).toBe("needle");
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("current.txt"));
+  expect(run.mock.calls.map(call => call.slice(0, 2))).toEqual([
+    ["needle", { caseSensitive: false }], ["needle", { caseSensitive: false }],
+  ]);
+});
+
+it("retries a refused Editor search without retyping or opening an old result", async () => {
+  document.body.append(root);
+  const pick = vi.fn();
+  const run = vi.fn().mockRejectedValueOnce(new Error("Fixture search unavailable")).mockResolvedValueOnce(result("/fixture/recovered.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={() => {}} />, root); });
+  const input = must(root.querySelector("input"));
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain("Fixture search unavailable"));
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry search");
+  expect(retry).toBeDefined();
+  await act(() => { retry?.click(); retry?.click(); });
+  expect(root.querySelector('[role="option"]')).toBeNull();
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("recovered.txt"));
+  expect(run.mock.calls.map(call => call.slice(0, 2))).toEqual([
+    ["needle", { caseSensitive:false }], ["needle", { caseSensitive:false }],
+  ]);
+  expect(input.value).toBe("needle");
+  expect(document.activeElement).toBe(input);
+  expect(pick).not.toHaveBeenCalled();
+  await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/recovered.txt", line: 1, column: 1 });
+});
+
+it.each(["Escape", "scrim"])("retires visible Find in Files results after dismissal by %s", async dismissal => {
+  document.body.append(root);
+  const pick = vi.fn(), close = vi.fn();
+  const run = vi.fn().mockResolvedValue(result("/fixture/current.txt"));
+  const mount = () => act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={close} />, root); });
+  await mount();
+  const input = must(root.querySelector("input"));
+  const hit = () => root.querySelector<HTMLElement>('[role="option"]');
+  await vi.waitFor(() => expect(hit()?.textContent).toContain("current.txt"));
+  const obsolete = must(hit());
+  const pressEscape = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await act(() => {
+    if (dismissal === "Escape") pressEscape();
+    else must(root.querySelector<HTMLElement>(".qo-scrim")).click();
+    obsolete.click();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    pressEscape();
+  });
+  expect(pick).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(1);
+  await act(() => render(null, root));
+  await mount();
+  await vi.waitFor(() => expect(hit()?.textContent).toContain("current.txt"));
+  await act(() => must(hit()).click());
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/current.txt", line: 1, column: 1 });
+});
+
 it("leaves composition keys alone and opens a result only on fresh Enter", async () => {
   document.body.append(root);
   const pick = vi.fn();
@@ -148,4 +223,59 @@ it("opens the matching line selected by rapid arrow keys before repaint", async 
   expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/notes.txt", line: 6, column: 1 });
   const selected = document.getElementById(box.getAttribute("aria-activedescendant") ?? "");
   expect(selected).toBe(root.querySelectorAll('[role="option"]')[1]);
+});
+
+it("does not change search mode or rerun the old query while composing new text", async () => {
+  document.body.append(root);
+  const run = vi.fn().mockResolvedValue(result("/fixture/result.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={vi.fn()} onClose={() => {}} />, root); });
+  const input = must(root.querySelector<HTMLInputElement>("input"));
+  const toggle = must(root.querySelector<HTMLButtonElement>('button[aria-label="Match case"]'));
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')).not.toBeNull());
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "新し";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    toggle.click();
+  });
+  expect(toggle.disabled).toBe(true);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(run).toHaveBeenCalledTimes(1);
+  await act(() => {
+    input.value = "新しい";
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  await act(() => toggle.click());
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3));
+  expect(run.mock.calls.map(call => call.slice(0, 2))).toEqual([
+    ["needle", { caseSensitive: false }], ["新しい", { caseSensitive: false }], ["新しい", { caseSensitive: true }],
+  ]);
+});
+
+it.each(["needle", "新しい"])("waits for composition if a search delay expires, then searches %s", async finalText => {
+  document.body.append(root);
+  const run = vi.fn().mockResolvedValue(result("/fixture/settled.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={vi.fn()} onClose={() => {}} />, root); });
+  const input = must(root.querySelector<HTMLInputElement>("input"));
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "新し";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await new Promise(resolve => setTimeout(resolve, 350));
+  expect(run).not.toHaveBeenCalled();
+  await act(() => {
+    input.value = finalText;
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("settled.txt"));
+  expect(run).toHaveBeenCalledExactlyOnceWith(finalText, { caseSensitive: false }, expect.any(Function));
+});
+
+it("distinguishes no results in checked files from a complete search", async () => {
+  document.body.append(root);
+  const run = vi.fn().mockResolvedValue({ groups: [], total: 0, truncated: true, source: "scan" });
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={vi.fn()} onClose={() => {}} />, root); });
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain("Some files weren’t searched"));
 });

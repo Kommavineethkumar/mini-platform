@@ -257,6 +257,23 @@ describe("websites in the Mini Browser (phase 3)", () => {
     expect(draft.value!.store.sites).toEqual({});
   });
 
+  it("BRW-23: the Browser's Page actions start the same edit mode, in Pane scope on that pane; other apps and a second ask are ignored", () => {
+    saved.value = withSites;
+    browserPane();
+    const b = frame(BROWSER, "b1"), other = frame("dev.mini.notes", "n1");
+    markReady(b.ctx); markReady(other.ctx);
+    say(other.win, { type: "layoutEdit.siteEdit" });
+    expect(phase.value).toBe("off");
+    say(b.win, { type: "layoutEdit.siteEdit" });
+    expect(phase.value).toBe("editing");
+    expect(page(sent(b.win))[0]).toEqual({ type: "layoutEdit.enter", mode: "ghost", scope: { kind: "all" }, overrides: {} });
+    // Already editing: a second press changes nothing (no new session, no scope change).
+    b.win.postMessage.mockClear();
+    say(b.win, { type: "layoutEdit.siteEdit" });
+    expect(page(sent(b.win))).toEqual([]);
+    expect(phase.value).toBe("editing");
+  });
+
   it("applies a store with sites without any Browser open", () => {
     saved.value = withSites;
     const { win, ctx } = frame();

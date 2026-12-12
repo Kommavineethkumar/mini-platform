@@ -1,9 +1,11 @@
-// Settings › Labs: one switch per idea from the Mini design hub. The ones that already work fully start on; the rest start
-// off. The list and the switches live in state/labs.ts; this page only shows them.
+// Settings › Labs: one switch per idea from the Mini design hub, in two groups. "Part of Mini now" holds the ones that
+// already work fully and start on; "Experiments" holds the rest, which start off. The list and the switches live in
+// state/labs.ts; this page only shows them.
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { Section, Toggle } from "@mini/kit";
+import { Toggle } from "@mini/kit";
 import { api } from "../../api/client";
+import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
 import { apps, boot, readSetting } from "../../state/store";
 import { humanError } from "../common/errors";
@@ -13,7 +15,13 @@ import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
 import { CablesNow } from "./LabCables";
 import { StainHealth } from "./LabStain";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { StainKeptOpener } from "./StainKept";
+import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+
+/** The labs that are on for everyone until turned off, then the rest, each in the hub's order. */
+export function labGroups(labs: readonly Lab[] = LABS): { shipped: Lab[]; experiments: Lab[] } {
+  return { shipped: labs.filter((l) => l.defaultOn === true), experiments: labs.filter((l) => l.defaultOn !== true) };
+}
 
 /** Row id (`data-setting`) for a lab, used by Settings search. */
 export const labRowId = (id: LabId): string => `lab-${id}`;
@@ -69,36 +77,48 @@ export function Labs(props: PageProps) {
     }
   };
 
+  const row = (lab: Lab) => {
+    const value = load.data?.[lab.id];
+    const on = value === true;
+    const needs = labNeeds(lab, installed);
+    // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
+    const base = labWaitsOn(lab, load.data);
+    const unread = !needs && !!load.data && value === undefined;
+    const state = needs ? `Needs ${needs}, which is not installed.`
+      : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
+      : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
+    const quiet = on ? quietDays(lab.id, true) : null;
+    const sub = (
+      <>
+        {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
+        {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
+        {failed?.id === lab.id && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed.text}</span>}
+      </>
+    );
+    return (
+      <Fragment key={lab.id}>
+        <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={lab.sentence}
+          control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
+        {lab.id === "stain" && on && <StainHealth />}
+        {lab.id === "stain" && on && <StainKeptOpener />}
+        {lab.id === "seams" && on && <SeamsThisSession />}
+        {lab.id === "cables" && on && <CablesNow />}
+      </Fragment>
+    );
+  };
+  const { shipped, experiments } = labGroups();
+
   return (
-    <Section title="Labs" sub="New ideas from the design hub. The ones that already work fully are on; the rest wait until you turn them on. You can turn any of them off at any time.">
-      <SettingGroup id="labs">
-        {LABS.map((lab) => {
-          const value = load.data?.[lab.id];
-          const on = value === true;
-          const needs = labNeeds(lab, installed);
-          // A lab that builds on another (Fork the moment on Tape) says so while that one is off: it does nothing until then.
-          const base = labWaitsOn(lab, load.data);
-          const unread = !needs && !!load.data && value === undefined;
-          const state = needs ? `Needs ${needs}, which is not installed.`
-            : unread ? "Mini could not read this switch. Leave Labs and come back to try again."
-            : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
-          const sub = (
-            <>
-              {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
-              {failed?.id === lab.id && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed.text}</span>}
-            </>
-          );
-          return (
-            <Fragment key={lab.id}>
-              <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={lab.sentence}
-                control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
-              {lab.id === "stain" && on && <StainHealth />}
-              {lab.id === "seams" && on && <SeamsThisSession />}
-              {lab.id === "cables" && on && <CablesNow />}
-            </Fragment>
-          );
-        })}
+    <>
+      <SectionHead title="Labs" sub="New ideas from the design hub. You can turn any of them on or off at any time." />
+      {shipped.length > 0 && (
+        <SettingGroup id="labs" title="Part of Mini now" sub="These are on for everyone. You can turn any of them off.">
+          {shipped.map(row)}
+        </SettingGroup>
+      )}
+      <SettingGroup id="labs-experiments" title="Experiments" sub="These are off until you turn them on.">
+        {experiments.map(row)}
       </SettingGroup>
-    </Section>
+    </>
   );
 }

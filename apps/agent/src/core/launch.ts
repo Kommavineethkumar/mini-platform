@@ -4,15 +4,22 @@
 //   SA8 Terminal:  { prefill, attachments: [{ kind: "terminal", label, text }], source: "terminal" }
 //   Palette:       { prompt, source: "palette" }  (and the live `palette.ask` command with { text })
 //   Cable:         { prefill, source: "cable" }  (a patch cable the person plugged in; never sent, whatever else it says)
-//   Customs:       { prefill, source: "customs" }  (the shell, after the person's press on its `room.ask` card; never sent,
-//                  and a view already open starts a new chat for it so nothing from the chat on screen goes with it)
+//   Customs:       { prefill, source: "customs", crossing, from?, fresh? }  (the shell, after the person's press on its
+//                  `room.ask` card; never sent, and a view already open starts a new chat for it so nothing from the chat
+//                  on screen goes with it; `crossing` is used once, `fresh` starts an empty chat; core/customs-arrival.ts)
 //   Circle it:     { prefill, source: "ink" }  (the shell, after the person's press of "Ask the Agent about this" on a block
 //                  they looped with a pen; the block quoted as their draft question, never sent, whatever else it says)
+//   Living seams:  { prefill, source: "seam" }  (the shell, after the person's press of "Quote into Agent" on the Lasso card;
+//                  the quote with its source line as a draft, never sent, whatever else it says)
+//   Tide:          { conversationId, prefill, source: "tide" }  (the shell, after the person's press of "Write in its chat"
+//                  on a lapsed request whose run had ended; the line they would have told the run, as a draft in that
+//                  run's chat, never sent, whatever else it says)
 //
 // One convention: `prefill` (alias `prompt`, `text`) fills the composer and is NOT sent; `attachments` (and `page`, which is
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
+import { crossingOf, type Crossing } from "./customs-arrival";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode } from "./types";
 import { normalizedImageType } from "./vision";
 
@@ -32,6 +39,8 @@ export interface Launch {
   mode?: Mode;
   /** A Recipes hand-off names the recipe it runs. */
   recipe?: string;
+  /** Customs (labs): the shell's crossing to this Room, once per press (core/customs-arrival.ts). */
+  crossing?: Crossing;
 }
 
 const LAUNCH_MODES: Mode[] = ["read", "ask", "full"];
@@ -124,7 +133,7 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
-export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink"]);
+export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide"]);
 
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
 export function parseLaunch(params: unknown): Launch {
@@ -145,11 +154,14 @@ export function parseLaunch(params: unknown): Launch {
   // Customs (labs): a question the person took to another Room arrives as a draft only, whatever else the params say; so
   // does what a patch cable carried (labs, core/cable.ts) and a block the person circled with a pen (Circle it, labs).
   const send = !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
-  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send, source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}) };
+  // Customs, round fifty-nine: a fresh start carries nothing at all, whatever else the params say.
+  const crossing = crossingOf(p, prefill);
+  if (crossing?.fresh) return { prefill: "", attachments: [], send: false, source, crossing };
+  return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send, source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}) };
 }
 
 /** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */
-export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0;
+export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0 || !!l.crossing;
 
 /** Keep different captured passages, even from the same address. Identical replays keep their original position. */
 export function mergeAttachments(cur: ContextAttachment[], add: ContextAttachment[]): ContextAttachment[] {

@@ -155,6 +155,18 @@ describe("the stage machine", () => {
     expect(readSession([stored(sessionId(asha.id), done, asha.id), later])?.id).toBe("bbbbbbbbbbbb");
   });
 
+  it("shows the latest Portal-confirmed publication when teammate workshops share a timestamp", () => {
+    const original = decided([idea("aaaaaaaaaaaa")]);
+    const at = T0 + 4;
+    const first = published(publishing(original, decision(original), asha, T0 + 3), asha, at, { id: "tsk_a", title: "Asha's decision" }, []);
+    const later = { ...original, id: "bbbbbbbbbbbb", facilitator: ben };
+    const second = published(publishing(later, decision(later), ben, T0 + 3), ben, at, { id: "tsk_b", title: "Ben's decision" }, []);
+    const a = stored(sessionId(asha.id), first, asha.id), b = stored(sessionId(ben.id), second, ben.id);
+    expect(a.seq).toBeLessThan(b.seq);
+    expect(readSession([b, a])).toEqual(second);
+    expect(readSession([a, b])).toEqual(second);
+  });
+
   it("says what is missing from a decision", () => {
     const s = decided([idea("aaaaaaaaaaaa")]);
     const r = s.results!;

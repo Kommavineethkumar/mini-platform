@@ -171,14 +171,16 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
   // "Show all" on one item, until the region's level changes again.
   const [own, setOwn] = useState<{ at: ZoomLevel; level: ZoomLevel } | null>(null);
   const level = own && own.at === regionLevel ? own.level : regionLevel;
-  const [allowed, setAllowed] = useState(false);
   const clip = useMemo(() => clipForCondense(text), [text]);
   const want: CondenseLevel | null = condenser && worthCondensing(clip.text, level) ? (level as CondenseLevel) : null;
   const keepList = useMemo(() => (want === "short" && keep?.length ? keepPassages(clip.text, keep) : []), [want, clip.text, (keep ?? []).join("\u0000")]);
   const key = want ? `${want}|${kind}|${keepList.join("\u0000")}|${clip.text}` : "";
   const [state, setState] = useState<ItemState | null>(null);
   const [retry, setRetry] = useState(0);
-  const blocked = !!locked && !allowed;
+  // Consent follows the exact displayed revision and the condenser that would receive it.
+  const review = useMemo(() => ({}), [key, locked, condenser]);
+  const [allowed, setAllowed] = useState<typeof review>();
+  const blocked = !!locked && allowed !== review;
 
   useEffect(() => {
     if (!want || !condenser || blocked) return;
@@ -208,7 +210,7 @@ export function Condensed({ text, kind = "text", keep, children, locked, lockedN
       <div class="zoom-meta">{meta}</div>
     </div>
   );
-  if (blocked) return wrap(children, <><span>{lockedNote}</span><button type="button" class="zoom-link" onClick={() => setAllowed(true)}>Shorten</button></>);
+  if (blocked) return wrap(children, <><span>{lockedNote}</span><button type="button" class="zoom-link" onClick={() => setAllowed(review)}>Shorten</button></>);
   const cur = state && state.key === key ? state : null;
   if (!cur || cur.status === "loading") return wrap(children, <span class="zoom-busy">Shortening…</span>, " zoom-pending");
   if (cur.status === "error") return wrap(children, <><span>Couldn't shorten this: {cur.message}</span><button type="button" class="zoom-link" onClick={() => setRetry((n) => n + 1)}>Try again</button></>);

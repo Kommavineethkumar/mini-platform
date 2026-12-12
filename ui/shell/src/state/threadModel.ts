@@ -11,9 +11,10 @@
 //     defaultLens  what a first-time app gets, from what it publishes.
 //     paneMap      the split as a small proportional map, and which pane holds a row.
 
+import { BROWSER_APP_ID } from "./startPage";
 import { columnSlots, dockOf, type ShellLayout, type ViewItem } from "./layout";
 import {
-  foldCutoff, hourLabel, keyOf, laterOf, nowLabel, pilesOf, present, startOfDay, timeOf,
+  colorOf, foldCutoff, hourLabel, keyOf, laterOf, nowLabel, pilesOf, present, startOfDay, timeOf,
   type EntryKind, type Pile, type SbEntry,
 } from "./sidebarModel";
 
@@ -24,22 +25,28 @@ const hourOf = (t: number, h: number) => { const d = new Date(t); d.setHours(h, 
 
 export type Lens = "day" | "stacks" | "tabs";
 export const LENSES: { id: Lens; label: string; hint: string }[] = [
-  { id: "day", label: "Day", hint: "Stacks on today's timeline" },
-  { id: "stacks", label: "Stacks", hint: "Groups in your own order" },
-  { id: "tabs", label: "Tabs", hint: "One list, newest first" },
+  { id: "day", label: "Day", hint: "Your groups on today's timeline" },
+  // Shown as "Groups": a plain word for what this lens lists. The id stays "stacks" so saved choices keep working.
+  { id: "stacks", label: "Groups", hint: "Groups in your own order" },
+  { id: "tabs", label: "Tabs", hint: "Open tabs and recent workspace items" },
 ];
 export const isLens = (v: unknown): v is Lens => LENSES.some((l) => l.id === v);
+
+// Publishing a tab order opts an app into a stable tab list. Explicit per-app lens choices still win.
+const orderedTab = (e: SbEntry) => e.kind === "tab" && e.order !== undefined;
 
 const KIND_LENS: Record<EntryKind, Lens> = { tab: "day", task: "stacks", item: "stacks", session: "tabs", chat: "tabs", run: "tabs" };
 
 /**
- * The lens a first-time app gets, from what it publishes: mostly tabs → Day; mostly tasks or items → Stacks; mostly chats,
+ * The lens a first-time app gets, from what it publishes: ordered tabs → Tabs, unordered tabs → Day; mostly tasks or items → Stacks; mostly chats,
  * runs or sessions → Tabs; nothing (or no app) → Day. A tie goes to Day, then Stacks.
  */
 export function defaultLens(appId: string | null | undefined, entries: readonly SbEntry[]): Lens {
   if (!appId) return "day";
   const n: Record<Lens, number> = { day: 0, stacks: 0, tabs: 0 };
-  for (const e of entries) if (e.appId === appId) n[KIND_LENS[e.kind]]++;
+  for (const e of entries) if (e.appId === appId) n[orderedTab(e) ? "tabs" : KIND_LENS[e.kind]]++;
+  // Keep the tab list in place through the gap between closing the last tab and opening its replacement.
+  if (appId === BROWSER_APP_ID && !n.tabs && !n.stacks && !n.day) return "tabs";
   let best: Lens = "day";
   if (n.stacks > n[best]) best = "stacks";
   if (n.tabs > n[best]) best = "tabs";
@@ -79,6 +86,25 @@ export function onScreenApps(layout: ShellLayout): string[] {
   for (const it of columnSlots(layout, layout.mode)) if (it) ids.add(it.appId);
   for (const it of layout.items) if (it.slot === "dock" || it.slot === "sidebar-panel") ids.add(it.appId);
   return [...ids];
+}
+
+/**
+ * Keys of the rows on screen: each visible column's, the dock's and the sidebar panel's active row. A row with no
+ * `ownerInstance` counts only when exactly one visible view shows its app (the rule of `paneOf`, with one pane too).
+ */
+export function onScreenKeys(layout: ShellLayout, entries: readonly SbEntry[]): Set<string> {
+  const visible: ViewItem[] = [];
+  for (const it of columnSlots(layout, layout.mode)) if (it) visible.push(it);
+  for (const it of layout.items) if (it.slot === "dock" || it.slot === "sidebar-panel") visible.push(it);
+  const ids = new Set(visible.map((it) => it.id));
+  const views = new Map<string, number>();
+  for (const it of visible) views.set(it.appId, (views.get(it.appId) ?? 0) + 1);
+  const keys = new Set<string>();
+  for (const e of entries) {
+    if (!e.state?.active) continue;
+    if (e.ownerInstance ? ids.has(e.ownerInstance) : views.get(e.appId) === 1) keys.add(keyOf(e));
+  }
+  return keys;
 }
 
 // ---------------------------------------------------------------- shared
@@ -123,7 +149,7 @@ export interface ThreadModel {
   /** Is one of them the tab on screen: the tray opens itself. */
   looseActive: boolean;
   later: Later;
-  /** Tabs touched per hour today, coloured by stack: the 24-hour ribbon behind the Now marker. */
+  /** Tabs touched per hour today, coloured by stack: the 24-hour ribbon behind the Now marker. Tabs closed today count at the hour they closed. */
   ribbon: RibbonHour[];
 }
 
@@ -134,9 +160,10 @@ export const LOOSE_COLOR = "var(--sb-label3)";
 
 /**
  * The open stack is the one the person picked (`chosen`, or `NO_PILE` for none), else the one holding the selected row, else
- * one holding an active row, else (when no loose tab is on screen) the newest.
+ * one holding an active row, else (when no loose tab is on screen) the newest. `closed` are today's closed tabs
+ * (state/sidebarHistory.ts): they are on the ribbon only, at the hour each one closed, in its stack's colour.
  */
-export function buildThread(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT, chosen?: string | null): ThreadModel {
+export function buildThread(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT, chosen?: string | null, closed: readonly SbEntry[] = []): ThreadModel {
   const live = listed(entries, now);
   const { piles, loose } = pilesOf(live, appName);
   const timed = piles
@@ -169,12 +196,12 @@ export function buildThread(entries: readonly SbEntry[], now: number, appName: (
     loose,
     looseActive: loose.some(isActive),
     later: laterOf(entries, now),
-    ribbon: ribbonOf(beads, loose, now),
+    ribbon: ribbonOf(beads, loose, now, closed),
   };
 }
 
 /** Today's hours up to now (at most 12), each with the tabs touched in it per stack. Empty when nothing was touched today. */
-function ribbonOf(beads: readonly Bead[], loose: readonly SbEntry[], now: number): RibbonHour[] {
+function ribbonOf(beads: readonly Bead[], loose: readonly SbEntry[], now: number, closed: readonly SbEntry[] = []): RibbonHour[] {
   const day = startOfDay(now);
   const perHour = new Map<number, Map<string, { color: string; n: number }>>();
   const add = (e: SbEntry, id: string, color: string) => {
@@ -189,6 +216,11 @@ function ribbonOf(beads: readonly Bead[], loose: readonly SbEntry[], now: number
   };
   for (const b of beads) for (const e of b.pile.entries) add(e, b.id, b.color);
   for (const e of loose) add(e, "loose", LOOSE_COLOR);
+  // A closed tab joins its group's stack (the same id and colour as `pilesOf` gives a group), else the loose tray.
+  for (const e of closed) {
+    if (e.group) { const id = `g:${e.appId}:${e.group.id}`; add(e, id, beads.find((b) => b.id === id)?.color ?? colorOf(id, e.group.color)); }
+    else add(e, "loose", LOOSE_COLOR);
+  }
   if (!perHour.size) return [];
   const last = new Date(now).getHours();
   const first = Math.max(Math.min(...perHour.keys()), last - 11);
@@ -239,7 +271,7 @@ export interface LensTabsModel {
 
 /**
  * Every row (tabs, tasks, chats, sessions, items) as one list: the focused app's rows first, then other apps on screen, each by
- * recency. Rows untouched since this part of the day began (and not on screen) fold into "Earlier today".
+ * recency. The focused app’s ordered tabs keep their published positions and stay open. Other rows untouched since this part of the day began (and not on screen) fold into "Earlier today".
  */
 export function buildLensTabs(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT): LensTabsModel {
   const live = listed(entries, now);
@@ -247,18 +279,26 @@ export function buildLensTabs(entries: readonly SbEntry[], now: number, appName:
   const byKey = new Map<string, Pile>();
   for (const p of piles) if (p.id.startsWith("g:")) for (const e of p.entries) byKey.set(keyOf(e), p);
   const cutoff = foldCutoff(now);
-  const rows = live
-    .map((entry, i) => {
-      const p = byKey.get(keyOf(entry));
-      const row: LensRow = { entry, color: p?.color ?? null, stack: p?.title ?? null };
-      return { row, i, time: stamp(entry, now) };
-    })
-    .sort((a, b) => appRank(ctx, a.row.entry.appId) - appRank(ctx, b.row.entry.appId) || b.time - a.time || a.i - b.i);
-  const old = rows.filter((r) => r.time < cutoff && !isActive(r.row.entry));
-  const fresh = rows.filter((r) => !old.includes(r));
+  const rows: LensRow[] = [], earlier: LensRow[] = [];
+  const recent: { row: LensRow; time: number; rank: number }[] = [];
+  let earliest = now;
+  for (const entry of live) {
+    const p = byKey.get(keyOf(entry));
+    const row = { entry, color: p?.color ?? null, stack: p?.title ?? null };
+    // listed() already applies the app's order. Keep its tabs out of the recency sort.
+    if (entry.appId === ctx.focusedAppId && orderedTab(entry)) rows.push(row);
+    else recent.push({ row, time: stamp(entry, now), rank: appRank(ctx, entry.appId) });
+  }
+  recent.sort((a, b) => a.rank - b.rank || b.time - a.time);
+  for (const { row, time } of recent) {
+    if (time < cutoff && !isActive(row.entry)) {
+      earlier.push(row);
+      earliest = Math.min(earliest, time);
+    } else rows.push(row);
+  }
   return {
-    rows: fresh.map((r) => r.row),
-    earlier: old.length ? { label: earlierLabel(Math.min(...old.map((r) => r.time)), now), rows: old.map((r) => r.row) } : null,
+    rows,
+    earlier: earlier.length ? { label: earlierLabel(earliest, now), rows: earlier } : null,
     later: laterOf(entries, now),
   };
 }

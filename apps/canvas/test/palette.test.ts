@@ -2,7 +2,7 @@
 // Shapes with the neutral look (frames, plain rectangles) are boundaries on the board: their outline must come from a
 // token that keeps 3:1 against the ground in every theme, not from the hairline used for list rules (about 1.8:1).
 import { describe, expect, it } from "vitest";
-import { readPalette } from "../src/render";
+import { readPalette } from "../src/palette";
 
 describe("palette", () => {
   it("draws neutral outlines with the faint ink, not the hairline", () => {

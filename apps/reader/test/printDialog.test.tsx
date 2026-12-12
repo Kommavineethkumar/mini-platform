@@ -19,6 +19,10 @@ const radios = () => [...dialog().querySelectorAll<HTMLInputElement>('input[type
 const field = () => dialog().querySelector<HTMLInputElement>('input[aria-label="Page range"]')!;
 const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>(".df button")];
 const button = (name: string) => buttons().find((b) => b.textContent?.trim() === name);
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 const printBtn = () => button("Print")!;
 const type = (text: string) => act(async () => {
   const el = field();
@@ -315,9 +319,9 @@ describe("PrintDialog: not available and failed", () => {
 
   it("cannot save a copy from the old print fallback after Close", async () => {
     await show({ state: { phase: "unavailable" } });
-    const staleSave = button("Save a copy")!;
+    const staleSave = must(button("Save a copy"), "the Save a copy button");
     await act(() => {
-      button("Close")!.click();
+      must(button("Close"), "the Close button").click();
       staleSave.click();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -325,11 +329,36 @@ describe("PrintDialog: not available and failed", () => {
     await act(() => render(null, host));
     await show({ state: { phase: "unavailable" } });
     await act(() => {
-      const save = button("Save a copy")!;
+      const save = must(button("Save a copy"), "the Save a copy button");
       save.click();
       save.click();
     });
     expect(onSaveCopy).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores Try again after closing the failed print dialog and accepts only one retry from a fresh dialog", async () => {
+    await show({ state: { phase: "failed" } });
+    const staleRetry = must(button("Try again"), "retry");
+    await act(() => {
+      must(button("Close"), "close").click();
+      staleRetry.click();
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onRetry).not.toHaveBeenCalled();
+
+    await act(() => render(null, host));
+    await show({ state: { phase: "failed" } });
+    await act(() => {
+      const retry = must(button("Try again"), "fresh retry");
+      retry.click();
+      retry.click();
+    });
+    expect(onRetry).toHaveBeenCalledOnce();
+
+    await show({ state: { phase: "idle" } });
+    await show({ state: { phase: "failed" } });
+    await click(button("Try again"));
+    expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
   it("failed shows its message as an alert and Try again returns to choosing with the choice kept", async () => {

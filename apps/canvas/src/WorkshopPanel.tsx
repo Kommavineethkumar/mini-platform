@@ -51,6 +51,10 @@ export function WorkshopPanel(p: WorkshopProps) {
 
 function WorkshopPane(p: WorkshopProps) {
   const { room, state, me } = p;
+  const accessEnded = state.status === "access-removed" || state.status === "closed";
+  const workshopVisible = !!room && !p.error && room.capabilities.canRead && (state.status === "live" || state.status === "offline");
+  const visibleNow = useRef(false);
+  visibleNow.current = workshopVisible;
   const session = readSession(state.entries);
   const localDraftKey = session && room?.scope.self?.id === me.id ? draftKey(session.id, room.scope.key, me.id) : undefined;
   const facilitator = canFacilitate(room, session, me);
@@ -63,6 +67,7 @@ function WorkshopPane(p: WorkshopProps) {
   const [waitingForStart, setWaitingForStart] = useState(false);
 
   const closed = useRef(false);
+  const isOpen = () => !closed.current && visibleNow.current && (room?.status === "live" || room?.status === "offline") && room.capabilities.canRead;
   const closeWorkshop = () => {
     closed.current = true;
     p.onClose();
@@ -70,21 +75,21 @@ function WorkshopPane(p: WorkshopProps) {
   const savingSession = useRef(false);
   /** Write my own workshop entry: a refusal is said, never swallowed. */
   const save = async (next: Session, what: string): Promise<boolean> => {
-    if (!room || savingSession.current) return false;
+    if (!room || !isOpen() || room.status !== "live" || savingSession.current) return false;
     savingSession.current = true;
     setProblem(null); setBusy(true);
     try { await room.update(sessionId(me.id), next); return true; }
     catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
     finally { savingSession.current = false; setBusy(false); }
   };
-  const start = async () => {
-    if (starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
-    const draft = newSession(newId(), startDraft, me, Date.now());
+  const start = async (title: string) => {
+    if (!isOpen() || starting.current || busy || readOnly || !starter || room?.status !== "live" || !title.trim()) return;
+    const draft = newSession(newId(), title, me, Date.now());
     starting.current = true;
     setWaitingForStart(true);
     try {
       if (await save(draft, "start a workshop")) {
-        setStartDraft(d => d === startDraft ? "" : d);
+        setStartDraft(d => d === title ? "" : d);
       }
     } finally { starting.current = false; setWaitingForStart(false); }
   };
@@ -99,14 +104,14 @@ function WorkshopPane(p: WorkshopProps) {
       <header class="chat-head">
         <span class="chat-title">Workshop</span>
         <span class="group">
-          {session && !waitingForStart && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
+          {workshopVisible && session && !waitingForStart && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
           <IconButton icon="x" label="Close workshop" onClick={closeWorkshop} />
         </span>
       </header>
-      <ErrorNote error={p.error ?? problem} />
-      {!room && !p.error && <p class="chat-note"><Spinner /> Opening the workshop…</p>}
+      <ErrorNote error={p.error ?? (accessEnded ? "Workshop is no longer available here." : problem)} />
+      {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening the workshop…</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
-      {room && state.status !== "loading" && (
+      {workshopVisible && room && (
         <div class="wk-body">
           {waitingForStart && <p class="chat-note" role="status"><Spinner /> Waiting for Portal to confirm the workshop…</p>}
           {!waitingForStart && !session && <Start {...startForm} />}
@@ -120,27 +125,27 @@ function WorkshopPane(p: WorkshopProps) {
               )}
               {localDraftKey && p.storageWorkspace &&
                 <Drafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} storageKey={localDraftKey} workspace={p.storageWorkspace}
-                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} />}
+                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} isOpen={isOpen} />}
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
-                  scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} />}
-              {session.stage === "vote" && <Vote room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
+                  scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} isOpen={isOpen} />}
+              {session.stage === "vote" && <Vote isOpen={isOpen} room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
               {(session.stage === "decide" || session.stage === "published") && <>
                 <Results session={session} />
                 {room.scope.self?.id === me.id && room.capabilities.canRead &&
                   state.status !== "access-removed" && state.status !== "closed" &&
-                  <SavedBallot session={session} state={state} me={me} room={room} request={p.roomRequest} />}
+                  <SavedBallot isOpen={isOpen} session={session} state={state} me={me} room={room} request={p.roomRequest} />}
               </>}
               {session.stage === "decide" && (facilitator
-                ? <Decide key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
+                ? <Decide isOpen={isOpen} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
               {session.stage === "published" && <Published session={session} />}
               {facilitator && session.stage !== "published" && <Facilitate
                 key={JSON.stringify([room.scope.key, me.id, session.id, session.stage])}
                 session={session} busy={busy} entries={state.entries} room={room} me={me}
-                request={p.roomRequest} onProblem={setProblem} isOpen={() => !closed.current}
+                request={p.roomRequest} onProblem={setProblem} isOpen={isOpen}
                 onAdvance={() => {
-                  if (closed.current || room.status !== "live") return;
+                  if (!isOpen() || room.status !== "live") return;
                   const entries = room.entries();
                   const current = readSession(entries);
                   if (!current || current.id !== session.id || current.stage !== session.stage) {
@@ -159,11 +164,17 @@ function WorkshopPane(p: WorkshopProps) {
   );
 }
 
-function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; onTitle(title: string): void; onStart(): Promise<void> }) {
+function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; onTitle(title: string): void; onStart(title: string): Promise<void> }) {
+  const composing = useRef(false);
   const { title } = p;
   if (!p.allowed) return <p class="chat-note" role="status">No workshop is running on this board. A teammate who can edit the board can start one.</p>;
   return (
-    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (p.connected && !p.busy && title.trim()) void p.onStart(); }}>
+    <form class="wk-form" onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={() => { composing.current = false; }} onSubmit={(e) => {
+        e.preventDefault();
+        const current = e.currentTarget.querySelector("input")?.value;
+        if (p.connected && !p.busy && !composing.current && current?.trim()) void p.onStart(current);
+      }}>
       <label class="wk-field"><span>What should the team decide?</span>
         <input class="inp" value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
       </label>
@@ -261,7 +272,7 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
 }
 
 /** My private drafts: written here while ideas are open, revealed into the room once the vote opens. */
-function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
+function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
   const { session: s, kv, storageKey, workspace } = p;
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [readProblem, setReadProblem] = useState<string | null>(null);
@@ -274,6 +285,8 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
   const running = useRef(false);
   const checkedVote = useRef(false);
   const editing = useRef(false);
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -302,7 +315,7 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
   }, [kv, drafts, p.room, storageKey, workspace, s.id, s.stage, p.readOnly, p.state.status, stalled]);
 
   const save = async (change: (store: Kv) => Promise<Draft[]>) => {
-    if (!kv || editing.current) return false;
+    if (!p.isOpen() || !live.current || p.readOnly || !kv || editing.current) return false;
     editing.current = true; setSaving(true); setProblem(null);
     try {
       setDrafts(await change(kv));
@@ -396,13 +409,14 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
   );
 }
 
-function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: string; session: string; entries: readonly Stored<unknown>[] }) {
+function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope: string; author: string; session: string; entries: readonly Stored<unknown>[] }) {
   const [page, setPage] = useState<number | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [review, showReview] = useState<{ session: string; draft: Draft } | null>(null);
   const activeReview = useRef<typeof review>(null);
+  useLayoutEffect(() => () => { activeReview.current = null; }, []);
   const setReview = (next: typeof review) => {
     activeReview.current = next;
     showReview(next);
@@ -420,7 +434,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
   const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
   const confirmDiscard = async () => {
-    if (!review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
+    if (!p.isOpen() || !review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
     discardPending.current = true;
     setDiscarding(true);
     setProblem(null);
@@ -475,7 +489,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   </section>;
 }
 
-function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; readOnly: boolean; onProblem(s: string | null): void }) {
+function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; readOnly: boolean; onProblem(s: string | null): void }) {
   const { session: s, me } = p;
   const ideas = visibleIdeas(p.state.entries, s);
   const all = ballots(p.state.entries, s, ideas);
@@ -492,7 +506,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
     : p.state.status !== "live" ? "Reconnect to see the current voting totals."
     : "Waiting for Portal to confirm pending workshop ideas.";
   const vote = async (idea: string, select: boolean) => {
-    if (p.readOnly || p.room.readOnly) return;
+    if (!p.isOpen() || p.readOnly || p.room.readOnly) return;
     const entries = p.room.entries();
     const session = readSession(entries);
     if (session?.id !== s.id || session.stage !== "vote") return;
@@ -504,7 +518,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
     if (!next) { p.onProblem(`You have used your ${LIMITS.votes} votes. Take one back to vote for this.`); return; }
     p.onProblem(null);
     try { await p.room.update(ballotId(s.id, me.id), { kind: "ballot", session: s.id, ideas: next }); }
-    catch (e) { p.onProblem(isCollabPermissionError(e) ? "Your role here is view-only, so you cannot vote." : `Your vote was not saved: ${explain(e)}`); }
+    catch (e) { if (p.isOpen()) p.onProblem(isCollabPermissionError(e) ? "Your role here is view-only, so you cannot vote." : `Your vote was not saved: ${explain(e)}`); }
   };
   return (
     <section class="wk-section" aria-labelledby="wk-ideas">
@@ -548,7 +562,7 @@ function Results({ session: s }: { session: Session }) {
 }
 
 /** The room's latest ballot is not a receipt for the facilitator's earlier tally. */
-function SavedBallot({ session, state, me, room, request }: { session: Session; state: WorkshopState; me: Person;
+function SavedBallot({ isOpen, session, state, me, room, request }: { isOpen(): boolean; session: Session; state: WorkshopState; me: Person;
   room: WorkshopRoom; request?: PortalRequest }) {
   const id = ballotId(session.id, me.id);
   const own = state.entries.find(e => e.id === id && e.by === me.id && e.value.kind === "ballot" && validEntry(id, e.value) === null);
@@ -570,30 +584,35 @@ function SavedBallot({ session, state, me, room, request }: { session: Session; 
           {titles.length < ideas.length && <p class="chat-note">Some saved choices are not listed in these results.</p>}
           {!ideas.length && <p class="chat-note">No choices on the latest saved ballot.</p>}
           {seal && request && <BallotReceipt key={JSON.stringify([room.scope.key, me.id, session.id, seal, own?.seq])}
-            room={room} me={me.id} workshop={session.id} seal={seal} latest={own?.seq} request={request} />}
+            isOpen={isOpen} room={room} me={me.id} workshop={session.id} seal={seal} latest={own?.seq} request={request} />}
         </>}
     </section>
   );
 }
 
-function BallotReceipt(p: { room: WorkshopRoom; me: string; workshop: string; seal: string; latest?: number; request: PortalRequest }) {
+function BallotReceipt(p: { isOpen(): boolean; room: WorkshopRoom; me: string; workshop: string; seal: string; latest?: number; request: PortalRequest }) {
   const [checking, setChecking] = useState(false);
   const [note, setNote] = useState<string>();
   const loading = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => () => { mounted.current = false; }, []);
+  const current = () => mounted.current && p.isOpen() && p.room.status === "live";
   const check = async () => {
-    if (loading.current) return;
+    if (!current() || loading.current) return;
     loading.current = true; setChecking(true); setNote(undefined);
     try {
       const counted = await readCountedBallot(p.request, p.room.scope, p.me, p.workshop, p.seal);
+      if (!current()) return;
       setNote(counted === null ? "Portal did not count a ballot from you in these frozen results."
         : counted === p.latest ? "Portal counted this saved ballot in the frozen results."
         : p.latest === undefined ? "Portal counted a ballot from you. That version is not shown here."
         : counted < p.latest ? "Portal counted an earlier version of your ballot. The latest version shown here did not count."
         : "Portal counted a newer version than the one shown here. Reconnect to see your latest saved ballot.");
     } catch {
-      setNote("Mini could not verify your ballot receipt. No vote was sent.");
+      if (current()) setNote("Mini could not verify your ballot receipt. No vote was sent.");
     } finally {
-      loading.current = false; setChecking(false);
+      loading.current = false;
+      if (mounted.current) setChecking(false);
     }
   };
   return <>
@@ -606,7 +625,7 @@ interface FollowUpRow { title: string; assignee: string; due: string }
 const blankRow = (): FollowUpRow => ({ title: "", assignee: "", due: "" });
 
 /** The facilitator's last step: pick the decision, name its owners, publish. A started publication can be retried. */
-function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
+function Decide(p: { isOpen(): boolean; room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
   const { session: s, me } = p;
   const results = s.results ?? [];
   const saved = s.decision;
@@ -670,7 +689,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const reviewKey = (value: Decision) => JSON.stringify([
     value.idea, value.title, value.rationale, value.review, value.followUps.map(f => [f.title, f.assignee.id, f.assignee.name, f.due]),
   ]);
-  const live = () => active.current === p.room && p.room.status === "live" && !p.room.readOnly &&
+  const live = () => p.isOpen() && active.current === p.room && p.room.status === "live" && !p.room.readOnly &&
     p.room.scope.key === scopeKey && p.room.scope.self?.id === me.id;
   const mine = sessionId(me.id);
   const current = () => {
@@ -689,7 +708,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     await p.room.update(mine, published(latest.session, me, Date.now(), out.decisionTask, out.tasks), { ifSeq: seq });
   };
   const check = async () => {
-    if (sending.current || !base || !p.request || !pending || !saved) return;
+    if (!p.isOpen() || sending.current || !base || !p.request || !pending || !saved) return;
     const ticket = { cancellable: true, controller: new AbortController() };
     receiptCheck.current = ticket; setCheckingReceipt(true);
     p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); clearRetryReview();
@@ -714,10 +733,10 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     }
   };
   const publish = async (retry = false) => {
-    if (sending.current || (!retry && composingDraft.current)) return;
+    if (!p.isOpen() || sending.current || (!retry && composingDraft.current)) return;
     if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
     if (retry) clearRetryReview();
-    if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }
+    if (!base || !p.request) { p.onProblem("Publishing needs the Board app, on an organisation workspace."); return; }
     if (problem) { p.onProblem(problem); return; }
     const revision = draftRevision.current;
     p.onProblem(null); sending.current = true; setBusy(true);

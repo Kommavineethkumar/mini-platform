@@ -52,7 +52,7 @@
 .rcl-chip[data-level="sure"] .rcl-level { color: var(--ink); }
 .rcl-sure-note { font-size: var(--fs-meta); }
 /* Round thirteen: "Nothing left. Loosen …?" and, after the press, "Put it back". */
-.rcl-loosen { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
+.rcl-loosen, .rcl-takeback { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 .rcl-loosened { padding: 0 var(--sp-4) var(--sp-1); }
 /* The sketch (frame/RecallSketch.tsx): a miniature screen of three columns and a dock, the thing marked with a question mark. */
 .rcl-modes { display: flex; gap: var(--sp-1); flex: none; border: 0; margin: 0; padding: 0; min-width: auto; }
@@ -76,3 +76,9 @@
 .rsk-mini-cols, .rsk-mini-dock { display: flex; gap: var(--sp-05); }
 .rsk-mini-cell { flex: 1 1 0; min-width: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-05); }
 .rsk-mini-cell[data-thing="true"] { background: var(--sel-strong); color: var(--ink); font-weight: var(--fw-semibold); }
+/* "Words in its name": a plain field under What it was, with a line on what it is read against. */
+.rsk-name-field { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; max-width: 30em; }
+.rsk-name-field small { font-size: var(--fs-meta); }
+
+/* Forget on a typed palette row (frame/recallPaletteForget.tsx), in the row's detail. */
+.pal-recall-forget { font-size: var(--fs-sm); }

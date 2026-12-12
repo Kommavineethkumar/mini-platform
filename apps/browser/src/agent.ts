@@ -43,6 +43,7 @@ export const AGENT_ACTION_NAMES = [
   "browser.click.v1",
   "browser.type.v1",
   "browser.screenshot.v1",
+  "browser.check_url.v1",
   "browser.snapshot.v1",
   "browser.fill.v1",
   "browser.press.v1",

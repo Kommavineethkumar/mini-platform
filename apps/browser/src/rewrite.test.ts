@@ -83,6 +83,27 @@ describe("rewrites in memory", () => {
     expect(rewriteFor("t1", a)?.rewrite).toBeUndefined();
   });
 
+  it("keeps a reopened rewrite waiting for its own answer even on the same article", async () => {
+    const a = article();
+    const finish: ((result: CondenseResult) => void)[] = [];
+    const slow = { text: vi.fn(() => new Promise<CondenseResult>(resolve => { finish.push(resolve); })) };
+    const answer = (text: string): CondenseResult => ({ text, level: "short", words: 5, sourceWords: 50, unchanged: false });
+    openRewrite("t1", a, false);
+    const old = runRewrite("t1", a.blocks, slow, false);
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    closeRewrite("t1");
+    openRewrite("t1", a, false);
+    const next = runRewrite("t1", a.blocks, slow, false);
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    must(finish[0], "old rewrite resolver")(answer("Heat the oven to 160 °C."));
+    await old;
+    const stateAfterOldAnswer = rewriteFor("t1", a)?.status;
+    must(finish[1], "new rewrite resolver")(answer("Boil the spaghetti for 9 minutes."));
+    await next;
+    expect(stateAfterOldAnswer).toBe("working");
+    expect(rewriteFor("t1", a)?.status).toBe("ready");
+  });
+
   it("refuses a private tab from the tab itself, whatever the caller says", () => {
     tabs.value = privateTab(true);
     const a = article();

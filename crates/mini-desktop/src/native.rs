@@ -112,35 +112,30 @@ impl ShellRevivals {
 /// Done callback of a snapshot: base64 PNG or an error message.
 type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
 
-/// Use the snapshot path where AppKit's WebKit observation is incompatible with changing the shell view's class.
 fn window_occlusion_mode() -> Mode {
-    #[cfg(target_os = "macos")]
-    {
-        let version = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
-        macos_occlusion_mode(version.majorVersion)
-    }
-    // Linux makes room in the live pages for the overlay boxes (`lift_gtk`); Windows swaps the pages for pictures.
-    #[cfg(target_os = "linux")]
-    {
-        Mode::Lift
-    }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    { Mode::Lift }
     #[cfg(windows)]
     Mode::Snapshot
 }
 
+// macOS 27 observes the shell WKWebView's class. Never replace it there.
+// Menus already catch every outside click, so they need no hit-test override.
 #[cfg(target_os = "macos")]
-fn macos_occlusion_mode(major: isize) -> Mode {
-    if major >= 27 { Mode::Snapshot } else { Mode::Lift }
+fn can_override_hit_test() -> bool {
+    objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion().majorVersion < 27
 }
 
-#[cfg(all(test, target_os = "macos"))]
+fn allow_live_overlay(lift: bool, backdrop: bool, supports_pass_through: bool) -> bool {
+    lift && (backdrop || supports_pass_through)
+}
+
 #[test]
-fn macos_27_uses_the_snapshot_path_without_webview_class_swizzling() {
-    assert_eq!(macos_occlusion_mode(26), Mode::Lift);
-    assert_eq!(macos_occlusion_mode(27), Mode::Snapshot);
-    assert_eq!(macos_occlusion_mode(28), Mode::Snapshot);
-    let system = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
-    assert_eq!(window_occlusion_mode(), macos_occlusion_mode(system.majorVersion));
+fn a_backdrop_allows_live_pages_without_webview_class_swizzling() {
+    assert!(allow_live_overlay(true, true, false));
+    assert!(!allow_live_overlay(true, false, false));
+    assert!(!allow_live_overlay(false, true, false));
+    assert!(allow_live_overlay(true, false, true));
 }
 
 /// Fixed identifiers of the persistent website data stores on macOS 14+ (older systems share the default store).
@@ -1109,6 +1104,8 @@ impl Native {
         if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
             use wry::WebViewExtMacOS as _;
             crate::auto_mac_ui::install_open_panel(mtm, &view.webview());
+            // The shell's web view is the first one made, and every later one is the same class.
+            crate::macos::give_pages_the_edit_chords(&view.webview());
         }
         Ok((view, ()))
     }
@@ -2140,11 +2137,37 @@ impl Native {
         }
     }
 
+    /// Send native input to a window's shell view (tests and tools only). `Err` says why nothing was sent.
+    pub fn input_shell_in(&self, id: &str, events: &[crate::automation::RawEvent]) -> Result<(), String> {
+        let Some(w) = self.win(id) else { return Err(format!("There is no window {id}.")) };
+        #[cfg(target_os = "macos")]
+        {
+            crate::auto_mac::input(&w.main, events).map_err(|e| e.message)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (w, events);
+            Err("Native input to the shell view is only available on macOS.".into())
+        }
+    }
+
+    /// Take a picture of a window's shell view as drawn and hand it to `done` (tests and tools only).
+    pub fn capture_shell_in(&self, id: &str, done: SnapDone) {
+        match self.win(id) {
+            Some(w) => snapshot(&w.main, done),
+            None => done(Err(format!("There is no window {id}."))),
+        }
+    }
+
     // ------------------------------------------------------------ occlusion (CONTRACT § 5), per window
 
     /// A window's shell holds (`on`, also its heartbeat) or releases occlusion. Only that window's pages are swapped
     /// (or, `lift` on macOS, drawn under the lifted shell).
-    pub fn occlude(&mut self, win: &str, on: bool, lift: bool) {
+    pub fn occlude(&mut self, win: &str, on: bool, lift: bool, backdrop: bool) {
+        #[cfg(target_os = "macos")]
+        let lift = allow_live_overlay(lift, backdrop, can_override_hit_test());
+        #[cfg(not(target_os = "macos"))]
+        let lift = allow_live_overlay(lift, backdrop, true);
         if !self.windows.contains_key(win) { return; }
         let fx = if on {
             let visible = self.visible_pages(win);
@@ -2389,11 +2412,24 @@ impl Native {
                     }
                 }
                 Effect::Paint { gen, shots } => {
-                    self.run_in_shell_of(win, &scripts::occlusion_script(&crate::occlusion::paint_message(gen, &shots)));
+                    let mut msg = crate::occlusion::paint_message(gen, &shots);
+                    // An empty window is already hidden. Failed captures can also have no shots but still need Hide.
+                    msg["waitForHide"] = json!(!self.windows[win].occlusion.hiding());
+                    self.run_in_shell_of(win, &scripts::occlusion_script(&msg));
                 }
                 Effect::Hide => {
+                    let mut hidden = true;
                     for c in self.children.values().filter(|c| c.window == win) {
-                        let _ = c.set_visible(false);
+                        if let Err(error) = c.set_visible(false) {
+                            tracing::warn!(window = %win, %error, "could not hide native page for overlay");
+                            hidden = false;
+                        }
+                    }
+                    // The same confirmation follows either the shell's paint acknowledgement or the native deadline.
+                    if hidden {
+                        if let Some(gen) = self.windows[win].occlusion.generation() {
+                            self.run_in_shell_of(win, &format!("window.__MINI_SHELL__?.occlusionHidden?.({gen})"));
+                        }
                     }
                 }
                 Effect::Show => {
@@ -2407,7 +2443,7 @@ impl Native {
                 Effect::Lift { gen } => {
                     #[cfg(target_os = "macos")]
                     let lifted = match (self.windows.get(win), self.lift_geometry(win)) {
-                        (Some(w), Some(g)) => crate::lift::lift(&w.main.webview(), g),
+                        (Some(w), Some(g)) => crate::lift::lift(&w.main.webview(), g, can_override_hit_test()),
                         _ => false,
                     };
                     #[cfg(target_os = "linux")]
@@ -4143,7 +4179,11 @@ impl Native {
         // Console (and, where the engine has no network feed of its own, network) hooks, at document start in
         // every frame; they report through wry's IPC with a nonce only they know.
         let nonce = crate::ipc::new_nonce();
-        let hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
+        let mut hooks = automation::hooks_script(&nonce, !Os::current().is_windows(), !crate::autostate::NETWORK_COMPLETE);
+        if app_id == "dev.mini.browser" && store != Store::Agent {
+            let peek = include_str!("../../../assets/automation/page-peek.js");
+            hooks.push_str(&peek.replace("__MINI_NONCE__", &nonce));
+        }
         let on_hook = {
             let (page, notify, registry) = (id.to_string(), self.notify.clone(), reg.clone());
             let shared = shared.clone();
@@ -4630,7 +4670,7 @@ fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bou
 fn snapshot(view: &WebView, done: SnapDone) {
     #[cfg(target_os = "macos")]
     {
-        crate::macos::snapshot(&view.webview(), done);
+        crate::macos::snapshot(&view.webview(), crate::macos::SnapFormat::Jpeg, done);
     }
     #[cfg(windows)]
     {
@@ -4884,16 +4924,24 @@ fn capture_view(c: &Child, area: CaptureArea, format: ImageFormat, quality: u8, 
     {
         // WKWebView's snapshot is the viewport as PNG; other areas and formats are not done yet.
         let _ = quality;
-        if area != CaptureArea::Viewport || format != ImageFormat::Png {
-            done(Err(automation::err::unsupported("This engine can capture the viewport as PNG only.")));
-            return;
-        }
-        snapshot(
-            &c.view,
+        use crate::macos::SnapFormat;
+        let kind = match (area, format) {
+            (CaptureArea::Viewport, ImageFormat::Png) => SnapFormat::Png,
+            (CaptureArea::Thumbnail, ImageFormat::Png) => SnapFormat::Thumbnail,
+            _ => {
+                done(Err(automation::err::unsupported("This engine can capture the viewport as PNG only.")));
+                return;
+            }
+        };
+        let width = c.bounds.w;
+        crate::macos::snapshot(
+            &c.view.webview(),
+            kind,
             Box::new(move |png| {
                 done(png.map_err(|e| MiniError::internal(format!("Could not capture the page: {e}"))).and_then(|p| {
                     let (w, h) = automation::png_dimensions_b64(&p).ok_or_else(|| MiniError::internal("The capture is not a PNG."))?;
-                    Ok(automation::capture_result("image/png", p, w, h, 1.0))
+                    let scale = if kind == SnapFormat::Thumbnail && width > 0.0 { f64::from(w) / width } else { 1.0 };
+                    Ok(automation::capture_result("image/png", p, w, h, scale))
                 }))
             }),
         );

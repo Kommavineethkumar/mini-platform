@@ -10,13 +10,13 @@ import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode, type ShellLayout } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
-  kinEntries, kinGraph, kinAnnouncement, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
-  snapWeight, zoomRoom, type PaneKey, type Room, type RoomOrigin, type RoomsState,
+  kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
+  snapWeight, zoomRoom, type KinRelative, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
 import { labKin } from "./labs";
-import { appName, entries } from "./sidebar";
-import type { SbEntry } from "./sidebarModel";
+import { appName, entries, sidebarLayoutEntries } from "./sidebar";
+import { keyOf, type SbEntry } from "./sidebarModel";
 import { activeWorkspaceId, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
 import { paneCountWords } from "./tabletRooms";
 
@@ -56,6 +56,14 @@ export const currentRoom = computed<Room | null>(() => roomsState.value.rooms.fi
  * off no row carries `from`, so nothing is drawn and nothing new is stored on a room.
  */
 export const roomEntries = computed(() => kinEntries(entries.value, labKin.value) as SbEntry[]);
+export const roomLayoutEntries = computed(() => sidebarLayoutEntries.value === entries.value
+  ? roomEntries.value : kinEntries(sidebarLayoutEntries.value, labKin.value) as SbEntry[]);
+/** Omit horizontal tabs before counting kin. A saved room can still reference those open tabs. */
+export const hiddenKinKeys = computed(() => {
+  if (sidebarLayoutEntries.value.length === entries.value.length) return undefined;
+  const visible = new Set(sidebarLayoutEntries.value);
+  return new Set(entries.value.filter(e => !visible.has(e)).map(keyOf));
+});
 /** "You keep opening Browser beside Editor." when a split is worth saving, else null. */
 export const suggestion = signal<string | null>(null);
 /** Set while `enterRoom` applies a room, so the transition is not autosaved into it (E5). */
@@ -410,25 +418,61 @@ export function stepRoom(dir: 1 | -1): boolean {
 
 /** The row (`keyOf`) whose kin is shown, or null. Looking changes nothing. */
 export const kinShown = signal<string | null>(null);
+/**
+ * The row whose pulled thread lists all of it ("Show all"), or null when it lists the capped thread. Only in memory: it
+ * counts while that row's kin is shown and is let go when another row's kin is shown or kin is hidden. Nothing is stored.
+ */
+export const kinAllFor = signal<string | null>(null);
+/** Whether the thread pulled under `key` lists all of it ("Show all" pressed). */
+export const kinShowsAll = (key: string | null): boolean => key !== null && kinAllFor.value === key && kinShown.value === key;
 /** Show the thread a row sits on (its kin), or put everything back when it is already shown. Does nothing with the Kin lab off. */
 export function toggleKin(key: string): boolean {
   if (!labKin.peek()) return false;
   if (kinShown.peek() === key) { hideKin(); return false; }
-  const list = kinGraph(roomEntries.peek(), roomsState.peek().rooms).thread(key);
+  const graph = kinGraph(roomLayoutEntries.peek(), roomsState.peek().rooms, hiddenKinKeys.peek());
+  const { list, more } = kinThreadListed(graph, key);
   if (!list.length) { announce("No related tabs"); return false; }
-  kinShown.value = key;
-  // Relatives on screen get a ring on their cell in the big miniature: say how many.
+  batch(() => { kinAllFor.value = null; kinShown.value = key; });
+  announceKin(list, more);
+  return true;
+}
+/** Says what a pulled thread lists, and how many of its relatives are on screen (they get a ring in the big miniature). */
+function announceKin(list: readonly KinRelative[], more: number) {
   const shown = panesShowing(layout.peek(), roomEntries.peek(), new Set(list.filter((r) => r.entry && !r.private).map((r) => r.key)), maxPanes.peek() as Mode).size;
-  announce(`${kinAnnouncement(list)}${shown ? `. ${shown} on screen` : ""}`);
+  announce(`${kinAnnouncement(list, more)}${shown ? `. ${shown} on screen` : ""}`);
+}
+/**
+ * "Show all N" (`all`) under a pulled thread lists the whole of it, up to `KIN_THREAD_ALL_MAX`; "Show fewer" lists the capped
+ * thread again. Says what is listed now, as showing the thread does. Does nothing when no thread is shown or it lists everything.
+ */
+export function setKinAll(all: boolean): boolean {
+  const key = kinShown.peek();
+  if (!labKin.peek() || key === null) return false;
+  if ((kinAllFor.peek() === key) === all) return false;
+  const listed = kinThreadListed(kinGraph(roomLayoutEntries.peek(), roomsState.peek().rooms, hiddenKinKeys.peek()), key, all);
+  if (!listed.longer) return false;
+  kinAllFor.value = all ? key : null;
+  announceKin(listed.list, listed.more);
   return true;
 }
 export function hideKin() {
   if (kinShown.peek() === null) return;
-  kinShown.value = null;
+  batch(() => { kinShown.value = null; kinAllFor.value = null; });
   announce("Showing all tabs");
 }
 // Turning the lab off puts everything back.
-effect(() => { if (!labKin.value) kinShown.value = null; });
+effect(() => { if (!labKin.value) batch(() => { kinShown.value = null; kinAllFor.value = null; }); });
+
+// ---------------------------------------------------------------- All tabs (flow TAB-18)
+
+/** Rooms flattened: every tab of every room (and the hallway) in one list, newest first, instead of the rooms. Per window. */
+export const roomsFlat = signal(false);
+/** Show every room's tabs in one list, or the rooms again. Says which, politely. */
+export function setRoomsFlat(on: boolean) {
+  if (roomsFlat.peek() === on) return;
+  roomsFlat.value = on;
+  announce(on ? "All tabs, newest first" : "Showing rooms");
+}
 
 /** Tests only: forget timers and state between cases. */
 export function __resetRoomsForTests(ws = activeWorkspaceId.peek()) {
@@ -436,5 +480,5 @@ export function __resetRoomsForTests(ws = activeWorkspaceId.peek()) {
   clearTimeout(writeTimer); writeTimer = undefined;
   clearTimeout(autoTimer); autoTimer = undefined;
   applying = false; lastSig = ""; lastSigAt = 0; loadedWs = ws;
-  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; });
+  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; kinAllFor.value = null; roomsFlat.value = false; });
 }

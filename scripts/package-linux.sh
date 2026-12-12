@@ -59,6 +59,7 @@ fi
 [ -f "$exe" ] || die "binary not found: $exe"
 if exe_version=$("$exe" --version 2>/dev/null); then
   [ "$exe_version" = "mini $version" ] || die "binary says '$exe_version' but Cargo says $version"
+  check_pty_host "$exe"
 fi
 
 # One tree of files that the tarball and the AppImage share: <root>/{bin,share}.

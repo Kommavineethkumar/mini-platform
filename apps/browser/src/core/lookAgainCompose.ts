@@ -15,7 +15,11 @@ export const COMPOSED_FORMAT = 2 as const;
 /** Most nodes walked before the reading falls back to the light-DOM snapshot. */
 export const COMPOSE_BUDGET = 300_000;
 
-/** Evaluated in the page: answers `{url, html, shadow}` with the composed page as HTML (scripts and media left out). */
+/**
+ * Evaluated in the page: answers `{url, html, shadow, doc}` with the composed page as HTML (scripts and media left out). `doc` is
+ * the document's own time origin, which a new document never shares, so a reading taken as the person leaves can tell the page
+ * they saw from the next one at the same address (src/lookAgain.ts readOnGoing). It is only read, never written to the page.
+ */
 export const LOOK_FETCH_SCRIPT = `(function(){try{
 var SKIP={SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,svg:1,SVG:1,IFRAME:1,FRAME:1,CANVAS:1,VIDEO:1,AUDIO:1,OBJECT:1,EMBED:1};
 var budget=${COMPOSE_BUDGET},shadow=false;
@@ -40,5 +44,6 @@ var kill=root.querySelectorAll('script,style,noscript,template,svg,iframe,canvas
 for(var i=0;i<kill.length;i++){kill[i].remove();}}
 var html='<!doctype html>'+root.outerHTML;
 if(html.length>1500000){html=html.slice(0,1500000);}
-return {url:location.href,html:html,shadow:shadow};
+var doc='';try{doc=String(performance.timeOrigin);}catch(e){}
+return {url:location.href,html:html,shadow:shadow,doc:doc};
 }catch(e){return {url:location.href,html:'',error:String(e)};}})()`;

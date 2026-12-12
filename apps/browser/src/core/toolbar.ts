@@ -14,6 +14,10 @@ export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
 export const LENS_ITEM = "engine";
 /** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
 export const EXT_HOLE_ITEM = "exthole";
+/** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
+export const LOGIN_OFFER_ITEM = "vaultLogin";
+/** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
+export const PLACE_ITEM = "pinPlace";
 
 export interface ToolbarInput {
   tabId?: string | null;
@@ -41,6 +45,10 @@ export interface ToolbarInput {
   canShare: boolean;
   /** A live walkthrough is already running here, so starting or joining another is not offered. */
   walkthroughOn: boolean;
+  /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
+  designPick?: boolean;
+  /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
+  lassoRegion?: boolean;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
@@ -48,6 +56,7 @@ export interface ToolbarInput {
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
+  tabStrip?: ToolbarState["tabStrip"];
   /** Look again (Labs) is what Reload does on this page (src/lookAgain.ts `hasKeptReading`): the band says so in Reload's place. */
   lookAgain?: boolean;
   /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
@@ -59,8 +68,13 @@ export interface ToolbarInput {
   /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
    *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
   extHole?: { label: string; filled?: string };
-  /** The tab's identity (core/identity.ts `labelOf`): shown in the band before the person navigates. Absent = not drawn. */
+  /** Flow BRW-31: a sign-in field has focus on this page (src/loginOffer.ts): the band shows "Use saved login" for the site. */
+  loginOffer?: { host: string };
+  /** The tab's identity (core/identity.ts `labelOf`): non-personal profiles stay visible by default. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
+  /** Gravity (Labs) is on and this tab offers a place step (core/pagePlace.ts `toolbarPlaceStep`): the pin button's words, and
+   *  whether the tab is pinned at its place (drawn pressed). Absent: no pin button. */
+  place?: { label: string; active: boolean };
 }
 
 /** Flags that are false or missing are left out, as the shell's validation would leave them out: what we send is what it keeps. */
@@ -74,16 +88,20 @@ const PAGE_ACTIONS: [string, string, string][] = [
 
 export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const pct = Math.round(i.zoom * 100);
-  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? "Downloads, one in progress" : "Downloads", icon: "download", default: "menu" };
+  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? "Downloads, one in progress" : "Downloads", icon: "download", default: "band" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   const list: ToolbarItem[] = [
-    ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
-    { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Remove bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
-    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "menu", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Alt+R" },
+    ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: i.identity.kind === "personal" ? "menu" : "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
+    { id: "menu:newTab", name: "New tab", title: "New tab", icon: "plus", default: "menu", shortcut: "Mod+T" },
+    { id: "closeTab", name: "Close tab", title: "Close tab", icon: "x", default: "menu", shortcut: "Mod+W", disabled: i.tabId === null },
+    ...(i.place && i.web && i.place.label.trim() ? [{ id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: i.place.active ? "band" : "menu", active: i.place.active } as ToolbarItem] : []),
+    { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
+    downloads,
+    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: i.reader === "off" ? "menu" : "band", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Shift+R" },
     { id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" },
     { id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 },
-    downloads,
     { id: "engine", name: "Engine options", title: "Engine options", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) },
+    ...(i.loginOffer ? [{ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host} from Vault`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" } as ToolbarItem] : []),
     ...(i.extHole ? [{ id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16), ...(i.extHole.filled ? {} : { hollow: true }) } as ToolbarItem] : []),
   ];
   return list.map((x) => (x.live === false ? x : lean(x)));
@@ -91,7 +109,6 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   const m: ToolbarMenuEntry[] = [
-    { id: "menu:newTab", label: "New tab", icon: "plus", shortcut: "Mod+T" },
     { id: "menu:newPrivate", label: "New private tab", icon: "eyeoff", shortcut: "Mod+Shift+N" },
     { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T", disabled: i.closedCount === 0 },
     { id: "s1", kind: "sep" },
@@ -105,6 +122,8 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (!i.standalone) m.push({ id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: i.walkthroughOn });
   m.push({ id: "menu:openSystem", label: "Open in system browser", icon: "popout" });
   if (i.web && !i.standalone) m.push({ id: "menu:popElement", label: "Pop out part of page…", icon: "popout" });
+  if (i.web && !i.standalone && i.designPick) m.push({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
+  if (i.web && i.lassoRegion) m.push({ id: "menu:lassoRegion", label: "Lasso a region…", icon: "window" });
   m.push({ id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" });
   if (i.web) for (const [id, icon, label] of PAGE_ACTIONS) m.push({ id: `page:${id}`, label, icon });
   if (i.inspectable) {
@@ -144,6 +163,7 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   if (i.engineBadge) state.engine = i.engineBadge;
   if (i.hosted) state.hosted = true;
   if (i.hostedTabs) state.hostedTabs = true;
+  if (i.tabStrip) state.tabStrip = i.tabStrip;
   // Only where the Browser's own control would read Look again: a web page, not loading, with a kept earlier reading.
   if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: LOOK_AGAIN_TITLE, dot: true };
   // The change chip: where the Browser's own bar would show it (a web page with unseen changes), not while the page loads.

@@ -1,0 +1,104 @@
+// Flows BRW-21 (Summarize / Translate / Explain on a selection's right-click menu) and BRW-23 (Page actions › Change This Site's Layout).
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+
+const pages = signal<Record<string, unknown>>({ a: { adapter: "system", wvId: "wv1", loadCompletion: 1 } });
+const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ activeId: "a", tabs: [] });
+const posted: unknown[] = [];
+const edits = { n: 0 };
+const editSite = vi.fn(), revertSite = vi.fn(), send = vi.fn(), quietToast = vi.fn();
+vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
+vi.mock("../state", () => ({ tabs }));
+vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send } } }));
+vi.mock("../live", () => ({ quietToast }));
+vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
+vi.mock("../shell", () => ({ postShell: (m: unknown) => { posted.push(m); } }));
+vi.mock("../siteLayoutLive", () => ({ editSite, revertSite, siteEditCount: () => edits.n }));
+vi.mock("./common", () => ({ Popup: ({ children }: { children: preact.ComponentChildren }) => h("div", {}, children) }));
+const { PageActions } = await import("./PageActions");
+const { PageContextMenu } = await import("./PageContextMenu");
+const { capturePageActionSource } = await import("../integrations");
+
+const tab = (over: Record<string, unknown> = {}) => ({ id: "a", url: "https://harbourline.example/news", title: "Harbour", private: false, agent: false, ...over });
+let root: HTMLDivElement;
+beforeEach(() => {
+  root = document.createElement("div"); document.body.append(root);
+  posted.length = 0; edits.n = 0;
+  editSite.mockClear(); revertSite.mockClear(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear();
+  tabs.value = { activeId: "a", tabs: [tab()] };
+});
+afterEach(() => { render(null, root); root.remove(); });
+
+const labels = () => [...root.querySelectorAll("button")].map((b) => b.textContent?.trim() ?? "");
+const item = (text: string) => { const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === text); if (!b) throw new Error(`no item ${text}`); return b; };
+const contextMenu = (selectionText?: string) => {
+  const menu = { tabId: "a", source: capturePageActionSource("a") as NonNullable<ReturnType<typeof capturePageActionSource>>, x: 120, y: 150, pageX: 120, pageY: 150, hit: selectionText ? { selectionText } : {} };
+  const close = vi.fn();
+  act(() => render(h(PageContextMenu, { menu, onClose: close }), root));
+  return close;
+};
+
+it("BRW-21: a selection's right-click menu offers Ask, Summarize, Translate and Explain, in that order", () => {
+  contextMenu("The ferry taught the town to wait.");
+  const l = labels();
+  const at = (s: string) => l.indexOf(s);
+  expect(at("Ask Agent about Selection")).toBeGreaterThan(-1);
+  expect([at("Summarize Selection"), at("Translate Selection"), at("Explain Selection")]).toEqual([at("Ask Agent about Selection") + 1, at("Ask Agent about Selection") + 2, at("Ask Agent about Selection") + 3]);
+});
+
+it("BRW-21: Summarize hands the text to the shell's Lasso card, once, with where the menu was", () => {
+  const close = contextMenu("The ferry taught the town to wait.");
+  act(() => { item("Summarize Selection").click(); item("Explain Selection").click(); });
+  expect(close).toHaveBeenCalledOnce();
+  expect(posted).toEqual([{ type: "lasso.run", action: "summarize", text: "The ferry taught the town to wait.", url: "https://harbourline.example/news", title: "Harbour", rect: { x: 120, y: 150, w: 0, h: 0 } }]);
+  expect(send).not.toHaveBeenCalled(); // not the Ask path: the card's own shortcut
+});
+
+it("BRW-21: no shortcuts without a selection, nor on a private or agent tab", () => {
+  contextMenu();
+  expect(labels()).not.toContain("Summarize Selection");
+  tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
+  contextMenu("Secret words");
+  expect(labels()).not.toContain("Translate Selection");
+  tabs.value = { activeId: "a", tabs: [tab({ agent: true })] };
+  contextMenu("Agent words");
+  expect(labels()).not.toContain("Explain Selection");
+});
+
+it("BRW-23: Page actions always offers Change This Site's Layout, which starts the shell's edit mode", () => {
+  act(() => render(h(PageActions, { tabId: "a", onDone: () => true }), root));
+  expect(labels()).toContain("Change This Site's Layout…");
+  expect(labels()).not.toContain("Revert This Site's Layout");
+  act(() => { item("Change This Site's Layout…").click(); });
+  expect(editSite).toHaveBeenCalledOnce();
+});
+
+it("BRW-23: a context menu cannot start layout editing on a replacement active tab", () => {
+  const b = tab({ id: "b", url: "https://another.example/" });
+  tabs.value = { activeId: "a", tabs: [tab(), b] };
+  const close = contextMenu();
+  const edit = item("Change This Site's Layout…");
+  act(() => { tabs.value = { activeId: "b", tabs: [tab(), b] }; edit.click(); });
+  expect(close).toHaveBeenCalledOnce();
+  expect(editSite).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledOnce();
+});
+
+it("BRW-23: with saved edits it shows their count, and the way back to the site's own", () => {
+  edits.n = 2;
+  act(() => render(h(PageActions, { tabId: "a", onDone: () => true }), root));
+  expect(labels()).toContain("Change This Site's Layout… (2 edits)");
+  act(() => { item("Revert This Site's Layout").click(); });
+  expect(revertSite).toHaveBeenCalledWith("harbourline.example");
+});
+
+it("BRW-23: a page that cannot be edited (private tab, not a web page) offers no layout entry", () => {
+  tabs.value = { activeId: "a", tabs: [tab({ private: true })] };
+  act(() => render(h(PageActions, { tabId: "a", onDone: () => true }), root));
+  expect(labels().some((l) => l.startsWith("Change This Site"))).toBe(false);
+  tabs.value = { activeId: "a", tabs: [tab({ url: "mini://newtab" })] };
+  act(() => render(h(PageActions, { key: "2", tabId: "a", onDone: () => true }), root));
+  expect(labels().some((l) => l.startsWith("Change This Site"))).toBe(false);
+});

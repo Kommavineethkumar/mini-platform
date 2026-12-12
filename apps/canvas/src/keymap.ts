@@ -1,0 +1,136 @@
+// The board view's keys: which key does what while the canvas or the layer list has focus, the align and
+// distribute shortcuts, and the keys held during a drag that change how it snaps. Present, History, the mind
+// map, the command menu and Comments to the Agent keep their own keys; this maps keys to board actions only.
+import { useEffect, useRef } from "preact/hooks";
+import type { CanvasRoom } from "./collab";
+import type { Dir } from "./connectorOps";
+import type { ToolEntry } from "./kinds";
+import { drawnOrder, type ShapeId } from "./model";
+import type { Layout } from "./spatial";
+import { tidyActionFor, type SnapKeys, type TidyAction } from "./Tidy";
+import type { Input, Mode, Tool } from "./tools";
+
+/** Alt with an arrow adds a connected shape on that side of the one selected. */
+export const QUICK_DIR: Record<string, Dir> = { ArrowUp: "up", ArrowRight: "right", ArrowDown: "down", ArrowLeft: "left" };
+
+/** What the keys can do to the board. */
+export interface KeyActs {
+  dispatch(input: Input): void;
+  travel(dir: "undo" | "redo"): void;
+  removeSelection(): void;
+  reorderSelection(side: "front" | "back"): void;
+  nudge(dx: number, dy: number): void;
+  setTool(tool: Tool): void;
+  setSelection(ids: ShapeId[]): void;
+  setComposeFor(id: ShapeId | null): void;
+  quickAdd(dir: Dir): void;
+  duplicateSelection(): void;
+  /** The mind map's own keys: true when it took this one. */
+  mindKey(e: KeyboardEvent): boolean;
+}
+
+export interface KeyHost {
+  /** The latest acts: the listeners are added once and call whatever is here at the time of a key press. */
+  acts: { current: KeyActs };
+  mode: { current: Mode };
+  canvasRef: { current: HTMLCanvasElement | null };
+  layersRef: { current: HTMLUListElement | null };
+  spaceDown: { current: boolean };
+  store: { current: Layout };
+  selRef: { current: ShapeId[] };
+  roomRef: { current: CanvasRoom | null };
+  annotating: { current: { allowed: boolean; picking: boolean } };
+  /** The toolbar's tools, each with the key that picks it. */
+  tools: readonly ToolEntry[];
+}
+
+/** Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus. */
+export function useBoardKeys(host: KeyHost): void {
+  const live = useRef(host);
+  live.current = host;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools } = live.current;
+      const t = e.target as HTMLElement | null, a = acts.current;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const onCanvas = !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t);
+      const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      if (e.key === " " && onCanvas) { spaceDown.current = true; e.preventDefault(); return; }
+      if (e.key === "Escape") { if (mode.current.kind !== "idle") a.dispatch({ type: "cancel" }); else if (onCanvas) a.setSelection([]); return; }
+      if (mode.current.kind !== "idle") return;
+      if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }
+      if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
+      if (!onCanvas) return;
+      // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
+      if (a.mindKey(e)) return;
+      if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
+      const writes = !roomRef.current?.readOnly;
+      if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
+      const dir = QUICK_DIR[e.key];
+      if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
+      if (mod || e.altKey) return;
+      const by = e.shiftKey ? 10 : 1;
+      const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
+      const arrow = arrows[e.key];
+      if (arrow && selRef.current.length) { e.preventDefault(); a.nudge(...arrow); return; }
+      if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length) { e.preventDefault(); a.removeSelection(); return; }
+      if (e.key === "]") { a.reorderSelection("front"); return; }
+      if (e.key === "[") { a.reorderSelection("back"); return; }
+      // C means one thing, a comment for the Agent (Labs) on the one selected shape, and nothing otherwise:
+      // it is no tool's key, so what it does never depends on a setting or on the selection. The Connector is L.
+      if (k === "c") { if (annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); } return; }
+      const found = tools.find((x) => x.key === k);
+      if (found && !roomRef.current?.readOnly) a.setTool(found.value);
+    };
+    const releasePan = () => { live.current.spaceDown.current = false; };
+    const onUp = (e: KeyboardEvent) => { if (e.key === " ") releasePan(); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onUp);
+    window.addEventListener("blur", releasePan);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", releasePan);
+    };
+  }, []);
+}
+
+/** Runs `onAction` for the align and distribute shortcuts, when `accepts` says the key press is the canvas's. */
+export function useTidyKeys(onAction: (a: TidyAction) => void, accepts: (target: HTMLElement | null) => boolean): void {
+  const live = useRef({ onAction, accepts });
+  live.current = { onAction, accepts };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const action = tidyActionFor(e);
+      if (!action || !live.current.accepts(e.target as HTMLElement | null)) return;
+      e.preventDefault();
+      live.current.onAction(action);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}
+
+/** The keys held that change snapping: Cmd/Ctrl (grid only) and backtick (off). Read it at each pointer move. */
+export function useSnapKeys(): { readonly current: SnapKeys } {
+  const keys = useRef<SnapKeys>({ mod: false, off: false });
+  useEffect(() => {
+    const k = keys.current;
+    const mods = (e: KeyboardEvent | PointerEvent) => { k.mod = e.metaKey || e.ctrlKey; };
+    const tick = (e: KeyboardEvent) => e.key === "`" || e.code === "Backquote";
+    const down = (e: KeyboardEvent) => { mods(e); if (tick(e)) k.off = true; };
+    const up = (e: KeyboardEvent) => { mods(e); if (tick(e)) k.off = false; };
+    const blur = () => { k.mod = false; k.off = false; };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    window.addEventListener("pointermove", mods, true);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      window.removeEventListener("pointermove", mods, true);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+  return keys;
+}

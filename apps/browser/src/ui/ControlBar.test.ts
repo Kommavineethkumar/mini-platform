@@ -7,7 +7,7 @@ import { options, type VNode } from "preact";
 const agent = {
   pauseAgent: vi.fn(async (_id: string) => {}), takeOver: vi.fn(async (_id: string) => {}), resume: vi.fn(async (_id: string) => {}), stopAgent: vi.fn(async (_id: string) => {}),
 };
-const toast = vi.fn();
+const toast = vi.fn(), toastError = vi.fn();
 vi.mock("../agent", () => agent);
 // The SDK's `activeInterval`, small: a timer only while the frame is active, and on return one run at once if it is due.
 let active = true;
@@ -24,14 +24,14 @@ function activeInterval(fn: () => void, ms: number) {
   watchers.add(w); w(active);
   return () => { watchers.delete(w); clearInterval(t); };
 }
-vi.mock("../mini", () => ({ standalone: false, mini: { activeInterval, ui: { toast }, kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, cap: vi.fn(async () => ({})) } }));
+vi.mock("../mini", () => ({ standalone: false, mini: { activeInterval, ui: { toast, toastError }, kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, cap: vi.fn(async () => ({})) } }));
 
 const { ControlBar, AccessBar, PersonalTabBar } = await import("./ControlBar");
 const Live = await import("../live");
 const Acc = await import("../access");
 
 let root: HTMLElement;
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); Object.values(agent).forEach((f) => f.mockClear()); toast.mockClear(); Live.agentSteps.value = {}; Acc.revokeAccess(); });
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); Object.values(agent).forEach((f) => f.mockClear()); toast.mockClear(); toastError.mockClear(); Live.agentSteps.value = {}; Acc.revokeAccess(); });
 afterEach(() => { render(null, root); root.remove(); });
 
 const tab = (extra: Record<string, unknown> = {}) => ({ id: "ag", url: "https://a.example/", title: "A", group: null, pinned: false, private: false, agent: true, control: "agent", lastActive: 1, ...extra }) as any;
@@ -48,7 +48,7 @@ describe("while the agent drives", () => {
     await click("Take over"); expect(agent.takeOver).toHaveBeenCalledWith("ag");
     await click("Stop");
     expect(agent.stopAgent).toHaveBeenCalledWith("ag");
-    expect(toast).toHaveBeenCalledWith("Agent stopped. The tab is yours now.");
+    expect(toast).toHaveBeenCalledWith("The tab is yours now.");
   });
   it("shows what went wrong with the last step, in the agent's words", async () => {
     Live.setAgentStep("ag", "Click: Pay");
@@ -157,4 +157,24 @@ describe("re-renders", () => {
     expect(renders).toBeLessThanOrEqual(1);
     expect(root.textContent).not.toContain("Take back access");
   });
+});
+
+it("does not claim Stop succeeded until the tab release finishes", async () => {
+  let release!: () => void;
+  agent.stopAgent.mockReturnValueOnce(new Promise<void>(resolve => { release = resolve; }));
+  await show(h(ControlBar, { tab: tab() }));
+  try {
+    await click("Stop");
+    expect(agent.stopAgent).toHaveBeenCalledWith("ag");
+    expect(toast).not.toHaveBeenCalled();
+  } finally { await act(async () => release()); }
+  expect(toast).toHaveBeenCalledWith("The tab is yours now.");
+});
+
+it("reports an unconfirmed Stop without showing success if tab release fails", async () => {
+  agent.stopAgent.mockRejectedValueOnce(new Error("Test release was not confirmed"));
+  await show(h(ControlBar, { tab: tab() }));
+  await click("Stop");
+  expect(toast).not.toHaveBeenCalled();
+  expect(toastError).toHaveBeenCalledWith("Browser couldn’t confirm Stop. Check who controls the tab before continuing.");
 });

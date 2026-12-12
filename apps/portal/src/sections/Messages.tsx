@@ -4,7 +4,7 @@
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import * as api from "../portal";
@@ -17,9 +17,9 @@ import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
 import "./messages.css";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
-  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, readSeqOf, resolveRecipient, rowKey, segments, suggest,
+  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, readSeqOf, resolveRecipient, rowKey, segments, suggest,
   unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
-} from "../messages";
+} from "@mini/sdk/conversations";
 
 /** The messages client aimed at the org this Portal shows (it may not be the shell's context org). */
 export function messagesFor(s: Pick<Session, "account" | "org">): MiniMessages {
@@ -46,6 +46,12 @@ function when(at: number, now = Date.now()): string {
 }
 
 const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
+
+function throughReadMark(c: MailItem, reader: Address, seq: number): MailItem {
+  return { ...c, mine: c.mine.map(m => m.address === reader && m.readSeq < seq
+    ? { ...m, readSeq: seq, unread: Math.max(0, c.head - seq) }
+    : m) };
+}
 
 // ---------------------------------------------------------------- the section
 
@@ -87,43 +93,75 @@ export function Messages() {
   }, [directory, extraNames, me]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
+  const listRead = useRef(0);
+  const observedHeads = useMemo(() => new Map<string, number>(), [msgs, me]);
+  const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me, s.account, org]);
+  const activeReadScope = useRef<typeof confirmedReads>();
+  useLayoutEffect(() => {
+    activeReadScope.current = confirmedReads;
+    return () => { activeReadScope.current = undefined; };
+  }, [confirmedReads]);
   const load = useCallback(async () => {
+    const read = ++listRead.current;
     try {
       const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      if (read !== listRead.current) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
-      setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
+      setConvs(list.map(c => {
+        observedHeads.set(c.id, Math.max(c.head, observedHeads.get(c.id) ?? 0));
+        const row = { ...c, last: (c as MailItem).last ?? last.get(c.id) };
+        const ack = confirmedReads.get(c.id);
+        if (ack === undefined) return row;
+        // Do not redo the badge after a lagging read. Once a list has caught up, its member row is authoritative.
+        if (readSeqOf(c, me) >= ack) { confirmedReads.delete(c.id); return row; }
+        return throughReadMark(row, me, ack);
+      }).sort(byRecent));
       setState("ready");
       setError("");
-    } catch (e) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
-  }, [msgs]);
-  useEffect(() => { setState("loading"); void load(); }, [load]);
+    } catch (e) {
+      if (read === listRead.current) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
+    }
+  }, [msgs, me, confirmedReads, observedHeads]);
+  useEffect(() => {
+    setState("loading"); void load();
+    return () => { listRead.current++; };
+  }, [load]);
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
   const fetched = useRef(new Map<string, number>());
+  const previewReads = useMemo(() => new Map<string, Promise<ChatMessage | undefined>>(), [msgs]);
   useEffect(() => {
     let live = true;
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
-        const batch: Record<string, ChatMessage> = {};
-        let count = 0;
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
-          fetched.current.set(c.id, c.head);
-          const h = msgs.open(c.id);
+          // A refresh of the list may leave this conversation's head unchanged. Keep one read for that exact head.
+          const key = JSON.stringify([c.id, c.head]);
+          let read = previewReads.get(key);
+          if (!read) {
+            read = (async () => {
+              const h = msgs.open(c.id);
+              try {
+                const page = await h.history(Math.max(0, c.head - 1), 1);
+                return page.find(m => !m.pending && m.seq === c.head);
+              } finally { h.close(); }
+            })().finally(() => previewReads.delete(key));
+            previewReads.set(key, read);
+          }
           try {
-            const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (live && page.length) {
-              batch[c.id] = page[page.length - 1]!;
-              count++;
+            const message = await read;
+            if (live && message) {
+              fetched.current.set(c.id, c.head);
+              setPreviews((before) => ({ ...before, [c.id]: message }));
             }
-          } catch { fetched.current.delete(c.id); } finally { h.close(); }
+          } catch { /* A later list refresh may retry; an old request must not clear the current preview. */ }
         }));
-        if (live && count > 0) setPreviews((p) => ({ ...p, ...batch }));
       }
     })();
     return () => { live = false; };
-  }, [convs, msgs]);
+  }, [convs, msgs, previewReads]);
 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
   const [focus, setFocus] = useState<string | null>(s.nav.params.message || null);
@@ -137,37 +175,57 @@ export function Messages() {
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const soon = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => { timer = null; void load(); }, 400); };
+    const soon = () => {
+      // A live change is newer than any snapshot already in flight, even before the debounced read begins.
+      listRead.current++;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; void load(); }, 400);
+    };
     const ours = (e: any) => (!e?.account || e.account === s.account) && bare(e?.orgId) === org;
     const offs: (() => void)[] = [];
     try {
       offs.push(mini.on("portal.message.created", (e: any) => {
         if (!ours(e)) return;
         const d = e.data ?? {};
-        const m = d.message as Message | undefined;
+        const id = d.conversation;
+        const seq = Number(d.seq);
+        if (typeof id !== "string" || !Number.isSafeInteger(seq) || seq <= 0) { soon(); return; }
+        // Replays cannot move a row back or replace the line for a newer sequence, even within one render turn.
+        if (seq < (observedHeads.get(id) ?? 0)) return;
+        observedHeads.set(id, seq);
+        const value = d.message as Message | undefined;
+        const m = value?.conversation === id && value.seq === seq && typeof value.body === "string" ? value : undefined;
         setConvs((list) => {
-          const at = list.findIndex((c) => c.id === d.conversation);
+          const at = list.findIndex((c) => c.id === id);
           if (at < 0) return list;
           const c = list[at]!;
-          const next = { ...c, head: Math.max(c.head, Number(d.seq) || 0), lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
+          const next = { ...c, head: Math.max(c.head, seq), lastAt: Math.max(c.lastAt ?? 0, m?.at ?? Date.now()), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
-        if (m && d.conversation) { fetched.current.set(d.conversation, m.seq); setPreviews((p) => ({ ...p, [d.conversation]: m })); }
+        if (m) { fetched.current.set(id, seq); setPreviews((p) => ({ ...p, [id]: m })); }
         soon();
       }));
       offs.push(mini.on("portal.resync", (e: any) => { if (ours(e)) soon(); }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); offs.forEach((f) => f()); };
-  }, [s.account, org, load]);
+  }, [s.account, org, load, observedHeads]);
 
   const markedRead = useCallback((id: string, seq: number) => {
-    setConvs((list) => list.map((c) => (c.id !== id ? c : { ...c, mine: c.mine.map((x) => (x.address === me ? { ...x, readSeq: Math.max(x.readSeq, seq), unread: Math.max(0, c.head - Math.max(x.readSeq, seq)) } : x)) })));
-  }, [me]);
+    if (activeReadScope.current !== confirmedReads) return;
+    const through = Math.max(confirmedReads.get(id) ?? 0, seq);
+    confirmedReads.set(id, through);
+    setConvs(list => list.map(c => c.id === id ? throughReadMark(c, me, through) : c));
+  }, [me, confirmedReads]);
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");
   const shown = useMemo(() => filterConversations(convs, kind, q, names, me), [convs, kind, q, names, me]);
-  const [creating, setCreating] = useState<ConversationKind | null>(null);
+  const [creating, setCreating] = useState<ConversationKind | null>(() => (s.nav.params.to ? "dm" : null));
+  // A follow-up from My requests (PTL-18) opens a new direct message to that person; the person still checks and sends it.
+  const [startTo, setStartTo] = useState(s.nav.params.to ?? "");
+  useEffect(() => {
+    if (s.nav.params.to) { setStartTo(s.nav.params.to); setCreating("dm"); }
+  }, [s.nav]);
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
@@ -243,8 +301,8 @@ export function Messages() {
   return (
     <div ref={rootRef} class="msg-root" data-narrow={narrow ? "" : undefined}>
       {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
-      {creating && <NewConversation initial={creating} msgs={msgs} me={me} directory={directory} outside={outside} onClose={() => setCreating(null)}
-        onOpened={(c) => { setCreating(null); opened(c); }} onQueued={() => { setCreating(null); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
+      {creating && <NewConversation initial={creating} initialTo={startTo} msgs={msgs} me={me} directory={directory} outside={outside} onClose={() => { setCreating(null); setStartTo(""); }}
+        onOpened={(c) => { setCreating(null); setStartTo(""); opened(c); }} onQueued={() => { setCreating(null); setStartTo(""); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
     </div>
   );
 }
@@ -275,7 +333,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     let live = true;
     const h = msgs.open(id);
     handle.current = h;
-    setStatus("loading"); setError(""); setItems([]);
+    setStatus("loading"); setError(""); setItems([]); setOlder(false);
     const offs = [
       h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
       h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: plainText(f.error.message) }))),
@@ -298,33 +356,47 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   // What is held now, for paging back several times in a row (a link to an old message) without a render in between.
   const held = useRef<ChatMessage[]>([]);
   held.current = items;
-  const loadOlder = async (): Promise<ChatMessage[] | null> => {
+  const olderFlight = useRef<{ handle: ConversationHandle; page: Promise<ChatMessage[] | null> }>();
+  const loadOlder = (): Promise<ChatMessage[] | null> => {
     const h = handle.current;
+    if (h && olderFlight.current?.handle === h) return olderFlight.current.page;
     const p = olderPage(oldestSeq(held.current));
-    if (!h || !p) { setMore(false); return null; }
+    if (!h || !p) { setMore(false); return Promise.resolve(null); }
     setOlder(true);
-    try {
-      const page = await h.history(p.since, p.limit);
-      const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
-      const r = mergeOlder(held.current, page, oldestSeq(held.current));
-      held.current = r.list;
-      setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
-      setMore(r.more);
-      requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - before; });
-      return r.list;
-    } catch (e) { toast(explain(e), "error"); return null; } finally { setOlder(false); }
+    const readPage = Promise.resolve().then(async () => {
+      try {
+        const page = await h.history(p.since, p.limit);
+        if (handle.current !== h) return null;
+        const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
+        const r = mergeOlder(held.current, page, oldestSeq(held.current));
+        held.current = r.list;
+        setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
+        setMore(r.more);
+        requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
+        return r.list;
+      } catch (e) {
+        if (handle.current === h) toast(explain(e), "error");
+        return null;
+      } finally {
+        if (olderFlight.current?.handle === h) olderFlight.current = undefined;
+        if (handle.current === h) setOlder(false);
+      }
+    });
+    olderFlight.current = { handle: h, page: readPage };
+    return readPage;
   };
 
   // A link to one message: page back until it is there (or the thread starts), then show it.
-  const sought = useRef<string | null>(null);
   useEffect(() => {
-    if (!focus || status !== "ready" || sought.current === focus) return;
-    sought.current = focus;
+    const h = handle.current;
+    if (!focus || status !== "ready" || !h) return;
+    let current = true;
     void (async () => {
       let list = items;
       for (let i = 0; i < FIND_PAGES && !list.some((m) => !m.pending && m.id === focus); i++) {
         if (!olderPage(oldestSeq(list))) break;
         const got = await loadOlder();
+        if (!current || handle.current !== h) return;
         if (!got || got === list) break;
         list = got;
       }
@@ -332,6 +404,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         setHighlight(focus);
         stick.current = false;
         requestAnimationFrame(() => {
+          if (handle.current !== h) return;
           const el = log.current?.querySelector<HTMLElement>(`[data-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(focus) : focus}"]`);
           el?.scrollIntoView({ block: "center" });
           el?.focus({ preventScroll: true });
@@ -339,6 +412,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
       } else toast("That message is no longer in this conversation.", "error");
       onFocused();
     })();
+    return () => { current = false; };
   }, [focus, status]);
 
   // Keep the newest in view while the reader is at the bottom.
@@ -362,10 +436,11 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     setReadMarkFailed(false);
     try {
       await h.markRead({ seq });
+      // The named row can settle after this thread closes; only thread-local state requires the original open handle.
+      onRead(id, seq);
       if (handle.current !== h) return;
       readRefused.current = null;
       setReadSeq(current => Math.max(seq, current));
-      onRead(id, seq);
     } catch {
       if (handle.current === h) {
         readRefused.current = h;
@@ -388,9 +463,13 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     stick.current = true;
     try {
       const m = await h.send({ body, ...(subject ? { subject } : {}) });
+      if (handle.current !== h) return false;
       setItems((l) => upsert(l, m));
       return true;
-    } catch (e) { toast(explain(e), "error"); return false; }
+    } catch (e) {
+      if (handle.current === h) toast(explain(e), "error");
+      return false;
+    }
   };
 
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
@@ -421,6 +500,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         </ol>
       </div>
       {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
+      {status === "ready" && conv && member && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
       {status === "ready" && conv && (member
         ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
         : <p class="msg-note msg-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
@@ -579,9 +659,9 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
 interface Chip { address: Address; label: string }
 
 /** Chips plus what is being typed; `commit()` turns the typed text into a chip (or an error) before a submit. */
-function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }) {
+function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }, initialText = "") {
   const [chips, setChips] = useState<Chip[]>([]);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [error, setError] = useState("");
   const add = (c: Chip) => { setChips((x) => (x.some((y) => y.address === c.address) ? x : o.single ? [c] : [...x, c])); setText(""); setError(""); };
   const commit = (): Chip[] | null => {
@@ -664,6 +744,37 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
   );
 }
 
+// ---------------------------------------------------------------- sending outside (PTL-03)
+
+/**
+ * Before anything goes to another portal: that it leaves the organisation, and how it travels (this portal, signed, the
+ * other portal, which keeps its own copy). Nothing when every recipient is here. `compact` is the line over a thread's composer.
+ */
+function OutsideRoute({ hosts, compact = false }: { hosts: string[]; compact?: boolean }) {
+  const s = useSession();
+  if (!hosts.length) return null;
+  const org = s.org.name;
+  const here = s.portalHost || "Your portal";
+  if (compact) {
+    return (
+      <p class="msg-note" role="note">
+        <Pill kind="warn" dot>Outside {org}</Pill> Goes from {here} to {hosts.join(", ")}, signed by your portal.
+      </p>
+    );
+  }
+  return (
+    <div class="msg-outside" role="note" aria-label="Sending outside">
+      <span><Pill kind="warn" dot>Outside {org}</Pill></span>
+      <div class="msg-route">
+        <span class="msg-route-stop">{here}</span>
+        <i>→ signed →</i>
+        {hosts.map((h) => <span key={h} class="msg-route-stop">{h}</span>)}
+      </div>
+      <p class="hint">It travels portal to portal, signed by your portal, and the other portal keeps its own copy. Nothing else from {org} goes with it.</p>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- new conversation
 
 function scopeOptions(s: Session): { value: string; label: string }[] {
@@ -675,15 +786,15 @@ function scopeOptions(s: Session): { value: string; label: string }[] {
   return out;
 }
 
-function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpened, onQueued }: {
-  initial: ConversationKind; msgs: MiniMessages; me: Address; directory: Person[]; outside: boolean;
+function NewConversation({ initial, initialTo = "", msgs, me, directory, outside, onClose, onOpened, onQueued }: {
+  initial: ConversationKind; initialTo?: string; msgs: MiniMessages; me: Address; directory: Person[]; outside: boolean;
   onClose: () => void; onOpened: (c: Conversation) => void; onQueued: () => void;
 }) {
   const s = useSession();
   const [kind, setKind] = useState<ConversationKind>(initial);
   const people = useMemo(() => directory.filter((p) => p.address !== me), [directory, me]);
   const base = { outside, orgName: s.org.name };
-  const dmTo = useRecipients(people, { ...base, remote: true, single: true });
+  const dmTo = useRecipients(people, { ...base, remote: true, single: true }, initialTo);
   const channelMembers = useRecipients(people, { ...base, remote: false });
   const mailTo = useRecipients(people, { ...base, remote: true });
   const scopes = useMemo(() => scopeOptions(s), [s.org]);
@@ -751,6 +862,7 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
       <fieldset disabled={busy} style={{ display: "contents" }}>
       <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
       {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />}
+      {kind === "dm" && <OutsideRoute hosts={outsideHosts(dmTo.chips.map((c) => c.address))} />}
       {kind === "channel" && (
         <>
           <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
@@ -763,6 +875,7 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
       {kind === "mail" && (
         <>
           <RecipientPicker r={mailTo} id="msg-new-to" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />
+          <OutsideRoute hosts={outsideHosts(mailTo.chips.map((c) => c.address))} />
           <Field label="Subject" value={subject} onInput={setSubject} />
           <TextArea label="Message" rows={5} value={body} onInput={setBody} />
         </>

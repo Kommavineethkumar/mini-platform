@@ -14,7 +14,7 @@ import { boardDoneColumn, reviewMoveReason } from "./core";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork } from "./personal";
+import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork, type PersonalHeld } from "./personal";
 import { useBoardSurface } from "./BoardSurface";
 import { SURFACE_WRITER } from "./surface";
 import { runPersonalTask, stopPersonalTask } from "./bots";
@@ -238,7 +238,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     && reviewedBefore.reviewed.workflow === completion.request.workflowRevision
     && reviewedBefore.reviewed.task !== completion.snapshot.completionProof ? reviewedBefore : undefined;
   const liveBoardApi = useRef<typeof api | null>(api);
-  const handoffRead = useRef<{ api: typeof api }>();
+  const handoffRead = useRef<{ api: typeof api; taskId: string }>();
   useLayoutEffect(() => {
     liveBoardApi.current = api;
     return () => { liveBoardApi.current = null; pendingReview.current = null; staleReviewedView.current = undefined; handoffRead.current = undefined; };
@@ -307,15 +307,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     finally { await load(true); }
   }, [local, load]);
   // a report held for my yes: posted as I read it, or the work turned down
-  const postReport = useCallback(async (t: Task, text: string) => {
+  const postReport = useCallback(async (t: Task, text: string, reviewed: PersonalHeld) => {
     if (!local) return;
-    try { if (!(await postPersonalHeld(local, t.id, text))) mini.ui.toast("No report waits on this task any more."); }
+    try { if (!(await postPersonalHeld(local, t.id, text, reviewed))) mini.ui.toast("That report is no longer current. Copy any edits you want to keep, then reopen the task to review the latest report."); }
     catch (e) { setError(explain(e)); }
     finally { await load(true); }
   }, [local, load]);
-  const declineWork = useCallback(async (t: Task) => {
+  const declineWork = useCallback(async (t: Task, reviewed?: PersonalHeld) => {
     if (!local) return;
-    try { await declinePersonalWork(local, t.id); }
+    try { if (!(await declinePersonalWork(local, t.id, t.work?.wait, reviewed))) mini.ui.toast("That work is no longer current. Reopen the task before turning it down."); }
     catch (e) { setError(explain(e)); }
     finally { await load(true); }
   }, [local, load]);
@@ -395,7 +395,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
   const viewTitle = VIEW_TITLES[view];
-  useEffect(() => { try { mini.ui?.setTitle?.(viewTitle, "Team board"); } catch { /* not hosted */ } }, [viewTitle]);
+  useEffect(() => { try { mini.ui?.setTitle?.(viewTitle, "Board"); } catch { /* not hosted */ } }, [viewTitle]);
 
   const meId = me?.id ?? "";
   const can = data?.can ?? { write: false, delete: false, columns: false };
@@ -477,14 +477,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const onRun = async (t: Task) => {
     const why = runBlockedReason(t, data?.board);
-    if (why) { setOpenId(t.id); mini.ui.toast(why); return; } // the sheet is where approval is asked for
+    if (why) { handoffRead.current = undefined; setOpenId(t.id); mini.ui.toast(why); return; } // the sheet is where approval is asked for
     const handoff = (card: Task) => {
       const ms = milestones.find((m) => m.id === card.milestoneId) ?? null;
       runWithAgent(card, data?.board, { milestone: ms, progress: ms ? (msProgress.get(ms.id) ?? milestoneProgress(ms, tasks, doneColumn)) : null });
     };
     if (personal) { handoff(t); return; }
-    if (!ctx.account || handoffRead.current) return;
-    const attempt = { api };
+    if (!ctx.account || (handoffRead.current?.api === api && handoffRead.current.taskId === t.id)) return;
+    // A different card supersedes the earlier read. Repeated presses on this card still share one check.
+    const attempt = { api, taskId: t.id };
     handoffRead.current = attempt;
     try {
       // Always read the card, including when it was unassigned on the rendered board.
@@ -875,20 +876,26 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const empty = !!data && tasks.length === 0 && adding === null;
   const embedded = inShell();
   const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
-  const headRight = can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
+  const newTask = can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
+  const headRight = (
+    <>
+      <IconButton icon="mail" label="Open the inbox" onClick={() => mini.ui.openView({ view: "inbox" })} />
+      {newTask}
+    </>
+  );
 
   return (
     <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
       <div class="tb-head" data-mini-region="header" data-mini-region-label="Header">
         {embedded ? (
           <div class="tb-head-row">
-            <h1 class="sr-only">Team board</h1>
+            <h1 class="sr-only">Board</h1>
             {data && <Badge>{tasks.length}</Badge>}
             <span class="tb-head-sub muted">{headSub}</span>
             {headRight}
           </div>
         ) : (
-          <PageHead icon="kanban" title="Team board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
+          <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
         {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
         {!!pendingChecks.length && data && (
@@ -953,7 +960,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
             <Icon name="search" size={13} />
             <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
               onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); if (query) setQuery(""); else (e.target as HTMLInputElement).blur(); } }} />
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+                e.preventDefault();
+                if (e.repeat) return;
+                if (e.currentTarget.value) {
+                  e.currentTarget.value = "";
+                  setQuery("");
+                } else e.currentTarget.blur();
+              }} />
             {query && <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />}
           </span>
           <ChipGroup label="Quick filters">
@@ -1031,7 +1048,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             if (reason) { mini.ui.toast(reason); return; }
             setOpenId(null);
             void applyMove(open.id, column, undefined);
-          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: async (t: Task) => (await local.work.held(t.id))?.text, onPostReport: (t: Task, text: string) => void postReport(t, text), onDeclineWork: (t: Task) => void declineWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}

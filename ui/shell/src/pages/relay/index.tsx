@@ -1,16 +1,17 @@
-import { useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, Icon, Pill, Segmented, Select, Toggle } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, ErrorNote, Field, Icon, Pill, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Body, Code, ErrorState, Loading, Page } from "../common/ui";
-import { SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
-import { DNS_OPTIONS, TUNNEL_OPTIONS, relayBody, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
+import { Choice, MoreOptions, SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
+import { CONNECTION_KINDS, DNS_OPTIONS, TUNNEL_OPTIONS, accountOptions, relayBody, tunnelGates, type AccountChoice, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
 import { deriveRelayProgress } from "./progressModel";
 import { RelayPairing } from "./Pairing";
 import { RelayPersistentLink } from "./PersistentLink";
 import { RelaySessions } from "./Sessions";
 import { RelayDevices } from "./Devices";
+import { RelayFollowHostApps } from "./FollowHostApps";
 import { openView } from "../../state/store";
 import { useRelayStatus } from "./useRelayStatus";
 
@@ -28,9 +29,19 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const [diagnostic, setDiagnostic] = useState<RelayTest>();
   const [warpDiagnostic, setWarpDiagnostic] = useState<RelayWarpTest>();
   const [pairEpoch, setPairEpoch] = useState(0);
+  const [accounts, setAccounts] = useState<AccountChoice[]>([]);
+  const [accountsFailed, setAccountsFailed] = useState(false);
+  const direct = (draft.mode ?? load.data?.config.mode) === "direct";
+  // Only direct mode needs the list, for the sign-in account picker.
+  useEffect(() => {
+    if (!direct) return;
+    let live = true;
+    api.accounts().then((list) => { if (live) { setAccounts(list); setAccountsFailed(false); } }, () => { if (live) { setAccounts([]); setAccountsFailed(true); } });
+    return () => { live = false; };
+  }, [direct]);
 
   const data = load.data;
-  if (load.unavailable) return <><SectionHead title="Mini Relay" sub="Reach this Mini from another device through a Cloudflare Tunnel." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Manage Mini Relay from the local shell on the host computer. Relay management is unavailable in this session.</div></SettingGroup></>;
+  if (load.unavailable) return <><SectionHead title="Use Mini remotely" sub="Mini Relay lets you reach this Mini from another device, through Cloudflare or your own HTTPS address." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Manage Mini Relay from the local shell on the host computer. Relay management is unavailable in this session.</div></SettingGroup><RelayFollowHostApps /></>;
   if (!data) return load.error ? <ErrorState title="Mini Relay is unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="Paired devices and Relay’s settings were not changed." /> : <Loading />;
   const { status, capabilities } = data;
   const config = { ...data.config, ...draft };
@@ -65,32 +76,65 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const copy = (value: string, message: string) => act.run(async () => { await navigator.clipboard.writeText(value); props.toast(message); });
   const dnsOptions = DNS_OPTIONS.filter((o) => capabilities.dnsProtocols.includes(o.value) || o.value === config.dnsProtocol);
   const tunnelOptions = TUNNEL_OPTIONS.filter((o) => capabilities.tunnelProtocols.includes(o.value) || o.value === config.tunnelProtocol);
-  const unsupported = (config.dnsEnabled && !capabilities.dnsProtocols.includes(config.dnsProtocol)) || !capabilities.tunnelProtocols.includes(config.tunnelProtocol);
+  const gates = tunnelGates(config, capabilities);
+  const unsupported = !!gates.transport;
+  // Mini's defaults: automatic tunnel transport, the system's own DNS.
+  const advancedSet = config.tunnelProtocol !== "auto" || config.dnsEnabled || !!config.dnsIpv6 || config.dnsProtocol !== "auto";
 
   const statusText = status.url && status.state === "running" ? "Remote devices reach this Mini at the public URL below."
+    : direct ? "Start Relay to use your own HTTPS address."
     : status.state === "starting" ? "Waiting for Cloudflare to connect and report the public URL…" : "Start a tunnel to make Mini available remotely.";
   return <>
-    <SectionHead title="Mini Relay" sub="Reach this Mini from another device through a Cloudflare Tunnel."
+    <SectionHead title="Use Mini remotely" sub="Mini Relay lets you reach this Mini from another device, through Cloudflare or your own HTTPS address."
       right={<Button size="sm" onClick={() => props.navigate(props.dedicated ? "settings" : "relay", props.dedicated ? { section: "relay" } : undefined)}>{props.dedicated ? "Relay settings" : "Open Mini Relay"}</Button>} />
-    <SettingGroup id="relay-open" title="Choose your connection" sub="Open your full desktop workspace or a focused control deck.">
-      <Setting id="relay-full" title="Full Mini" sub="Your whole workspace, as it is on this computer." control={<Button onClick={() => props.navigate("library")}>Open Full Mini</Button>} />
-      <Setting id="relay-remote" title="Remote Control" sub="A focused deck of controls for another device." control={<Button onClick={() => openView({ appId: "dev.mini.remote", viewId: "main" })}>Remote Control</Button>} />
+    <SettingGroup id="relay-kind" title="How devices reach this computer" sub="Start Relay to connect devices. Pair with a code or sign in through your own address.">
+      <div role="radiogroup" aria-label="Tunnel mode" onKeyDown={(e) => {
+        // Arrow keys move between the cards, as in any radio group; the choice is a draft until Save or Start.
+        const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+        if (!step || blocked) return;
+        e.preventDefault();
+        const group = e.currentTarget as HTMLElement;
+        const at = CONNECTION_KINDS.findIndex((k) => k.value === config.mode);
+        const next = CONNECTION_KINDS[(at + step + CONNECTION_KINDS.length) % CONNECTION_KINDS.length];
+        if (!next) return;
+        if (next.value !== config.mode) { change({ mode: next.value }); setToken(""); }
+        requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-name="${next.value}"]`)?.focus());
+      }} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
+        {CONNECTION_KINDS.map((k) => (
+          <Choice name={k.value} selected={config.mode === k.value} title={k.title} sub={k.sub} disabled={blocked}
+            onClick={() => { if (config.mode !== k.value) { change({ mode: k.value }); setToken(""); } }} />
+        ))}
+      </div>
+      {direct && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+        <Field label="Public address" value={config.publicUrl ?? ""} disabled={blocked} onInput={(publicUrl) => change({ publicUrl })} placeholder="https://mini.example.com" hint="The https address where your own web server or reverse proxy reaches Mini. No tunnel is started." />
+        <Select label="Sign-in account" value={config.signInAccount ?? ""} disabled={blocked} options={accountOptions(accounts, config.signInAccount ?? "")}
+          onChange={(signInAccount) => change({ signInAccount })} hint={accountsFailed ? "Could not load your connected accounts, so the saved choice is shown as is." : "The account whose password signs people in from the browser."} />
+        <div class="hint">Point your reverse proxy at the Mini gateway below.</div>
+        <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Refresh status to get the Mini gateway port."}</Code>
+      </div>}
+      {config.mode === "named" && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+        <Field label="Public hostname" value={config.publicHostname} disabled={blocked} onInput={(publicHostname) => change({ publicHostname })} placeholder="mini.example.com" hint="Configure this hostname in Cloudflare for the named tunnel." />
+        <Field label="Tunnel token" type="password" value={token} disabled={blocked} onInput={setToken} placeholder={status.tokenConfigured ? "Token set — leave blank to keep it" : "Paste your Cloudflare tunnel token"}
+          hint="Stored securely on this computer for future starts. Mini never returns the saved token; leave this field blank to keep it. This field clears after saving." />
+        <div class="hint">In the Cloudflare dashboard, set this hostname's service to the Mini gateway below. Named tunnel ingress is controlled by Cloudflare.</div>
+        <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Refresh status to get the Mini gateway port."}</Code>
+      </div>}
     </SettingGroup>
     <SettingGroup id="relay-connection" title="Connection">
-      <Setting id="relay-status" title="Tunnel" sub={statusText}
+      <Setting id="relay-status" title={direct ? "Relay" : "Tunnel"} sub={statusText}
         control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
           <span role="status" aria-live="polite"><Pill dot kind={status.state === "running" ? "ok" : status.state === "error" ? "danger" : "neutral"}>{({ stopped: "Stopped", starting: "Starting…", running: "Running", error: "Error" })[status.state]}</Pill></span>
-          {active ? <Button disabled={stopAction.busy} onClick={() => void stop()}>Stop tunnel</Button>
-            : <Button kind="primary" disabled={blocked || unsupported || !capabilities.cloudflaredAvailable} onClick={() => void save(true)}>Start tunnel</Button>}
+          {active ? <Button disabled={stopAction.busy} onClick={() => void stop()}>{data.config.mode === "direct" ? "Stop Relay" : "Stop tunnel"}</Button>
+            : <Button kind="primary" disabled={blocked || unsupported || !!gates.cloudflared} onClick={() => void save(true)}>{direct ? "Start Relay" : "Start tunnel"}</Button>}
           <Button icon="refresh" disabled={load.loading || stopAction.busy} onClick={() => void load.reload()}>Refresh status</Button>
         </div>} />
-      {(load.error || status.error || !capabilities.cloudflaredAvailable) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+      {(load.error || status.error || !!gates.cloudflared) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <ErrorNote error={load.error ? `Live status could not refresh: ${load.error}` : undefined} />
         <ErrorNote error={status.error ?? undefined} />
-        {!capabilities.cloudflaredAvailable && <ErrorNote error={capabilities.reason || "cloudflared is not available. Install Cloudflare Tunnel on this computer, then refresh."} />}
+        {gates.cloudflared && <ErrorNote error={gates.cloudflared} />}
       </div>}
       {status.url && status.state === "running" && (
-        <Setting id="relay-url" title="Public URL" sub={<><Code>{status.url}</Code><div style={{ marginTop: "var(--sp-1)" }}>This is the current tunnel address. For a new browser, use Pair another device. For a bookmark that follows this computer, use Persistent link.</div></>}
+        <Setting id="relay-url" title="Public URL" sub={<><Code>{status.url}</Code><div style={{ marginTop: "var(--sp-1)" }}>{data.config.mode === "direct" ? "Open this address in your browser to sign in or pair a device." : "This is the current tunnel address. For a new browser, use Pair another device. For a bookmark that follows this computer, use Persistent link."}</div></>}
           control={<Button icon="copy" disabled={blocked} onClick={() => void copy(status.url!, "Public URL copied")}>Copy public URL</Button>} />
       )}
       {deriveRelayProgress(status, config, capabilities).visible && <div class="set-row" style={{ display: "block" }}>
@@ -125,8 +169,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
           );
         })()}
       </div>}
-      <Setting id="relay-protocol" title="Protocol" sub={`${status.sessions ?? 0} paired remote sessions. Stopping the relay revokes all remote sessions.${active ? " Saving connection settings restarts the tunnel and disconnects remote devices. Startup and keep-awake preferences preserve paired sessions." : ""}`}
-        control={<Segmented label="Tunnel protocol" value={config.tunnelProtocol} items={tunnelOptions.map((o) => ({ value: o.value, label: o.label }))} onChange={(tunnelProtocol) => change({ tunnelProtocol })} />} />
+      <Setting id="relay-protocol" title="Paired sessions" sub={`${status.sessions ?? 0} paired remote sessions. Stopping the relay revokes all remote sessions.${active ? " Saving connection settings restarts Relay and disconnects remote devices. Startup and keep-awake preferences preserve paired sessions." : ""}`} />
     </SettingGroup>
     <SettingGroup id="relay-startup" title="Startup and availability" sub="Mini asks the system to stay awake only while Relay is active. Closing Mini or stopping Relay releases it.">
       <Setting id="relay-autostart" title="Start Relay when Mini starts"
@@ -136,21 +179,11 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         control={<Toggle label="Keep this computer awake while Relay runs" on={config.preventSleep} disabled={blocked || !capabilities.keepAwakeSupported} onChange={(preventSleep) => change({ preventSleep })} />} />
       {status.keepAwakeError && <div class="set-row"><ErrorNote error={`Could not keep this computer awake: ${status.keepAwakeError}`} /></div>}
     </SettingGroup>
-    <details class="set-disc">
-      <summary>Advanced connection settings · DNS, WARP and tunnel token</summary>
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)", marginTop: "var(--sp-3)" }}>
-        <SettingGroup id="relay-tunnel" title="Tunnel" sub="Quick tunnels use a temporary address. Named tunnels use your Cloudflare hostname.">
-          <Setting id="relay-mode" title="Tunnel mode"
-            sub={config.mode === "quick" ? "Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work. A named tunnel provides a fixed hostname and supports SSE." : "A fixed hostname you set up in Cloudflare."}
-            control={<Select ariaLabel="Tunnel mode" width={200} value={config.mode} disabled={blocked} options={[{ value: "quick", label: "Quick tunnel" }, { value: "named", label: "Named tunnel" }]}
-              onChange={(mode) => { change({ mode }); setToken(""); }} />} />
-          {config.mode === "named" && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
-            <Field label="Public hostname" value={config.publicHostname} disabled={blocked} onInput={(publicHostname) => change({ publicHostname })} placeholder="mini.example.com" hint="Configure this hostname in Cloudflare for the named tunnel." />
-            <Field label="Tunnel token" type="password" value={token} disabled={blocked} onInput={setToken} placeholder={status.tokenConfigured ? "Token set — leave blank to keep it" : "Paste your Cloudflare tunnel token"}
-              hint="Stored securely on this computer for future starts. Mini never returns the saved token; leave this field blank to keep it. This field clears after saving." />
-            <div class="hint">In the Cloudflare dashboard, set this hostname's service to the Mini gateway below. Named tunnel ingress is controlled by Cloudflare.</div>
-            <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Refresh status to get the Mini gateway port."}</Code>
-          </div>}
+    {/* Simple first: how the tunnel and its DNS are carried is for people who know they need it. Open by itself once one of
+        these differs from Mini's default, or the chosen transport is not available here. */}
+    {!direct && <MoreOptions groups name="relay-advanced" summary="Advanced connection options · tunnel transport, DNS, connection tests and logs" open={advancedSet || unsupported}>
+        <SettingGroup id="relay-tunnel" title="Tunnel" sub="How the tunnel carries traffic. Choose a quick or named tunnel above.">
+          {data.config.mode !== "direct" && status.state === "running" && <Setting id="relay-tunnel-details" title="Tunnel details" sub={<span data-testid="relay-tunnel-readout">{tunnelReadout(data.config, status).map((r) => `${r.label}: ${r.value}`).join(" · ")}</span>} />}
           <Setting id="relay-transport" title="Tunnel transport" sub="QUIC and HTTP/2 are tunnel transports. The DNS transport is set separately below."
             control={<Select ariaLabel="Tunnel transport" width={200} value={config.tunnelProtocol} options={tunnelOptions} disabled={blocked} onChange={(tunnelProtocol) => change({ tunnelProtocol })} />} />
         </SettingGroup>
@@ -190,8 +223,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
             <details><summary>Recent tunnel logs</summary><Code>{status.logs.join("\n") || "No tunnel logs yet."}</Code></details>
           </div>
         </SettingGroup>
-      </div>
-    </details>
+    </MoreOptions>}
     {unsupported && <ErrorNote error="The selected transport is unavailable on this host. Choose a supported transport before saving or starting." />}
     <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "var(--sp-25)" }}>
       {dirty && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>You have unsaved changes.</span>}
@@ -199,9 +231,13 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     </div>
     <ErrorNote error={act.error} />
     <ErrorNote error={stopAction.error} />
-    <RelayPersistentLink relayRunning={status.state === "running"} disabled={blocked} toast={props.toast} />
     <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && status.state === "running" && !!status.url} toast={props.toast} />
     {(status.state === "running" || (status.sessions ?? 0) > 0) && !load.error && <RelaySessions count={status.sessions ?? 0} onRevoke={load.reload} />}
     <RelayDevices sessions={status.sessions ?? 0} />
+    {data.config.mode !== "direct" && <RelayPersistentLink relayRunning={status.state === "running"} disabled={blocked} toast={props.toast} />}
+    <SettingGroup id="relay-open" title="Open Mini" sub="Open your full desktop workspace or a focused control deck.">
+      <Setting id="relay-full" title="Full Mini" sub="Your whole workspace, as it is on this computer." control={<Button onClick={() => props.navigate("library")}>Open Full Mini</Button>} />
+      <Setting id="relay-remote" title="Remote Control" sub="A focused deck of controls for another device." control={<Button onClick={() => openView({ appId: "dev.mini.remote", viewId: "main" })}>Remote Control</Button>} />
+    </SettingGroup>
   </>;
 }

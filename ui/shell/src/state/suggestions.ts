@@ -12,9 +12,10 @@ import { broadcast } from "../frame/bridge";
 import { lockedNow, presenting } from "./audience";
 import { BUILDER_APP, openBuilder } from "./builderHook";
 import { loadUsage, usageInfo } from "./usage";
+import { clearLabUse } from "./labUse";
 import { activeWorkspaceId, apps as appsSignal, boot, eventTaps, readSetting, failToast, toast } from "./store";
 import {
-  appCandidate, appToBuild, buildSentence, cardOf, emptyState, expire, markAdded, neverForApp, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, STATE_KEY, usageCandidates, USAGE_KEY,
+  appCandidate, appToBuild, buildSentence, cardOf, emptyState, expire, markAdded, neverForApp, neverThis, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, STATE_KEY, usageCandidates, USAGE_KEY,
   DROP_TEXT, type AppInfo, type Candidate, type Gate, type Outcome, type SuggestionState,
 } from "./suggestionsModel";
 import { placeWidget, sidebarWidgets, topbarWidgets, DASHBOARD_APP } from "./widgets";
@@ -146,7 +147,7 @@ export async function setUsageSuggestions(on: boolean): Promise<void> {
 
 /** Delete the counters without switching the suggestions off. */
 export async function clearUsageCounters(): Promise<void> {
-  try { await api.usageClear(); await loadUsage(); toast("Usage counters deleted."); } catch (e) { failToast(e); }
+  try { await api.usageClear(); clearLabUse(); await loadUsage(); toast("Usage counters deleted."); } catch (e) { failToast(e); }
 }
 
 // ---------------------------------------------------------------- what the person does
@@ -162,6 +163,7 @@ export async function act(id: string, op: SuggestionOp): Promise<void> {
   const info = appInfos.peek().get(s.app);
   switch (op) {
     case "notNow": commit(notNow(st, id, Date.now())); return;
+    case "neverThis": commit(neverThis(st, id)); toast("Mini will not suggest this again."); return;
     case "neverApp": commit(neverForApp(st, s.app)); toast(`Mini will not suggest widgets from ${info?.name ?? "this app"}.`); return;
     case "neverUsage":
       commit(neverUsage(st));

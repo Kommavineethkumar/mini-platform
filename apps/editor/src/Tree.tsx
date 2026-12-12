@@ -1,5 +1,6 @@
 import { FsEntry } from "@mini/sdk";
 import { Icon, Spinner } from "@mini/kit";
+import type { JSX } from "preact";
 import { memo } from "preact/compat";
 import { join } from "./paths";
 
@@ -45,6 +46,19 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
   );
 }
 
+function moveTreeFocus(e: JSX.TargetedKeyboardEvent<HTMLDivElement>): void {
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return;
+  if (!(e.target instanceof HTMLButtonElement)) return;
+  // Only expanded rows are mounted. Moving focus leaves opening files and toggling folders to activation.
+  const rows = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="treeitem"]')];
+  const current = rows.indexOf(e.target);
+  if (current === -1) return;
+  const next = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : current + (e.key === "ArrowDown" ? 1 : -1);
+  e.preventDefault();
+  rows[next]?.focus();
+}
+
 export const Tree = memo(function Tree(p: Props) {
-  return <div class="tree" role="tree" aria-label="Files" data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
+  return <div class="tree" role="tree" aria-label="Files" onKeyDown={moveTreeFocus} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
 });

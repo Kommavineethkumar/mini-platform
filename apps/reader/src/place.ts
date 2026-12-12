@@ -18,6 +18,7 @@
 // Mini's Undo can pin the PDF again with its spots (`undoPin`, CONTRACT § 3.4 "Giving a place back").
 import { basename } from "./policy";
 import { ZOOM_MAX, ZOOM_MIN, type Fit } from "./core";
+import { isPageRect, type PageRect } from "./placeLight";
 
 export const PLACES_PREFIX = "mini.reader.places.v1:";
 export const placesKey = (workspace: string): string => `${PLACES_PREFIX}${encodeURIComponent(workspace)}`;
@@ -56,6 +57,11 @@ export interface PdfSpot {
   doc: DocMark;
   /** When it was kept (ms). */
   at: number;
+  /**
+   * What the person pointed at as they kept it: the box round the words selected in the page view, on the page they start
+   * on, for the light on going back (placeLight.ts). Absent when nothing was selected: then the spot is only the view's top.
+   */
+  lit?: PageRect;
 }
 
 export interface PinnedPdf {
@@ -107,7 +113,9 @@ export function pinnable(path: string): boolean {
 export interface ViewAt { page: number; y: number; x?: number; view: "page" | "reflow" }
 
 /** The spot at `at`, with the page view's `fit` and `zoom`, the document's `doc` mark and its kept page's `pageText`. */
-export function spotAt(at: ViewAt, sizing: { fit: Fit; zoom: number }, doc: DocMark, pageText: string | null | undefined, now = Date.now()): PdfSpot {
+export function spotAt(
+  at: ViewAt, sizing: { fit: Fit; zoom: number }, doc: DocMark, pageText: string | null | undefined, now = Date.now(), lit?: PageRect | null,
+): PdfSpot {
   const pages = Math.max(1, Math.floor(doc.pages) || 1);
   const page = Math.min(pages, Math.max(1, Math.floor(at.page) || 1));
   const reflow = at.view === "reflow";
@@ -120,6 +128,8 @@ export function spotAt(at: ViewAt, sizing: { fit: Fit; zoom: number }, doc: DocM
     words: foldWords(pageText ?? "").slice(0, SPOT_WORDS),
     doc: { size: Math.max(0, Math.floor(doc.size) || 0), mtime: Math.max(0, Math.floor(doc.mtime) || 0), pages },
     at: now,
+    // Only a page view's selection, on a page this document has.
+    ...(!reflow && lit && isPageRect(lit) && lit.page <= pages ? { lit: { ...lit } } : {}),
   };
 }
 
@@ -133,6 +143,7 @@ function isMark(v: unknown): v is DocMark {
 export function isSpot(v: unknown): v is PdfSpot {
   if (!v || typeof v !== "object") return false;
   const s = v as Partial<PdfSpot>;
+  // `lit` is not checked here: a stray one never costs the spot, and the light reads it only through `isPageRect`.
   return s.v === 1 && whole(s.page) && unit(s.y) && (s.x === undefined || unit(s.x)) && (s.view === "page" || s.view === "reflow")
     && FITS.includes(s.fit as Fit) && finite(s.zoom) && s.zoom >= ZOOM_MIN && s.zoom <= ZOOM_MAX
     && typeof s.words === "string" && s.words.length <= SPOT_WORDS && isMark(s.doc) && s.page <= s.doc.pages && finite(s.at);
@@ -439,6 +450,7 @@ export function sidebarEntries(
 export interface PlacesKv {
   get(key: string, expectedWorkspace?: string): Promise<unknown>;
   set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
+  compareExchange?(key: string, expected: unknown, replacement: unknown, expectedWorkspace?: string): Promise<boolean | undefined>;
 }
 
 /** What is kept for `workspace`; nothing (an empty list) when nothing was ever pinned there. `stored` says whether a value exists. */
@@ -448,6 +460,25 @@ export async function loadPlaces(kv: PlacesKv, workspace: string): Promise<{ pla
 }
 
 export const savePlaces = (kv: PlacesKv, workspace: string, places: Places): Promise<void> => kv.set(placesKey(workspace), places, workspace);
+
+/** Merge the person's operation into the last saved list, including writes from another open Reader pane. */
+export async function updatePlaces(kv: PlacesKv, workspace: string, current: () => boolean, change: (p: Places) => Places): Promise<Places> {
+  const key = placesKey(workspace);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (!current()) throw new Error("The workspace changed. Try again.");
+    const raw = await kv.get(key, workspace);
+    if (!current()) throw new Error("The workspace changed. Try again.");
+    const next = change(readPlaces(raw));
+    if (!kv.compareExchange) {
+      await savePlaces(kv, workspace, next);
+      return next;
+    }
+    const saved = await kv.compareExchange(key, raw, next, workspace);
+    if (saved === true) return next;
+    if (saved !== false) throw new Error("Mini could not confirm the change. Check the saved places before trying again.");
+  }
+  throw new Error("Another Reader pane kept changing the saved places. Try again.");
+}
 
 /** Most PDFs whose source is remembered this session (the oldest goes first). */
 const MAX_OPENED_FROM = 200;

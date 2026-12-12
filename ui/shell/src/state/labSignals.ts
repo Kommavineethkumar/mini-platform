@@ -143,6 +143,9 @@ export const labCueSheet = signal(false);
 /** Rooms that drift (labs.drift): the Room list can be ordered by Pull, rooms that need you or that you keep coming back to first, each moved row saying why. */
 export const labDrift = signal(false);
 
+/** What needs you, first (labs.attention): sidebar rows that wait on you, then finished rows you have not seen, then rows still working rise to the top; the unread dot stays until the row was really seen (state/attentionStore.ts). */
+export const labAttention = signal(false);
+
 /** One island as a controller (labs.islandcc): press and hold the island (or hold Enter on it) for a small control centre: Mic, Do Not Disturb, Presenting and Pause all (state/islandControlsStore.ts). */
 export const labIslandControls = signal(false);
 
@@ -162,3 +165,9 @@ export const labLibBlocked = signal(false);
 export const labAddonPerf = signal(false);
 /** Engine per site, in Settings (labs.enginesites): Settings › Browser engine lists the Browser's per-site engine rules with Remove, reading the Browser's own storage with a Browser token (pages/settings/engineSites.ts). */
 export const labEngineSites = signal(false);
+/** Closed tabs in the sidebar (labs.closedtabs, flows TAB-33 and TAB-11): the shell lists today's closed tabs and tells Browser frames to publish them (frame/closedTabsBrowser.ts). Off: neither. */
+export const labClosedTabs = signal(false);
+/** Roll back a new version (labs.librollback, flow LIB-10): an app on probation shows Roll back in the Library (pages/library/ProbationNotes.tsx). Off: the note only. */
+export const labLibRollBack = signal(false);
+/** Typed fields in app settings (labs.typedfields, flow SET-34): an app setting of type json is edited as JSON with its parse error, and a number with min and max shows its range ("2 to 60") and is checked against it (pages/library/AppSettings.tsx). Off: those fields are plain text. */
+export const labTypedFields = signal(false);

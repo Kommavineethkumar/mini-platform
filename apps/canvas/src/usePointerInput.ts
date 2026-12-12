@@ -1,0 +1,232 @@
+// Pointer input: what a press, a move and a double-click on the canvas do. Each becomes an `Input` for the tool
+// machine (tools.ts), whose effects are applied here; the cursor and a drag in flight are sent to teammates.
+import { useEffect, useRef } from "preact/hooks";
+import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
+import { isBox, isKnown, removeOps, textOf, topLevel, type BoxKind, type Rect, type ShapeId } from "./model";
+import type { useMindMap } from "./mindmap";
+import { TEXT_SIZE } from "./render";
+import type { PresentState } from "./slides";
+import { snapModeFor, type createSnapper } from "./snap";
+import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
+import type { SnapKeys } from "./Tidy";
+import { handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
+import { turnOf } from "./transform";
+import type { EditHistoryApi } from "./useEditHistory";
+import type { ViewportApi } from "./useViewport";
+
+/** A teammate sees my cursor move at most this often. */
+export const CURSOR_THROTTLE_MS = 60;
+
+export interface PointerHost {
+  roomRef: { current: CanvasRoom | null };
+  store: { current: Layout };
+  mode: { current: Mode };
+  vpRef: { current: Viewport };
+  toolRef: { current: Tool };
+  selRef: { current: ShapeId[] };
+  snapper: ReturnType<typeof createSnapper>;
+  snapKeys: { readonly current: SnapKeys };
+  /** The text shape just made with the text tool: left empty, it goes again without an undo step of its own. */
+  fresh: { current: ShapeId | null };
+  spaceDown: { current: boolean };
+  /** Comments to the Agent (Labs): while `picking`, a click on a shape opens the composer instead of selecting or dragging it. */
+  annotating: { current: { allowed: boolean; picking: boolean } };
+  canvasRef: { current: HTMLCanvasElement | null };
+  /** Where the canvas is on screen, as last measured; shared with the draw loop, which forgets it when the stage moves. */
+  canvasRect: { current: DOMRect | null };
+  readOnly: boolean;
+  invalidate(): void;
+  setViewport: ViewportApi["setViewport"];
+  setSelection(ids: ShapeId[]): void;
+  setEditing(id: ShapeId | null): void;
+  setDraft(text: string): void;
+  setComposeFor(id: ShapeId | null): void;
+  commit: EditHistoryApi["commit"];
+  create(kind: BoxKind, rect: Rect): void;
+  moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
+  resizeTo(id: ShapeId, rect: Rect, final: boolean): void;
+  connect(e: Extract<Effect, { type: "connect" }>): void;
+  mind: ReturnType<typeof useMindMap>;
+}
+
+export interface PointerApi {
+  /** One input through the tool machine: the mode moves on and its effects are applied. */
+  dispatch(input: Input): void;
+  /** The text being typed into a shape is done: write what changed and leave the text edit. */
+  finishText(id: ShapeId, text: string): void;
+  /** Where a mouse event is on the canvas, in screen pixels from its top-left corner. */
+  local(e: MouseEvent): Pt;
+  /** My cursor in board coordinates, for teammates; `null` when it has left the canvas. */
+  sendCursor(cursor: { x: number; y: number } | null): void;
+  /** The presentation I am running, or `null` once it ends. */
+  present(state: PresentState | null): void;
+  onPointerDown(e: PointerEvent): void;
+  onPointerMove(e: PointerEvent): void;
+  onDblClick(e: MouseEvent): void;
+}
+
+export function usePointerInput(host: PointerHost): PointerApi {
+  // The latest host: a handler kept from an earlier render still acts on today's board.
+  const hostRef = useRef(host);
+  hostRef.current = host;
+  const cursorThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null; pending: { x: number; y: number } | null }>({
+    room: null, last: 0, timer: null, pending: null,
+  });
+  // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
+  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null }>({ drag: null, present: null });
+  const sendLive = () => { hostRef.current.roomRef.current?.setPresence({ live: liveOf(liveParts.current) }); };
+  const present = (state: PresentState | null) => { liveParts.current.present = state; sendLive(); };
+
+  const apply = (e: Effect) => {
+    const { store, setSelection, setViewport, create, connect, moveBy, resizeTo } = hostRef.current;
+    switch (e.type) {
+      case "select": setSelection(e.ids); break;
+      case "pan": setViewport(e.viewport); break;
+      // Only the top-level ids travel: a peer draws what a dragged frame holds through its transform.
+      case "live": liveParts.current.drag = e.live ? { ...e.live.drag, ids: topLevel(store.current.tree, e.live.drag.ids) } : null; sendLive(); break;
+      case "create": create(e.kind, e.rect); break;
+      case "connect": connect(e); break;
+      case "move": moveBy(e.ids, e.dx, e.dy, e.final); break;
+      case "resize": resizeTo(e.id, e.rect, e.final); break;
+    }
+  };
+  const dispatch = (input: Input) => {
+    const { mode, store, toolRef, selRef, vpRef, roomRef, snapper, snapKeys, mind, setDraft, setEditing, invalidate } = hostRef.current;
+    const before = mode.current;
+    const layout = store.current;
+    const r = step(before, input, {
+      tool: toolRef.current, selection: selRef.current, viewport: vpRef.current, now: performance.now(), readOnly: !roomRef.current || roomRef.current.readOnly,
+      rectOf: (id) => layout.turned(id),
+      within: (rect) => within(layout, rect),
+      snap: snapper.bind(layout, vpRef.current.zoom, snapModeFor(snapKeys.current)),
+    });
+    // A mind map node is dragged with its branch.
+    mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
+    if (r.mode.kind !== "dragging" && r.mode.kind !== "resizing") snapper.end();
+    if (before.kind !== "editingText" && r.mode.kind === "editingText") { setDraft(textOf(store.current.doc.get(r.mode.id)) ?? ""); setEditing(r.mode.id); }
+    else if (before.kind === "editingText" && r.mode.kind !== "editingText") setEditing(null);
+    for (const e of r.effects) apply(e);
+    // A node let go: it hangs from the node it was dropped on, in the same undo step as the move.
+    if (before.kind === "dragging" && before.moved && input.type === "up") mind.drop(before.ids, { x: before.from.x + before.dx, y: before.from.y + before.dy });
+    invalidate();
+  };
+  const finishText = (id: ShapeId, text: string) => {
+    const { store, mode, mind, fresh, commit } = hostRef.current;
+    const s = store.current.doc.get(id);
+    // A mind map node makes room for its text, and its map is laid out again around it.
+    const mindOps = s && mind.text(id, text);
+    if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
+    else if (isKnown(s)) {
+      const lines = text.split("\n").length;
+      // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
+      if (s.kind !== "text") { if (text !== (s.text ?? "")) commit([{ op: "update", id, patch: { text } }]); }
+      else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
+      else if (text !== s.text) commit([{ op: "update", id, patch: { text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) } }], fresh.current === id);
+    }
+    fresh.current = null;
+    if (mode.current.kind === "editingText" && mode.current.id === id) dispatch({ type: "editDone" });
+  };
+
+  const readCanvasRect = () => {
+    const { canvasRect, canvasRef } = hostRef.current;
+    if (!canvasRect.current) {
+      const el = canvasRef.current;
+      if (!el) throw new Error("The canvas is not mounted.");
+      canvasRect.current = el.getBoundingClientRect();
+    }
+    return canvasRect.current;
+  };
+  const local = (e: MouseEvent): Pt => { const b = readCanvasRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  const toWorld = (p: Pt): Pt => { const v = hostRef.current.vpRef.current; return { x: v.x + p.x / v.zoom, y: v.y + p.y / v.zoom }; };
+  const sendCursor = (cursor: { x: number; y: number } | null) => {
+    const room = hostRef.current.roomRef.current, ct = cursorThrottle.current;
+    if (cursor === null || ct.room !== room) {
+      if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
+      ct.pending = null;
+      ct.last = 0;
+      ct.room = room;
+    }
+    if (cursor === null || !room) { room?.setPresence({ cursor: null }); return; }
+    const now = performance.now();
+    const wait = CURSOR_THROTTLE_MS - (now - ct.last);
+    if (ct.last === 0 || wait <= 0) {
+      if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
+      ct.pending = null;
+      ct.last = now;
+      room.setPresence({ cursor });
+    } else {
+      ct.pending = cursor;
+      if (ct.timer === null) {
+        ct.timer = setTimeout(() => {
+          ct.timer = null;
+          const next = ct.pending;
+          ct.pending = null;
+          if (!next || hostRef.current.roomRef.current !== room) return;
+          ct.last = performance.now();
+          room.setPresence({ cursor: next });
+        }, wait);
+      }
+    }
+  };
+  // A cursor still waiting to be sent has no board to go to.
+  useEffect(() => () => {
+    const ct = cursorThrottle.current;
+    if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
+  }, []);
+
+  /** The resize handle of the one selected shape under a canvas point, and how far that shape is turned on the canvas. Handles sit on the shape's own corners and sides. */
+  const handleUnder = (at: Pt): { handle: Handle; rot: number } | null => {
+    const { store, selRef, roomRef, vpRef } = hostRef.current;
+    const layout = store.current, sel = selRef.current;
+    const id = sel.length === 1 ? sel[0] : undefined;
+    if (id === undefined || !roomRef.current || roomRef.current.readOnly) return null;
+    const s = layout.doc.get(id), m = layout.transform(id);
+    if (!isBox(s) || !m) return null;
+    const handle = handleAt(ownBox(s), at.x, at.y, 6 / vpRef.current.zoom, m);
+    return handle ? { handle, rot: turnOf(m) } : null;
+  };
+  const onPointerDown = (e: PointerEvent) => {
+    const { canvasRef, canvasRect, vpRef, store, selRef, annotating, spaceDown, toolRef, readOnly, setComposeFor } = hostRef.current;
+    if (e.button === 2) return;
+    canvasRef.current?.setPointerCapture?.(e.pointerId);
+    canvasRef.current?.focus();
+    const canvasEl = canvasRef.current;
+    if (!canvasEl) return;
+    canvasRect.current = canvasEl.getBoundingClientRect();
+    const screen = local(e), at = toWorld(screen), z = vpRef.current.zoom;
+    const layout = store.current, sel = selRef.current;
+    // Comments to the Agent: no selecting or dragging; no mousedown either, so the canvas does not take focus back from the composer.
+    if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
+    const only = sel.length === 1 ? sel[0] : undefined;
+    // One selected connector has an end to drag at each tip instead of resize handles.
+    const line = only === undefined ? undefined : layout.path(only);
+    const handle = handleUnder(at)?.handle ?? null;
+    const end = line && !readOnly ? endAt(line, at.x, at.y, 6 / z) : null;
+    const over = toolRef.current === "connector" ? boxAtPoint(layout, at.x, at.y) : null;
+    dispatch({ type: "down", at, screen, hit: hitTest(layout, at.x, at.y, 3 / z), handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, end });
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const { mode, store, canvasRef } = hostRef.current;
+    const screen = local(e), at = toWorld(screen);
+    sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
+    const m = mode.current;
+    if (m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, over: m.kind === "connecting" ? boxAtPoint(store.current, at.x, at.y) : null });
+    // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; elsewhere the stylesheet's cursor for the tool.
+    const now = mode.current, grip = now.kind === "resizing" ? { handle: now.handle, rot: now.rot } : now.kind === "idle" ? handleUnder(at) : null;
+    const cursor = grip ? handleCursor(grip.handle, grip.rot) : "";
+    const el = canvasRef.current;
+    if (el && el.style.cursor !== cursor) el.style.cursor = cursor;
+  };
+  const onDblClick = (e: MouseEvent) => {
+    const { readOnly, store, vpRef } = hostRef.current;
+    if (readOnly) return;
+    const at = toWorld(local(e)), layout = store.current;
+    const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom);
+    // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
+    // build does not know has no text it can vouch for, so nothing opens on it.
+    const s = hit ? layout.doc.get(hit) : undefined;
+    if (hit && isKnown(s) && s.kind !== "frame") dispatch({ type: "edit", id: hit });
+  };
+
+  return { dispatch, finishText, local, sendCursor, present, onPointerDown, onPointerMove, onDblClick };
+}

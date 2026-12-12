@@ -9,6 +9,9 @@
 // Pure: worked out here only from what the view already holds (the folder on screen, the open file's text, the checkpoints
 // and comparison the person opened, the bookmarks). Nothing is read from disk or storage, written, stored or sent. Return in
 // the bar runs the action as before, through the usual path.
+//
+// Since one undo came to Files (undo.ts), the strip also says whether Undo in the bar can take the change back (`dryUndo`),
+// so the look before the press says what the safety net after it is, and that a new file can't be taken away.
 import { unifiedDiff, type Checkpoint, type FileEntry } from "./core";
 import { joinPath, normalizePath, parentPath, pathSafety, requireLeafName } from "./policy";
 
@@ -43,7 +46,7 @@ export type FilesDryRun =
   | { kind: "rename"; from: string; to: string; dir: boolean; state: "ok" | "same" | "taken" | "missing" | "unseen" }
   | { kind: "create"; path: string; lines: number; state: "ok" | "taken" | "unseen" }
   | { kind: "write"; path: string; lines: number; state: "change" | "same" | "new" | "replace" | "unseen" | "large"; change: DryChange | null; checkpoint: boolean; dirty: boolean }
-  | { kind: "restore"; id: string; path: string | null; label: string | null; at: number | null; change: DryChange | null; dirty: boolean }
+  | { kind: "restore"; id: string; path: string | null; knownFile: boolean; label: string | null; at: number | null; change: DryChange | null; dirty: boolean }
   | { kind: "checkpoint"; path: string; name: string; state: "ok" | "folder" }
   | { kind: "bookmark"; path: string; add: boolean; state: "ok" | "already" | "absent" | "full" }
   | { kind: "refused"; action: string; path: string | null; problem: string };
@@ -209,7 +212,8 @@ function restoreRun(ask: DryAsk, ctx: FilesDryContext) {
   if (!id) return null;
   const cp = ctx.checkpoints.find((c) => c.id === id) ?? null;
   const change = cp && ctx.inspected?.id === id ? changeFromDiff(ctx.inspected.diff, true) : null;
-  const run: FilesDryRun = { kind: "restore", id, path: cp?.path ?? null, label: cp?.label ?? null, at: cp?.createdAt ?? null, change, dirty: !!cp && ctx.selection === cp.path && ctx.dirty };
+  const knownFile = !!cp && (onScreen(ctx, cp.path)?.kind === "file" || (ctx.selection === cp.path && ctx.text !== undefined));
+  const run: FilesDryRun = { kind: "restore", id, path: cp?.path ?? null, knownFile, label: cp?.label ?? null, at: cp?.createdAt ?? null, change, dirty: !!cp && ctx.selection === cp.path && ctx.dirty };
   if (!cp) return { run, label: fitLabel(`Files lists no checkpoint “${short(id)}” here; open Checkpoints to see what it would put back`, "Files lists no checkpoint with that id here") };
   const name = short(baseName(cp.path)), as = short(cp.label, 30);
   const label = change
@@ -274,5 +278,31 @@ export function dryRowMark(run: FilesDryRun | null, folder: string): DryRowMark 
     case "restore": return run.path ? { path: run.path, ghost: false, name: null } : null;
     case "checkpoint": return { path: run.path, ghost: false, name: null };
     default: return null;
+  }
+}
+
+/**
+ * Whether Undo in the bar could take the change back (undo.ts), or null when there is nothing to say (nothing would change,
+ * or Files would refuse). The undo is kept only for a change run from the bar, the only place this strip shows.
+ */
+export function dryUndo(run: FilesDryRun): string | null {
+  switch (run.kind) {
+    case "rename": return run.state === "ok" || run.state === "unseen" ? "For 10 minutes, Undo in the bar can rename it back, if the old name is still free." : null;
+    case "create": return run.state === "taken" ? null : "Undo in the bar can't take a new file away.";
+    case "write":
+      if (run.state === "same") return null;
+      if (run.state === "new") return "Undo in the bar can't take a new file away.";
+      if (!run.checkpoint) return "With no checkpoint kept first, Undo in the bar can't take this write back.";
+      return run.state === "unseen"
+        ? "If the file is already there, Undo in the bar can put it back from that checkpoint for 10 minutes, if nothing else changes it first."
+        : "For 10 minutes, Undo in the bar can put it back from that checkpoint, if nothing else changes it first.";
+    case "restore":
+      if (!run.path || (run.change && !run.change.added && !run.change.removed)) return null;
+      return run.knownFile
+        ? "For 10 minutes, Undo in the bar can put the file back as it is now, if nothing else changes it first."
+        : "If the file still exists, Undo in the bar can put it back as it is now for 10 minutes, if nothing else changes it first. Undo can't take a recreated file away.";
+    case "checkpoint": return null;
+    case "bookmark": return run.state === "ok" ? `For 10 minutes, Undo in the bar can ${run.add ? "remove the bookmark again" : "bookmark it again"}.` : null;
+    case "refused": return null;
   }
 }

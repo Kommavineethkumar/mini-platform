@@ -48,7 +48,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   padding: 3px var(--sp-15);
   background: transparent;
   color: var(--muted);
-  border-radius: var(--r-sm);
+  border-radius: var(--c-btn-r, var(--r-sm));
   font-size: 12.5px;
   cursor: pointer;
 }
@@ -71,7 +71,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   min-width: 110px;
   height: 26px;
   min-height: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--c-field-r, var(--r-sm));
   font-size: var(--fs-sm);
 }
 
@@ -124,9 +124,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   margin: var(--sp-2) var(--sp-2) var(--sp-15);
   padding: 0 9px;
   cursor: text;
-  border-radius: 7px;
+  border-radius: var(--c-field-r, 7px);
   background: var(--field);
-  box-shadow: 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
   color: var(--faint);
 }
 .search-row:focus-within {
@@ -174,7 +174,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   height: 32px;
   min-height: 32px;
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--c-row-r, var(--r-sm));
   padding: 0 var(--sp-2);
   margin: 1px 0;
   text-align: left;
@@ -182,8 +182,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   color: var(--ink);
   cursor: pointer;
 }
-.file-row:hover { background: var(--hover); }
-.file-row.selected { background: var(--sel); font-weight: var(--fw-medium); }
+/* Rows have a fixed height, so a large folder only lays out and paints the rows in view. */
+.file-row { content-visibility: auto; contain-intrinsic-size: auto 32px; }
+.file-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.file-row.selected { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-medium); }
 .file-row.selected .row-meta { color: var(--ink2); }
 .file-row.blocked { color: var(--warn-ink); }
 .file-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -228,6 +230,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 
 .error-note { margin: 0 var(--sp-2) var(--sp-15); }
+/* Pre-mended (labs): a failed save's three-part card (saveFailure.ts), in place of the red line above the preview. */
+.files-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
 
 /* Preview column */
 .preview-column {
@@ -308,9 +312,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-25);
-  border-radius: var(--r-md);
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  border-radius: var(--c-card-r, var(--r-md));
+  background: var(--c-card-c, var(--raised));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
 .checkpoint-card.inspected { box-shadow: 0 0 0 1.5px var(--ink); }
 .checkpoint-main { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
@@ -325,7 +329,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .narrow .file-column { flex: 1; border-right: 0; }
 .narrow .preview-column { flex: 1; }
 .copy-buffer { position: fixed; opacity: 0; pointer-events: none; }
-.files .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: 7px; }
+.files .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
 .files .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 @media (min-width: 900px) { .file-column { flex-basis: 320px; } }
@@ -336,11 +340,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @media (prefers-reduced-motion: reduce) { .files * { scroll-behavior: auto !important; transition-duration: 1ms !important; } }
 @media (forced-colors: active) {
   .file-column, .preview-column, .search-row, .checkpoint-card { border: 1px solid CanvasText; }
-  .file-row.selected { outline: 2px solid Highlight; }
+  .file-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }
-@media (pointer: coarse) { .file-row { min-height: 44px; } }
+@media (pointer: coarse) { .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; } }
 
-.name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; }
+.name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--c-field-r, var(--r-md)); background: transparent; color: inherit; font: inherit; }
 
 /* Narrow panes: the folder picker gives up its icon and some width so the breadcrumb is not cut to "Workspa…". */
 .narrow .root-switch > svg { display: none; }
@@ -359,7 +363,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   position: absolute; z-index: 3; /* style-ok: above the file list and preview, below kit dialogs and sheets */
   left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); max-height: 45%; overflow: hidden;
   display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
-  border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); pointer-events: none;
+  border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none;
 }
 .files .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .files .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }

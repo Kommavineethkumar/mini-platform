@@ -2,14 +2,15 @@
 // Cost, Undo), a risk edge with a word, the exact thing in a preview, and only the buttons the matrix allows.
 // The card never takes focus by itself; the review dialog does, and puts it on Don't allow at high risk.
 import "./approvalCard.css";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Fragment, type ComponentChildren } from "preact";
-import { Button, textPx } from "@mini/kit";
+import { Button, textPx, useFocusScope } from "@mini/kit";
 import {
   CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, guestBadge, guestWaiting, middleEllipsis, placeChoices,
   sentenceFor, stainNote, stainValueRows, waitLeft,
   type ApprovalCard, type CardCell, type CardFlag, type CardStainSwap, type Offer, type UndoCell,
 } from "../state/trustModel";
+import { StainKeptCardOpener } from "../pages/settings/StainKept";
 
 const FLAG_TEXT: Record<string, string> = {
   injection: "A page asked the agent to do this. Only a one-time yes is possible during this task.",
@@ -36,15 +37,19 @@ function flagNote(card: ApprovalCard, f: CardFlag): string | undefined {
   return `${note.replace(/\.$/, "")}. Only a one-time yes is possible.`;
 }
 
-/** Grant buttons stay disabled for 500 ms after the card mounts or its content changes (spec 5.10, click-through guard). */
-export function useClickGuard(card: ApprovalCard): boolean {
+/**
+ * Grant buttons stay disabled for 500 ms after the card mounts or its content changes (spec 5.10, click-through guard), and
+ * again whenever `again` changes: the review dialog bumps it as a sheet over the card closes ("See what Stain kept"), so a
+ * second press meant for the sheet's own buttons never lands on a grant under it.
+ */
+export function useClickGuard(card: ApprovalCard, again = 0): boolean {
   const key = cardKey(card);
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     setArmed(false);
     const t = setTimeout(() => setArmed(true), CLICK_GUARD_MS);
     return () => clearTimeout(t);
-  }, [key]);
+  }, [key, again]);
   return armed;
 }
 
@@ -89,6 +94,7 @@ function GuestWaiting({ card }: { card: ApprovalCard }) {
  * "Send to my address instead" on Mini's own card (Labs Stain): what the review dialog passes down. `own` is the person's own
  * signed-in addresses (at most three), `swapped` the swaps the host lists on the send, `canSwap` whether this card swaps on
  * this request at all (`swapsOnMiniCard`: never Mini's own Agent's, which has its own card). `error` is one plain line.
+ * `onSwap` and `onUndo` settle true once the send is rewritten, false when the host refused it (`error` then says why).
  */
 export interface StainSwapControls {
   own: string[];
@@ -96,37 +102,63 @@ export interface StainSwapControls {
   canSwap: boolean;
   busy: boolean;
   error?: string;
-  onSwap: (from: string, to: string) => void;
-  onUndo: () => void;
+  onSwap: (from: string, to: string) => Promise<boolean>;
+  onUndo: () => Promise<boolean>;
 }
 
-/** "Send to my address instead": one button for one own address, or a button that opens a short list of up to three. */
+/**
+ * "See what Stain kept" on the card (Labs Stain on): the review dialog passes it when the lab is on. It opens the sheet that
+ * Settings › Labs › Stain opens (pages/settings/StainKept.tsx); `onClose` runs as that sheet closes. Looking decides nothing.
+ */
+export interface StainKeptLink {
+  onClose?: () => void;
+}
+
+/**
+ * "Send to my address instead": one button for one own address, or a button that opens a short list of up to three. Pressing
+ * an address in the list puts the focus back on the button that opened it before the list goes, so it never falls out of the
+ * card; Escape in the open list closes the list only (it is the top Escape layer while open), never the dialog under it.
+ */
 function SwapChoice({ from, swapTo, c }: { from: string; swapTo: string[]; c: StainSwapControls }) {
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const toggle = () => box.current?.querySelector<HTMLElement>(".ac-swap")?.focus();
   const [only] = swapTo;
   if (swapTo.length === 1 && only) {
     return (
       <Button size="sm" kind="ghost" class="ac-swap" disabled={c.busy} title={`Send to ${only} instead of ${from}`} label={`Send to my address instead: ${only}, in place of ${from}`}
-        onClick={() => c.onSwap(from, only)}>Send to my address instead</Button>
+        onClick={() => void c.onSwap(from, only)}>Send to my address instead</Button>
     );
   }
   return (
-    <span class="ac-swap-choice">
+    <span class="ac-swap-choice" ref={box}>
       <Button size="sm" kind="ghost" class="ac-swap" disabled={c.busy} expanded={open} label={`Send to my address instead, in place of ${from}`}
         onClick={() => setOpen((o) => !o)}>Send to my address instead…</Button>
       {open && (
-        <ul class="ac-swap-list" aria-label="Your addresses">
+        <SwapList onEscape={() => { setOpen(false); toggle(); }}>
           {swapTo.map((to) => (
             <li key={to}>
               <Button size="sm" class="ac-swap-to" disabled={c.busy} title={`Send to ${to} instead of ${from}`}
-                onClick={() => { setOpen(false); c.onSwap(from, to); }}>{to}</Button>
+                onClick={() => { toggle(); setOpen(false); void c.onSwap(from, to); }}>{to}</Button>
             </li>
           ))}
-        </ul>
+        </SwapList>
       )}
     </span>
   );
 }
+
+/** The open list of own addresses: an Escape layer over the dialog while it is on screen, and nothing else (no trap, no focus move). */
+function SwapList({ onEscape, children }: { onEscape: () => void; children: ComponentChildren }) {
+  const list = useRef<HTMLUListElement>(null);
+  const esc = useRef(onEscape);
+  esc.current = onEscape;
+  useFocusScope(list, { onEscape: () => esc.current(), autofocus: false, restore: false });
+  return <ul class="ac-swap-list" aria-label="Your addresses" ref={list}>{children}</ul>;
+}
+
+/** Where the focus goes once a swap, its undo or a refusal has settled and the card shows the send as it is now. */
+type SwapFocus = "undo" | { swapBack: true } | { refused: string };
 
 /**
  * Under a stained note, the values the host matched to a page (`detail.stain.values`, Labs Stain), one plain line each:
@@ -138,26 +170,79 @@ function SwapChoice({ from, swapTo, c }: { from: string; swapTo: string[]; c: St
  * addresses, and for each swap made on the send "Swapped for {address} on this send. Mini still asks you to allow it." with
  * Undo swap (once, after the last: one undo puts the whole send back as it was asked). Allow once and Don't allow stay as they
  * are; a swap only changes the send they decide.
+ *
+ * The keyboard place is kept: after a swap the focus is on Undo swap, after an undo on the first "Send to my address instead"
+ * (or Don't allow when there is none, never a grant), after a refusal back on the button pressed. A polite status line says
+ * what changed; a refusal is said by the alert line under the values.
+ *
+ * With `kept` (the review dialog, Labs Stain on) and at least one "Marked:" line, a quiet "See what Stain kept" under the
+ * lines opens the same sheet as Settings › Labs › Stain, over the card. It decides nothing and closes nothing; forgetting
+ * there changes none of these lines, which say what was marked when the request was raised.
  */
-function StainValues({ card, swap }: { card: ApprovalCard; swap?: StainSwapControls }) {
+function StainValues({ card, swap, kept }: { card: ApprovalCard; swap?: StainSwapControls; kept?: StainKeptLink }) {
   const rows = stainValueRows(card.stain, swap?.swapped ?? [], swap?.own ?? [], !!swap?.canSwap);
+  const list = useRef<HTMLUListElement>(null);
+  const [said, setSaid] = useState("");
+  const [focusTo, setFocusTo] = useState<SwapFocus | undefined>();
+  const busy = !!swap?.busy;
+  // While a swap or its undo runs, the row with the pressed button can go before the focus is placed: the list holds it
+  // meanwhile (it takes focus from script only), so it never falls out of the card.
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    const a = document.activeElement;
+    if (pending.current && (!a || a === document.body)) list.current?.focus();
+  });
+  // A layout effect: the focus is in place before the review dialog's own initial-focus timers look where it is.
+  useLayoutEffect(() => {
+    if (busy || !focusTo) return;
+    const ul = list.current;
+    if (focusTo === "undo") ul?.querySelector<HTMLElement>(".ac-unswap")?.focus();
+    else if ("swapBack" in focusTo) (ul?.querySelector<HTMLElement>(".ac-swap") ?? ul?.closest(".mini-dialog")?.querySelector<HTMLElement>(".trust-deny"))?.focus();
+    else {
+      const li = [...(ul?.children ?? [])].find((el) => el instanceof HTMLElement && el.dataset.from === focusTo.refused);
+      li?.querySelector<HTMLElement>(".ac-swap")?.focus();
+    }
+    setFocusTo(undefined);
+  }, [rows.length, busy, focusTo]);
   if (!rows.length) return null;
+  const [one] = swap?.swapped ?? [];
+  const n = swap?.swapped.length ?? 0;
+  const c: StainSwapControls | undefined = swap && {
+    ...swap,
+    onSwap: async (from, to) => {
+      pending.current = true;
+      const ok = await swap.onSwap(from, to).finally(() => { pending.current = false; });
+      setSaid(ok ? `Swapped ${from} for ${to} on this send. Mini still asks you to allow it.` : "");
+      setFocusTo(ok ? "undo" : { refused: from });
+      return ok;
+    },
+    onUndo: async () => {
+      pending.current = true;
+      const ok = await swap.onUndo().finally(() => { pending.current = false; });
+      setSaid(!ok ? "" : n > 1 ? `Put ${n} addresses back on this send. Mini still asks you to allow it.` : `Put ${one?.from ?? "the address"} back on this send. Mini still asks you to allow it.`);
+      setFocusTo(ok ? { swapBack: true } : "undo");
+      return ok;
+    },
+  };
   const lastSwap = rows.map((r) => r.kind).lastIndexOf("swapped");
   const swaps = rows.filter((r) => r.kind === "swapped").length;
+  const undoName = n > 1 ? `Undo all ${n} swaps on this send` : `Undo swap: put ${one?.from ?? "the address"} back on this send`;
   return (
     <>
-      <ul class="ac-stain-values" aria-label="Values from a web page">
+      <ul class="ac-stain-values" aria-label="Values from a web page" ref={list} tabIndex={-1}>
         {rows.map((row, i) => (
-          <li key={i} class={row.kind === "swapped" ? "ac-swapped" : undefined}>
+          <li key={i} class={row.kind === "swapped" ? "ac-swapped" : undefined} data-from={row.kind === "marked" ? row.value : undefined}>
             <span>{row.text}</span>
-            {swap && row.kind === "marked" && row.value && row.swapTo.length > 0 && <SwapChoice from={row.value} swapTo={row.swapTo} c={swap} />}
-            {swap?.canSwap && i === lastSwap && (
-              <Button size="sm" kind="ghost" class="ac-unswap" disabled={swap.busy} onClick={swap.onUndo}>{swaps > 1 ? "Undo swaps" : "Undo swap"}</Button>
+            {c && row.kind === "marked" && row.value && row.swapTo.length > 0 && <SwapChoice from={row.value} swapTo={row.swapTo} c={c} />}
+            {c?.canSwap && i === lastSwap && (
+              <Button size="sm" kind="ghost" class="ac-unswap" disabled={c.busy} label={undoName} onClick={() => void c.onUndo()}>{swaps > 1 ? "Undo swaps" : "Undo swap"}</Button>
             )}
           </li>
         ))}
       </ul>
+      {kept && rows.some((r) => r.kind === "marked") && <div class="ac-stain-kept"><StainKeptCardOpener onClose={kept.onClose} /></div>}
       {swap?.error && <div class="ac-note warn ac-swap-error" role="alert">{swap.error}</div>}
+      {swap && <span class="sr-only" role="status">{said}</span>}
     </>
   );
 }
@@ -165,9 +250,9 @@ function StainValues({ card, swap }: { card: ApprovalCard; swap?: StainSwapContr
 /**
  * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
  * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left. `swap`: "Send to my
- * address instead" under the marked values (`StainValues`).
+ * address instead" under the marked values (`StainValues`). `kept`: "See what Stain kept" under them (Labs Stain on).
  */
-export function ApprovalCardBody({ card, extra, refusal, swap }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls }) {
+export function ApprovalCardBody({ card, extra, refusal, swap, kept }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls; kept?: StainKeptLink }) {
   const who = guestBadge(card) ?? card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
@@ -195,7 +280,7 @@ export function ApprovalCardBody({ card, extra, refusal, swap }: { card: Approva
         ? (
           <Fragment key={f}>
             <div class="ac-note warn ac-stain" role="note"><span class="ac-stain-mark" aria-hidden="true" /><span>{note}</span></div>
-            <StainValues card={card} swap={swap} />
+            <StainValues card={card} swap={swap} kept={kept} />
           </Fragment>
         )
         : <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}

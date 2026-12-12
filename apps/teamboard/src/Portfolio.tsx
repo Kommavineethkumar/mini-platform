@@ -19,17 +19,23 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const [id, setId] = useState<string>("");
   const [data, setData] = useState<PortfolioData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const reviewing = useRef(false);
+  const reviewing = useMemo(() => new Set<string>(), [api]);
+  const [, updateReviewStatus] = useState(0);
+  const busy = reviewing.has(id);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const readGeneration = useRef(0);
   const current = useRef({ api, id });
   current.current = { api, id };
+  const [goalFor, setGoalFor] = useState<string>();
   const selectPortfolio = (next: string) => {
+    if (current.current.id === next) return;
     current.current = { api, id: next };
+    setGoalFor(undefined);
     setId(next);
   };
-  const [goalFor, setGoalFor] = useState<string>();
+  const openGoal = () => {
+    if (current.current.api === api && current.current.id === id) setGoalFor(id);
+  };
   const [selected, setSelected] = useState<string | null>(null);
 
   const load = useCallback(async (portfolio: string) => {
@@ -56,7 +62,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     window.addEventListener("focus", onFocus);
     return () => { ++readGeneration.current; window.removeEventListener("focus", onFocus); };
   }, [id, load]);
-  useEffect(() => { try { mini.ui?.setTitle?.(data?.portfolio.name ?? "Portfolio", "Team board"); } catch { /* not hosted */ } }, [data?.portfolio.name]);
+  useEffect(() => { try { mini.ui?.setTitle?.(data?.portfolio.name ?? "Portfolio", "Board"); } catch { /* not hosted */ } }, [data?.portfolio.name]);
 
   const rows = useMemo(() => (data ? buildRows(data) : []), [data]);
   const timeline = useMemo(() => (data ? buildPortfolioTimeline(data, rows, dayString(new Date())) : null), [data, rows]);
@@ -66,15 +72,15 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const markReviewed = async () => {
     const version = data?.reviewVersion;
     const stillHere = () => current.current.api === api && current.current.id === id;
-    if (!id || reviewing.current || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
-    reviewing.current = true;
-    setBusy(true);
+    if (!id || reviewing.has(id) || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
+    reviewing.add(id);
+    updateReviewStatus(n => n + 1);
     try {
       await api.review(id, version);
       if (stillHere()) { setNeedsRefresh(true); await load(id); }
     } catch (e) {
       if (stillHere()) { ++readGeneration.current; setNeedsRefresh(true); setError(explain(e)); }
-    } finally { reviewing.current = false; setBusy(false); }
+    } finally { reviewing.delete(id); updateReviewStatus(n => n + 1); }
   };
 
   if (listing && !listing.length && !error) {
@@ -90,7 +96,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
             </select>
           ) : <h1 class="pf-title">{data?.portfolio.name ?? <Skeleton width={160} height={16} />}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
-          {lead && data?.portfolio.id === id && <Button onClick={() => setGoalFor(id)}>Propose goal change</Button>}
+          {lead && data?.portfolio.id === id && <Button onClick={openGoal}>Propose goal change</Button>}
           {lead && data?.portfolio.id === id && <>
             {needsRefresh && <Button disabled={busy} onClick={() => void load(id)}>Refresh portfolio</Button>}
             <Button kind="primary" icon="check" disabled={busy || needsRefresh || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>

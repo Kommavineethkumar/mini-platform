@@ -107,11 +107,12 @@ await check("an empty team name is refused in words and nothing is created", asy
   if (shape(await hostA.api("GET", "/contexts")).length !== 0) throw new Error("an organisation was created for an empty name");
   await pageA.getByLabel("Team name").fill("Acme");
 });
-await check("when the portal does not answer the form says so, keeps what was typed, and creates nothing", async () => {
+await check("when the portal does not answer the page says it is offline and creates nothing", async () => {
   portalA.kill();
   await btn(pageA, "Create team and workspace").click();
-  await pageA.getByText("The portal did not answer. Check the connection and try again.").waitFor();
-  if ((await pageA.getByLabel("Team name").inputValue()) !== "Acme") throw new Error("the typed name was lost");
+  await pageA.getByRole("heading", { name: "Your Portal is offline" }).waitFor();
+  await btn(pageA, "Check Portal again").waitFor();
+  if (shape(await hostA.api("GET", "/contexts")).length !== 0) throw new Error("an organisation was created while the portal was down");
 });
 await check("the operator walks on with the team workspace made, signed in and selected", async () => {
   // a portal restarted on the same data is the same portal; here a second one stands in, so take the operator there instead
@@ -147,7 +148,8 @@ async function joinByInvite(tag, email) {
   await page.getByLabel("Email").first().fill(email);
   await page.getByLabel("Password").first().fill("member-pass-1234");
   await page.getByRole("button", { name: /^Join/ }).last().click();
-  await page.getByRole("heading", { name: /Acme manages/ }).waitFor();
+  // With a workspace the page is "Acme manages a few things"; with none it is "Connected to Acme".
+  await page.getByRole("heading", { name: /Acme manages|Connected to Acme/ }).waitFor();
   return { host, page };
 }
 await check("a member invited to a workspace lands in it", async () => {
@@ -187,14 +189,17 @@ await check("a team name the portal already has is refused in words", async () =
   await snap(page, "portal-team-taken");
   await page.close(); host.kill(); portal.kill();
 });
-await check("a portal that is stopped mid-setup and started again: the same form, the typed names kept, then it works", async () => {
+await check("a portal that is stopped mid-setup and started again: an offline card, then the same form with the typed names kept, then it works", async () => {
   const portal = await startPortal("portal-restart"); const host = await startHost("profile-restart"); const page = await newPage();
   await operatorToTeamForm(page, host, portal);
   await page.getByLabel("Team name").fill("Acme Labs"); await page.getByLabel("First workspace").fill("Core");
   portal.kill();
   await btn(page, "Create team and workspace").click();
-  await page.getByText("The portal did not answer. Check the connection and try again.").waitFor();
+  await page.getByRole("heading", { name: "Your Portal is offline" }).waitFor();
   const again = await startPortal("portal-restart", { port: portal.port });
+  await btn(page, "Check Portal again").click();
+  await page.getByLabel("Team name").waitFor();
+  if ((await page.getByLabel("Team name").inputValue()) !== "Acme Labs" || (await page.getByLabel("First workspace").inputValue()) !== "Core") throw new Error("the typed names were lost");
   await btn(page, "Create team and workspace").click();
   await page.getByRole("heading", { name: /Acme Labs manages/ }).waitFor();
   const s = shape(await host.api("GET", "/contexts"));

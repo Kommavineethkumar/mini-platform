@@ -467,3 +467,86 @@ fn message_readers_match_can_read_seq() {
     }))
     .unwrap();
 }
+
+#[tokio::test]
+#[ignore = "seeds 5000 synthetic Mini packages"]
+async fn bench_catalog() {
+    use crate::service::packages::{catalog, CatalogQuery};
+    use crate::store::sqlite::statements_run;
+    let w = world(2, 2).await;
+    // One privately listed app belongs to someone else. Only the last visible app matches the query.
+    let db = rusqlite::Connection::open(&w.path).unwrap();
+    db.execute_batch(r#"
+        BEGIN;
+        WITH RECURSIVE ids(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM ids WHERE i<5000)
+        INSERT INTO packages(id,name,description,category,publisher_user_id,created_at,updated_at)
+        SELECT printf('test.app%04d',i),'App '||i,CASE WHEN i>=4999 THEN 'Café' ELSE 'Sample' END,'Team','u0',1,1 FROM ids;
+        INSERT INTO package_versions(package_id,version,manifest_json,sha256,size,blob_key,scan_json,created_by,created_at)
+        SELECT id,'1.0.0',json_object('id',id,'name',name,'description',description,'actions',json_array('open','share')),
+               printf('%064x',rowid),100,id,'{}','u0',1 FROM packages;
+        INSERT INTO listings(id,package_id,version,scope_kind,scope_id,availability,status,requested_by,requested_at)
+        SELECT id,id,'1.0.0',CASE WHEN id='test.app5000' THEN 'user' ELSE 'public' END,
+               CASE WHEN id='test.app5000' THEN 'u0' END,'available','approved','u0',1 FROM packages;
+        COMMIT;
+    "#).unwrap();
+    for query in [None, Some("  CAFÉ "), Some("absent")] {
+        let mut times = Vec::new();
+        let mut reads = 0;
+        for _ in 0..7 {
+            let user = w.users[1].clone();
+            let start = Instant::now();
+            let (result, count) = w.store.read(move |tx| {
+                let before = statements_run();
+                let page = catalog(tx, &user, &CatalogQuery { q: query.map(str::to_owned), ..Default::default() })?;
+                Ok((page, statements_run() - before))
+            }).await.unwrap();
+            times.push(start.elapsed());
+            assert!(count <= 3, "catalog statements grew with app count: {count}");
+            reads = count;
+            let items = result["items"].as_array().unwrap();
+            assert_eq!(items.len(), match query { None => 4999, Some("absent") => 0, _ => 1 });
+            if let Some(last) = items.last() {
+                assert_eq!(last["packageId"], "test.app4999");
+                assert_eq!(last["manifest"]["id"], last["packageId"]);
+                assert_eq!(last["publisher"]["name"], "U0");
+            }
+        }
+        times.sort();
+        eprintln!("BENCH 5000 apps query={query:?} median={:?} statements={reads}", times[3]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "5000 distinct personal Mini catalogs"]
+async fn personal_catalogs_under_load() {
+    use crate::service::packages::{catalog, CatalogQuery};
+    let w = world(5000, 2).await;
+    rusqlite::Connection::open(&w.path).unwrap().execute_batch(r#"
+        BEGIN;
+        INSERT INTO packages(id,name,description,category,publisher_user_id,created_at,updated_at)
+        SELECT 'test.'||id,name,'Personal app','Team',id,1,1 FROM users;
+        INSERT INTO package_versions(package_id,version,manifest_json,sha256,size,blob_key,scan_json,created_by,created_at)
+        SELECT id,'1.0.0',json_object('id',id),printf('%064x',rowid),100,id,'{}',publisher_user_id,1 FROM packages;
+        INSERT INTO listings(id,package_id,version,scope_kind,scope_id,availability,status,requested_by,requested_at)
+        SELECT id,id,'1.0.0','user',publisher_user_id,'available','approved',publisher_user_id,1 FROM packages;
+        COMMIT;
+    "#).unwrap();
+    for _ in 0..3 {
+        let start = Instant::now();
+        let mut times = futures_util::stream::iter(w.users.iter().cloned().map(|user| {
+            let store = w.store.clone();
+            async move {
+                let expected = format!("test.{}", user.id);
+                let now = Instant::now();
+                let page = store.read(move |tx| catalog(tx, &user, &CatalogQuery::default())).await.unwrap();
+                let items = page["items"].as_array().unwrap();
+                assert_eq!(items.len(), 1);
+                assert_eq!(items[0]["packageId"], expected);
+                assert_eq!(items[0]["manifest"]["id"], expected);
+                now.elapsed()
+            }
+        })).buffer_unordered(128).collect::<Vec<_>>().await;
+        times.sort_unstable();
+        eprintln!("5000 personal catalogs elapsed={:?} p95={:?}", start.elapsed(), times[4749]);
+    }
+}

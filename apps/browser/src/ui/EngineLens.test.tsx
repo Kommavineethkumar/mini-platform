@@ -20,6 +20,7 @@ const saveRule = vi.fn(async (host: string, engine: string | null) => {
 const requestEngine = vi.fn(async () => {});
 const quietToast = vi.fn();
 let sourceStill = true;
+let sourceUrl: string | undefined;
 
 vi.mock("../engines/registry", () => ({ engines, siteRules, currentEngine, saveRule, engineById: (id?: string | null) => engines.value.find((e) => e.id === id) }));
 vi.mock("../engines/switch", () => ({ requestEngine }));
@@ -27,7 +28,7 @@ vi.mock("../pages", () => ({ engineOfTab: () => here }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../state", () => ({ settings: signal({ labsLens: true }) }));
 vi.mock("../integrations", () => ({
-  capturePageActionSource: (tabId: string) => ({ tabId, url: tab.url }),
+  capturePageActionSource: (tabId: string) => ({ tabId, url: sourceUrl ?? tab.url }),
   isCurrentPageActionSource: () => sourceStill,
   pageActionChanged: "The page or workspace changed.",
 }));
@@ -47,7 +48,7 @@ const say = () => root.querySelector("[data-testid=lens-change]")!.textContent;
 beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
-  engines.value = [builtIn]; siteRules.value = {}; currentEngine.value = "system"; here = "system"; sourceStill = true;
+  engines.value = [builtIn]; siteRules.value = {}; currentEngine.value = "system"; here = "system"; sourceStill = true; sourceUrl = undefined;
   saveRule.mockClear(); requestEngine.mockClear(); quietToast.mockClear(); onDone.mockClear(); onMore.mockClear();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
@@ -133,6 +134,15 @@ describe("with two engines", () => {
     await act(async () => { opt("Chromium").click(); });
     expect(saveRule).toHaveBeenCalledExactlyOnceWith("huddle.example", "chromium");
     expect(requestEngine).toHaveBeenCalledExactlyOnceWith("a", "chromium");
+  });
+
+  it("does not switch an unremembered tab that navigated away from the engine preview", async () => {
+    await panel();
+    sourceUrl = "https://another.example/new-page";
+    await act(async () => { opt("Chromium").click(); });
+    expect(requestEngine).not.toHaveBeenCalled();
+    expect(saveRule).not.toHaveBeenCalled();
+    expect(quietToast).toHaveBeenCalledWith("The page or workspace changed.");
   });
 
   it("does not reopen a tab that moved on while the rule was saved", async () => {

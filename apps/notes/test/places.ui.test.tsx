@@ -28,16 +28,18 @@ const sdk = vi.hoisted(() => ({
   upsert: vi.fn(async (_e: any[]) => 1),
   list: vi.fn(async () => [] as any[]),
   params: {} as Record<string, unknown>,
+  activeWorkspace: "local:ws_1",
+  holdSpot: undefined as Promise<void> | undefined,
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
-    context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
+    get context() { return { workspace: sdk.activeWorkspace }; }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
     on: () => () => {}, handle: () => () => {},
     sidebar: { on: (c: string, fn: (a: any) => unknown) => { sdk.sidebar.set(c, fn); return () => {}; }, list: sdk.list, upsert: sdk.upsert },
     kv: {
       get: async (k: string) => sdk.kv.get(k),
-      set: async (k: string, v: unknown) => { sdk.order.push(`kv.set ${k}`); sdk.kv.set(k, structuredClone(v)); },
+      set: async (k: string, v: unknown) => { sdk.order.push(`kv.set ${k}`); if (sdk.holdSpot) await sdk.holdSpot; sdk.kv.set(k, structuredClone(v)); },
       delete: async (k: string) => { sdk.kv.delete(k); },
     },
     ui: { setTitle: vi.fn(), toast: sdk.toast, openView: vi.fn() },
@@ -132,15 +134,43 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     expect(sdk.upsert.mock.calls.at(-1)![0][0].actions.map((a: any) => a.id)).toEqual(["unpin", "spot"]);
   });
 
-  it("pinning a note keeps where the person is first, so the published row already has its place", async () => {
+  it("pinning a note keeps its spot and applies rapid clicks only once", async () => {
     await mount();
     await command("activate", { id: "n_2" });
     ta().setSelectionRange(6, 6);
     const pin = [...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Pin note")!;
-    await act(async () => { pin.click(); });
+    await act(async () => { pin.click(); pin.click(); });
     await tick();
     expect(sdk.order).toEqual([`kv.set ${spotKey("n_2")}`, "update n_2"]);
     expect(sdk.kv.get(spotKey("n_2"))).toMatchObject({ after: "body", sel: 0 });
+    const unpin = host.querySelector('button[aria-label="Unpin note"]') as HTMLButtonElement;
+    await act(() => unpin.click());
+    await tick();
+    expect(sdk.order).toEqual([`kv.set ${spotKey("n_2")}`, "update n_2", "update n_2"]);
+  });
+
+  it("does not publish a pin after leaving the workspace during its spot save", async () => {
+    await mount();
+    await command("activate", { id: "n_2" });
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    sdk.holdSpot = wait;
+    const pin = host.querySelector('button[aria-label="Pin note"]') as HTMLButtonElement;
+    try {
+      await act(() => pin.click());
+      await vi.waitFor(() => expect(sdk.order).toContain(`kv.set ${spotKey("n_2")}`));
+      sdk.activeWorkspace = "local:ws_2";
+      await act(() => finish());
+      await tick();
+      expect(apiMocks.update).not.toHaveBeenCalled();
+    } finally {
+      finish();
+      sdk.holdSpot = undefined;
+      sdk.activeWorkspace = "local:ws_1";
+    }
+    await act(() => pin.click());
+    await tick();
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith("n_2", { pinned: true }, "local:ws_1");
   });
 
   it("the preview marks each heading with its line, so a place can scroll back to it", async () => {

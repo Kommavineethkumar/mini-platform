@@ -10,6 +10,8 @@ export interface SessionView {
   shell?: string;
   /** A coding agent running in the session; `title` is then the agent's, and `shellTitle` is what the session is called without it. */
   agent?: AgentInfo; shellTitle?: string;
+  /** The program in the foreground (vim, ssh, ...) while it is not the shell; the title names it. */
+  fg?: string;
 }
 
 export const basename = (p: string) => p.replace(/\/+$/, "").split("/").pop() || "/";
@@ -21,10 +23,18 @@ export function shortCwd(cwd: string | undefined, home?: string): string {
   return cwd;
 }
 
+/** The name of the program in the foreground, when it is not the shell and the host could tell. */
+function foregroundName(s: PtySession): string | undefined {
+  const name = s.foreground?.name;
+  return typeof name === "string" && name.trim() ? name.trim().slice(0, 40) : undefined;
+}
+
 export function titleFor(s: PtySession): string {
-  // A name the person gave wins; then what the shell set (OSC 0/2); then shell · folder.
+  // A name the person gave wins; then the program in the foreground; then what the shell set (OSC 0/2); then shell · folder.
   if (typeof s.customName === "string" && s.customName.trim()) return s.customName.trim();
   if (typeof s.title === "string" && s.title.trim()) return s.title.trim();
+  const fg = foregroundName(s);
+  if (fg) return fg;
   if (typeof s.oscTitle === "string" && s.oscTitle.trim()) return s.oscTitle.trim().slice(0, 80);
   const shell = s.shell ? basename(String(s.shell)) : "shell";
   return s.cwd ? `${shell} · ${basename(String(s.cwd))}` : shell;
@@ -50,10 +60,12 @@ export function toView(s: PtySession, opts: { agents?: boolean } = {}): SessionV
 function plainView(s: PtySession): SessionView {
   const ended = s.status === "exited" || s.status === "ended" || (s.exitCode !== undefined && s.exitCode !== null && s.status !== "running");
   const at = Number(s.startedAt ?? s.createdAt ?? 0);
+  const fg = foregroundName(s);
   return {
     id: s.id, title: titleFor(s), cwd: String(s.cwd ?? ""), pid: typeof s.pid === "number" ? s.pid : undefined, ended, exitCode: typeof s.exitCode === "number" ? s.exitCode : null, ...(at > 0 ? { startedAt: at } : {}),
     ...(typeof s.lastExitCode === "number" ? { lastExit: s.lastExitCode } : {}),
     ...(s.commandRunning === true ? { running: true } : {}),
+    ...(fg ? { fg } : {}),
     ...(typeof s.customName === "string" && s.customName ? { customName: s.customName } : {}),
     ...(typeof s.shell === "string" && s.shell ? { shell: s.shell } : {}),
   };
@@ -96,7 +108,7 @@ export function orderSessions(list: PtySession[], opts: { agents?: boolean } = {
 
 export function subline(v: SessionView, active: boolean): string {
   if (v.ended) return `Ended${v.exitCode !== null ? ` · exit ${v.exitCode}` : ""}`;
-  const state = v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? `Last command failed (${v.lastExit})` : active ? "In view" : "Background";
+  const state = v.fg ? `Running ${v.fg}` : v.running ? "Running a command" : typeof v.lastExit === "number" && v.lastExit !== 0 ? `Last command failed (${v.lastExit})` : active ? "In view" : "Background";
   return `${state}${v.pid ? ` · pid ${v.pid}` : ""}`;
 }
 
@@ -123,11 +135,16 @@ export function agentPrompt(selection: string, title: string): string {
  * "Explain this error": the selection as an `ask.agent` intent (CONTRACT § 3.8). The output goes as a terminal
  * attachment (context for the model, shown as a chip) and the prompt is prefilled, not sent.
  */
-export function explainIntent(selection: string, title: string) {
+export function explainIntent(selection: string, title: string, cwd?: string, lastExit?: number | null) {
+  // The folder (OSC 7) and the title are set by whatever runs in the terminal: no control characters, and a bounded length.
+  const clean = (v: string, max: number) => v.replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
+  const folder = cwd ? clean(cwd, 200) : "";
+  title = clean(title, 80);
+  const exit = typeof lastExit === "number" && Number.isInteger(lastExit) ? ` The last command exited with code ${lastExit}.` : "";
   return {
     intent: "ask.agent" as const,
     data: {
-      prompt: `Explain this output from my terminal (${title}) and tell me what to do next.`,
+      prompt: `Explain this output from my terminal (${title}${folder ? `, in ${folder}` : ""}) and tell me what to do next.${exit}`,
       attachments: [{ kind: "terminal", title, text: selection.replace(/\n+$/, "").slice(0, 40_000) }],
     },
   };

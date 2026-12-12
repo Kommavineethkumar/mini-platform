@@ -1,4 +1,4 @@
-import { useId, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useState } from "preact/hooks";
 import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
 import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
@@ -6,20 +6,27 @@ import { mini } from "../host";
 import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
-import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, blankBot, botFace, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
+import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, botAccessLine, blankBot, botFace, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
 import type { TeamBot, Workspace } from "../types";
 
 const MAX_CHIPS = 5;
 
 export function TeamBots() {
   const s = useSession();
+  return <ScopedTeamBots key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role])} s={s} />;
+}
+
+function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
   const org = bare(s.org.id);
+  const [lifetime] = useState(() => new AbortController());
+  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
   const res = useResource(() => api.teamBots(org), [org]);
   const wsRes = useResource<Workspace[]>(() => api.workspaces(org), [org]);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<TeamBot | "new" | null>(null);
   const workspaces = wsRes.data ?? [];
   const wsName = (id: string | null) => (id ? workspaces.find((w) => w.id === id)?.name ?? "A workspace" : "Whole organisation");
+  const access = (b: TeamBot) => botAccessLine(b, b.workspaceId ? wsName(b.workspaceId) : null, s.org.name);
 
   /** Resolves with the bot's chat in the agent when it was added (the card then offers "Open in Agent"). */
   const add = async (bot: TeamBot): Promise<{ conversationId?: string } | undefined> => {
@@ -31,8 +38,12 @@ export function TeamBots() {
     return undefined;
   };
   const remove = async (bot: TeamBot) => {
-    if (!(await confirmDialog({ title: `Delete “${bot.name}”?`, body: "It disappears for everyone. Agents that already added it keep their own copy.", confirmLabel: "Delete bot" }))) return;
-    await run({ done: "Bot deleted" }, () => api.deleteBot(org, bot.id), res.reload);
+    const { signal } = lifetime;
+    const active = () => !signal.aborted && api.getAccount() === s.account;
+    if (!active()) return;
+    const confirmed = await confirmDialog({ signal, title: `Delete “${bot.name}”?`, body: "It disappears for everyone. Agents that already added it keep their own copy.", confirmLabel: "Delete bot" });
+    if (!confirmed || !active()) return;
+    await run({ done: "Bot deleted", signal }, () => api.deleteBot(org, bot.id), res.reload);
   };
 
   return (
@@ -53,7 +64,7 @@ export function TeamBots() {
                 <EmptyState icon="search" title="No bots match" sub={`Nothing matches “${q}”.`} />
               ) : (
                 <ul class="portal-cards" style={{ listStyle: "none", margin: 0, padding: 0 }} aria-label="Team bots">
-                  {shown.map((b) => <li key={b.id} style={{ display: "contents" }}><BotCard bot={b} scope={wsName(b.workspaceId)} onAdd={() => add(b)} onEdit={() => setEditing(b)} onDelete={() => remove(b)} /></li>)}
+                  {shown.map((b) => <li key={b.id} style={{ display: "contents" }}><BotCard bot={b} scope={wsName(b.workspaceId)} access={access(b)} onAdd={() => add(b)} onEdit={() => setEditing(b)} onDelete={() => remove(b)} /></li>)}
                 </ul>
               )}
               {editing && <BotSheet org={org} bot={editing === "new" ? null : editing} workspaces={workspaces} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await res.reload(); }} />}
@@ -65,7 +76,7 @@ export function TeamBots() {
   );
 }
 
-export function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot; scope: string; onAdd: () => Promise<{ conversationId?: string } | undefined>; onEdit: () => void; onDelete: () => void }) {
+export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: TeamBot; scope: string; access?: string; onAdd: () => Promise<{ conversationId?: string } | undefined>; onEdit: () => void; onDelete: () => void }) {
   const [busy, wrap] = useBusy();
   // Set once this card's bot was added to the member's agent: the chat to open (`''` when the agent did not say which).
   const [added, setAdded] = useState<string | null>(null);
@@ -79,7 +90,9 @@ export function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot;
           <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
           <div class="muted" style={{ fontSize: 12.5 }}>{bot.role}</div>
           {bot.tagline && <div class="portal-tagline" style={{ fontSize: 12.5, overflowWrap: "anywhere" }}>{bot.tagline}</div>}
+          {access && <div class="muted" data-testid="bot-access" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)", overflowWrap: "anywhere" }}>{access}</div>}
         </div>
+        {access && <Pill kind="ok">You can use</Pill>}
         {bot.canEdit && <>
           <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
           <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />

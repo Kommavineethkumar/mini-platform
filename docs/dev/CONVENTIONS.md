@@ -26,6 +26,12 @@ The rules we hold ourselves to. Most of them exist because breaking them once co
 * **Keep dependencies small.** Add to your own `package.json` only (`pnpm --filter <pkg> add <dep>`) and say why.
 * **An app's widgets move with the app.** A change that alters what an app shows (its data, its views, its storage, what is private) updates its `widgets[]`, the previews and the widget data action, and their tests, in the same change; the tests check every preview and every widget output with `checkWidgetData` from `@mini/sdk` (what each app offers today: `docs/design/widget-audit.md`).
 
+### Hover, selection and drop states (kit `tokens.css`)
+
+* **Hover and selection are neutral.** Use `--hover`, `--sel`, `--press` and `--fill2`, which are alpha washes of ink, not of the accent. A selected row is `--sel` with ink text, never a left bar or a hardcoded colour. A control whose resting ink is `--muted` lifts to `--ink` on hover (`.ib.mini-ib`, the segmented control, tabs). A control has one hover rule; do not add a second one that wins by specificity.
+* **A drop is accent-derived.** For "a drop lands here" use `--a-drop-rest` (a place that can take the drag, 6%), `--a-drop` (the target under the pointer, 14%) and `--a-drop-edge` (its dashed border, 90%). They are mixed from `--sys-accent`, so they follow the accent. `ui/kit/src/dropTokens.test.ts` holds the 14% fill to the tint accent text is verified on and measures the edge at 3:1 (WCAG 1.4.11) over the ground, raised and side surfaces for every accent, light and dark.
+* **The accent is set on the root only** (`:root` and `.dark`), so these tokens resolve there. Do not set `--sys-accent` on a descendant element: `dropTokens.test.ts` fails if it is. If that is ever needed, register the tokens with `@property` first.
+
 ### JSON and the wire
 
 * **camelCase** field names in all JSON (`sideEffect`, `lastActiveAt`, `refreshSec`). Rust structs use `#[serde(rename_all = "camelCase")]`.
@@ -109,7 +115,8 @@ The words are part of the product. The same rules apply to UI text, errors, empt
 7. **Destructive actions** name the thing and what will be lost, and the confirm button repeats the verb in the danger style.
 8. **Numbers and time** use tabular figures (`.num`) and relative time for recent things ("2 min ago").
 9. **Names:** Mini, mini app (lower case), the host, the shell, the portal, Workspace, Project. "Library" is where apps are found; "Requests" is where decisions wait; "Activity" is the log.
-10. **No hidden agent.** When an AI or an agent acts, the UI says so (the `agent` colour and label) and the activity log names the actor.
+10. **Simple first.** Show one clear next step and keep the rest one press away; the budgets, patterns and the words to retire are in [SIMPLE_FIRST](SIMPLE_FIRST.md).
+11. **No hidden agent.** When an AI or an agent acts, the UI says so (the `agent` colour and label) and the activity log names the actor.
 
 Visual rules (tokens only, never raw colours; real `<button>`, `<input>` and `<label>`; `aria-label` on icon buttons; visible focus; Reduce Motion respected; light and dark) are in `ui/kit/src/tokens.css` and are checked by `tools/ui-audit.mjs`. App authors get the same rules in `developer/ui-guidelines.md`.
 

@@ -5,7 +5,7 @@ import type { Article, Block } from "../core/reader";
 import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf } from "../core/highlights";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
-import { HighlightBar, HighlightRail, jumpTo, useHighlightBar } from "./Highlights";
+import { HighlightBar, HighlightRail, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 
 /**
  * `justify` (Typeset Reader): set text justified and hyphenated where the page says its language. On unless turned off.
@@ -31,8 +31,8 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
  * the person can mark passages, and they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another
  * page (in Reader, at the passage).
  */
-export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom }) {
-  const scrollEl = useRef<HTMLDivElement>(null);
+export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab }) {
+  const scrollEl = useRef<HTMLElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);
   const store = highlightStore.value;
@@ -54,10 +54,13 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
   const [bar, closeBar] = useHighlightBar(scroller, article.blocks, colors, !!gather);
   const page = gather ? { ...gather, title: gather.title || article.title } : undefined;
   // Pinch to shorten: a new article starts in full. The text sent is the article's blocks; your highlights are kept word for word.
-  const [level, setLevel] = useState<ZoomLevel>("full");
-  useEffect(() => setLevel("full"), [article.url]);
-  // Turning the lab off leaves the article in full; turning it on again starts in full too.
-  useEffect(() => { if (!zoom) setLevel("full"); }, [!!zoom]);
+  // For a private tab the length choice opens a review, and Condensed rechecks consent for changed text.
+  // For an ordinary tab that same choice can send immediately, so it belongs to the exact article.
+  const lengthScope = zoom?.private ? article.url : article;
+  const [length, setLength] = useState<{ scope: typeof lengthScope; level: ZoomLevel }>();
+  const level = length?.scope === lengthScope ? length.level : "full";
+  const setLevel = (next: ZoomLevel) => setLength({ scope: lengthScope, level: next });
+  useEffect(() => setLength(undefined), [lengthScope, !!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const blocks = article.blocks.map((b, i) => {
@@ -70,7 +73,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
     }
   });
   return (
-    <div ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} role="article" aria-label={article.title}>
+    <article ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} aria-label={article.title}>
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
         <h1 class="rt">{article.title}</h1>
         <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ")}</div>
@@ -83,10 +86,10 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
           </>
         ) : blocks}
       </div>
-      {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage}
+      {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} />}
-    </div>
+    </article>
   );
 }
 

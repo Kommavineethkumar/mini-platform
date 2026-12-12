@@ -55,6 +55,38 @@ const fakeTimeline = {workOrderId:fakeOrder.id,earlierEventsOmitted:0,coverage:{
   id:`event${n}`,at:1,source:"deliverable",recordId:"dlv_fixture",step:"delivery_submitted",revision:n,certainty:"recorded",
 }))};
 
+it("retires a cancelled delivery decision and submits only the current revision reason", async () => {
+  const copy = { ...fakeRevision(2, "Chosen report"), canReview: true };
+  let verdict: { decision: string; reasons: string[]; by: { name: string }; at: number } | null = null;
+  fx.request.mockImplementation((_account, method, path, body) => {
+    if (path.endsWith("/work-orders")) return { sent: [fakeOrder], received: [] };
+    if (path.endsWith("/timeline")) return fakeTimeline;
+    if (method === "POST" && path.endsWith("/revisions/2/decision")) {
+      verdict = { decision: body.decision, reasons: body.reasons, by: { name: "Reviewer" }, at: 1 };
+    }
+    if (path.includes("/revisions/2")) return { ...copy, revision: { ...copy.revision, verdict } };
+    throw new Error("Unexpected work-order route");
+  });
+  await show("author", "eng");
+  await click("View timeline for Fixture work (order)");
+  await choose(2);
+  await click("Accept delivery");
+  const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  const oldConfirm = button("Confirm delivery decision");
+  await act(async () => { button("Cancel delivery decision").click(); oldConfirm.click(); });
+  const writes = () => fx.request.mock.calls.filter(c => c[1] === "POST");
+  expect(writes()).toHaveLength(0);
+
+  await click("Request delivery revision");
+  const reason = need(report()?.querySelector("textarea"), "reason field");
+  const input = (value: string) => { reason.value = value; reason.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => input("Earlier reason"));
+  await act(async () => { input("Include the latest checked ledger."); button("Confirm delivery decision").click(); });
+  await vi.waitFor(() => expect(text()).toContain("Revision requested by Reviewer"));
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]?.[3]).toEqual({ binding: copy.revision.binding, decision: "revision_requested", reasons: ["Include the latest checked ledger."] });
+});
+
 it("does not substitute the other revision or fall back to the full report on a missing route", async () => {
   let late!: (body:unknown) => void;
   let second: "current" | "wrong" | "old" = "current";
@@ -321,9 +353,16 @@ if (base && process.env.MINI_P55_COMPOSE_MODE) it("previews the provider draft, 
   await act(async()=>{render(null,root);});
   await showOrder("provider",to);
   await click("Prepare delivery report");
+  fx.kv.compareExchange.mockRejectedValueOnce(new Error("Fixture could not clear this device's check"));
   await click("Check exact submission");
   await vi.waitFor(()=>expect(composer()?.textContent).toContain("Report submitted as revision 2"));
-  expect(fx.receipts.size).toBe(0);
+  await vi.waitFor(()=>expect(composer()?.textContent).toContain("Retry local cleanup"));
+  expect(fx.receipts.size).toBe(1);
+  const portalCalls = fx.request.mock.calls.length;
+  await click("Retry local cleanup");
+  await vi.waitFor(()=>expect(fx.receipts.size).toBe(0));
+  expect(fx.request.mock.calls).toHaveLength(portalCalls);
+  expect(composer()?.textContent).toContain("Report submitted as revision 2");
   await showOrder("requester",from);
   await choose(2);
   await vi.waitFor(()=>expect(text()).toContain("Provider reviewed report · revision 2"));
@@ -370,7 +409,104 @@ it.each([
   expect(fx.request.mock.calls.map(call => call[1])).toEqual(["GET"]);
 });
 
-it.each(["cancel", "edit"] as const)("keeps the delivery private when %s retires its old confirmation", async action => {
+it("keeps unfinished delivery text off Portal until a user previews and confirms the complete draft", async () => {
+  const reviewBinding = "a".repeat(64), artifactDigest = "b".repeat(64);
+  const previews: unknown[] = [], submissions: unknown[] = [];
+  fx.request.mockImplementation((_account, method, path, body) => {
+    const shared = { workOrderId:"order", deliverableId:"dlv_fixture", contractVersion:1 };
+    if (method === "GET" && path.endsWith("/submission-context")) return { ...shared, latestRevision:null, checks:[] };
+    if (method === "POST" && path.endsWith("/submit-preview")) {
+      const { run, ...artifact } = body;
+      previews.push(artifact);
+      return { ...shared, submitted:false, baseRevision:null, candidateRevision:1, reviewBinding, artifactDigest, artifact, run:run ?? null, checks:{passed:true,results:[]} };
+    }
+    if (method === "POST" && path.endsWith("/submit-reviewed")) {
+      submissions.push(body);
+      return { ...shared, reviewBinding, artifactDigest, revision:1 };
+    }
+    throw new Error("Unexpected delivery route");
+  });
+  setAccount("provider");
+  await act(() => render(h(DeliverySubmission, { account:"provider", person:"fixture", workspace:"support", order:"order", onClose:vi.fn() }),root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Report draft"));
+  const field = (label:string) => need([...root.querySelectorAll("label")].find(l=>l.textContent?.trim()===label)?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input,textarea"), label);
+  const fill = (el: HTMLInputElement | HTMLTextAreaElement, value:string) => {
+    el.value = value; el.dispatchEvent(new Event("input",{bubbles:true}));
+  };
+  const press = (label:string) => need([...root.querySelectorAll("button")].find(b=>b.textContent?.trim()===label),label).click();
+  const details = field("Section 1 text");
+  await act(() => {
+    fill(field("Report title"),"Report");
+    fill(field("Section 1 heading"),"Results");
+    details.dispatchEvent(new Event("compositionstart",{bubbles:true}));
+    fill(details,"途中");
+  });
+  await act(() => { press("Preview delivery report"); });
+  expect(previews).toEqual([]);
+  await act(() => {
+    fill(details,"確認済み");
+    details.dispatchEvent(new Event("compositionend",{bubbles:true}));
+  });
+  await click("Preview delivery report");
+  expect(previews).toMatchObject([{ sections:[{ heading:"Results",body:"確認済み" }] }]);
+  await click("Submit reviewed report");
+  await act(() => {
+    details.dispatchEvent(new Event("compositionstart",{bubbles:true}));
+    press("Confirm report submission");
+  });
+  expect(submissions).toEqual([]);
+  await act(() => { details.dispatchEvent(new Event("compositionend",{bubbles:true})); });
+  await click("Preview delivery report");
+  await click("Submit reviewed report");
+  await click("Confirm report submission");
+  await vi.waitFor(() => expect(root.textContent).toContain("Report submitted as revision 1"));
+  expect(submissions).toMatchObject([{ draft:{ sections:[{ heading:"Results",body:"確認済み" }] } }]);
+});
+
+it.each([false,true])("keeps a confirmed delivery receipt visible after local cleanup fails (other view: %s)", async (otherView) => {
+  const reviewBinding = "a".repeat(64), artifactDigest = "b".repeat(64);
+  const shared = { workOrderId:"order", deliverableId:"dlv_fixture", contractVersion:1 };
+  fx.request.mockImplementation((_account, method, path, body) => {
+    if (method === "GET" && path.endsWith("/submission-context")) return { ...shared, latestRevision:null, checks:[] };
+    if (method === "POST" && path.endsWith("/submit-preview")) {
+      const { run, ...artifact } = body;
+      return { ...shared, submitted:false, baseRevision:null, candidateRevision:1, reviewBinding, artifactDigest, artifact, run:run ?? null, checks:{passed:true,results:[]} };
+    }
+    if (method === "POST" && path.endsWith("/submit-reviewed")) {
+      fx.kv.compareExchange.mockRejectedValueOnce(new Error("Fixture local storage failed after confirmation"));
+      return { ...shared, reviewBinding, artifactDigest, revision:1 };
+    }
+    throw new Error("Unexpected delivery route");
+  });
+  setAccount("provider");
+  await act(() => render(h(DeliverySubmission, { account:"provider", person:"fixture", workspace:"support", order:"order", onClose:vi.fn() }),root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Report draft"));
+  const fill = (label:string, value:string) => {
+    const field = need([...root.querySelectorAll("label")].find(l=>l.textContent?.trim()===label)?.querySelector("input"),label);
+    field.value = value; field.dispatchEvent(new Event("input",{bubbles:true}));
+  };
+  await act(() => { fill("Report title","Report"); fill("Section 1 heading","Results"); });
+  await click("Preview delivery report");
+  await click("Submit reviewed report");
+  await click("Confirm report submission");
+  await vi.waitFor(() => expect(root.textContent).toContain("Retry local cleanup"));
+  expect(root.textContent).toContain("Report submitted as revision 1");
+  expect(root.textContent).not.toContain("Portal did not confirm");
+  expect(fx.receipts.size).toBe(1);
+  const calls = fx.request.mock.calls.length;
+  const marker = need(fx.receipts.entries().next().value, "confirmation marker");
+  const newer = { ...(marker[1] as Record<string,unknown>), reviewBinding:"c".repeat(64) };
+  if (otherView) fx.receipts.set(marker[0],newer);
+  await click("Retry local cleanup");
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Retry local cleanup"));
+  if (otherView) expect(fx.receipts.get(marker[0])).toEqual(newer);
+  else expect(fx.receipts.size).toBe(0);
+  expect(fx.request.mock.calls).toHaveLength(calls);
+  expect(root.textContent).toContain("Report submitted as revision 1");
+  expect(root.textContent).not.toContain("Retry local cleanup");
+});
+
+it.each(["cancel", "edit", "back"] as const)("keeps the delivery private when %s retires its old confirmation", async action => {
   const reviewBinding = "a".repeat(64), artifactDigest = "b".repeat(64);
   const deliverableId = "dlv_fixture", workOrderId = "order";
   const submissions: unknown[] = [];
@@ -390,10 +526,14 @@ it.each(["cancel", "edit"] as const)("keeps the delivery private when %s retires
     throw new Error("Unexpected delivery route");
   });
   setAccount("provider");
-  await act(async () => render(h(DeliverySubmission, {
-    account: "provider", person: "fixture", workspace: "support", order: workOrderId, onClose: vi.fn(),
-  }), root));
-  await vi.waitFor(() => expect(root.textContent).toContain("Report draft"));
+  const onClose = vi.fn();
+  const reopen = async () => {
+    await act(async () => render(h(DeliverySubmission, {
+      account: "provider", person: "fixture", workspace: "support", order: workOrderId, onClose,
+    }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Report draft"));
+  };
+  await reopen();
   const fill = (label: string, value: string) => {
     const field = need([...root.querySelectorAll("label")].find(l => l.textContent?.trim() === label)?.querySelector("input"), label);
     field.value = value;
@@ -407,15 +547,21 @@ it.each(["cancel", "edit"] as const)("keeps the delivery private when %s retires
   const clickReady = () => vi.waitFor(() => expect(find("Preview delivery report").disabled).toBe(false));
   await act(async () => {
     if (action === "cancel") find("Cancel report submission").click();
+    else if (action === "back") find("Back to timeline").click();
     else fill("Report title", "Edited report");
     stale.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
   });
-  await clickReady();
   expect(submissions).toEqual([]);
   expect(fx.kv.compareExchange).not.toHaveBeenCalled();
   expect(fx.receipts.size).toBe(0);
 
-  await act(() => fill("Report title", "Freshly reviewed report"));
+  if (action === "back") {
+    expect(onClose).toHaveBeenCalledOnce();
+    await act(() => render(null, root));
+    await reopen();
+  } else await clickReady();
+  await act(() => { fill("Report title", "Freshly reviewed report"); fill("Section 1 heading", "Findings"); });
   await click("Preview delivery report");
   expect(root.querySelector('[aria-label="Exact submission preview"]')?.textContent).toContain("Freshly reviewed report");
   await click("Submit reviewed report");
@@ -423,4 +569,37 @@ it.each(["cancel", "edit"] as const)("keeps the delivery private when %s retires
   await vi.waitFor(() => expect(root.textContent).toContain("Report submitted as revision 1"));
   expect(submissions).toEqual([{ reviewBinding,draft:expect.objectContaining({ title:"Freshly reviewed report" }) }]);
   expect(fx.receipts.size).toBe(0);
+});
+
+it("distinguishes an exact undecided receipt from a failed approval and checks again read-only", async () => {
+  const copy = { ...fakeRevision(2, "Chosen report"), canReview: true };
+  let recorded = false;
+  let exactReads = 0;
+  const verdict = { decision: "accepted", reasons: [], by: { name: "Reviewer" }, at: 2 };
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (path.endsWith("/work-orders")) return { sent: [fakeOrder], received: [] };
+    if (path.endsWith("/timeline")) return fakeTimeline;
+    if (method === "POST" && path.endsWith("/revisions/2/decision")) throw { code: "network_error", status: 0, message: "Fixture lost reply" };
+    if (method === "GET" && path.endsWith("/revisions/2")) {
+      exactReads++;
+      return { ...copy, revision: { ...copy.revision, verdict: recorded ? verdict : null } };
+    }
+    throw new Error("Unexpected fixture route");
+  });
+  await show("author", "eng");
+  await click("View timeline for Fixture work (order)");
+  await choose(2);
+  await click("Accept delivery");
+  await click("Confirm delivery decision");
+  await vi.waitFor(() => expect(text()).toContain("Portal did not confirm the decision"));
+  await click("Check this exact decision");
+  await vi.waitFor(() => expect(text()).toContain("Portal has not recorded a decision for this exact revision. Nothing was sent again."));
+  expect(report()?.querySelector('[aria-label="Delivery review controls"]')).toBeNull();
+  expect(exactReads).toBe(2);
+  recorded = true;
+  await click("Check this exact decision");
+  await vi.waitFor(() => expect(text()).toContain("Portal shows the recorded decision for this exact revision."));
+  expect(text()).toContain("Accepted by Reviewer");
+  expect(exactReads).toBe(3);
+  expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });

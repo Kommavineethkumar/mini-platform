@@ -1,0 +1,74 @@
+// Shift+Cmd+T in the Browser's own view (and the More menu's "Reopen closed tab", the same command): the tab closed last comes
+// back in front with its own id and what it was opened from (Kin), so its relatives find it again. A private tab is never kept.
+import { afterEach, expect, it } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { Main } from "./Main";
+import { ready as init } from "../mini";
+import { boot, dispatch, tabs } from "../state";
+import { closedCount } from "../tabActions";
+
+const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+const key = (init: KeyboardEventInit) => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", init)); await wait(); });
+
+afterEach(() => { document.body.innerHTML = ""; });
+
+it("Cmd+W then Shift+Cmd+T brings the tab back in front with the same id and opener; the More menu does the same", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const root = document.createElement("div"); document.body.appendChild(root);
+  try {
+    await act(async () => { render(h(Main, {}), root); await wait(); });
+    await act(async () => {
+      await dispatch({ type: "open", id: "t_ui_parent", url: "https://parent.example/", now: Date.now() });
+      await dispatch({ type: "open", id: "t_ui_doc", url: "https://doc.example/", title: "Doc", parentId: "t_ui_parent", now: Date.now() });
+      await wait();
+    });
+    const before = tabs.value.tabs.map((t) => t.id);
+    expect(tabs.value.activeId).toBe("t_ui_doc");
+
+    await key({ key: "w", ctrlKey: true });
+    await act(async () => { await wait(150); });
+    expect(tabs.value.tabs.some((t) => t.id === "t_ui_doc")).toBe(false);
+    expect(closedCount.value).toBeGreaterThan(0);
+
+    await key({ key: "T", shiftKey: true, ctrlKey: true });
+    await act(async () => { await wait(150); });
+    expect(tabs.value.tabs.map((t) => t.id)).toEqual(before);
+    expect(tabs.value.activeId).toBe("t_ui_doc");
+    expect(tabs.value.tabs.find((t) => t.id === "t_ui_doc")).toMatchObject({ url: "https://doc.example/", parentId: "t_ui_parent" });
+
+    // Again, through the More menu's "Reopen closed tab".
+    await key({ key: "w", ctrlKey: true });
+    await act(async () => { await wait(150); });
+    expect(tabs.value.tabs.some((t) => t.id === "t_ui_doc")).toBe(false);
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click(); await wait(); });
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], button')].find((b) => b.textContent?.includes("Reopen closed tab"));
+    expect(item).toBeTruthy();
+    await act(async () => { item?.click(); await wait(150); });
+    expect(tabs.value.activeId).toBe("t_ui_doc");
+    expect(tabs.value.tabs.filter((t) => t.id === "t_ui_doc")).toHaveLength(1);
+  } finally { render(null, root); root.remove(); }
+});
+
+it("a private tab closed with Cmd+W is not what Shift+Cmd+T brings back", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const root = document.createElement("div"); document.body.appendChild(root);
+  try {
+    await act(async () => { render(h(Main, {}), root); await wait(); });
+    await act(async () => {
+      await dispatch({ type: "open", id: "t_ui_kept", url: "https://kept.example/", now: Date.now() });
+      await wait();
+    });
+    await key({ key: "w", ctrlKey: true });
+    await act(async () => { await wait(150); });
+    await act(async () => { await dispatch({ type: "open", id: "t_ui_priv", url: "https://priv.example/", private: true, now: Date.now() }); await wait(); });
+    expect(tabs.value.activeId).toBe("t_ui_priv");
+    await key({ key: "w", ctrlKey: true });
+    await act(async () => { await wait(150); });
+
+    await key({ key: "T", shiftKey: true, ctrlKey: true });
+    await act(async () => { await wait(150); });
+    expect(tabs.value.tabs.some((t) => t.id === "t_ui_priv" || t.url === "https://priv.example/")).toBe(false);
+    expect(tabs.value.activeId).toBe("t_ui_kept");
+  } finally { render(null, root); root.remove(); }
+});

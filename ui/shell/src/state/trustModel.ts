@@ -23,7 +23,7 @@ export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
  */
 export interface CardStain { from: string[]; to?: string; values?: CardStainValue[]; more?: number }
 /** One value a host-found stain names (`detail.stain.values`): the token as kept, where in the input, and its sites. */
-export interface CardStainValue { kind: "address" | "link" | "amount" | "iban" | "phone" | "card"; value: string; at: string; from: string[] }
+export interface CardStainValue { kind: "address" | "link" | "amount" | "iban" | "phone" | "card" | "routing"; value: string; at: string; from: string[] }
 
 /**
  * A guest's card (TRUST-HOST.md Part 5, `card.guest`): the external agent entering a pane over MCP, the pane, the rule an Always
@@ -427,8 +427,9 @@ export function stainOf(r: Pick<ApprovalRequest, "detail">): CardStain | undefin
   return { from: [...st.from], ...(isHost(st.to) ? { to: st.to } : {}), ...(values ? { values } : {}), ...(more ? { more } : {}) };
 }
 
-/** The kinds the host lists; a card number comes as its last four digits only (`•••• 4242`), never its digits. */
-const STAIN_VALUE_KINDS = new Set(["address", "link", "amount", "iban", "phone", "card"]);
+/** The kinds the host lists; a card number comes as its last four digits only (`•••• 4242`), a routing number masked
+ * (`•••••• 021`, `••-34-56`), never their digits. */
+const STAIN_VALUE_KINDS = new Set(["address", "link", "amount", "iban", "phone", "card", "routing"]);
 /** The most values a stain lists, and the longest value or path the host keeps (its `MAX_STAIN_LISTED`, `MAX_STAIN_VALUE_CHARS`). */
 const STAIN_LISTED_MAX = 8;
 const STAIN_VALUE_CHARS = 120;
@@ -460,6 +461,40 @@ export function stainValueLines(st: CardStain | undefined): string[] {
   const lines = st.values.slice(0, STAIN_LISTED_MAX).map((v) => `Marked: ${v.value} in ${v.at}, from ${v.from.join(", ")}`);
   return st.more ? [...lines, `and ${st.more} more`] : lines;
 }
+
+// ---------------------------------------------------------------- the Stain hint outside the card (Labs Stain)
+
+/** The longest site a Stain hint names. A longer one keeps its end (the part that says whose it is) after a "…". */
+export const STAIN_HINT_SITE_MAX = 32;
+
+/** A site cut to `max` characters from the left, so "…pay.example" still ends in the site's own name. */
+function shortSite(site: string, max: number): string {
+  const chars = [...site];
+  return chars.length <= max ? site : `…${chars.slice(chars.length - Math.max(1, max - 1)).join("")}`;
+}
+
+/**
+ * The short line a surface outside the approval card shows for a request that carries a value a page showed (Labs Stain), so
+ * the person knows before they open the card: "Carries a value from shop.example", "Carries 3 values from shop.example and 1
+ * more site". Only with the lab on (`labOn`) and the values the host matched (`stain.values`); it names the site a value came
+ * from and never a value. Worded as the host's `stain_hint` (crates/mini-host/src/card.rs) for the phone and notifications.
+ * Display only: it changes no offer.
+ */
+export function stainHint(st: CardStain | undefined, labOn: boolean, siteMax = STAIN_HINT_SITE_MAX): string | undefined {
+  if (!labOn || !st?.values?.length) return undefined;
+  const sites: string[] = [];
+  for (const v of st.values) for (const s of v.from) if (!sites.includes(s)) sites.push(s);
+  const [first] = sites;
+  if (!first) return undefined;
+  const n = st.values.length + (st.more ?? 0);
+  const others = sites.length - 1;
+  const what = n === 1 ? "a value" : `${n} values`;
+  return `Carries ${what} from ${shortSite(first, siteMax)}${others ? ` and ${others} more ${others === 1 ? "site" : "sites"}` : ""}`;
+}
+
+/** {@link stainHint} for a request, read from its `detail.stain` as the card reads it (`stainOf`). */
+export const requestStainHint = (r: Pick<ApprovalRequest, "detail">, labOn: boolean, siteMax?: number): string | undefined =>
+  (labOn ? stainHint(stainOf(r), true, siteMax) : undefined);
 
 // ---------------------------------------------------------------- "Send to my address instead" (Labs Stain, Mini's own card)
 

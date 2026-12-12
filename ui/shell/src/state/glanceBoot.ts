@@ -12,15 +12,16 @@ import { activityNow, activityState, buildPresented, routeAct } from "./islandAc
 import { wireIsland } from "./islandWire";
 import { menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
 import { dnd } from "./proactive";
+import { stainLabOn, wireStainLab } from "./stainLab";
 import { statusView, wireStatus } from "./status";
-import { appById, islandEntries, pendingRequests, reviewRequestId } from "./store";
+import { appById, islandEntries, navigate, pendingRequests, reviewRequestId } from "./store";
 import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
 import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
 import { instanceKey, topbarChip } from "./widgetsModel";
 
-/** Set when the popover's "Customize…" was pressed; the main window opens the dialog and clears it. */
+/** Opens the Customize menu bar dialog in the main window (it clears it). The popover's "Customize…" now opens Settings › Menu bar. */
 export const menubarCustomizeOpen = signal(false);
 
 /** What the host left after refusing a decision made in the popover or the island, by request id (glanceModel `refused`). */
@@ -55,7 +56,7 @@ export const glanceNow = computed(() => {
     .map((s) => ({ appId: s.appId, icon: s.icon, text: s.text, tint: s.tint, progress: s.progress }));
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities, status,
-    widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value,
+    widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value, stainLab: stainLabOn.value,
   });
 });
 
@@ -63,7 +64,7 @@ function open(target: GlanceTarget) {
   // The desktop has already brought the main window forward; this only goes to the right place in it.
   if (target === "mini") return;
   if (target === "requests") routeEnv.openRequests();
-  else if (target === "customize") menubarCustomizeOpen.value = true;
+  else if (target === "customize") navigate("settings/menubar"); // Settings › Menu bar holds what the dialog held (VOI-13)
   else if ("request" in target) reviewRequestId.value = target.request;
   else routeEnv.openApp(target.appId);
 }
@@ -90,6 +91,7 @@ let wired = false;
 export function wireGlance(): void {
   if (wired) return;
   wired = true;
+  wireStainLab();
   wireStatus();
   wireIsland();
   wireWidgets();

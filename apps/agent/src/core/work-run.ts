@@ -12,7 +12,7 @@ import { registerLease } from "./work-lease";
 import { checkBotRateLimit } from "./bot-engine";
 import { sha256Hex } from "./store";
 import { TASK_ASSIGN_TOOL } from "./virtual-names";
-import { ownBotId, reportBody, resolveRules, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
+import { MAX_AT_ONCE_DEFER_MS, boardHold, ownBotId, reportBody, resolveRules, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
 
 /** The portal, as the bot's owner: only their own bots' tasks. */
 export interface WorkPortal {
@@ -91,19 +91,29 @@ async function dropHeld(kv: KvStore, taskId: string, reviewed: HeldReportReview)
 
 /**
  * The report waiting for the owner on `t`: the portal's copy when it sends it (and its hash holds), else this device's when it
- * is the one waiting. A stale task snapshot cannot tell us whether a different local copy is newer.
+ * is the one waiting. A queue snapshot can predate a new report, so reading it never removes local data.
  */
 export async function heldReport(kv: KvStore, t: Pick<WorkTask, "id" | "work" | "assignee">): Promise<HeldReport | undefined> {
   const waiting = t.work?.state === "waiting_owner" && t.work.wait === "result" ? t.work.held : undefined;
   const p = t.assignee ? addressParts(t.assignee) : null;
-  if (waiting && typeof waiting.body === "string" && reportHash(waiting.body) === waiting.hash && p?.kind === "bot") {
+  if (!waiting || p?.kind !== "bot") return undefined;
+  if (typeof waiting.body === "string" && reportHash(waiting.body) === waiting.hash) {
     return { taskId: t.id, botId: p.bot, runId: waiting.run, text: waiting.body, hash: waiting.hash, at: 0 };
   }
   const held = await kv.get<HeldReport>(heldKey(t.id)).catch(() => undefined);
-  if (!held) return undefined;
-  if (waiting && held.runId === waiting.run && held.hash === waiting.hash && typeof held.text === "string" && reportHash(held.text) === held.hash) return held;
-  return undefined;
+  if (!held || held.taskId !== t.id || held.botId !== p.bot || held.runId !== waiting.run || held.hash !== waiting.hash) return undefined;
+  return typeof held.text === "string" && reportHash(held.text) === held.hash ? held : undefined;
 }
+
+/** A new run can replace this report while the portal is acknowledging its completion. */
+async function clearReviewed(kv: KvStore, taskId: string, reviewed: HeldReportReview) {
+  const key = heldKey(taskId);
+  const cached = await kv.get<HeldReport>(key).catch(() => undefined);
+  if (cached?.runId === reviewed.run && cached.hash === reviewed.hash) {
+    await kv.compareExchange?.(key, cached, undefined).catch(() => undefined);
+  }
+}
+
 /** What went wrong with a task's work in detail, on the device it ran on: the portal keeps only a code. */
 export interface WorkDetail { code: WorkError; detail: string; at: number }
 export const detailKey = (taskId: string) => `work-detail:${taskId}`;
@@ -228,6 +238,18 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     await move("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }
+  // AGT-50 · The owner's limits on board tasks: a task without the bot's tag waits for their Start; over "at most N at once",
+  // the claim goes back to the queue for a while. Both only hold back work that would start on its own.
+  const runningNow = async () => (await h.portal.queue()).filter((x) => x.id !== taskId && x.work?.state === "running" && (x.bot?.address ?? x.assignee) === address).length;
+  const hold = await boardHold(t, rules, o.started, runningNow).catch(() => "busy" as const);
+  if (hold === "tag") {
+    await move("waiting_owner", { wait: "start" });
+    return { outcome: "waiting", wait: "start" };
+  }
+  if (hold === "busy") {
+    await move("queued", { deferUntil: at() + MAX_AT_ONCE_DEFER_MS }).catch(() => undefined);
+    return { outcome: "skipped", reason: `${bot.title} already runs as many board tasks as its limit allows (${rules.maxAtOnce} at once): this one waits in the queue.` };
+  }
   // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
   // tries again); over its runs per hour, the claim goes back to the queue, deferred until the bot may run again, so no host
   // takes it again at once.
@@ -254,7 +276,8 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   if (startExpired()) return { outcome: "skipped", reason: LOST };
   const gate = taskGate(now, address, rules);
   if (gate.start === "never") return fail("not_accepted", NOT_ACCEPTED, running, undefined, startExpired);
-  if (!startsNow(gate, o.started)) {
+  // an edit since the claim that took the bot's tag away counts too
+  if (!startsNow(gate, o.started) || (await boardHold(now, { ...(rules.tag ? { tag: rules.tag } : {}) }, o.started, async () => 0)) === "tag") {
     await running("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }
@@ -299,10 +322,11 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
       // the portal keeps it for the owner's devices alone, so any of them can show, edit and post it
       await h.portal.move(taskId, { from: "running", to: "waiting_owner", host, wait: "result", run: r.runId, reportHash: hash, report: { body: text, via: bot.title.slice(0, 60) } });
     } catch (e) {
-      // A lost reply can follow a successful commit. Older portals keep only the run and hash.
-      if (!moved(e)) throw e;
-      await dropHeld(h.kv, taskId, { run: r.runId, hash });
-      return { outcome: "skipped", reason: LOST };
+      if (moved(e)) {
+        await clearReviewed(h.kv, taskId, { run: r.runId, hash });
+        return { outcome: "skipped", reason: LOST };
+      }
+      throw e;
     }
     return { outcome: "waiting", wait: "result", runId: r.runId };
   }
@@ -341,14 +365,14 @@ export const MAX_REPORT = 4000;
 export async function postHeld(h: WorkHost, taskId: string, host: string, text: string, reviewed?: HeldReportReview): Promise<WorkOutcome> {
   const body = typeof text === "string" ? text.trim() : "";
   if (!body || body.length > MAX_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_REPORT} characters.`), { code: "invalid_input" });
-  const cached = !reviewed && await h.kv.get<HeldReport>(heldKey(taskId)).catch(() => undefined);
+  const cached = reviewed ? undefined : await h.kv.get<HeldReport>(heldKey(taskId)).catch(() => undefined);
   const t = await h.portal.task(taskId);
   if (reviewed && (reviewed.run !== t.work?.held?.run || reviewed.hash !== t.work?.held?.hash)) {
     return { outcome: "skipped", reason: "The held report changed. Review the current report before posting." };
   }
   if (t.work?.state !== "waiting_owner" || t.work.wait !== "result") {
-    if (cached && (t.work?.state === "failed" || t.work?.state === "done")) {
-      await dropHeld(h.kv, taskId, { run: cached.runId, hash: cached.hash });
+    if (cached && (t.work?.state === "done" || t.work?.state === "failed")) {
+      await h.kv.compareExchange?.(heldKey(taskId), cached, undefined).catch(() => undefined);
     }
     return { outcome: "skipped", reason: "No report waits for you on this task." };
   }
@@ -362,7 +386,7 @@ export async function postHeld(h: WorkHost, taskId: string, host: string, text: 
     if (moved(e)) return { outcome: "skipped", reason: "The task moved meanwhile." };
     throw e;
   }
-  await dropHeld(h.kv, taskId, { run: held.runId, hash: held.hash });
+  await clearReviewed(h.kv, taskId, { run: held.runId, hash: held.hash });
   return { outcome: "done", runId: held.runId };
 }
 
@@ -376,7 +400,7 @@ export async function declineWaiting(h: WorkHost, taskId: string, host: string, 
       if (code(e) === "not_found") return { outcome: "skipped", reason: "Could not turn down this report safely. Check now; this Portal may need an update." };
       return { outcome: "skipped", reason: "Could not confirm that this report was turned down. Use Check now before trying again." };
     }
-    await dropHeld(h.kv, taskId, reviewed);
+    await clearReviewed(h.kv, taskId, reviewed);
   } else {
     const task = await h.portal.task(taskId);
     if (task.work?.state !== "waiting_owner" || task.work.wait === "result") {

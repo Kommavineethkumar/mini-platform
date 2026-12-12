@@ -3,19 +3,20 @@
 import { describe, expect, it } from "vitest";
 import { botRuntimeOf } from "../src/core/bot-engine";
 import type { BotTrigger, Conversation } from "../src/core/types";
-import { fleetStats, fleetTone } from "../src/ui/bots/Fleet";
+import { botStateLine, runtimeStanding } from "../src/ui/bot";
+import { fleetStats, fleetSubline, fleetTone } from "../src/ui/bots/Fleet";
 
 const trigger = (enabled: boolean): BotTrigger => ({ id: `t-${enabled}`, kind: "schedule", label: "Daily", enabled, scheduleHint: "Every day at 09:00" });
 const bot = (extra: Partial<Conversation> = {}, deadLetters = 0) =>
   botRuntimeOf({ id: "b", title: "Scout", updatedAt: 1, botRole: "Researcher", ...extra } as Conversation, deadLetters);
 
 describe("fleetTone", () => {
-  it("calls a bot with a trigger on, and nothing wrong, healthy", () => {
-    expect(fleetTone(bot({ botTriggers: [trigger(true)] }))).toEqual({ tone: "ok", label: "Healthy" });
+  it("calls a bot with a trigger on, and nothing wrong, ready", () => {
+    expect(fleetTone(bot({ botTriggers: [trigger(true)] }))).toEqual({ tone: "ok", label: "Ready" });
   });
 
-  it("calls a bot whose triggers are all switched off paused, never healthy", () => {
-    expect(fleetTone(bot({ botTriggers: [trigger(false)] }))).toEqual({ tone: "warn", label: "Paused" });
+  it("calls a bot whose triggers are all switched off paused, never ready", () => {
+    expect(fleetTone(bot({ botTriggers: [trigger(false)] }))).toEqual({ tone: "warn", label: "Paused: its triggers are off" });
   });
 
   it("says a bot with no trigger runs on demand", () => {
@@ -23,9 +24,9 @@ describe("fleetTone", () => {
   });
 
   it("puts what is wrong ahead of paused", () => {
-    expect(fleetTone(bot({ botTriggers: [trigger(false)], botHealth: { circuitOpen: true, consecutiveFailures: 5 } as Conversation["botHealth"] })).label).toBe("Circuit open");
-    expect(fleetTone(bot({ botTriggers: [trigger(false)] }, 2)).label).toBe("Needs attention");
-    expect(fleetTone(bot({ botTriggers: [trigger(true)], botHealth: { consecutiveFailures: 1 } as Conversation["botHealth"] })).label).toBe("Recovering");
+    expect(fleetTone(bot({ botTriggers: [trigger(false)], botHealth: { circuitOpen: true, consecutiveFailures: 5 } as Conversation["botHealth"] })).label).toBe("Stopped after repeated failures");
+    expect(fleetTone(bot({ botTriggers: [trigger(false)] }, 2)).label).toBe("2 failed runs wait for a retry");
+    expect(fleetTone(bot({ botTriggers: [trigger(true)], botHealth: { consecutiveFailures: 1 } as Conversation["botHealth"] })).label).toBe("Last run failed");
   });
 });
 
@@ -38,7 +39,28 @@ describe("fleetStats", () => {
 
   it("marks paused, open circuits and dead letters only when there are some", () => {
     const tones = (list: ReturnType<typeof bot>[]) => Object.fromEntries(fleetStats(list).map(([k, , t]) => [k, t]));
-    expect(tones([bot({ botTriggers: [trigger(true)] })])).toMatchObject({ Paused: undefined, "Circuits open": undefined, "Dead letters": undefined });
-    expect(tones([bot({ botTriggers: [trigger(false)] }, 1)])).toMatchObject({ Paused: "warn", "Dead letters": "danger" });
+    expect(tones([bot({ botTriggers: [trigger(true)] })])).toMatchObject({ Paused: undefined, "Stopped after failures": undefined, "Failed runs waiting": undefined });
+    expect(tones([bot({ botTriggers: [trigger(false)] }, 1)])).toMatchObject({ Paused: "warn", "Failed runs waiting": "danger" });
+  });
+});
+
+describe("fleetSubline", () => {
+  const sub = (consecutiveFailures: number, deadLetterCount: number, triggerCount = 1) =>
+    fleetSubline({ role: "Researcher", triggerCount, consecutiveFailures, deadLetterCount });
+
+  it("says failed runs, in the words of the chip, never dead letters", () => {
+    expect(sub(0, 2)).toMatch(/2 failed runs wait for a retry$/);
+    expect(sub(0, 1)).toMatch(/1 failed run waits for a retry$/);
+    for (const d of [0, 1, 2]) expect(sub(0, d)).not.toContain("dead letter");
+  });
+
+  it("reads the failures and trigger count as before", () => {
+    expect(sub(3, 2)).toBe("Researcher · 1 trigger on · 3 failures in a row · 2 failed runs wait for a retry");
+    expect(sub(0, 0, 2)).toBe("Researcher · 2 triggers on");
+  });
+
+  it("matches the chip for a bot whose only trouble is dead letters", () => {
+    const b = bot({ botTriggers: [trigger(true)] }, 2);
+    expect(fleetSubline(b)).toContain(botStateLine(runtimeStanding(b)));
   });
 });

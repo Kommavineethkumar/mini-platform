@@ -4,6 +4,13 @@
   font: calc(12px * var(--text-scale, 1))/1.4 var(--sans, system-ui); color: var(--ink); }
 .pt > * { position: absolute; box-sizing: border-box; pointer-events: none; }
 .pt[data-ready="0"] > * { visibility: hidden; }
+/* The map: every part that can be picked, faintly, while pointing (the window as a diagram of itself). Under the hovered part's box. */
+.pt-map { inset: 0; }
+.pt-ghost { position: absolute; box-sizing: border-box; pointer-events: none; border-radius: var(--r-2xs);
+  outline: 1px dashed color-mix(in srgb, var(--guide) 38%, transparent); outline-offset: -.5px; }
+:root[data-contrast="more"] .pt-ghost { outline-color: color-mix(in srgb, var(--guide) 75%, transparent); }
+@media (prefers-contrast: more) { .pt-ghost { outline-color: color-mix(in srgb, var(--guide) 75%, transparent); } }
+@media (forced-colors: active) { .pt-ghost { outline-color: GrayText; } }
 .pt-box { outline: 1.5px solid color-mix(in srgb, var(--guide) 70%, transparent); outline-offset: -.75px; border-radius: var(--r-2xs);
   background: color-mix(in srgb, var(--guide) 6%, transparent); transition: left var(--dur-fast) var(--ease), top var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }
 .pt-box.sel { outline-color: var(--guide); background: color-mix(in srgb, var(--guide) 9%, transparent); }
@@ -21,7 +28,7 @@
 /* The part's panel (PartPanel): a kit menu's glass (tokens.css .mini-menu), with live controls and links to Settings. */
 .pt-panel { position: fixed; z-index: 70; /* style-ok: the kit's menu layer, over the pointing layer (64) */ -webkit-app-region: no-drag; box-sizing: border-box;
   max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15);
-  border-radius: var(--r-md); background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+  border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
   font: var(--fs-body)/1.4 var(--sans, system-ui); color: var(--ink); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 /* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
 .pt-panel[data-ready="0"] { opacity: 0; pointer-events: none; animation: none; }
@@ -47,3 +54,10 @@
 :root[data-motion="reduced"] .pt-panel { animation: none; }
 /* An app's own switch in the panel (AppControlRow): the title beside the switch, as on the app's settings page. */
 .pt-row-sw { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+/* An app's number in the panel (AppNumberRow): a button each way around the value, as compact as the switch beside its title. */
+.pt-num { display: flex; align-items: center; gap: var(--sp-1); flex: none; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
+/* The value is a field (a number typed there is saved on Enter): as narrow as a few digits, so the row keeps its title beside it. */
+.pt-num-v { width: 7ch; min-width: 3ch; flex: none; padding-inline: var(--sp-1); text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
+/* What a typed number waits for or came to, under the row's title. */
+.pt-num-say { color: var(--ink2); }
+.pt-num .btn[aria-disabled="true"] { opacity: var(--op-disabled); cursor: default; }

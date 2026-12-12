@@ -1,0 +1,793 @@
+// Inbox: the channels, direct messages and mail the person is in, next to the task board (docs/design/collaboration-framework.md).
+// The same screen as the Portal's Messages, over `mini.messages`, for both kinds of workspace: a team's (the org's people and
+// bots) and a personal one (the person and their own bots, who mail and message each other). All the pure logic lives in
+// `@mini/sdk/conversations`; this file is the screen: list, thread, composer, new conversation, members. Not carried over:
+// the Portal's "Open shared artifact" preview.
+import type { ComponentChildren } from "preact";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import type { ConversationHandle } from "@mini/sdk";
+import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
+import { addressParts, botAddress, noticeText, userAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
+import {
+  KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
+  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, readSeqOf, resolveRecipient, rowKey, segments, suggest,
+  unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
+} from "@mini/sdk/conversations";
+import { bare, explain as explainPortal, inOrganisation } from "./core";
+import type { Ctx } from "./core";
+import { apiFor, viewClient } from "./api";
+import { loadBots } from "./bots";
+
+type MessagesIdentity = Awaited<ReturnType<typeof mini.messages.me>>;
+
+/** Words for a failure; a missing grant says which one, since Messages needs a capability the board's others do not. */
+const say = (e: unknown): string => {
+  const code = (e as { code?: string } | null)?.code;
+  if (code === "capability_not_granted" || code === "capability_not_declared") return "This app is not allowed to use your messages. Update or reinstall it from the Library and allow Team messages when it asks, then try again.";
+  return explainPortal(e);
+};
+const NARROW = 720;
+/** Conversations whose last line is fetched for the list (channels and DMs; mail comes with it). */
+const PREVIEWS = 30;
+const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
+
+function when(at: number, now = Date.now()): string {
+  const d = new Date(at), today = new Date(now);
+  if (d.toDateString() === today.toDateString()) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** Width of an element, kept current with a ResizeObserver (0 until measured): the view can open in a narrow pane. */
+function useWidth<T extends HTMLElement>(): [(el: T | null) => void, number] {
+  const [w, setW] = useState(0);
+  const obs = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: T | null) => {
+    obs.current?.disconnect();
+    obs.current = null;
+    if (!el) return;
+    setW(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver === "undefined") return;
+    obs.current = new ResizeObserver((entries) => { const e = entries[0]; if (e) setW(Math.round(e.contentRect.width)); });
+    obs.current.observe(el);
+  }, []);
+  useEffect(() => () => obs.current?.disconnect(), []);
+  return [ref, w];
+}
+
+// ---------------------------------------------------------------- who is who
+
+interface Directory { people: Person[]; outside: boolean; admin: boolean; orgName: string }
+
+/**
+ * People to mention, message and mail. A team workspace: the people of this board's workspace and the org's bots, and whether
+ * the org exchanges mail outside it (the same read the Portal makes). A personal one: the person's own bots, and no outside.
+ */
+function useDirectory(ctx: Ctx, id: MessagesIdentity): Directory {
+  const [dir, setDir] = useState<Directory>({ people: [], outside: false, admin: id.personal, orgName: id.personal ? "this workspace" : "your organisation" });
+  useEffect(() => {
+    let live = true;
+    const team = !id.personal && inOrganisation(ctx);
+    const out: Directory = { people: [], outside: false, admin: id.personal, orgName: id.personal ? "this workspace" : "your organisation" };
+    const set = () => { if (live) setDir({ ...out, people: [...out.people] }); };
+    const add = (p: Person) => { if (!out.people.some((x) => x.address === p.address)) out.people.push(p); };
+    if (!team) {
+      void loadBots().then((bots) => {
+        for (const b of bots) { const a = botAddress(id.self.id, b.id); if (a) add({ address: a, name: b.title }); }
+        set();
+      });
+      return () => { live = false; };
+    }
+    const api = apiFor(ctx);
+    void Promise.all([
+      api.board().then((b) => {
+        for (const p of b.people) { const a = userAddress(p.id); if (a) add({ address: a, name: p.name || p.email, email: p.email || undefined }); }
+        out.admin = b.people.some((p) => p.id === id.self.id && (p.role === "admin" || p.role === "owner"));
+      }, () => {}),
+      api.botMembers().then((bots) => { for (const b of bots) add({ address: b.address, name: b.name }); }, () => {}),
+      // mail reaches other portals only when the org exchanges it outside (the Portal's own check; a portal without it says no)
+      viewClient(ctx.account ?? "").request<{ portal?: { enabled?: boolean }; policy?: { enabled?: boolean; allow?: unknown } }>("GET", `/orgs/${encodeURIComponent(bare(id.org))}/federation`)
+        .then((f) => { out.outside = !!f?.portal?.enabled && !!f.policy?.enabled && Array.isArray(f.policy.allow) && f.policy.allow.length > 0; }, () => {}),
+    ]).then(set);
+    return () => { live = false; };
+  }, [ctx.account, ctx.org, ctx.workspace, id.personal, id.self.id, id.org]);
+  return dir;
+}
+
+// ---------------------------------------------------------------- the screen
+
+export function Inbox({ ctx }: { ctx: Ctx }) {
+  const [id, setId] = useState<MessagesIdentity | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setError("");
+    mini.messages.me().then((i) => { if (!live) return; if (userAddress(i.self.id)) setId(i); else setError("Mini sent an identity this app cannot read."); }, (e) => { if (live) setError(say(e)); });
+    return () => { live = false; };
+  }, [attempt, ctx.account, ctx.org, ctx.workspace]);
+  useEffect(() => { try { mini.ui?.setTitle?.("Inbox", "Board"); } catch { /* not hosted */ } }, []);
+
+  const me = id ? userAddress(id.self.id) : null;
+  if (!id || !me) {
+    return (
+      <div class="tb mini-root center compact">
+        {error
+          ? <Empty icon="mail" title="Inbox is not available" sub={error} action={<Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>} />
+          : <p class="tb-in-note"><Spinner /> Loading your inbox</p>}
+      </div>
+    );
+  }
+  return <InboxBody ctx={ctx} id={id} me={me} />;
+}
+
+function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Address }) {
+  const msgs = mini.messages;
+  const dir = useDirectory(ctx, id);
+
+  const [convs, setConvs] = useState<MailItem[]>([]);
+  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  const [error, setError] = useState("");
+  const [extraNames, setExtraNames] = useState<Names>({});
+  const names = useMemo(() => {
+    const n: Names = { ...extraNames };
+    for (const p of dir.people) n[p.address] ??= p.name;
+    n[me] = id.self.name || "You";
+    return n;
+  }, [dir.people, extraNames, me, id.self.name]);
+  const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
+
+  const listRead = useRef(0);
+  useLayoutEffect(() => () => { listRead.current++; }, [msgs]);
+  const load = useCallback(async () => {
+    const ticket = ++listRead.current;
+    try {
+      const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      if (listRead.current !== ticket) return;
+      const last = new Map(mail.map((m) => [m.id, m.last]));
+      setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
+      setState("ready");
+      setError("");
+    } catch (e) {
+      if (listRead.current !== ticket) return;
+      setError(say(e)); setState((x) => (x === "ready" ? x : "error"));
+    }
+  }, [msgs]);
+  useEffect(() => { setState("loading"); void load(); }, [load]);
+
+  // The last line of each channel and DM, fetched again only when its head moves.
+  const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
+  const previewScope = useMemo(() => ({ open: true, heads: new Map<string, number>(), fetched: new Map<string, number>() }), [msgs]);
+  const fetched = previewScope.fetched;
+  useLayoutEffect(() => {
+    previewScope.open = true;
+    return () => { previewScope.open = false; };
+  }, [previewScope]);
+  useLayoutEffect(() => { previewScope.heads = new Map(convs.map(c => [c.id, c.head])); }, [convs, previewScope]);
+  useEffect(() => {
+    let live = true;
+    const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.get(c.id) !== c.head).slice(0, PREVIEWS);
+    void (async () => {
+      for (let i = 0; i < todo.length && live; i += 4) {
+        await Promise.all(todo.slice(i, i + 4).map(async (c) => {
+          fetched.set(c.id, c.head);
+          const h = msgs.open(c.id);
+          try {
+            const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
+            if (fetched.get(c.id) !== c.head) return;
+            if (!previewScope.open || previewScope.heads.get(c.id) !== c.head) { fetched.delete(c.id); return; }
+            if (page.length) setPreviews((p) => ({ ...p, [c.id]: page[page.length - 1] }));
+          } catch {
+            if (fetched.get(c.id) === c.head) fetched.delete(c.id);
+          } finally { h.close(); }
+        }));
+      }
+    })();
+    return () => { live = false; };
+  }, [convs, msgs, previewScope, fetched]);
+
+  const [openId, setOpenId] = useState<string | null>(null);
+  const navigation = useMemo(() => ({ open: true, revision: 0 }), [msgs]);
+  useLayoutEffect(() => {
+    navigation.open = true;
+    return () => { navigation.open = false; };
+  }, [navigation]);
+  const chooseConversation = (id: string | null) => { navigation.revision++; setOpenId(id); };
+
+  // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const soon = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => { timer = null; void load(); }, 400); };
+    const ours = (e: Record<string, unknown>) => (!e.account || e.account === id.account) && (typeof e.orgId !== "string" || !e.orgId || bare(e.orgId) === bare(id.org));
+    const offs: (() => void)[] = [];
+    try {
+      offs.push(mini.on("portal.message.created", (e) => {
+        if (!ours(e)) return;
+        const d = (e.data ?? {}) as { conversation?: string; seq?: number; message?: Message };
+        const cid = d.conversation;
+        const m = d.message;
+        setConvs((list) => {
+          const at = list.findIndex((c) => c.id === cid);
+          const c = list[at];
+          if (!c) return list;
+          const next = { ...c, head: Math.max(c.head, Number(d.seq) || 0), lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
+          return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
+        });
+        if (m && cid) { fetched.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
+        soon();
+      }));
+      offs.push(mini.on("portal.resync", (e) => { if (ours(e)) soon(); }));
+    } catch { /* no host events: the list refreshes when it is opened again */ }
+    return () => { if (timer) clearTimeout(timer); for (const off of offs) off(); };
+  }, [id.account, id.org, load, fetched]);
+
+  // Sends that waited offline go out again when the view comes back.
+  useEffect(() => {
+    const off = mini.on("visibility", (v) => { if (v) { void msgs.flush().catch(() => {}); void load(); } });
+    return off;
+  }, [msgs, load]);
+
+  const markedRead = useCallback((cid: string, seq: number) => {
+    setConvs((list) => list.map((c) => (c.id !== cid ? c : { ...c, mine: c.mine.map((x) => (x.address === me ? { ...x, readSeq: Math.max(x.readSeq, seq), unread: Math.max(0, c.head - Math.max(x.readSeq, seq)) } : x)) })));
+  }, [me]);
+
+  const [kind, setKind] = useState<KindFilter>("all");
+  const [q, setQ] = useState("");
+  const shown = useMemo(() => filterConversations(convs, kind, q, names, me), [convs, kind, q, names, me]);
+  const [creating, setCreating] = useState<ConversationKind | null>(null);
+  const [rootRef, width] = useWidth<HTMLDivElement>();
+  const narrow = width > 0 && width < NARROW;
+  const open = convs.find((c) => c.id === openId);
+
+  const opened = (c: Conversation, navigate = true) => {
+    if (!navigation.open) return;
+    learn(c.names);
+    setConvs((list) => (list.some((x) => x.id === c.id) ? list : [c as MailItem, ...list]));
+    if (navigate) chooseConversation(c.id);
+    void load();
+  };
+  const dm = async (a: Address) => {
+    if (a === me || !navigation.open) return;
+    const ticket = ++navigation.revision;
+    const current = () => navigation.open && navigation.revision === ticket;
+    try { opened(await msgs.create({ kind: "dm", members: [a] }), current()); }
+    catch (e) { if (current()) mini.ui.toast(say(e)); }
+  };
+
+  const list = (
+    <section class="tb-in-list" aria-label="Conversations">
+      <div class="tb-in-list-head">
+        <h1 class={inShell() ? "sr-only" : "tb-in-h1"}>Inbox</h1>
+        <span class="grow" />
+        <IconButton icon="kanban" label="Open the task board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <Button size="sm" kind="primary" icon="plus" onClick={() => setCreating("dm")}>New</Button>
+      </div>
+      <search class="tb-in-tools">
+        <input class="inp" type="search" aria-label="Search conversations by title or member" placeholder="Search by title or member" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+        <Segmented<KindFilter> label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />
+      </search>
+      {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
+      {state === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
+      {state === "ready" && error && <ErrorNote error={error} />}
+      {state === "ready" && !shown.length && (
+        convs.length
+          ? <p class="tb-in-note">Nothing matches. Try another search or show all kinds.</p>
+          : <Empty icon="mail" title="No conversations yet" sub={id.personal ? "Message one of your bots, start a channel or send mail." : "Message someone on your team, start a channel or send mail."} action={<Button kind="primary" onClick={() => setCreating("dm")}>Start a conversation</Button>} />
+      )}
+      {state === "ready" && shown.length > 0 && (
+        <ul class="tb-in-rows">
+          {shown.map((c) => {
+            const unread = unreadOf(c, me);
+            const title = conversationTitle(c, names, me);
+            const line = c.kind === "mail" && c.last ? `${whoText(c.last.from, names, me)}: ${c.last.preview}` : lastLine(previews[c.id], names, me);
+            const remote = c.members.some((a) => addressParts(a)?.host);
+            return (
+              <li key={c.id}>
+                <button type="button" class="tb-in-row" aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
+                  aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
+                  <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
+                  <span class="tb-in-main">
+                    <span class="tb-in-top">
+                      <span class="tb-in-title ell">{c.kind === "channel" ? `# ${title}` : title}</span>
+                      {remote && <Icon name="globe" size={11} color="var(--muted)" />}
+                      <span class="tb-in-time num">{c.head > 0 ? when(c.lastAt) : ""}</span>
+                    </span>
+                    <span class="tb-in-line ell">{line || (c.head > 0 ? " " : "No messages yet")}</span>
+                  </span>
+                  {unread > 0 && <Badge kind="progress">{unread}</Badge>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+
+  const thread = openId ? (
+    <Thread key={openId} cid={openId} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
+      onRead={markedRead} onBack={narrow ? () => chooseConversation(null) : undefined} onDm={dm}
+      onLeft={() => { chooseConversation(null); void load(); }} onChanged={load} />
+  ) : (
+    <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
+  );
+
+  return (
+    <div ref={rootRef} class="tb mini-root tb-in" data-narrow={narrow ? "" : undefined}>
+      {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
+      {creating && <NewConversation initial={creating} ctx={ctx} msgs={msgs} me={me} directory={dir} onClose={() => setCreating(null)}
+        onOpened={(c) => { setCreating(null); opened(c); }} onQueued={() => { setCreating(null); mini.ui.toast("Your mail waits to be sent. It goes out once the portal can be reached."); }} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- one thread
+
+type Msgs = typeof mini.messages;
+
+function Thread({ cid, summary, msgs, me, names, learn, directory, onRead, onBack, onDm, onLeft, onChanged }: {
+  cid: string; summary?: MailItem; msgs: Msgs; me: Address; names: Names; learn: (n?: Names) => void; directory: Directory;
+  onRead: (id: string, seq: number) => void; onBack?: () => void; onDm: (a: Address) => void; onLeft: () => void; onChanged: () => void;
+}) {
+  const [conv, setConv] = useState<Conversation | null>(summary ?? null);
+  const [items, setItems] = useState<ChatMessage[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [error, setError] = useState("");
+  const [more, setMore] = useState(false);
+  const [older, setOlder] = useState(false);
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const [readSeq, setReadSeq] = useState(summary ? readSeqOf(summary, me) : 0);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const handle = useRef<ConversationHandle | null>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    const h = msgs.open(cid);
+    handle.current = h;
+    setStatus("loading"); setError(""); setItems([]);
+    const offs = [
+      h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
+      h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: f.error.message }))),
+    ];
+    void (async () => {
+      try {
+        const [c, page] = await Promise.all([msgs.get(cid), h.history(undefined, PAGE)]);
+        if (!live) return;
+        learn(c.names);
+        setConv(c);
+        setReadSeq(readSeqOf(c, me));
+        setItems((l) => page.reduce(upsert, l));
+        setMore(oldestSeq(page) > 1 && Number.isFinite(oldestSeq(page)));
+        setStatus("ready");
+      } catch (e) { if (live) { setError(say(e)); setStatus("error"); } }
+    })();
+    return () => { live = false; handle.current = null; for (const off of offs) off(); h.close(); };
+  }, [cid, msgs, attempt]);
+
+  const held = useRef<ChatMessage[]>([]);
+  held.current = items;
+  const loadOlder = async () => {
+    const h = handle.current;
+    const p = olderPage(oldestSeq(held.current));
+    if (!h || !p) { setMore(false); return; }
+    setOlder(true);
+    try {
+      const page = await h.history(p.since, p.limit);
+      const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
+      const r = mergeOlder(held.current, page, oldestSeq(held.current));
+      held.current = r.list;
+      setItems(r.list);
+      setMore(r.more);
+      requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - before; });
+    } catch (e) { mini.ui.toast(say(e)); } finally { setOlder(false); }
+  };
+
+  // Keep the newest in view while the reader is at the bottom.
+  useEffect(() => {
+    const el = log.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [items.length, status]);
+  const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
+
+  const member = !!conv && canWrite(conv, me);
+  // Read on view: while the thread is shown, the reader's own mark follows the newest message.
+  const latest = latestSeq(items);
+  useEffect(() => {
+    const mark = () => {
+      const h = handle.current;
+      if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
+      setReadSeq(latest);
+      onRead(cid, latest);
+      h.markRead({ seq: latest }).catch(() => { /* the next view marks it again */ });
+    };
+    mark();
+    document.addEventListener("visibilitychange", mark);
+    return () => document.removeEventListener("visibilitychange", mark);
+  }, [latest, readSeq, member, status]);
+
+  const send = async (body: string, subject?: string) => {
+    const h = handle.current;
+    if (!h) return false;
+    stick.current = true;
+    try {
+      const m = await h.send({ body, ...(subject ? { subject } : {}) });
+      setItems((l) => upsert(l, m));
+      return true;
+    } catch (e) { mini.ui.toast(say(e)); return false; }
+  };
+
+  const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
+  const kind = conv?.kind;
+  const people = useMemo(() => mentionPeople(conv?.members ?? [], names, directory.people, me), [conv?.members, names, directory.people, me]);
+  const bots = conv ? conv.mine.filter((x) => x.address !== me).map((x) => whoText(x.address, names)) : [];
+
+  return (
+    <section class="tb-in-thread" aria-label={title ? `${conv ? KIND_LABEL[conv.kind] : ""}: ${title}` : "Conversation"}>
+      <header class="tb-in-thread-head">
+        {onBack && <IconButton icon="left" label="All conversations" onClick={onBack} />}
+        <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[kind ?? "channel"]} size={14} /></span>
+        <div class="tb-in-thread-title">
+          <h2 class="ell">{kind === "channel" ? `# ${title}` : title || " "}</h2>
+          {conv && <span class="tb-in-thread-sub muted ell">{kind === "dm" ? KIND_LABEL.dm : `${conv.members.length} member${conv.members.length === 1 ? "" : "s"}`}{conv.scope.kind !== "org" ? ` · ${conv.scope.kind}` : ""}</span>}
+        </div>
+        {conv && kind !== "dm" && (onBack
+          ? <IconButton icon="users" label={`Members (${conv.members.length})`} onClick={() => setMembersOpen(true)} haspopup="dialog" />
+          : <Button size="sm" icon="users" onClick={() => setMembersOpen(true)} haspopup="dialog">Members</Button>)}
+      </header>
+      {status === "error" && <div class="tb-in-note"><ErrorNote error={error} /><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button></div>}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region takes keyboard focus so its messages can be scrolled without a pointer */}
+      <div ref={log} class="tb-in-log" role="log" aria-label={`Messages${title ? ` in ${title}` : ""}`} aria-busy={status === "loading" || older} onScroll={onScroll} tabIndex={0}>
+        {status === "loading" && <p class="tb-in-note"><Spinner /> Loading messages</p>}
+        {status === "ready" && more && <div class="tb-in-more"><Button size="sm" disabled={older} onClick={() => void loadOlder()}>{older ? "Loading…" : "Show earlier messages"}</Button></div>}
+        {status === "ready" && !items.length && <p class="tb-in-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
+        <ol class="tb-in-items">
+          {items.map((m) => <Row key={rowKey(m)} m={m} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} onDm={onDm} />)}
+        </ol>
+      </div>
+      {status === "ready" && conv && (member
+        ? <Composer key={cid} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
+        : <p class="tb-in-note tb-in-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
+      {membersOpen && conv && <MembersPanel conv={conv} msgs={msgs} me={me} self={me.slice(5)} names={names} directory={directory}
+        onClose={() => setMembersOpen(false)} onChanged={(c) => { learn(c.names); setConv(c); onChanged(); }} onLeft={() => { setMembersOpen(false); onLeft(); }} />}
+    </section>
+  );
+}
+
+function Row({ m, me, names, kind, failed, onDm }: { m: ChatMessage; me: Address; names: Names; kind?: ConversationKind; failed?: string; onDm: (a: Address) => void }) {
+  // The portal's own line ("not delivered"): never shown as something a person wrote.
+  if (m.notice) {
+    return (
+      <li class="tb-in-notice" role="note" data-id={m.id}>
+        <Icon name="server" size={12} /> <b>Portal</b> <span>{noticeText(m.notice)}</span> <time class="num muted">{when(m.at)}</time>
+      </li>
+    );
+  }
+  const mine = m.from === me;
+  const who = m.from ? whoText(m.from, names, me) : "You";
+  const host = m.from ? addressLabel(m.from, names).host : null;
+  return (
+    <li class="tb-in-item" data-mine={mine ? "" : undefined} data-pending={m.pending ? "" : undefined} data-id={m.pending ? undefined : m.id}>
+      <div class="tb-in-meta">
+        <span class="tb-in-who">{who}</span>
+        {host && !mine && <span class="tb-in-host" title="On another portal">@{host}</span>}
+        {!m.pending && m.via && <span class="tb-in-via">via {m.via}</span>}
+        {m.pending
+          ? <span class="tb-in-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
+          : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}
+      </div>
+      {kind === "mail" && m.subject && <div class="tb-in-subject">{m.subject}</div>}
+      <Body text={m.body} names={names} me={me} onDm={onDm} />
+    </li>
+  );
+}
+
+function Body({ text, names, me, onDm }: { text: string; names: Names; me: Address; onDm: (a: Address) => void }) {
+  return (
+    <p class="tb-in-body">
+      {segments(text).map((s, i) => {
+        if (!("mention" in s)) return s.text;
+        const name = addressLabel(s.mention, names).name;
+        if (s.mention === me) return <span key={i} class="tb-in-mention" data-me="">@{name}</span>;
+        const person = addressParts(s.mention)?.kind === "user";
+        return person
+          ? <button key={i} type="button" class="tb-in-mention" onClick={() => onDm(s.mention)} aria-label={`@${name}: message ${name}`}>@{name}</button>
+          : <span key={i} class="tb-in-mention">@{name}</span>;
+      })}
+    </p>
+  );
+}
+
+// ---------------------------------------------------------------- composer
+
+function Composer({ kind, subject: thread, people, onSend }: { kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean> }) {
+  const [draft, setDraft] = useState("");
+  const [subject, setSubject] = useState("");
+  const [picked, setPicked] = useState<Person[]>([]);
+  const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
+  const [active, setActive] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const options = query ? suggest(people, query.query) : [];
+  const listId = "tb-in-people";
+
+  const typed = (el: HTMLTextAreaElement) => {
+    setDraft(el.value);
+    setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
+    setActive(0);
+  };
+  const pick = (p: Person) => {
+    const el = input.current;
+    if (!el || !query) return;
+    const caret = el.selectionStart ?? draft.length;
+    setDraft(`${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`);
+    setPicked((x) => (x.some((y) => y.address === p.address) ? x : [...x, p]));
+    setQuery(null);
+    const at = query.start + p.name.length + 2;
+    setTimeout(() => { el.focus(); el.setSelectionRange(at, at); }, 0);
+  };
+  const submit = async () => {
+    const body = encodeMentions(draft, picked).trim();
+    if (!body || busy) return;
+    setBusy(true);
+    const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
+    setBusy(false);
+    if (ok) { setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus(); }
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (options.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
+      const chosen = options[active];
+      if (chosen && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); pick(chosen); return; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
+  };
+  return (
+    <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
+      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => setSubject((e.target as HTMLInputElement).value)} />}
+      <div class="tb-in-compose-row">
+        <div class="tb-in-input">
+          <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
+            role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId} aria-haspopup="listbox"
+            aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
+            onInput={(e) => typed(e.currentTarget)} onKeyDown={onKey} onBlur={() => setQuery(null)} />
+          {options.length > 0 && (
+            <div id={listId} class="tb-in-people" role="listbox" aria-label="People to mention">
+              {options.map((p, i) => (
+                <div key={p.address} id={`${listId}-${i}`} class="tb-in-person" role="option" tabIndex={-1} aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); pick(p); }}>
+                  {p.name}{p.email && <span class="muted"> {p.email}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <Button type="submit" kind="primary" icon="send" disabled={!draft.trim() || busy}>Send</Button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------- recipients
+
+interface Chip { address: Address; label: string }
+
+/** Chips plus what is being typed; `commit()` turns the typed text into a chip (or an error) before a submit. */
+function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }) {
+  const [chips, setChips] = useState<Chip[]>([]);
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const add = (c: Chip) => { setChips((x) => (x.some((y) => y.address === c.address) ? x : o.single ? [c] : [...x, c])); setText(""); setError(""); };
+  const commit = (): Chip[] | null => {
+    if (!text.trim()) return chips;
+    const r = resolveRecipient(text, people, o);
+    if ("error" in r) { setError(r.error); return null; }
+    const next = chips.some((y) => y.address === r.address) ? chips : o.single ? [r] : [...chips, r];
+    setChips(next); setText(""); setError("");
+    return next;
+  };
+  return { chips, text, error, setText: (t: string) => { setText(t); setError(""); }, add, commit, remove: (a: Address) => setChips((x) => x.filter((y) => y.address !== a)), people, o };
+}
+type Recipients = ReturnType<typeof useRecipients>;
+
+function RecipientPicker({ r, label, id, hint }: { r: Recipients; label: string; id: string; hint?: ComponentChildren }) {
+  const [active, setActive] = useState(0);
+  const [focused, setFocused] = useState(false);
+  const options = focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
+  const listId = `${id}-list`;
+  const onKey = (e: KeyboardEvent) => {
+    if (options.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
+    if (e.key === "Enter" || e.key === "," || e.key === ";") {
+      if (!r.text.trim()) return;
+      e.preventDefault();
+      const p = options[active];
+      if (p) r.add({ address: p.address, label: p.name }); else r.commit();
+      setActive(0);
+      return;
+    }
+    const lastChip = r.chips[r.chips.length - 1];
+    if (e.key === "Backspace" && !r.text && lastChip) r.remove(lastChip.address);
+    if (e.key === "Escape" && options.length) { e.preventDefault(); e.stopPropagation(); setFocused(false); }
+  };
+  return (
+    <div class="tb-in-field">
+      <label class="lbl" for={id}>{label}</label>
+      <div class="tb-in-chips inp" data-error={r.error ? "" : undefined}>
+        {r.chips.map((c) => { const host = addressParts(c.address)?.host; return (
+          <span key={c.address} class="tb-in-chip" title={c.address}>
+            {c.label}{host ? <span class="muted">@{host}</span> : null}
+            <button type="button" class="tb-in-chip-x" aria-label={`Remove ${c.label}`} onClick={() => r.remove(c.address)}><Icon name="x" size={11} /></button>
+          </span>
+        ); })}
+        <input id={id} value={r.text} autoComplete="off" role="combobox" aria-autocomplete="list" aria-expanded={options.length > 0} aria-controls={listId}
+          aria-activedescendant={options.length ? `${listId}-${active}` : undefined} aria-invalid={r.error ? true : undefined} aria-describedby={`${id}-hint`}
+          placeholder={r.chips.length && r.o.single ? "" : "Name, email or address"}
+          onInput={(e) => { r.setText((e.target as HTMLInputElement).value); setActive(0); }} onKeyDown={onKey}
+          onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); r.commit(); }} />
+      </div>
+      {options.length > 0 && (
+        <div id={listId} class="tb-in-people tb-in-people-below" role="listbox" aria-label={`${label}: people`}>
+          {options.map((p, i) => (
+            <div key={p.address} id={`${listId}-${i}`} class="tb-in-person" role="option" tabIndex={-1} aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); r.add({ address: p.address, label: p.name }); }}>
+              {p.name}{p.email && <span class="muted"> {p.email}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      <div id={`${id}-hint`} class="hint">{r.error ? <span role="alert" class="tb-in-error">{r.error}</span> : hint}</div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- new conversation
+
+function NewConversation({ initial, ctx, msgs, me, directory, onClose, onOpened, onQueued }: {
+  initial: ConversationKind; ctx: Ctx; msgs: Msgs; me: Address; directory: Directory;
+  onClose: () => void; onOpened: (c: Conversation) => void; onQueued: () => void;
+}) {
+  const [kind, setKind] = useState<ConversationKind>(initial);
+  const people = useMemo(() => directory.people.filter((p) => p.address !== me), [directory.people, me]);
+  const base = { outside: directory.outside, orgName: directory.orgName };
+  const dmTo = useRecipients(people, { ...base, remote: true, single: true });
+  const channelMembers = useRecipients(people, { ...base, remote: false });
+  const mailTo = useRecipients(people, { ...base, remote: true });
+  const [title, setTitle] = useState("");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const [error, setError] = useState("");
+  // A channel on a team board belongs to this board's project, or else its workspace; a personal one has no team to scope to.
+  const scope = !inOrganisation(ctx) ? undefined
+    : bare(ctx.project) ? { kind: "project" as const, id: bare(ctx.project) }
+    : bare(ctx.workspace) ? { kind: "workspace" as const, id: bare(ctx.workspace) } : undefined;
+  const outsideHint = directory.outside ? "Someone on another portal: user:<id>@host or bot:<owner>/<bot>@host." : `${directory.orgName.charAt(0).toUpperCase()}${directory.orgName.slice(1)} does not send mail to other organisations, so only people here can be reached.`;
+
+  const submit = async () => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setError("");
+    try {
+      if (kind === "dm") {
+        const to = dmTo.commit();
+        if (!to) return;
+        const first = to[0];
+        if (!first) { setError("Pick who to message."); return; }
+        setBusy(true);
+        onOpened(await msgs.create({ kind: "dm", members: [first.address] }));
+      } else if (kind === "channel") {
+        const members = channelMembers.commit();
+        if (!members) return;
+        if (!title.trim()) { setError("Give the channel a title."); return; }
+        setBusy(true);
+        onOpened(await msgs.create({ kind: "channel", title: title.trim(), ...(scope ? { scope } : {}), members: members.map((c) => c.address) }));
+      } else {
+        const to = mailTo.commit();
+        if (!to) return;
+        if (!to.length) { setError("Add at least one person to mail."); return; }
+        if (!subject.trim()) { setError("Give the mail a subject."); return; }
+        if (!body.trim()) { setError("Write the mail."); return; }
+        setBusy(true);
+        const m = await msgs.mail.send({ to: to.map((c) => c.address), subject: subject.trim(), body });
+        if (m.pending || !m.conversation) { onQueued(); return; }
+        onOpened(await msgs.get(m.conversation));
+      }
+    } catch (e) { setError(say(e)); } finally { submitting.current = false; setBusy(false); }
+  };
+  const verb = kind === "dm" ? "Message" : kind === "channel" ? "Create channel" : "Send mail";
+  return (
+    <Dialog title="New conversation" width={520} onClose={onClose}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void submit()}>{busy ? "Working…" : verb}</Button></>}>
+      <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => { setKind(k); setError(""); }} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
+      {kind === "dm" && <RecipientPicker r={dmTo} id="tb-in-new-dm" label="To" hint={outsideHint} />}
+      {kind === "channel" && (
+        <>
+          <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
+          <RecipientPicker r={channelMembers} id="tb-in-new-members" label="Members" hint="You are a member too. Add more later from the channel's members." />
+        </>
+      )}
+      {kind === "mail" && (
+        <>
+          <RecipientPicker r={mailTo} id="tb-in-new-to" label="To" hint={outsideHint} />
+          <Field label="Subject" value={subject} onInput={setSubject} />
+          <TextArea label="Message" rows={5} value={body} onInput={setBody} />
+        </>
+      )}
+      <ErrorNote error={error || null} />
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- members
+
+function MembersPanel({ conv, msgs, me, self, names, directory, onClose, onChanged, onLeft }: {
+  conv: Conversation; msgs: Msgs; me: Address; self: string; names: Names; directory: Directory;
+  onClose: () => void; onChanged: (c: Conversation) => void; onLeft: () => void;
+}) {
+  // Whoever started the channel, or an admin, adds and removes people; the portal refuses anyone else with its own words.
+  const manage = conv.kind === "channel" && (conv.createdBy === self || directory.admin);
+  const candidates = useMemo(() => directory.people.filter((p) => !conv.members.includes(p.address)), [directory.people, conv.members]);
+  const add = useRecipients(candidates, { outside: false, remote: false, orgName: directory.orgName });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [leaving, setLeaving] = useState<symbol>();
+  const leaveReview = useRef<symbol>();
+  const changing = useRef(false);
+  useLayoutEffect(() => () => { leaveReview.current = undefined; }, []);
+  const cancelLeave = () => { leaveReview.current = undefined; setLeaving(undefined); };
+  const change = async (o: { add?: Address[]; remove?: Address[] }) => {
+    if (changing.current) return false;
+    changing.current = true;
+    setBusy(true); setError("");
+    const h = msgs.open(conv.id);
+    try { onChanged(await h.members(o)); return true; } catch (e) { setError(say(e)); return false; }
+    finally { h.close(); changing.current = false; setBusy(false); }
+  };
+  const addAll = async () => {
+    const list = add.commit();
+    if (!list?.length) return;
+    if (await change({ add: list.map((c) => c.address) })) for (const c of list) add.remove(c.address);
+  };
+  const mine = conv.mine.map((m) => m.address);
+  const yours = mine.filter((a) => a !== me);
+  const leave = async (token: symbol) => {
+    if (leaveReview.current !== token || changing.current) return;
+    cancelLeave();
+    if (await change({ remove: mine.length ? mine : [me] })) onLeft();
+  };
+  const ordered = [...conv.members].sort((a, b) => (a === me ? -1 : b === me ? 1 : whoText(a, names).localeCompare(whoText(b, names))));
+  return (
+    <Sheet title="Members" sub={`${conv.members.length} in ${conversationTitle(conv as MailItem, names, me)}`} onClose={() => { cancelLeave(); onClose(); }}
+      footer={conv.kind !== "dm" ? <Button kind="danger" icon="logout" disabled={busy} onClick={() => { if (!changing.current) { const token = Symbol(); leaveReview.current = token; setLeaving(token); } }}>Leave</Button> : undefined}>
+      <ul class="tb-in-members" aria-label="Members">
+        {ordered.map((a) => {
+          const l = addressLabel(a, names);
+          return (
+            <li key={a}>
+              <span class="tb-in-member-name ell">{whoText(a, names, me)}{l.host && a !== me ? <span class="tb-in-host">@{l.host}</span> : null}</span>
+              <code class="muted ell">{a}</code>
+              {manage && a !== me && <IconButton icon="x" label={`Remove ${whoText(a, names)}`} disabled={busy} onClick={() => void change({ remove: [a] })} />}
+            </li>
+          );
+        })}
+      </ul>
+      {manage && (
+        <div class="tb-in-members-add">
+          <RecipientPicker r={add} id="tb-in-add-member" label="Add people" hint="People on this board's team." />
+          <Button disabled={busy || (!add.chips.length && !add.text.trim())} onClick={() => void addAll()}>Add to channel</Button>
+        </div>
+      )}
+      {!manage && conv.kind === "channel" && <p class="hint">Only whoever started the channel, or an admin, adds and removes people.</p>}
+      <ErrorNote error={error || null} />
+      {leaving && (
+        <Dialog title={`Leave ${conv.kind === "channel" ? "this channel" : "this mail"}?`} width={440} onClose={cancelLeave}
+          footer={<><Button onClick={cancelLeave}>Cancel</Button><Button kind="danger" disabled={busy} onClick={() => void leave(leaving)}>Leave</Button></>}>
+          <div class="muted">You stop getting its messages{yours.length ? `, and so do ${yours.map((a) => whoText(a, names)).join(", ")}` : ""}. Someone in it can add you again.</div>
+        </Dialog>
+      )}
+    </Sheet>
+  );
+}

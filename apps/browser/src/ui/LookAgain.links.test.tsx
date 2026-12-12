@@ -95,9 +95,10 @@ const front = async (id = "t1", patch: Partial<Tab> = {}) => {
 
 let root: HTMLDivElement;
 const onOpen = vi.fn();
+const paint = (id: string) => render(h(Fragment, null, h(() => h(LookAgainLinksChip, { tab: tabs.value.tabs.find((x) => x.id === id) }), null),
+  h(() => h(LookAgainLinksPanel, { tab: tabs.value.tabs.find((x) => x.id === id), onOpen, now: () => t }), null)), root);
 const show = async (id = "t1") => {
-  await act(async () => render(h(Fragment, null, h(() => h(LookAgainLinksChip, { tab: tabs.value.tabs.find((x) => x.id === id) }), null),
-    h(() => h(LookAgainLinksPanel, { tab: tabs.value.tabs.find((x) => x.id === id), onOpen, now: () => t }), null)), root));
+  await act(() => paint(id));
   await settle();
 };
 const chip = () => root.querySelector<HTMLButtonElement>(".lal-chip");
@@ -132,6 +133,11 @@ describe("linked pages that changed", () => {
     expect(rows().map((r) => r.textContent)).toEqual(["Harbour story2 changes since yesterday", "shop.example/fern1 change since yesterday"]);
     expect(document.activeElement).toBe(rows()[0]);
     expect((rows()[0] as HTMLElement).getAttribute("aria-label")).toBe("Harbour story, 2 changes since yesterday");
+    await key(must(rows()[0]), "Enter", { isComposing: true });
+    expect(onOpen).not.toHaveBeenCalled();
+    await key(must(rows()[0]), "Escape", { isComposing: true });
+    await key(must(rows()[0]), "Enter", { repeat: true });
+    expect(onOpen).not.toHaveBeenCalled();
     await key((rows()[0] as HTMLElement), "ArrowDown");
     expect(document.activeElement).toBe(rows()[1]);
     await key((rows()[1] as HTMLElement), "Enter");
@@ -152,6 +158,22 @@ describe("linked pages that changed", () => {
     expect(onOpen).toHaveBeenLastCalledWith(FERN, "plain");
   });
 
+  it("does not navigate from an obsolete linked-page row after dismissal", async () => {
+    await history();
+    await front();
+    await show();
+    await click(must(chip()));
+    const old = must(rows()[0]);
+    await act(() => {
+      old.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      old.click();
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    await click(must(chip()));
+    await click(must(rows()[0]));
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(STORY, "change");
+  });
+
   it("Escape closes the list and hands focus back to the chip", async () => {
     await history();
     await front();
@@ -160,6 +182,35 @@ describe("linked pages that changed", () => {
     await key((rows()[0] as HTMLElement), "Escape");
     expect(rows()).toEqual([]);
     expect(document.activeElement).toBe(chip());
+  });
+
+  it.each(["focus another control", "switch tabs"] as const)("does not restore previous linked-panel focus after you %s", async (next) => {
+    await history();
+    await front();
+    if (next === "switch tabs") await front("t2");
+    await show();
+    await click(must(chip()));
+    const oldRow = must(rows()[0], "focused linked page");
+    expect(document.activeElement).toBe(oldRow);
+    const elsewhere = document.createElement("button");
+    document.body.append(elsewhere);
+    try {
+      await act(() => {
+        oldRow.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        if (next === "switch tabs") {
+          tabs.value = { ...tabs.value, activeId: "t2" };
+          paint("t2");
+        } else {
+          elsewhere.focus();
+        }
+      });
+      await settle();
+      expect(rows()).toEqual([]);
+      expect(chip()).not.toBeNull();
+      if (next === "focus another control") expect(document.activeElement).toBe(elsewhere);
+      else expect(document.activeElement).not.toBe(chip());
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally { elsewhere.remove(); }
   });
 
   it("nothing is drawn in the page: the only script is the read of its links", async () => {

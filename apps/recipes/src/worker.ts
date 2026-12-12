@@ -2,6 +2,25 @@
 // scheduler all go through these. Storage is `storage.kv` (per app × workspace); steps call other apps' actions
 // through the dispatcher as this app, so the person's rules apply.
 import { defineWorker } from "@mini/sdk/worker";
+import {
+  expectedProblem,
+  KEPT_RECIPE,
+  KEPT_VERSIONS,
+  keptExpired,
+  keptRecipeKey,
+  recipeChangedProblem,
+  recipeRestoreProblem,
+  restoreProblem,
+  undoCreate,
+  undoDelete,
+  undoPause,
+  undoRecipeDeleted,
+  undoRecipeReplaced,
+  undoRecipeSaved,
+  undoResume,
+  type KeptRecipe,
+  type KeptRoutine,
+} from "./undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import {
   BOT_TRIGGER,
@@ -568,6 +587,58 @@ const senderOf = (ctx: WorkerCtx): string => (ctx.actor.kind === "app" ? `app:${
 
 const createdBy = callerOf;
 
+/** An undo's check (undo.ts): the routine must still be as the change left it, else nothing changes. */
+function unchangedSince(expected: unknown, r: Routine) {
+  const problem = expectedProblem(expected, r);
+  if (problem) throw Object.assign(new Error(problem), { code: "conflict", detail: { routine: r.id } });
+}
+
+/**
+ * Keep a routine being deleted for its way back (undo.ts `KEPT_DAYS`), with its run history, and let go of kept ones past
+ * their time. Returns when it was kept, or undefined when it could not be (the delete still goes ahead, with no way back).
+ */
+async function keepDeleted(ctx: WorkerCtx, r: Routine, by: string): Promise<number | undefined> {
+  const now = Date.now();
+  try {
+    const history = (await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? [];
+    await kv.set(ctx, KEY.kept + r.id, { routine: r, history, keptAt: now, deletedBy: by } satisfies KeptRoutine<Routine, RunRecord>);
+  } catch {
+    return undefined;
+  }
+  try {
+    for (const k of await kv.values<KeptRoutine<Routine>>(ctx, KEY.kept)) {
+      if (keptExpired(k, now) && k.routine?.id) await kv.del(ctx, KEY.kept + k.routine.id);
+    }
+  } catch {
+    // tidying is best effort: a kept routine past its time can't be put back anyway
+  }
+  return now;
+}
+
+/**
+ * Keep a recipe as it was before a delete or a save over it, for its way back (undo.ts `KEPT_DAYS`), and let go of kept
+ * ones past their time and of a recipe's earlier versions past `KEPT_VERSIONS`. Returns when it was kept, or undefined when
+ * it could not be (the change still goes ahead, with no way back).
+ */
+async function keepRecipe(ctx: WorkerCtx, k: Omit<KeptRecipe<Recipe>, "keptAt">): Promise<number | undefined> {
+  let keptAt = Date.now();
+  try {
+    while ((await kv.get<KeptRecipe>(ctx, keptRecipeKey(k.id, keptAt))) !== null) keptAt += 1;
+    await kv.set(ctx, keptRecipeKey(k.id, keptAt), { ...k, keptAt } satisfies KeptRecipe<Recipe>);
+  } catch {
+    return undefined;
+  }
+  try {
+    const all = (await kv.values<KeptRecipe>(ctx, KEPT_RECIPE)).filter((o) => typeof o?.id === "string" && typeof o.keptAt === "number");
+    const versions = all.filter((o) => o.id === k.id && o.kind === "replaced").sort((a, b) => b.keptAt - a.keptAt);
+    const drop = [...all.filter((o) => keptExpired(o, keptAt)), ...versions.slice(KEPT_VERSIONS)];
+    for (const o of drop) await kv.del(ctx, keptRecipeKey(o.id, o.keptAt));
+  } catch {
+    // tidying is best effort: a kept recipe past its time can't be put back anyway
+  }
+  return keptAt;
+}
+
 async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
   const key = String(id ?? "");
   if (!key) throw new Error('"id" is required');
@@ -796,6 +867,8 @@ export default defineWorker<RecipesActions>({
     const prev = await kv.get<Recipe>(ctx, KEY.recipe + r.id);
     r.createdAt = prev?.createdAt ?? r.createdAt ?? now;
     r.updatedAt = now;
+    // Saving over one's own recipe keeps the version it replaces first, for its way back (undo.ts).
+    const keptAt = prev && !isBuiltin ? await keepRecipe(ctx, { id: r.id, recipe: prev, kind: "replaced", by: callerOf(ctx) }) : undefined;
     await kv.set(ctx, KEY.recipe + r.id, r);
     if (isBuiltin) {
       const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
@@ -803,22 +876,71 @@ export default defineWorker<RecipesActions>({
     }
     ctx.log("saved recipe", r.id);
     await publishSidebar(ctx); // a new title shows on its row
-    return { recipe: (await findRecipe(ctx, r.id)) ?? r };
+    // A recipe of one's own answers with its way back (undo.ts): a new one is deleted again, one saved over gets its
+    // earlier version back. A built-in one answers with none.
+    const undo = isBuiltin ? undefined : !prev ? undoRecipeSaved(r) : keptAt !== undefined ? undoRecipeReplaced(prev, r, keptAt) : undefined;
+    return { recipe: (await findRecipe(ctx, r.id)) ?? r, ...(undo ? { undo } : {}) };
   },
 
   async "recipes.delete.v1"(input, ctx) {
     const id = String(input?.id ?? "");
     if (!id) throw new Error('"id" is required');
-    const existed = !!(await kv.get<Recipe>(ctx, KEY.recipe + id));
+    const stored = await kv.get<Recipe>(ctx, KEY.recipe + id);
+    // An undo of a save names the recipe as saved: one changed since (or a built-in one) is left as it is.
+    const changed = recipeChangedProblem(input?.expectedUpdatedAt, BUILTIN.some((b) => b.id === id) ? null : stored);
+    if (changed) throw Object.assign(new Error(changed), { code: "conflict", detail: { recipe: id } });
+    const existed = !!stored;
+    const builtin = BUILTIN.find((b) => b.id === id);
+    const hidden = builtin ? ((await kv.get<string[]>(ctx, KEY.hidden)) ?? []) : [];
+    // Kept first, so a way back exists for every delete that changed something (undo.ts): one's own recipe as it was, or
+    // the changes saved over a built-in one that is hidden now.
+    const changes = builtin ? !hidden.includes(id) : existed;
+    const keptAt = changes ? await keepRecipe(ctx, { id, recipe: stored, kind: "deleted", by: callerOf(ctx), ...(builtin ? { builtin: true } : {}) }) : undefined;
+    const undo = keptAt !== undefined ? undoRecipeDeleted({ id, title: stored?.title ?? builtin?.title }, keptAt) : undefined;
     if (existed) await kv.del(ctx, KEY.recipe + id);
-    if (BUILTIN.some((b) => b.id === id)) {
-      const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
+    if (builtin) {
       if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
       await publishSidebar(ctx);
-      return { deleted: true };
+      return { deleted: true, ...(undo ? { undo } : {}) };
     }
     if (existed) await publishSidebar(ctx); // a deleted recipe has no row
-    return { deleted: existed };
+    return { deleted: existed, ...(undo ? { undo } : {}) };
+  },
+
+  /**
+   * Put a recipe back from what a delete or a save over it kept (undo.ts): only the person or the caller that changed it,
+   * within the kept time. A deleted one comes back only while no recipe shows with its id; an earlier version only while
+   * the recipe is as the save left it, and the version it replaces is kept in turn for the answer's own way back.
+   */
+  async "recipes.restore.v1"(input, ctx) {
+    const id = String(input?.id ?? "");
+    if (!id) throw new Error('"id" is required');
+    const keptAt = input?.keptAt;
+    const found = typeof keptAt === "number" ? await kv.get<KeptRecipe<Recipe>>(ctx, keptRecipeKey(id, keptAt)) : null;
+    const kept = found?.id === id ? found : null;
+    const builtin = BUILTIN.some((b) => b.id === id);
+    const [stored, hidden] = await Promise.all([kv.get<Recipe>(ctx, `${KEY.recipe}${id}`), kv.get<string[]>(ctx, KEY.hidden)]);
+    const shown = builtin ? !(hidden ?? []).includes(id) : stored !== null;
+    const problem = recipeRestoreProblem(kept, keptAt, input?.expectedUpdatedAt, callerOf(ctx), { shown, ...(stored ? { updatedAt: stored.updatedAt ?? 0 } : {}) }, Date.now());
+    const refuse = (p: { code: string; message: string }) => Object.assign(new Error(p.message), { code: p.code, detail: { recipe: id } });
+    if (problem) throw refuse(problem);
+    if (!kept || typeof keptAt !== "number") throw refuse({ code: "not_found", message: "That recipe is no longer kept, so it can't be put back." });
+    if (kept.kind === "deleted") {
+      if (kept.recipe) await kv.set(ctx, `${KEY.recipe}${id}`, kept.recipe);
+      if (builtin) await kv.set(ctx, KEY.hidden, (hidden ?? []).filter((h) => h !== id));
+      await kv.del(ctx, keptRecipeKey(id, keptAt));
+      await publishSidebar(ctx);
+      const recipe = (await findRecipe(ctx, id)) ?? kept.recipe;
+      if (!recipe) throw refuse({ code: "not_found", message: "That recipe is no longer kept, so it can't be put back." });
+      // One's own recipe, back as it was, can be deleted again while it stays so; a built-in one is hidden from Recipes.
+      return { recipe, ...(!builtin && kept.recipe ? { undo: undoRecipeSaved(kept.recipe) } : {}) };
+    }
+    if (!kept.recipe || !stored) throw refuse({ code: "conflict", message: "That recipe changed since, so it was left as it is." });
+    const again = await keepRecipe(ctx, { id, recipe: stored, kind: "replaced", by: callerOf(ctx) });
+    await kv.set(ctx, `${KEY.recipe}${id}`, kept.recipe);
+    await kv.del(ctx, keptRecipeKey(id, keptAt));
+    await publishSidebar(ctx); // the title on its row may change
+    return { recipe: kept.recipe, ...(again !== undefined ? { undo: undoRecipeReplaced(stored, kept.recipe, again) } : {}) };
   },
 
   async "recipes.run.v1"(input, ctx) {
@@ -949,6 +1071,7 @@ export default defineWorker<RecipesActions>({
       return {
         routine,
         schedule,
+        undo: undoCreate(routine),
         timeZone: { offsetMinutes: tz, source: form.timeZone ? (validZone(input.timeZone) ? "given" : "device") : zone.source, ...(form.timeZone ? { zone: form.timeZone } : {}) },
         ...(zone.source === "assumed-utc" && !form.timeZone ? { note: "No time zone was given and none is recorded, so the times use UTC. Tell the person, and recreate the routine with tzOffsetMinutes (minutes east of UTC) if that is wrong." } : {}),
       };
@@ -960,11 +1083,14 @@ export default defineWorker<RecipesActions>({
 
   async "recipes.routine.pause.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
+    unchangedSince(input?.expectedRoutine, r);
     const next: Routine = { ...r, enabled: false, updatedAt: Date.now() };
     delete next.pausedReason;
     await saveRoutine(ctx, next);
     await hostSet(ctx, next).catch((e) => { if (errCode(e) !== "not_found") throw e; });
-    return { routine: next };
+    // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.
+    const undo = undoPause(next, r.enabled);
+    return { routine: next, ...(undo ? { undo } : {}) };
   },
 
   /**
@@ -977,11 +1103,13 @@ export default defineWorker<RecipesActions>({
     if (by !== "you" && r.createdBy !== by) {
       throw Object.assign(new Error("Only the person can resume this routine (Recipes, or Bot Studio in Agent)."), { code: "forbidden", detail: { routine: r.id } });
     }
+    unchangedSince(input?.expectedRoutine, r);
     const next: Routine = { ...r, enabled: true, updatedAt: Date.now() };
     delete next.pausedReason;
     await saveRoutine(ctx, next);
     await hostSet(ctx, next);
-    return { routine: next };
+    const undo = undoResume(next, !r.enabled);
+    return { routine: next, ...(undo ? { undo } : {}) };
   },
 
   /** Run now. The host's scheduler does it, so a run that is still going is skipped and failures are counted like scheduled ones. */
@@ -1005,6 +1133,9 @@ export default defineWorker<RecipesActions>({
 
   async "recipes.routine.delete.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
+    unchangedSince(input?.expectedRoutine, r);
+    // Kept first, so a way back exists for every delete that went through (undo.ts): the routine and its run history.
+    const keptAt = await keepDeleted(ctx, r, callerOf(ctx));
     await ctx.cap("schedule", "remove", { id: r.id }).catch((e) => { if (errCode(e) !== "not_found") throw e; });
     await Promise.all([
       kv.del(ctx, KEY.routine + r.id),
@@ -1013,7 +1144,34 @@ export default defineWorker<RecipesActions>({
       clearDeferral(ctx, r.id),
     ]);
     if (!isHeartbeat(r)) await publishSidebar(ctx); // its runs go with it
-    return { deleted: true };
+    return { deleted: true, ...(keptAt !== undefined ? { undo: undoDelete(r, keptAt) } : {}) };
+  },
+
+  /**
+   * Put a deleted routine back as it was, with its run history, from what the delete kept (undo.ts): only the person or the
+   * caller that deleted it, only while nothing has its id, within the kept time. A routine that was on is scheduled again.
+   */
+  async "recipes.routine.restore.v1"(input, ctx) {
+    const id = String(input?.id ?? "");
+    if (!id) throw new Error('"id" is required');
+    const kept = await kv.get<KeptRoutine<Routine, RunRecord>>(ctx, KEY.kept + id);
+    const existsNow = (await kv.get<Routine>(ctx, KEY.routine + id)) !== null;
+    const problem = restoreProblem(kept, input?.keptAt, callerOf(ctx), existsNow, Date.now());
+    if (problem || !kept) throw Object.assign(new Error(problem?.message ?? "That routine is no longer kept."), { code: problem?.code ?? "not_found", detail: { routine: id } });
+    const routine: Routine = { ...kept.routine, id, updatedAt: Date.now() };
+    delete routine.nextSlot;
+    await saveRoutine(ctx, routine);
+    if (kept.history.length) await kv.set(ctx, KEY.history + id, kept.history);
+    try {
+      await hostSet(ctx, routine);
+    } catch (e) {
+      // Nothing half put back: the routine goes again and stays kept, so the way back can be tried later.
+      await Promise.all([kv.del(ctx, KEY.routine + id), kv.del(ctx, KEY.history + id)]);
+      throw e;
+    }
+    await kv.del(ctx, KEY.kept + id);
+    if (!isHeartbeat(routine)) await publishSidebar(ctx);
+    return { routine, undo: undoCreate(routine) };
   },
 
   async "recipes.widget.next.v1"(input, ctx) {

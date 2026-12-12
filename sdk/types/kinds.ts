@@ -92,7 +92,17 @@ const linkIdOk = (id: unknown): id is string => typeof id === "string" && id.len
 export interface KindOptions {
   /** The version-range grammar check (`validRange` of @mini/sdk/link). Without it `extends[].range` is only checked for being a non-empty string. */
   validRange?: (range: string) => boolean;
+  /** `satisfies(version, range)` of @mini/sdk/link. Without it the range of a shell extension point is not compared with the point's version. */
+  satisfies?: (version: string, range: string) => boolean;
 }
+
+/** The shell's own extension point for commands in the command palette, its version, and the limits of one entry (the shell keeps to the same ones). */
+export const SHELL_HOST_ID = "mini.shell";
+export const PALETTE_COMMANDS_POINT = "palette.commands";
+export const PALETTE_COMMANDS_VERSION = "1.0.0";
+export const PALETTE_COMMANDS_MAX = 12;
+export const COMMAND_TITLE_MAX = 60;
+export const COMMAND_DESCRIPTION_MAX = 160;
 
 /**
  * The install errors that concern kinds, `extends` and packs, in the order the host reports them (the first is what an install
@@ -113,6 +123,13 @@ export function kindProblems(manifest: unknown, opts: KindOptions = {}): string[
     if (!linkIdOk(x.point)) return [`extends[${i}].point must look like editor.keymap (lowercase, dotted, at most 64 characters)`];
     const okRange = typeof x.range === "string" && (opts.validRange ? opts.validRange(x.range) : x.range.trim() !== "");
     if (!okRange) return [`extends[${i}].range must be * or comparators with full versions, like ^1.0.0`];
+    if (x.app === SHELL_HOST_ID && x.point === PALETTE_COMMANDS_POINT) {
+      if (opts.satisfies && !opts.satisfies(PALETTE_COMMANDS_VERSION, x.range as string)) {
+        return [`extends[${i}].range does not include version ${PALETTE_COMMANDS_VERSION} of ${SHELL_HOST_ID} ${PALETTE_COMMANDS_POINT}`];
+      }
+      const bad = paletteCommandsProblem(m);
+      if (bad) return [bad];
+    }
   }
   const pack = packProblem(m);
   if (pack) return [pack];
@@ -123,6 +140,29 @@ export function kindProblems(manifest: unknown, opts: KindOptions = {}): string[
     out.push(`kind is "${declared}", but this manifest is ${article(d.kind)} ${d.kind}: ${d.reason}. Remove "kind" or change the manifest.`);
   }
   return out;
+}
+
+/** The `contributes["palette.commands"]` list of a package that extends the shell's palette point (mirror of validate_palette_commands in kinds.rs). */
+function paletteCommandsProblem(m: Json): string | null {
+  const at = `contributes["${PALETTE_COMMANDS_POINT}"]`;
+  const entries = isObj(m.contributes) ? m.contributes[PALETTE_COMMANDS_POINT] : undefined;
+  if (entries === undefined || entries === null) return null;
+  if (!Array.isArray(entries) || entries.length > PALETTE_COMMANDS_MAX) return `${at} must be a list of at most ${PALETTE_COMMANDS_MAX} commands`;
+  const own = new Set((Array.isArray(m.actions) ? m.actions : []).map((a: unknown) => (isObj(a) ? a.id : undefined)));
+  const ids = new Set<unknown>();
+  const actions = new Set<unknown>();
+  for (const [j, c] of entries.entries()) {
+    const e: Json = isObj(c) ? c : {};
+    const title = typeof e.title === "string" ? e.title.trim() : "";
+    const shaped = typeof e.id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(e.id) && title !== "" && title.length <= COMMAND_TITLE_MAX && !/[\r\n]/.test(title) && typeof e.action === "string";
+    if (!shaped) return `${at}[${j}] needs an id like open (lowercase letters, digits, . _ -), a one-line title of at most ${COMMAND_TITLE_MAX} characters and an action`;
+    if (!own.has(e.action)) return `${at}[${j}].action ${String(e.action)} is not one of this package's actions`;
+    if (ids.has(e.id) || actions.has(e.action)) return `${at}[${j}] repeats an id or an action that an earlier command already has`;
+    ids.add(e.id);
+    actions.add(e.action);
+    if (has(e, "description") && !(typeof e.description === "string" && e.description.trim().length <= COMMAND_DESCRIPTION_MAX)) return `${at}[${j}].description must be text of at most ${COMMAND_DESCRIPTION_MAX} characters`;
+  }
+  return null;
 }
 
 function packProblem(m: Json): string | null {

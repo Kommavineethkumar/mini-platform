@@ -1,0 +1,87 @@
+// @vitest-environment happy-dom
+// PTL-16: each team bot says who owns it and who may use it, and that the person reading it can.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { botAccessLine } from "./bots";
+import { BotCard, TeamBots } from "./sections/TeamBots";
+import type { TeamBot } from "./types";
+
+import { ConfirmHost } from "./kitx";
+import { setAccount } from "./portal";
+import { SessionProvider, type Session } from "./session";
+
+const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request } } }));
+
+const bot = (o: Partial<TeamBot> = {}) => ({ id: "bot_1", orgId: "o", workspaceId: null, name: "Standup bot", role: "Runs the standup", instructions: "", defaultMode: "read",
+  recommendedModel: null, scheduleHint: null, allowedActions: [], createdBy: "u", createdByUser: { id: "u", name: "Aiko Tanaka" }, createdAt: 1, updatedAt: 1, tagline: "", ...o }) as unknown as TeamBot;
+
+describe("botAccessLine", () => {
+  it("names the owner and the workspace that can use it", () => {
+    expect(botAccessLine(bot(), "Platform", "Halcyon Works")).toBe("Owner Aiko Tanaka · Platform can use");
+  });
+  it("names the whole organisation for an org-wide bot", () => {
+    expect(botAccessLine(bot(), null, "Halcyon Works")).toBe("Owner Aiko Tanaka · Everyone in Halcyon Works can use");
+  });
+  it("leaves the owner out when the portal does not say who it is", () => {
+    expect(botAccessLine(bot({ createdByUser: null }), null, "Halcyon Works")).toBe("Everyone in Halcyon Works can use");
+    expect(botAccessLine(bot({ createdByUser: { id: "u", name: "  " } as TeamBot["createdByUser"] }), "Platform", "Halcyon Works")).toBe("Platform can use");
+  });
+});
+
+describe("team bot card", () => {
+  const root = document.createElement("div");
+  afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+  it("shows the owner line and a You can use pill", () => {
+    document.body.append(root);
+    act(() => render(h(BotCard, { bot: bot(), scope: "Platform", access: "Owner Aiko Tanaka · Platform can use", onAdd: async () => undefined, onEdit: () => {}, onDelete: () => {} }), root));
+    expect(root.querySelector("[data-testid=bot-access]")?.textContent).toBe("Owner Aiko Tanaka · Platform can use");
+    expect(root.textContent).toContain("You can use");
+  });
+
+  it("shows neither without an access line", () => {
+    document.body.append(root);
+    act(() => render(h(BotCard, { bot: bot(), scope: "Platform", onAdd: async () => undefined, onEdit: () => {}, onDelete: () => {} }), root));
+    expect(root.querySelector("[data-testid=bot-access]")).toBeNull();
+    expect(root.textContent).not.toContain("You can use");
+  });
+});
+
+
+it("retires a pending team bot deletion when the Portal switches members on the same account", async () => {
+  request.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path.endsWith("/bots")) return { bots: [bot({ canEdit: true })], canPublish: true };
+    if (method === "GET" && path.endsWith("/workspaces")) return { workspaces: [] };
+    if (method === "DELETE") return {};
+    throw new Error("Unexpected team bots fixture call");
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (name: string) => render(h("div", null, h(ConfirmHost, null), h(SessionProvider, {
+    session: { account: "fixture", me: { user: { id: name } }, org: { id: "o", name: "Fixture org" }, role: "admin" } as Session,
+  }, h(TeamBots, null))), root);
+  const open = () => root.querySelector<HTMLButtonElement>('[aria-label="Delete Standup bot"]');
+  const confirm = () => [...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.trim() === "Delete bot");
+  try {
+    setAccount("fixture");
+    await act(() => show("first-member"));
+    await vi.waitFor(() => expect(open()).toBeTruthy());
+    await act(() => open()?.click());
+    const stale = await vi.waitFor(() => {
+      const current = confirm();
+      if (!current) throw new Error("Missing delete confirmation");
+      return current;
+    });
+    await act(async () => { show("second-member"); stale.click(); });
+    expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([]);
+
+    await vi.waitFor(() => expect(open()).toBeTruthy());
+    await act(() => open()?.click());
+    await act(() => confirm()?.click());
+    expect(request.mock.calls.filter(([, method]) => method === "DELETE")).toEqual([["fixture", "DELETE", "/orgs/o/bots/bot_1", undefined]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); setAccount(""); request.mockReset();
+  }
+});

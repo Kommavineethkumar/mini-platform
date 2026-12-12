@@ -2,6 +2,8 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { reportScopeOf } from "../core/run-health-reports";
+import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
 import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText, swappedInputOf } from "./common";
@@ -24,7 +26,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
       })]);
     } finally { clearTimeout(timer); }
   }
-  return {
+  const platform: AgentPlatform = {
     asyncChildren: true,
     deadlineAt,
     async createWorktree(input) {
@@ -41,6 +43,8 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     hookSettings: async () => ctx.settings?.hooks,
     fileAgentSettings: async () => ctx.settings?.agents,
     fileCommandSettings: async () => ctx.settings?.commands,
+    runHealthSetting: () => runHealthSettingOf(ctx.settings?.runHealth, platform.store, Date.now),
+    selfReportScope: async () => reportScopeOf({ runHealth: ctx.settings?.runHealth !== false, reportIssueChats: ctx.settings?.reportIssueChats === true }),
     runHookCommand: async (input, scope) => bounded(ctx.cap("host.process", "run", { ...input, context: scope })),
     bgStart: (input, scope) => ctx.cap("host.process", "start", { ...input, context: scope }),
     bgStatus: (taskId) => ctx.cap("host.process", "status", { taskId }),
@@ -54,7 +58,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         signal?.addEventListener("abort", abort, { once: true });
       });
       let out: unknown;
-      try { out = await Promise.race([ctx.cap<unknown>("model", "complete", req), stopped]); }
+      try { out = await Promise.race([bounded(ctx.cap<unknown>("model", "complete", req)), stopped]); }
       finally { if (abort) signal?.removeEventListener("abort", abort); }
       if (signal?.aborted) return;
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];
@@ -80,7 +84,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     async invoke(action, input, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
       // Labs (Stain): a stained call carries its stain, so the host asks (TRUST-HOST.md Part 2).
-      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}), ...(extra?.stain ? { stain: extra.stain } : {}) }));
+      // The retry key goes along, so a call sent twice (a resumed run) runs once.
+      const key = extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {};
+      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}), ...(extra?.stain ? { stain: extra.stain } : {}), ...key }));
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => bounded(ctx.cap("actions.invoke", "ask", args)), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
@@ -152,5 +158,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     async endTask(task) {
       await ctx.cap("actions.invoke", "endTask", { task });
     },
+    async stainChat(task, chat) {
+      await ctx.cap("actions.invoke", "stainChat", { task, chat });
+    },
   };
+  return platform;
 }

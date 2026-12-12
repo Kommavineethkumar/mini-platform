@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Icon, Pill, Section, Segmented, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
 import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SearchBox, confirmDialog, run, useDebounced, useNow, useResource, type Resource } from "../kitx";
 import {
-  SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
-  type EntryHead, type RepoForm, type RepoStatus,
+  ACCESS_NOTE, SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
+  refreshedLine, treeChanges,
+  type EntryHead, type RepoForm, type RepoStatus, type Tree,
 } from "../knowledge";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
@@ -14,8 +15,18 @@ import { bare, plural } from "../util";
 const FAULT_TEXT = "This folder's access file could not be read. Only organisation owners can open it.";
 const NOT_CONNECTED = "Your organisation has not connected a knowledge repository yet.";
 
+// A pending or refused read must not reveal text from an older Knowledge response.
+function currentRead<T>(res: Resource<T>): Resource<T> {
+  return res.loading || res.error ? { ...res, data: undefined, loadedAt: undefined } : res;
+}
+
 export function Knowledge() {
-  const s = useSession();
+  const session = useSession();
+  const scope = JSON.stringify([session.account, session.portalOrigin ?? session.portalHost, session.org.id, session.role, session.isOperator]);
+  return <ScopedKnowledge key={scope} session={session} />;
+}
+
+function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession> }) {
   const org = bare(s.org.id);
   const manage = isAdminRole(s.role) || s.isOperator;
   const now = useNow();
@@ -36,6 +47,20 @@ export function Knowledge() {
   const refresh = () => { setTick((n) => n + 1); void tree.reload(); if (manage) void status.reload(); };
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+
+  // PTL-10: the Refresh button says what changed in the folder on screen. Only a read that came back counts; a failed one
+  // keeps the old rows and says nothing about changes.
+  const baseline = useRef<Tree | null>(null);
+  const [refreshed, setRefreshed] = useState<{ path: string; text: string } | null>(null);
+  const refreshNow = () => { baseline.current = tree.data ?? null; setRefreshed(null); refresh(); };
+  useEffect(() => {
+    const before = baseline.current;
+    if (!before || tree.loading) return;
+    baseline.current = null;
+    if (tree.error || !tree.data || tree.data === before) return;
+    const changed = treeChanges(before, tree.data);
+    if (changed !== null) setRefreshed({ path: tree.data.path, text: refreshedLine(changed) });
+  }, [tree.data, tree.loading, tree.error]);
 
   useEffect(() => { if (tree.data) setLabels((l) => mergeLabels(l, tree.data?.folders ?? [])); }, [tree.data]);
 
@@ -80,16 +105,15 @@ export function Knowledge() {
 
   const onChanged = async () => { setTick((n) => n + 1); await tree.reload(); if (manage) await status.reload(); };
   const reset = () => { setLabels({}); openFolder(""); };
-  const openFolder = (p: string) => { setQ(""); setEntryPath(null); setPath(p); };
+  const openFolder = (p: string) => { setQ(""); setEntryPath(null); setPath(p); setRefreshed(null); baseline.current = null; };
   const connected = tree.data ? tree.data.connected : true;
 
   const body = () => {
     if (entryPath !== null) return <EntryView key={entryPath} org={org} path={entryPath} tick={tick} now={now} onBack={() => setEntryPath(null)} onFolder={() => openFolder(parentPath(entryPath))} />;
     if (term !== null) return <Results key={term} org={org} term={term} tick={tick} now={now} labels={labels} onOpen={setEntryPath} />;
     return (
-      <Async res={tree}>
+      <Async res={currentRead(tree)}>
         {(t) => {
-          if (tree.error) return null; // the error above says it, with a way to retry
           if (!t.connected) return manage ? null : <EmptyState icon="book" title={NOT_CONNECTED} />;
           if (t.path !== path) return <LoadingRows />;
           const note = staleNote(t.stamp, now);
@@ -104,6 +128,8 @@ export function Knowledge() {
                 ))}
               </nav>
               {note && <Note icon="clock">{note}</Note>}
+              {refreshed && refreshed.path === t.path && <Note icon="check" tone="ok">{refreshed.text}</Note>}
+              {t.stamp.syncedAt !== null && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Last refresh from the repository {ago(t.stamp.syncedAt)}</div>}
               {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty." /> : (
                 <>
                   {t.folders.length > 0 && (
@@ -125,6 +151,7 @@ export function Knowledge() {
                   {t.entries.length > 0 && <EntryList entries={t.entries} labels={labels} onOpen={setEntryPath} label="Entries" />}
                 </>
               )}
+              <p class="muted" style={{ margin: 0, fontSize: "var(--fs-meta)" }}>{ACCESS_NOTE}</p>
             </div>
           );
         }}
@@ -138,7 +165,7 @@ export function Knowledge() {
       {connected && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           <SearchBox value={q} onInput={(v) => { setEntryPath(null); setQ(v.slice(0, SEARCH_MAX)); }} placeholder="Search knowledge" />
-          <Button icon="refresh" onClick={refresh}>Refresh</Button>
+          <Button icon="refresh" onClick={refreshNow}>Refresh</Button>
         </div>
       )}
       {body()}
@@ -172,7 +199,7 @@ function EntryList({ entries, labels, onOpen, label }: { entries: (EntryHead & {
 function Results({ org, term, tick, now, labels, onOpen }: { org: string; term: string; tick: number; now: number; labels: Record<string, string>; onOpen: (path: string) => void }) {
   const res = useResource(() => api.knowledgeSearch(org, term), [org, term, tick]);
   return (
-    <Async res={res} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
+    <Async res={currentRead(res)} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
       {(r) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           {staleNote(r.stamp, now) && <Note icon="clock">{staleNote(r.stamp, now)}</Note>}
@@ -184,11 +211,15 @@ function Results({ org, term, tick, now, labels, onOpen }: { org: string; term: 
 }
 
 function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: () => void; onFolder: () => void }) {
-  const res = useResource(() => api.knowledgeEntry(org, path), [org, path, tick]);
+  const res = useResource(async () => {
+    const result = await api.knowledgeEntry(org, path);
+    if (result.entry && result.entry.path !== path) throw new Error("Portal did not return the selected Knowledge entry.");
+    return result;
+  }, [org, path, tick]);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
-      <Async res={res}>
+      <Async res={currentRead(res)}>
         {({ entry, stamp }) => {
           if (entry === null) return <EmptyState icon="doc" title="This entry is not available." action={<Button onClick={onFolder}>Back to its folder</Button>} />;
           const note = staleNote(stamp, now);
@@ -242,9 +273,18 @@ function RepoPanel({ org, status, now, onChanged, onReset }: { org: string; stat
     if (otherRepo) onReset();
   };
   const sync = () => act(() => api.syncKnowledge(org), "Sync started");
+  const [reviewScope] = useState(() => new AbortController());
+  const disconnecting = useRef(false);
+  useLayoutEffect(() => () => reviewScope.abort(), [reviewScope]);
   const disconnect = async () => {
-    const ok = await confirmDialog({ title: "Disconnect the repository?", body: "People will no longer see its entries here. The repository itself is not changed.", confirmLabel: "Disconnect", danger: true });
-    if (ok && (await act(() => api.disconnectKnowledge(org), "Repository disconnected"))) onReset();
+    if (reviewScope.signal.aborted || disconnecting.current) return;
+    disconnecting.current = true;
+    try {
+      const ok = await confirmDialog({ title: "Disconnect the repository?", body: "People will no longer see its entries here. The repository itself is not changed.", confirmLabel: "Disconnect", danger: true, signal: reviewScope.signal });
+      if (!ok || reviewScope.signal.aborted) return;
+      const done = await act(() => api.disconnectKnowledge(org), "Repository disconnected");
+      if (done && !reviewScope.signal.aborted) onReset();
+    } finally { disconnecting.current = false; }
   };
 
   return (

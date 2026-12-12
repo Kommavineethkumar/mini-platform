@@ -19,8 +19,9 @@ import {
 } from "./lanes";
 import { peekLanes, peekName, type PeekItem, type RoomPeek } from "./lanesPeek";
 import { addMember, isPrivate, refKey, roomOfEntry, roomRows, type Room } from "./rooms";
-import { currentRoom, enterRoom, roomEntries, roomsState, setRoomsState, updateRoom } from "./roomsStore";
+import { currentRoom, enterRoom, roomEntries, roomLayoutEntries, roomsState, setRoomsState, updateRoom } from "./roomsStore";
 import { appName } from "./sidebar";
+import { horizontalTabApps } from "./toolbar";
 import { keyOf, pilesOf, type SbEntry } from "./sidebarModel";
 import { tabAdoptParams } from "./tabDrop";
 import { paneItemFor } from "./pair";
@@ -37,7 +38,7 @@ export const showsLanes = (r: Room | null | undefined): boolean => !!r && labLan
 export const currentLanes = computed<{ room: Room; groups: LaneGroup[] } | null>(() => {
   const room = currentRoom.value;
   if (!room || !showsLanes(room)) return null;
-  const live = roomEntries.value;
+  const live = roomLayoutEntries.value;
   return { room, groups: sortIntoLanes(lanesFor(room), roomRows(room, live, pilesOf(live, appName).piles)) };
 });
 
@@ -275,7 +276,7 @@ export const peekedLanes = computed<{ room: Room; peek: RoomPeek } | null>(() =>
   const room = roomsState.value.rooms.find((r) => r.id === id);
   if (!room || room.id === currentRoom.value?.id) return null;
   const live = roomEntries.value;
-  return { room, peek: peekLanes(room, live, pilesOf(live, appName).piles) };
+  return { room, peek: peekLanes(room, live, pilesOf(live, appName).piles, horizontalTabApps.value) };
 });
 // Turning the lab off puts everything back; entering the room shown (or deleting it) closes it.
 effect(() => {
@@ -312,3 +313,18 @@ export function openPeekItem(roomId: string, item: PeekItem, activate: (e: SbEnt
   else announce(`${peekName(item)} is not open now. Entered ${room.name}.`);
   return true;
 }
+
+// ---------------------------------------------------------------- Lanes by pane (flow TAB-19)
+
+/** How the room you are in is drawn by pane: not at all, one lane per pane, or zipped into one timeline. Per window. */
+export type PaneLanesMode = "off" | "lanes" | "zip";
+export const paneLanesMode = signal<PaneLanesMode>("off");
+/** Show the room by pane (or as the list again), or zip and unzip its pane lanes. Says which, politely. */
+export function setPaneLanes(mode: PaneLanesMode) {
+  if (paneLanesMode.peek() === mode) return;
+  paneLanesMode.value = mode;
+  announce(mode === "off" ? "Showing the room as a list" : mode === "zip" ? "Lanes zipped into one timeline, newest first" : "One lane per pane");
+}
+// Turning the lab off puts the list back.
+effect(() => { if (!labLanes.value) paneLanesMode.value = "off"; });
+

@@ -77,7 +77,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     return g.filter((x) => x.items.length);
   }, [tasks, today]);
 
-  useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Team board"); } catch { /* not hosted */ } }, []);
+  useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Board"); } catch { /* not hosted */ } }, []);
 
   const add = async (draft: string) => {
     const title = draft.trim();
@@ -94,7 +94,24 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     finally { submission.current = false; setAdding(false); }
   };
 
-  const openTask = (t: MyTask) => mini.ui.openView({ view: "main", params: { task: t.id } });
+  const openTask = (t: MyTask) => {
+    if (!scope.active) return;
+    const workspace = bare(t.scope.workspace.id);
+    const project = bare(t.scope.project?.id);
+    if (!workspace) {
+      mini.ui.toastError("Mini could not tell which board this task belongs to.");
+      return;
+    }
+    const sameBoard = workspace === bare(ctx.workspace) && project === bare(ctx.project);
+    // My Tasks spans the organisation; a task id alone would open the current board, not the assigned task's board.
+    mini.ui.openView({
+      view: "main", params: { task: t.id },
+      ...(!sameBoard ? { context: {
+        account: ctx.account, org: bare(ctx.org), workspace: ctx.account ? `${ctx.account}/${workspace}` : workspace,
+        ...(project ? { project } : {}),
+      } } : {}),
+    });
+  };
   // picking one of my tasks in the shell's sidebar opens it on the board
   useEffect(() => onSidebarActivate((id) => mini.ui.openView({ view: "main", params: { task: id } })), []);
 

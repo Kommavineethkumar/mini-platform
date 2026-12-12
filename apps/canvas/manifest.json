@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a local workspace it stays on this device.",
   "icon": "icon.svg",
@@ -10,13 +10,14 @@
   "kind": "app",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
   "views": [
-    { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page" }
+    { "id": "main", "title": "Canvas", "slots": ["full-page", "pane"], "default": "full-page", "outsideLinks": true }
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" },
-    { "id": "actions.invoke", "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer)" },
+    { "id": "actions.invoke", "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit" },
+    { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram)" },
     { "id": "shell.views", "reason": "Hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
     { "id": "shell.sidebar", "reason": "Show the boards you pin in Mini's sidebar" }
   ],
@@ -29,6 +30,48 @@
       "output": { "type": "object", "properties": { "kind": { "type": "string" } }, "required": ["kind"] },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "canvas.liveboard.apply.v1",
+      "title": "Draw a task on the board",
+      "description": "Draws the Agent's plan for one task as a frame on the team board that is open, and brings the frame up to date each time it is called: steps and their connectors, ideas, things noticed, notes, and links to other tasks' frames. Shapes people made are never touched. Answers applied: false when no team board is open or the board cannot take it. Needs the Canvas view to be open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "doc": {
+            "type": "object",
+            "properties": {
+              "v": { "type": "number" },
+              "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 },
+              "title": { "type": "string", "maxLength": 200 },
+              "owner": { "type": "string", "maxLength": 200 },
+              "status": { "type": "string", "enum": ["active", "complete"] },
+              "steps": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "text": { "type": "string", "maxLength": 4000 }, "status": { "type": "string", "enum": ["todo", "doing", "done", "holding", "waiting_owner", "skipped"] }, "after": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "maxItems": 150 }, "detail": { "type": "array", "items": { "type": "string", "maxLength": 4000 }, "maxItems": 50 }, "expanded": { "type": "boolean" }, "changed": { "type": "string", "maxLength": 4000 }, "adopt": { "type": "string", "maxLength": 64 } }, "required": ["id", "text", "status"] }, "maxItems": 150 },
+              "ideas": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "text": { "type": "string", "maxLength": 4000 }, "from": { "type": "string", "maxLength": 200 } }, "required": ["id", "text"] }, "maxItems": 50 },
+              "noticed": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "text": { "type": "string", "maxLength": 4000 } }, "required": ["id", "text"] }, "maxItems": 50 },
+              "notes": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "on": { "type": "string", "maxLength": 256 }, "text": { "type": "string", "maxLength": 4000 }, "kind": { "type": "string", "enum": ["declined", "late", "info"] } }, "required": ["id", "on", "text", "kind"] }, "maxItems": 50 },
+              "links": { "type": "array", "items": { "type": "object", "properties": { "from": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "toTask": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "toStep": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "label": { "type": "string", "maxLength": 200 } }, "required": ["from", "toTask"] }, "maxItems": 50 },
+              "focus": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }
+            },
+            "required": ["v", "task", "title", "status", "steps"]
+          },
+          "resolve": { "type": "array", "items": { "type": "object", "properties": { "edit": { "type": "string", "maxLength": 256 }, "verdict": { "type": "string", "enum": ["seen", "follow", "decline", "owner"] }, "note": { "type": "string", "maxLength": 4000 } }, "required": ["edit", "verdict"] }, "maxItems": 200 },
+          "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } } }
+        },
+        "required": ["doc"]
+      },
+      "output": { "type": "object", "properties": { "applied": { "type": "boolean" }, "frame": { "type": "string" }, "link": { "type": "string" } }, "required": ["applied"] },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "canvas.liveboard.read.v1",
+      "title": "Read the tasks on the board",
+      "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",
+      "input": { "type": "object", "properties": { "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" } } } } },
+      "output": { "type": "object", "properties": { "frames": { "type": "array", "items": { "type": "object", "properties": { "task": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "string" }, "outline": { "type": "string" } }, "required": ["task", "title", "status", "outline"] } } }, "required": ["frames"] },
+      "sideEffect": "none",
+      "handler": "ui"
     }
   ],
   "widgets": [
@@ -83,6 +126,13 @@
       "type": "boolean",
       "title": "Labs: Doorway",
       "description": "Teammates joining and leaving the board move like people: they step into the people here a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back into it when they go, pointers glide between updates, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDiagram",
+      "type": "boolean",
+      "title": "Labs: Describe a diagram",
+      "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it; you preview it, then insert it as ordinary shapes. Select a diagram to refine it in place, or one shape to suggest ideas under it. Your description and the selected shapes' labels are sent to that model. Off by default.",
       "default": false
     }
   ],

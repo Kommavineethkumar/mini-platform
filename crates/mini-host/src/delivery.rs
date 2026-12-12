@@ -761,21 +761,33 @@ impl Tracker {
         })
     }
 
-    /// A `request.created` event for a pending request.
-    pub fn request(&self, ev: &Event, pending: usize, names: &dyn Fn(&str) -> Option<String>) -> Option<Candidate> {
+    /// A `request.created` event for a pending request. `stain_hint`: Labs Stain's "Carries a value from {site}" for this
+    /// request (`card::request_stain_hint`, only with the lab on), kept whole at the end of the detail, so a notification that
+    /// may show details says it before the card is opened. Never a value; only where details are shown at all.
+    pub fn request(&self, ev: &Event, pending: usize, names: &dyn Fn(&str) -> Option<String>, stain_hint: Option<&str>) -> Option<Candidate> {
         let r = ev.payload.get("request")?;
         if r.get("status").and_then(Value::as_str) != Some("pending") {
             return None;
         }
         let id = r.get("id").and_then(Value::as_str)?;
         let app = r.get("appId").and_then(Value::as_str).map(String::from);
+        let summary = r.get("summary").and_then(Value::as_str).map(String::from);
+        let detail = match (summary, stain_hint.map(|h| clean(h, DETAIL_MAX)).filter(|h| !h.is_empty())) {
+            // The summary gives way, so the hint is never cut: both fit DETAIL_MAX, joined by " · ".
+            (Some(sum), Some(hint)) => {
+                let room = DETAIL_MAX.saturating_sub(hint.chars().count() + 3);
+                let sum = clean(&sum, room);
+                Some(if sum.is_empty() { hint } else { format!("{sum} · {hint}") })
+            }
+            (sum, hint) => sum.or(hint),
+        };
         Some(Candidate {
             source: Source::Approval,
             app_name: app.as_deref().and_then(|a| Self::name_of(names, a)),
             app_id: app,
             priority: Priority::High,
             key: format!("req:{id}"),
-            detail: r.get("summary").and_then(Value::as_str).map(String::from),
+            detail,
             absolute_count: Some(pending.max(1)),
             route: Route::Requests,
         })
@@ -1029,7 +1041,8 @@ impl Delivery {
         match ev.kind.as_str() {
             "request.created" => {
                 let pending = self.pending_count();
-                if let Some(c) = inner.tracker.request(ev, pending, &names) {
+                let hint = ev.payload.get("request").and_then(|r| r.get("detail")).and_then(|d| crate::card::request_stain_hint(&self.core.state, d));
+                if let Some(c) = inner.tracker.request(ev, pending, &names, hint.as_deref()) {
                     inner.waiting.push((now + SETTLE_MS, c));
                 }
             }

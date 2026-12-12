@@ -42,6 +42,39 @@ fn add_viewer(p: &TestPortal, c: &Crew, email: &str) -> (String, String) {
 }
 
 #[test]
+fn notes_brief_initialization_is_atomic_between_two_members() {
+    let p = start();
+    let c = crew(&p);
+    let r = project_room(&c, "notes.brief").replace(APP, "dev.mini.notes");
+    let init = format!("{r}/notes-brief-initialize-v1");
+    let body = |id: &str| json!({"sections": [{"id": id, "heading": id, "body": format!("Reviewed by {id}")}]});
+    assert_eq!(p.ok(p.get(&r, &c.rahul))["head"], 0);
+    assert_eq!(p.ok(p.get(&r, &c.priya))["head"], 0);
+    let gate = std::sync::Barrier::new(2);
+    let (first, second) = std::thread::scope(|s| {
+        let a = s.spawn(|| { gate.wait(); p.post(&init, &c.rahul, body("alpha")) });
+        let b = s.spawn(|| { gate.wait(); p.post(&init, &c.priya, body("beta")) });
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let (winner, rejected, winner_id, rejected_id) = if first.0 == 200 {
+        (first, second, "alpha", "beta")
+    } else {
+        (second, first, "beta", "alpha")
+    };
+    assert_eq!(winner.0, 200, "{:?}", winner.1);
+    assert_eq!(rejected.0, 409, "{:?}", rejected.1);
+    assert_eq!(rejected.1["error"]["detail"]["code"], "notes_brief_initialized");
+    let a = p.ok(p.get(&r, &c.rahul));
+    let b = p.ok(p.get(&r, &c.priya));
+    assert_eq!(a["entries"], b["entries"]);
+    assert_eq!(a["arrangement"]["order"]["value"], json!([winner_id]));
+    assert_eq!(a["entries"][winner_id]["value"]["body"], format!("Reviewed by {winner_id}"));
+    assert!(a["entries"].get(rejected_id).is_none());
+    let other = format!("{}/notes-brief-initialize-v1", project_room(&c, "notes.brief"));
+    assert_eq!(p.post(&other, &c.rahul, body("not_notes")).0, 404);
+}
+
+#[test]
 fn ops_get_monotonic_seqs_and_since_returns_only_what_is_newer() {
     let p = start();
     let c = crew(&p);
@@ -247,13 +280,45 @@ fn only_scope_managers_drop_a_room_and_scope_deletion_drops_its_rooms() {
     let c = crew(&p);
     let r = room(&c, "drop");
     p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "a", "value": 1}])));
+    let original = p.ok(p.get(&r, &c.rahul))["roomGeneration"].as_str().unwrap().to_owned();
+    assert_eq!(p.ok(p.get(&format!("{r}?since=1"), &c.priya))["roomGeneration"], original);
+    let events = format!("/orgs/{}/events", c.w.org);
+    let cursor = p.ok(p.get(&events, &c.rahul))["cursor"].as_u64().unwrap();
     assert_eq!(p.delete(&r, &c.rahul).0, 403, "a plain member");
     assert_eq!(p.ok(p.delete(&r, &c.priya))["deleted"], true, "the workspace admin");
     assert_eq!(p.ok(p.delete(&r, &c.w.op))["deleted"], false);
+    let changes = format!("{events}?since={cursor}");
+    let replay = p.ok(p.get(&changes, &c.rahul));
+    let updates = replay["events"].as_array().unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0]["type"], "collab.ops");
+    assert_eq!(updates[0]["target"]["id"], format!("{APP}/drop"));
+    assert_eq!(updates[0]["data"], json!({"deleted": true, "head": 0}));
+    assert_eq!(p.ok(p.get(&changes, &c.outsider))["events"], json!([]));
     let doc = p.ok(p.get(&r, &c.rahul));
     assert_eq!((doc["head"].as_i64(), doc["entries"].clone()), (Some(0), json!({})));
     // a fresh room starts numbering again
-    assert_eq!(p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "a", "value": 1}])))["head"], 1);
+    let stale = json!([
+        {"op": "set", "id": "a", "value": 2, "ifSeq": 1, "roomGeneration": original},
+        {"op": "del", "id": "a", "roomGeneration": original},
+        {"op": "arr", "key": "order", "value": ["old"], "roomGeneration": original}
+    ]);
+    let rejected = p.ok(ops(&p, &r, &c.rahul, stale.clone()));
+    assert_eq!(rejected["head"], 0);
+    assert_eq!(rejected["applied"], json!([]));
+    let created = p.ok(ops(&p, &r, &c.rahul, json!([{"op": "set", "id": "a", "value": 1}])));
+    assert_eq!(created["head"], 1);
+    let replacement = p.ok(p.get(&format!("{r}?since=1"), &c.rahul));
+    assert_ne!(replacement["roomGeneration"].as_str().unwrap(), original);
+    assert_eq!(created["roomGeneration"], replacement["roomGeneration"]);
+    let rejected = p.ok(ops(&p, &r, &c.rahul, stale));
+    assert_eq!(rejected["head"], 1);
+    assert_eq!(rejected["rejected"].as_array().unwrap().len(), 3);
+    for row in rejected["rejected"].as_array().unwrap() {
+        assert_eq!(row["code"], "room_replaced");
+    }
+    let fresh = json!([{"op": "set", "id": "a", "value": 3, "ifSeq": 1, "roomGeneration": created["roomGeneration"]}]);
+    assert_eq!(p.ok(ops(&p, &r, &c.rahul, fresh))["head"], 2);
 
     // project manager drops a project room
     let pr = project_room(&c, "drop");
@@ -306,8 +371,8 @@ fn restore_ops_are_fenced_by_the_room_generation_even_when_the_backup_was_empty(
         assert_eq!(b["rejected"][i]["code"], "room_changed");
     }
     assert_eq!(b["rejected"][3]["code"], "conflict");
-    assert_eq!(b["rejected"][4]["code"], "room_changed");
-    assert_eq!(b["rejected"][5]["code"], "room_changed");
+    assert_eq!(b["rejected"][4]["code"], "room_replaced");
+    assert_eq!(b["rejected"][5]["code"], "room_replaced");
     let doc = p.ok(p.get(&r, &c.rahul));
     assert_eq!(doc["head"], 1);
     assert_eq!(doc["entries"]["new"]["value"], 3);
@@ -585,6 +650,38 @@ fn verify_packaged_canvas_workshop_stage(voting: &str) {
 }
 
 #[test]
+fn walkthrough_steps_follow_the_presenters_guest_list_on_every_read() {
+    let p = start();
+    let c = crew(&p);
+    let id = p.ok(p.get("/me", &c.priya))["user"]["id"].clone();
+    let events = format!("/orgs/{}/events", c.w.org);
+    for path in [room(&c, "walkthrough-people"), project_room(&c, "walkthrough-people")] {
+        let r = path.replace(APP, "dev.mini.browser");
+        let access = |guests: Value| json!({"op":"set","id":"access","value":{"guests":guests}});
+        let invite = access(json!([{"id":id,"name":"Priya"}]));
+        let step = |n: i64| json!({"op":"set","id":"step","value":{"seq":n,"url":"https://example.test/private","title":"Private","highlight":"members-only","at":n}});
+        let feed = p.sse(&events, &c.priya, None);
+        assert_eq!(feed.next_event(WAIT).unwrap().event, "ready");
+        p.ok(ops(&p, &r, &c.rahul, json!([
+            {"op":"set","id":"meta","value":{"title":"Review","started":1}}, access(json!([])), step(1)
+        ])));
+        let notice = feed.next_event(WAIT).unwrap().json();
+        assert_eq!(notice["data"]["head"], 3);
+        assert!(!notice.to_string().contains("members-only"));
+        assert!(p.ok(p.get(&r, &c.priya))["entries"].get("step").is_none());
+        p.ok(ops(&p, &r, &c.rahul, json!([invite])));
+        assert_eq!(p.ok(p.get(&format!("{r}?since=3"), &c.priya))["entries"]["step"]["value"]["seq"], 1);
+        p.ok(ops(&p, &r, &c.rahul, json!([access(json!([])), step(2)])));
+        let removed = p.ok(p.get(&format!("{r}?since=4"), &c.priya));
+        assert_eq!(removed["head"], 6);
+        assert!(!removed.to_string().contains("members-only"));
+        assert_eq!(ops(&p, &r, &c.priya, json!([invite])).0, 403);
+        p.ok(ops(&p, &r, &c.rahul, json!([invite])));
+        assert_eq!(p.ok(p.get(&r, &c.priya))["entries"]["step"]["value"]["seq"], 2);
+    }
+}
+
+#[test]
 fn walkthrough_end_checks_the_original_presenter_instance_and_head_atomically() {
     let p = start();
     let c = crew(&p);
@@ -707,7 +804,8 @@ fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
     assert_eq!(p.get(&receipt_path(missing), &c.rahul).0, 404);
     let peer = p.ok(p.get(&room, &c.priya));
     assert_eq!(peer["head"], 4);
-    assert_eq!(peer["entries"]["step"]["value"]["url"], "https://example.test/later");
+    assert!(peer["entries"].get("step").is_none());
+    assert_eq!(p.ok(p.get(&room, &c.rahul))["entries"]["step"]["value"]["url"], "https://example.test/later");
     assert!(!peer.to_string().contains(original_id));
     drop(p);
 
@@ -790,13 +888,13 @@ fn walkthrough_share_fences_competing_windows_and_numbers_only_confirmed_steps()
         else { (right, left, "https://example.test/right") };
     assert_eq!((accepted.0, accepted.1["stepSeq"].as_i64(), refused.0), (200, Some(2), 409));
     assert_eq!(receipts(&accepted.1["applied"]), json!([{"i":0,"seq":4}]));
-    let after = p.ok(p.get(&room, &c.priya));
+    let after = p.ok(p.get(&room, &c.rahul));
     assert_eq!(after["entries"]["step"]["value"]["url"], url);
     assert_eq!(after["entries"]["step"]["value"]["seq"], 2);
     assert_eq!(after["entries"]["access"], read["entries"]["access"]);
     p.ok(p.post(&end, &c.rahul, json!({"expectedEpoch":epoch,"expectedHead":4,"started":12})));
     assert_eq!(p.post(&action, &c.rahul, payload(5, "https://example.test/late")).0, 409);
-    let ended = p.ok(p.get(&room, &c.priya));
+    let ended = p.ok(p.get(&room, &c.rahul));
     assert_eq!(ended["head"], 5);
     assert_eq!(ended["entries"]["step"], after["entries"]["step"]);
 }
@@ -829,7 +927,8 @@ fn walkthrough_remove_guest_targets_the_exact_id_and_rejects_stale_review() {
     let after = p.ok(p.get(&room, &c.priya));
     assert_eq!(after["head"], 4);
     assert_eq!(after["entries"]["access"]["value"]["guests"], json!([{"id":guest_two,"name":"Sam"}]));
-    assert_eq!(after["entries"]["step"], before["entries"]["step"]);
+    assert!(after["entries"].get("step").is_none());
+    assert_eq!(p.ok(p.get(&room, &c.rahul))["entries"]["step"], before["entries"]["step"]);
     assert_eq!(after["entries"]["meta"], before["entries"]["meta"]);
     p.ok(p.post(&end, &c.rahul, json!({"expectedEpoch":epoch,"expectedHead":4,"started":12})));
     assert_eq!(p.post(&action, &c.rahul, payload(5, &guest_two)).0, 409);

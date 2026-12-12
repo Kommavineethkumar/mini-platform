@@ -354,5 +354,11 @@ export function Thumbnails(p: ThumbnailsProps) {
       </li>,
     );
   }
-  return <ul ref={listRef} class="thumbs" role="listbox" aria-label="Pages" onKeyDown={onKeyDown}>{items}</ul>;
+  const onFocusOut = (e: FocusEvent) => {
+    const next = e.relatedTarget;
+    if (next instanceof Node && listRef.current?.contains(next)) return;
+    // Only retain exploratory keyboard focus while inside the list. Re-entry starts at the page still being read.
+    setStop(currentRef.current);
+  };
+  return <ul ref={listRef} class="thumbs" role="listbox" aria-label="Pages" onKeyDown={onKeyDown} onFocusOut={onFocusOut}>{items}</ul>;
 }

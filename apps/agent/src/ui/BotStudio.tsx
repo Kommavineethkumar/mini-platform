@@ -11,8 +11,8 @@ import { BotFace } from "./BotFace";
 import { deadLetterEvidence, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
-import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
-import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotConfig, type ScheduleDraft } from "./bot";
+import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
+import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
@@ -35,6 +35,7 @@ import { SaveBar } from "./bots/SaveBar";
 import { ScopePicker } from "./bots/ScopePicker";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./bots/options";
 import { TestBench, type BenchSeed } from "./bots/TestBench";
+import { TriggerPrecheck } from "./bots/TriggerPrecheck";
 import { useBot } from "./bots/useBot";
 import { useDraft, useUnsavedMark } from "./bots/useDraft";
 import { type ListEdit, editList, listChanged, listToWrite, shownList } from "./bots/listDraft";
@@ -177,16 +178,9 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
 
 // ---------------------------------------------------------------- the Studio: every bot, and the picked bot's tabs
 
-type Tone = "ok" | "warn" | "danger";
-
-/** A bot's health in one word and colour: paused after failures or failed, working or waiting, or healthy. */
-export function botHealthTone(s: Pick<UiState, "sessions" | "runs">, b: Pick<ConversationSummary, "id" | "lastStatus" | "botHealth">): { tone: Tone; label: string } {
-  if (b.botHealth?.circuitOpen) return { tone: "danger", label: "Paused after repeated failures" };
-  if (b.lastStatus === "error") return { tone: "danger", label: "Last run failed" };
-  const sess = s.sessions[b.id];
-  if (sess?.waiting || b.lastStatus === "waiting") return { tone: "warn", label: "Waiting" };
-  if (sess?.running || b.lastStatus === "running") return { tone: "warn", label: "Running" };
-  return { tone: "ok", label: "Healthy" };
+/** A bot's health in the one set of words and colours every surface uses (the chat header, Fleet, the Inspector). */
+export function botHealthTone(s: BotActivityView, b: BotActivitySource): { tone: BotTone; label: string } {
+  return botHealth(botStanding(s, b));
 }
 
 const STUDIO_TABS: { value: BotStudioTab; label: string }[] = [
@@ -195,6 +189,7 @@ const STUDIO_TABS: { value: BotStudioTab; label: string }[] = [
   { value: "triggers", label: "Automation" },
   { value: "playground", label: "Test" },
   { value: "runs", label: "Activity" },
+  { value: "memory", label: "Memory" },
 ];
 
 const CUSTOM_PERSONA_SNIPPET = "Tone: (describe how this bot should sound).";
@@ -248,7 +243,7 @@ function HealthCard({ conv }: { conv: Conversation }) {
   const rate = h && h.totalRuns > 0 ? `${Math.round((h.successRuns / h.totalRuns) * 100)}%` : "—";
   const fails = h?.consecutiveFailures ?? 0;
   const quiet = quietLine(conv.quietChecks);
-  const stats: [string, string, Tone?][] = [
+  const stats: [string, string, BotTone?][] = [
     ["Total runs", String(h?.totalRuns ?? 0)],
     ["Success rate", rate],
     ["Total tokens", kTokens(h?.totalTokens ?? 0)],
@@ -360,7 +355,6 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
             </section>
           </div>
         </Advanced>
-        <div class="bs-card"><MemoryInspector c={c} conv={conv} running={running} /></div>
       </div>
       <div class="muted bs-note">Bots share Agent permissions and workspace memory. Responsibilities run only while Mini is open.</div>
       <SaveBar title={conv.title} label="Save bot settings" waiting={dirty} busy={busy} running={running} saved={saved ? "Saved. The next run uses these settings." : undefined} error={error} onSave={() => void save()} onDiscard={discard} />
@@ -458,7 +452,7 @@ type EditTriggers = (change: (list: BotTrigger[]) => BotTrigger[]) => void;
 type EditHandoffs = (change: (list: BotHandoffRule[]) => BotHandoffRule[]) => void;
 
 /** One trigger: what it is, when it fires, and the switches to turn it off or take it away. */
-function TriggerRow({ t, conv, busy, edit }: { t: BotTrigger; conv: Conversation; busy: boolean; edit: EditTriggers }) {
+function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; conv: Conversation; busy: boolean; edit: EditTriggers }) {
   return (
     <div class="bsx-trigger">
       <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
@@ -477,12 +471,13 @@ function TriggerRow({ t, conv, busy, edit }: { t: BotTrigger; conv: Conversation
         <IconButton icon="trash" label={`Delete trigger: ${t.label}`} disabled={busy} onClick={() => edit((list) => list.filter((x) => x.id !== t.id))} />
       </div>
       {t.kind === "schedule" && <NextRuns hint={t.scheduleHint} timeZone={t.timeZone} />}
+      {t.kind === "schedule" && <TriggerPrecheck c={c} botId={conv.id} triggerId={t.id} label={t.label} saved={(conv.botTriggers ?? []).some((x) => x.id === t.id)} />}
       <TriggerSnippet botId={conv.id} trigger={t} />
     </div>
   );
 }
 
-function TriggersCard({ conv, list, busy, edit }: { conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
+function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const others = list.filter((t) => t.kind !== "schedule");
   const [kind, setKind] = useState<NewTriggerKind>("event");
   const [label, setLabel] = useState("");
@@ -513,7 +508,7 @@ function TriggersCard({ conv, list, busy, edit }: { conv: Conversation; list: Bo
     <section class="bs-card" aria-label="Triggers">
       <div class="bs-card-title">Event, webhook, check-in &amp; @mention triggers</div>
       {others.length ? others.map((t) => (
-        <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />
+        <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />
       )) : <EmptyPanel size="compact" icon={null} title="No triggers yet." body={<>Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</>} />}
       <fieldset class="bs-group bs-add">
         <legend class="lbl">Add a trigger</legend>
@@ -535,13 +530,13 @@ function TriggersCard({ conv, list, busy, edit }: { conv: Conversation; list: Bo
 }
 
 /** The schedules a bot keeps (the builder above adds them): when each next runs, and the switch and the way to take it away. */
-function SchedulesCard({ conv, list, busy, edit }: { conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
+function SchedulesCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conversation; list: BotTrigger[]; busy: boolean; edit: EditTriggers }) {
   const schedules = list.filter((t) => t.kind === "schedule");
   return (
     <section class="bs-card" aria-label="Schedules">
       <div class="bs-card-title">Schedules</div>
       {schedules.length
-        ? schedules.map((t) => <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />)
+        ? schedules.map((t) => <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />)
         : <EmptyPanel size="compact" icon={null} title="No schedules yet." body={<>Add one above so {conv.title} checks in on its own.</>} />}
     </section>
   );
@@ -677,7 +672,7 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
     <div class="bot-studio">
       <div class="bs-grid">
         <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
-        <SchedulesCard conv={conv} list={triggers} busy={busy} edit={editTriggers} />
+        <SchedulesCard c={c} conv={conv} list={triggers} busy={busy} edit={editTriggers} />
         <WakeupsCard c={c} conv={conv} />
         {open ? <Responsibilities c={c} s={s} conv={conv} /> : (
           <section class="bs-card" aria-label="Responsibilities">
@@ -691,7 +686,7 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
         <WorkRulesEditor c={c} conv={conv} />
         <Advanced inUse={triggers.some((t) => t.kind !== "schedule") || !!handoffs.length} wide>
           <div class="bs-grid">
-            <TriggersCard conv={conv} list={triggers} busy={busy} edit={editTriggers} />
+            <TriggersCard c={c} conv={conv} list={triggers} busy={busy} edit={editTriggers} />
             <HandoffsCard s={s} conv={conv} list={handoffs} busy={busy} edit={editHandoffs} />
           </div>
         </Advanced>
@@ -1076,6 +1071,11 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
   );
 }
 
+/** AGT-47: the bot's working memory, key by key, on a tab of its own (it was a card on Behaviour). */
+function MemoryTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
+  return <div class="bs-card"><MemoryInspector c={c} conv={conv} running={!!s.sessions[conv.id]?.running} /></div>;
+}
+
 function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: UiState; conv: Conversation; tab: BotStudioTab; onTab: (t: BotStudioTab) => void; reload: () => void }) {
   // Profile and Behaviour are always there; the heavier tabs mount when first opened and keep what was typed in them.
   const [seen, setSeen] = useState<BotStudioTab[]>([tab]);
@@ -1099,6 +1099,7 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
       <div {...panel("triggers")}>{has("triggers") && <TriggersTab c={c} s={s} conv={conv} onChanged={reload} onDirty={mark("triggers")} />}</div>
       <div {...panel("playground")}>{has("playground") && <PlaygroundTab c={c} s={s} conv={conv} seed={seed} onChanged={reload} />}</div>
       <div {...panel("runs")}>{has("runs") && <RunsTab c={c} s={s} conv={conv} onLoad={loadSeed} />}</div>
+      <div {...panel("memory")}>{has("memory") && <MemoryTab s={s} c={c} conv={conv} />}</div>
     </>
   );
 }

@@ -344,6 +344,8 @@ pub enum HookEvent {
     Grab,
     /// The person pressed one of their marks (Gathered highlights).
     Mark,
+    PeekLink(String),
+    PeekDismiss,
 }
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
@@ -381,6 +383,12 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
                 }));
             }
             Some("p") => out.push(HookEvent::Press),
+            Some("peekLink") if batch.len() == 1 => {
+                if let Some(url) = ev["url"].as_str().and_then(|url| crate::ops::validate_external_url(url).ok()) {
+                    out.push(HookEvent::PeekLink(url));
+                }
+            }
+            Some("peekDismiss") if batch.len() == 1 => out.push(HookEvent::PeekDismiss),
             // One per message counts: a batch of them says no more than one.
             Some("d") if !out.contains(&HookEvent::Dom) => out.push(HookEvent::Dom),
             Some("g") if !out.contains(&HookEvent::Grab) => out.push(HookEvent::Grab),

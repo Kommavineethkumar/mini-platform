@@ -3,7 +3,7 @@
 // snapshots shared to it — and opens in the app that owns it: tasks and reviews in Team Board on
 // the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
 // are the project's own and the server only lists snapshots the caller may see in this project.
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -17,7 +17,7 @@ import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData,
 import { openBoard } from "./Projects";
 import { DocumentReviews } from "./DocumentReviews";
 
-export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; today: string }) {
+export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -33,7 +33,7 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
   }, [org, pid], !pid);
   const linkRows = useMemo(() => projectLinks(pid, links.data ?? []), [pid, links.data]);
   const home = useMemo(
-    () => projectHome({ projectId: pid, tasks, snapshots: shared.data === undefined ? [] : shared.data, meId: s.me.user.id, today, manages: row.manages }),
+    () => projectHome({ projectId: pid, tasks: tasks ?? [], snapshots: shared.data === undefined ? [] : shared.data, meId: s.me.user.id, today, manages: row.manages }),
     [pid, tasks, shared.data, s.me.user.id, today, row.manages],
   );
   const where = { workspaceId: row.workspaceId, projectId: row.projectId };
@@ -46,13 +46,13 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
       )}
 
       <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
-        {home.next.length === 0
+        {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: 12.5 }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
       </Section>
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
-        {home.reviews.length === 0
+        {tasks === undefined ? <div class="muted">Review list unavailable.</div> : home.reviews.length === 0
           ? <div class="muted" style={{ fontSize: 12.5 }}>Nothing is waiting for review in this project.</div>
           : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{home.reviews.map((r) => <ReviewRow key={r.task.id} r={r} onOpen={openTask} />)}</ul>}
       </Section>
@@ -134,19 +134,28 @@ function ReviewRow({ r, onOpen }: { r: ReviewItem; onOpen: (t: OrgTask) => void 
   );
 }
 
-function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; list: SnapshotMeta[] | null; pinned: SnapshotMeta[]; pinsKnown: boolean; onChanged: () => void }) {
+function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; list: SnapshotMeta[] | null; pinned: SnapshotMeta[]; pinsKnown: boolean; onChanged: () => Promise<void> }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [busy, wrap] = useBusy();
   const [pick, setPick] = useState("");
+  const currentPick = useRef("");
+  const writing = useRef(false);
+  const choose = (id: string) => { currentPick.current = id; setPick(id); };
   if (list === null) return <div class="muted" style={{ fontSize: 12.5 }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
   const candidates = pinsKnown ? pinCandidates(ofProject(list, row.projectId ?? "")).filter(mayPin) : [];
-  const setPin = (id: string, on: boolean) => wrap(() => run(
-    { done: (r: { changed: boolean }) => on ? (r.changed ? "Pinned to the project home." : "Already pinned.") : (r.changed ? "Unpinned." : "Already unpinned.") },
-    () => api.pinSnapshot(org, id, on),
-    () => { setPick(""); onChanged(); },
-  ));
+  const setPin = async (id: string, on: boolean) => {
+    if (writing.current || !(on ? candidates : pinned).some(m => m.id === id && mayPin(m))) return;
+    writing.current = true;
+    try {
+      await wrap(() => run(
+        { done: (r: { changed: boolean }) => on ? (r.changed ? "Pinned to the project home." : "Already pinned.") : (r.changed ? "Unpinned." : "Already unpinned.") },
+        () => api.pinSnapshot(org, id, on),
+        () => { choose(""); return onChanged(); },
+      ));
+    } finally { writing.current = false; }
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -172,8 +181,8 @@ function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; 
         )}
       {candidates.length > 0 && pinned.length < HOME_LIMIT && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
-          <Select label="Pin a shared item" width={260} value={pick} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} onChange={setPick} />
-          <Button size="sm" disabled={!pick || busy} onClick={() => void setPin(pick, true)}>Pin</Button>
+          <Select label="Pin a shared item" width={260} value={pick} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} disabled={busy} onChange={id => { if (!writing.current) choose(id); }} />
+          <Button size="sm" disabled={!pick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
         </div>
       )}
     </div>

@@ -26,7 +26,7 @@ document.body.classList.toggle("dark", theme === "dark");
   const app = apps.find((a) => a.id === appId);
   if (!app) { log("unknown app", appId, apps.map((a) => a.id)); return; }
   const { token } = await (await fetch(`/api/v1/apps/${appId}/token`, { method: "POST", headers: { Authorization: "Bearer " + shellToken } })).json();
-  const init = () => ({ mini: 1, type: "init", hostUrl: location.origin, token, app: { id: app.id, version: app.version }, view: { id: view, instance: "i1", slot, params: q.get("params") ? JSON.parse(q.get("params")) : undefined }, context: { workspace: "local:dev" }, theme, settings: {} });
+  const init = () => ({ mini: 1, type: "init", hostUrl: location.origin, token, app: { id: app.id, version: app.version }, view: { id: view, instance: "i1", slot, params: q.get("params") ? JSON.parse(q.get("params")) : undefined }, context: { workspace: "local:dev" }, sidebarVisible: false, theme, settings: {} });
   window.addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow || !e.data || e.data.mini !== 1) return;
     const m = e.data; window.__shell.messages.push(m);

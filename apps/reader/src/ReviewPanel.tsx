@@ -4,9 +4,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, LinkButton } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionPages } from "./review";
+import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionPages, type ReplyReceipt } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
-import { matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
+import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
 export interface ActiveReview {
   view: ReviewView;
@@ -39,19 +39,22 @@ export interface ReviewPanelProps {
   onClose: () => void;
   draftKv?: DraftKv;
   draftWorkspace?: string;
-  isDraftScopeCurrent?: (account: string, workspace: string) => boolean;
+  isDraftScopeCurrent?: (account: string, workspace: string | undefined) => boolean;
 }
 
 type OpenDraft = Draft & { savedId?: string };
 const MAX_OPEN_DRAFTS = 8;
 const MAX_REPLY_DRAFTS = 16;
 type ReplyDrafts = {
+  compositionIn: (container: Element | null) => boolean;
   getReply: (id: string) => string;
   mayEditReply: (id: string) => boolean;
   editReply: (id: string, body: string) => void;
   pendingReply: (id: string) => PendingReply | undefined;
   replyBlock: string;
   checkReply: (pending: PendingReply) => void;
+  replyCleanup: (pending: PendingReply) => boolean;
+  retryReplyCleanup: (pending: PendingReply) => void;
   savedReply: (note: Note) => SavedReply | undefined;
   keepReply: ((note: Note) => void) | undefined;
   restoreReply: (note: Note) => void;
@@ -65,6 +68,8 @@ export function ReviewPanel(p: ReviewPanelProps) {
 
 function ReviewPane(p: ReviewPanelProps) {
   const composing = useRef<EventTarget | null>(null);
+  const compositionIn = (container: Element | null) =>
+    composing.current instanceof Node && !!container?.contains(composing.current);
   const [drafts, setDrafts] = useState<Record<string, OpenDraft>>({});
   const [replies, setReplies] = useState<Map<string, string>>(() => new Map());
   const active = p.active;
@@ -83,7 +88,8 @@ function ReviewPane(p: ReviewPanelProps) {
   const account = p.client?.account, workspace = p.draftWorkspace;
   const storage = useMemo(() => p.draftKv && account && workspace ? reviewDraftStore(p.draftKv, account, workspace) : null,
     [p.draftKv, account, workspace]);
-  const scopeCurrent = () => !!account && !!workspace && (p.isDraftScopeCurrent?.(account, workspace) ?? true);
+  const reviewScopeCurrent = () => !!account && (p.isDraftScopeCurrent?.(account, workspace) ?? true);
+  const scopeCurrent = () => !!workspace && reviewScopeCurrent();
   const replyStorage = useMemo(() => p.draftKv && account && workspace ? replyReceiptStore(p.draftKv, account, workspace) : null,
     [p.draftKv, account, workspace]);
   const savedReplyStorage = useMemo(() => p.draftKv && account && workspace ? savedReplyStore(p.draftKv, account, workspace) : null,
@@ -131,6 +137,8 @@ function ReviewPane(p: ReviewPanelProps) {
   }, [storage]);
   const visibleKey = useRef(key);
   visibleKey.current = key;
+  const visiblePage = useRef(p.page);
+  visiblePage.current = p.page;
   useLayoutEffect(() => () => { visibleKey.current = ""; }, []);
   const draft = drafts[key];
   const mayDraft = !!draft || Object.keys(drafts).length < MAX_OPEN_DRAFTS;
@@ -146,10 +154,25 @@ function ReviewPane(p: ReviewPanelProps) {
   const visibleError = actionError?.key === key ? actionError.message : error;
   const [busy, setBusy] = useState(false);
   const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
+  const confirmedCommentChecks = useRef(new Set<string>());
   const submitting = useRef(false);
+  const closed = useRef(false);
+  useLayoutEffect(() => {
+    closed.current = false;
+    return () => { closed.current = true; };
+  }, []);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    p.onClose();
+  };
+  const currentNavigation = () => !closed.current && visibleKey.current === key && visiblePage.current === p.page &&
+    (!p.isDraftScopeCurrent || !account || !workspace || scopeCurrent());
+  const openRef = (ref: ReviewRef) => { if (currentNavigation()) p.onOpen(ref); };
+  const goToNote = (note: Note) => { if (currentNavigation()) p.onGoto(note); };
   const run = async (fn: () => Promise<void>) => {
     // A second form submit can arrive before the disabled controls render.
-    if (submitting.current) return;
+    if (closed.current || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -196,13 +219,18 @@ function ReviewPane(p: ReviewPanelProps) {
     if (scopeCurrent() && visibleKey.current) setSavedReplies(await savedReplyStorage.list());
   });
 
-  const clearSentDraft = async (draft: SavedReply | undefined) => {
-    if (!draft || !savedReplyStorage || !scopeCurrent()) return;
+  const clearSentDraft = async (draft: SavedReply | undefined, requireCleanup = false) => {
+    if (!draft) return;
+    if (!savedReplyStorage || !scopeCurrent()) {
+      if (requireCleanup) throw new Error("The original private reply draft is unavailable.");
+      return;
+    }
     try {
       await savedReplyStorage.remove(draft);
       const rows = await savedReplyStorage.list();
       if (scopeCurrent() && visibleKey.current) setSavedReplies(rows);
-    } catch {
+    } catch (error) {
+      if (requireCleanup) throw error;
       if (scopeCurrent() && visibleKey.current === key) setError("Your reply was confirmed, but Reader couldn't clear its private saved copy.");
     }
   };
@@ -213,19 +241,49 @@ function ReviewPane(p: ReviewPanelProps) {
     return fresh?.review.id === id && fresh.review.projectId === project ? fresh : null;
   };
   const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
-    if (visibleKey.current !== key) return;
+    if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     setReceiptNote(undefined);
     const fresh = await readOriginalReview(client, id);
-    if (visibleKey.current !== key) return;
+    if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     if (fresh) p.onChanged(fresh);
     else setReceiptNote({ key, message:`${kind} sent. Reopen the review to refresh it.` });
   };
 
   const replyStatusKey = (id: string) => replyKey(reviewId, id);
   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
+  const confirmedReplyChecks = useRef(new Map<string, ReplyReceipt>());
+  const clearConfirmedReply = async (pending: PendingReply) => {
+    const exact = confirmedReplyChecks.current.get(pending.requestId);
+    if (!exact || !replyStorage || !scopeCurrent()) return;
+    try {
+      if (pending.savedDraftId) await clearSentDraft({ ...pending, id:pending.savedDraftId }, true);
+      await replyStorage.confirm(pending, exact);
+      const rows = await replyStorage.list();
+      if (scopeCurrent() && !closed.current) {
+        confirmedReplyChecks.current.delete(pending.requestId);
+        setPendingReplies(rows);
+      }
+    } catch {
+      if (scopeCurrent() && !closed.current && visibleKey.current === key) {
+        setActionError({ key, message:"Portal confirmed the reply, but Reader couldn't clear this device's check." });
+      }
+    }
+  };
+  const finishConfirmedReply = async (pending: PendingReply, receipt: ReplyReceipt | undefined, client: ReviewClient) => {
+    if (!receipt || !matchesReply(pending, receipt)) throw new Error("Portal didn't confirm this exact reply. Nothing was sent again.");
+    if (!scopeCurrent()) return;
+    const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
+    confirmedReplyChecks.current.set(pending.requestId, receipt);
+    editReply(pending.commentId, "");
+    if (current()) setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal confirmed this reply. Nothing was sent again." });
+    await clearConfirmedReply(pending);
+    if (!current()) return;
+    const fresh = await readOriginalReview(client, pending.reviewId);
+    if (fresh && current()) p.onChanged(fresh);
+  };
   const sendReply = (note: Note, body: string) => run(async () => {
     const client = p.client;
-    if (!client || visibleKey.current !== key || !body.trim() || !mayEditReply(note.id)) return;
+    if (!client || !reviewScopeCurrent() || visibleKey.current !== key || !body.trim() || !mayEditReply(note.id)) return;
     setReplyStatus(undefined);
     const saved = savedReply(note);
     const sentDraft = saved?.body === body ? saved : undefined;
@@ -233,16 +291,19 @@ function ReviewPane(p: ReviewPanelProps) {
       if (!replyStorage || !scopeCurrent() || visibleKey.current !== key) return;
       const pending: PendingReply = { reviewId, commentId:note.id, revision:note.revision, contentHash:note.contentHash,
         page:note.anchor.page, requestId:crypto.randomUUID(), body, ...(sentDraft ? { savedDraftId:sentDraft.id } : {}) };
-      await replyStorage.begin(pending);
-      if (scopeCurrent()) setPendingReplies(await replyStorage.list());
-      if (!scopeCurrent() || visibleKey.current !== key) return;
+      const pendingReplies = await replyStorage.begin(pending);
+      if (closed.current || !scopeCurrent() || visibleKey.current !== key) {
+        await replyStorage.discardUnsent(pending);
+        return;
+      }
+      setPendingReplies(pendingReplies);
       const result = await client.reply(reviewId, note.id, body, pending.requestId);
       const cites = result?.reply?.cites;
-      await replyStorage.confirm(pending, result?.requestId && cites ? {
+      await finishConfirmedReply(pending, result?.requestId && cites ? {
         requestId:result.requestId, commentId:note.id, replyId:result.reply.id,
         revision:cites.revision, contentHash:cites.contentHash, page:cites.page,
-      } : undefined);
-      if (scopeCurrent()) setPendingReplies(await replyStorage.list());
+      } : undefined, client);
+      return;
     } else {
       await client.reply(reviewId, note.id, body);
     }
@@ -252,7 +313,7 @@ function ReviewPane(p: ReviewPanelProps) {
   });
   const checkReply = (pending: PendingReply) => run(async () => {
     const client = p.client;
-    if (!client || !replyStorage || !scopeCurrent() || pending.reviewId !== reviewId || visibleKey.current !== key) return;
+    if (!client || !replyStorage || !scopeCurrent() || pending.reviewId !== reviewId || visibleKey.current !== key || confirmedReplyChecks.current.has(pending.requestId)) return;
     setReplyStatus(undefined);
     let receipt;
     try { receipt = await client.checkReply(reviewId, pending.requestId); }
@@ -265,18 +326,12 @@ function ReviewPane(p: ReviewPanelProps) {
       throw error;
     }
     if (!scopeCurrent() || visibleKey.current !== key) return;
-    await replyStorage.confirm(pending, receipt);
-    if (pending.savedDraftId) await clearSentDraft({ ...pending, id:pending.savedDraftId });
-    if (!scopeCurrent()) return;
-    setPendingReplies(await replyStorage.list());
-    editReply(pending.commentId, "");
-    if (visibleKey.current !== key) return;
-    setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal confirmed this reply. Nothing was sent again." });
-    const fresh = await readOriginalReview(client, reviewId);
-    if (fresh && scopeCurrent() && visibleKey.current === key) p.onChanged(fresh);
+    await finishConfirmedReply(pending, receipt, client);
   });
 
-  const saved = stored.find(x => draftKey(x.draft.ref, x.hash) === key);
+  const storedHere = stored.filter(x => draftKey(x.draft.ref, x.hash) === key);
+  const pendingComment = storedHere.find(x => x.state === "pending");
+  const saved = pendingComment ?? storedHere.find(x => x.state === "saved");
   const storedElsewhere = stored.filter(x => draftKey(x.draft.ref, x.hash) !== key && x.draft.ref.reviewId === active?.view.review.id);
   const saveLocal = (d: OpenDraft) => run(async () => {
     if (!storage || !meta || !scopeCurrent() || saved) return;
@@ -300,40 +355,101 @@ function ReviewPane(p: ReviewPanelProps) {
     }
     if (scopeCurrent() && visibleKey.current === key) setDraft({ ...saved.draft, savedId:saved.id });
   });
+  const clearConfirmedComment = async (id: string) => {
+    if (!storage || !scopeCurrent() || !confirmedCommentChecks.current.has(id)) return;
+    try {
+      await storage.clearPending(id);
+      const rows = await storage.list();
+      if (scopeCurrent() && !closed.current) {
+        confirmedCommentChecks.current.delete(id);
+        setStored(rows);
+      }
+    } catch {
+      if (scopeCurrent() && !closed.current && visibleKey.current === key) {
+        setActionError({ key, message:"Portal confirmed the comment, but Reader couldn't clear this device's check." });
+      }
+    }
+  };
+  const finishConfirmedComment = async (id: string, client: ReviewClient, originalReview: string) => {
+    if (!scopeCurrent()) return;
+    const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
+    confirmedCommentChecks.current.add(id);
+    if (current()) setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
+    await clearConfirmedComment(id);
+    if (!current()) return;
+    const fresh = await readOriginalReview(client, originalReview);
+    if (fresh && current()) p.onChanged(fresh);
+  };
+  const prepareComment = async <T,>(prepare: () => Promise<T>): Promise<T> => {
+    try { return await prepare(); }
+    catch (error) {
+      // Another pane may have prepared this comment while our private list was open.
+      if (storage && scopeCurrent() && !closed.current && visibleKey.current === key) {
+        const current = await storage.list().catch(() => null);
+        if (current && scopeCurrent() && !closed.current && visibleKey.current === key) setStored(current);
+      }
+      throw error;
+    }
+  };
   const submitComment = (d: OpenDraft) => run(async () => {
-    if (!p.client || !meta || !key || visibleKey.current !== key || d.ref.page !== p.page) return;
+    const onDraftPage = () => !closed.current && reviewScopeCurrent() && visibleKey.current === key && visiblePage.current === d.ref.page;
+    if (!p.client || !meta || !key || pendingComment || !onDraftPage()) return;
     let requestId: string | undefined;
+    let pendingId: string | undefined;
     if (d.savedId) {
       if (!storage || !scopeCurrent()) return;
       const { ref, body, passage } = d;
       const fresh = await p.client.view(ref.reviewId);
-      if (!scopeCurrent() || visibleKey.current !== key) return;
-      if (fresh.review.id !== ref.reviewId || !fresh.revisions.some(r =>
+      if (!scopeCurrent() || !onDraftPage()) return;
+      if (fresh.review.id !== ref.reviewId || fresh.review.projectId !== active?.view.review.projectId || !fresh.revisions.some(r =>
           r.revision === ref.revision && r.sha256 === meta.sha256 && r.readable)) {
         throw new Error("Reader couldn't verify the draft's original revision. Nothing was sent.");
       }
       // Older Portals do not accept request IDs. Never fall back to a second POST if the first was uncertain.
       requestId = fresh.commentReceipts === 1 ? crypto.randomUUID() : undefined;
-      await storage.markPending(d.savedId, meta.sha256, { ref, body, passage }, requestId);
+      const savedId = d.savedId;
+      await prepareComment(() => storage.markPending(savedId, meta.sha256, { ref, body, passage }, requestId));
+      if (!onDraftPage()) {
+        // The local receipt was prepared but no request started.
+        await storage.restoreUnsent(d.savedId, requestId);
+        return;
+      }
+      pendingId = d.savedId;
       setDraft();
-      if (scopeCurrent() && saved) setStored(rows => rows.map(x => x.id === d.savedId
+      setStored(rows => rows.map(x => x.id === pendingId
         ? { ...x, state:"pending", requestId, draft:{ ref, body, passage } } : x));
-      if (!scopeCurrent() || visibleKey.current !== key) return;
+    } else if (active?.view.commentReceipts === 1) {
+      if (!storage || !ready || !scopeCurrent()) throw new Error("Private comment storage isn't available. Nothing was sent.");
+      const freshId = crypto.randomUUID();
+      requestId = freshId;
+      const { ref, body, passage } = d;
+      const rows = await prepareComment(() => storage.beginPending(meta.sha256, { ref, body, passage }, freshId));
+      if (!onDraftPage()) {
+        await storage.clearPending(requestId);
+        return;
+      }
+      pendingId = requestId;
+      setDraft();
+      setStored(rows);
     }
     setReceiptNote(undefined);
     const result = await p.client.comment(d.ref.reviewId, meta, d.ref.page, d.body, d.passage, requestId);
-    if (d.savedId && storage) {
+    if (pendingId && storage) {
       if (requestId && (result?.requestId !== requestId || typeof result.comment?.id !== "string" || !result.comment.id || result.comment.revision !== d.ref.revision
           || result.comment.contentHash !== meta.sha256 || result.comment.anchor?.page !== d.ref.page)) {
         throw new Error("Portal didn't confirm this exact comment.");
       }
-      await storage.clearPending(d.savedId);
+      if (requestId) {
+        await finishConfirmedComment(pendingId, p.client, d.ref.reviewId);
+        return;
+      }
+      await storage.clearPending(pendingId);
       if (scopeCurrent()) setStored(await storage.list());
     } else setDraft();
     await refreshAfterSend(p.client, d.ref.reviewId, "Comment");
   });
   const checkReceipt = () => run(async () => {
-    if (!saved?.requestId || saved.state !== "pending" || !storage || !scopeCurrent() || !p.client) return;
+    if (!saved?.requestId || saved.state !== "pending" || !storage || !scopeCurrent() || !p.client || confirmedCommentChecks.current.has(saved.id)) return;
     setReceiptNote(undefined);
     const ref = saved.draft.ref;
     try {
@@ -343,12 +459,7 @@ function ReviewPane(p: ReviewPanelProps) {
           || result.revision !== ref.revision || result.contentHash !== saved.hash || result.page !== ref.page) {
         throw new Error("Portal didn't confirm this exact comment. Nothing was sent again.");
       }
-      await storage.clearPending(saved.id);
-      if (!scopeCurrent() || visibleKey.current !== key) return;
-      setStored(await storage.list());
-      setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
-      const view = await readOriginalReview(p.client, ref.reviewId);
-      if (view && scopeCurrent() && visibleKey.current === key) p.onChanged(view);
+      await finishConfirmedComment(saved.id, p.client, ref.reviewId);
     } catch (error) {
       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
           && error.message === "Review comment request not found." && scopeCurrent() && visibleKey.current === key) {
@@ -362,7 +473,7 @@ function ReviewPane(p: ReviewPanelProps) {
   return (
     <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
       onCompositionStart={e => { composing.current = e.target; }}
-      onCompositionEnd={() => { composing.current = null; }}
+      onCompositionEnd={e => { if (composing.current === e.target) composing.current = null; }}
       onFocusOut={e => { if (composing.current === e.target) composing.current = null; }}
       onKeyDown={e => {
         if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -370,42 +481,50 @@ function ReviewPane(p: ReviewPanelProps) {
           e.stopPropagation();
           return;
         }
-        if (!e.repeat) p.onClose();
+        if (!e.repeat) close();
       }}>
       <div class="side-head">
         <h2 class="review-title">{p.active ? p.active.view.review.title : "Review"}</h2>
-        <button type="button" class="tool plain" aria-label="Close review" onClick={p.onClose}><Icon name="x" size={14} /></button>
+        <button type="button" class="tool plain" aria-label="Close review" onClick={close}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body">
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
-          : active && meta ? <Thread key={key} {...p} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
-            keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} submit={submitComment}
-            getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
-            checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
+          : active && meta ? <Thread key={key} {...p} onOpen={openRef} onGoto={goToNote} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
+            keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} sendBlocked={!!pendingComment} submit={submitComment}
+            compositionIn={compositionIn} getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
+            checkReply={checkReply} replyCleanup={pending => confirmedReplyChecks.current.has(pending.requestId)}
+            retryReplyCleanup={pending => void run(async () => {
+              if (visibleKey.current === key && pending.reviewId === reviewId) await clearConfirmedReply(pending);
+            })} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
           : p.local ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} client={p.client} busy={busy} run={run} />
           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {saved && <section aria-label="Saved review draft">
           {saved.state === "pending"
-            ? <><p class="note-status" role="status">{busy ? "Waiting for Portal to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
+            ? confirmedCommentChecks.current.has(saved.id)
+              ? <><p class="note-status" role="status">Portal confirmed this comment. Only the check on this device remains.</p>
+                <LinkButton size="inline" disabled={busy} onClick={() => void run(async () => {
+                  if (visibleKey.current === key && saved.id === pendingComment?.id) await clearConfirmedComment(saved.id);
+                })}>Retry local cleanup</LinkButton></>
+              : <><p class="note-status" role="status">{busy ? "Waiting for Portal to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
               {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</LinkButton>}
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
-              ? <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
+              ? <LinkButton size="inline" disabled={busy} onClick={() => openRef(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
               : <LinkButton size="inline" disabled={busy || !!draft} onClick={() => void restore()}>Restore saved draft</LinkButton>}
         </section>}
         {storedElsewhere.map(x => <p key={x.id} class="note-status">
-          <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(x.draft.ref)}>
+          <LinkButton size="inline" disabled={busy} onClick={() => openRef(x.draft.ref)}>
             Return to saved draft on revision {x.draft.ref.revision}, page {x.draft.ref.page}
           </LinkButton>
         </p>)}
         {otherDrafts.map(([k, d]) => <p key={k} class="note-status">
-          <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(d.ref)}>
+          <LinkButton size="inline" disabled={busy} onClick={() => openRef(d.ref)}>
             Return to draft on revision {d.ref.revision}, page {d.ref.page}
           </LinkButton>
         </p>)}
-        {receiptNote?.key === key && <p class="note-status" role="status">{receiptNote.message}</p>}
+        {receiptNote?.key === key && !(pendingComment && confirmedCommentChecks.current.has(pendingComment.id)) && <p class="note-status" role="status">{receiptNote.message}</p>}
         {visibleError && <p class="err-line" role="alert">{visibleError}</p>}
       </div>
     </aside>
@@ -415,7 +534,7 @@ function ReviewPane(p: ReviewPanelProps) {
 function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
   reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined;
   draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void;
-  keep?: (draft: OpenDraft) => Promise<void>; hasSaved: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
+  keep?: (draft: OpenDraft) => Promise<void>; hasSaved: boolean; sendBlocked: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
   const latest = view.review.latestRevision;
   const { draft } = p;
@@ -437,7 +556,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   };
   const add = () => {
     const current = currentDraft.current;
-    if (!current?.body.trim() || current.ref.page !== p.page) return;
+    if (p.sendBlocked || !current?.body.trim() || current.ref.page !== p.page) return;
     return p.submit(current);
   };
   return (
@@ -448,7 +567,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
           <LinkButton size="inline" onClick={() => p.onOpen({ reviewId: view.review.id, revision: latest, page: 1 })}>Open revision {latest}</LinkButton></p>
       )}
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
-      <form class="note-form" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+      <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
         {draft && <p class="note-status" role="status">Draft is on revision {draft.ref.revision}, page {draft.ref.page}.{away ? " Return there before sending." : ""}</p>}
         {away && <LinkButton size="inline" disabled={p.busy} onClick={() => p.onOpen(draft.ref)}>Return to draft page</LinkButton>}
@@ -457,9 +576,9 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
         {!p.mayDraft && <p class="note-status">Finish an open draft before starting another.</p>}
         <textarea id="note-body" class="inp" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
-        <button type="submit" class="open-primary" disabled={p.busy || away || !draft?.body.trim()}>Add comment</button>
+        <button type="submit" class="open-primary" disabled={p.busy || away || p.sendBlocked || !draft?.body.trim()}>Add comment</button>
         {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
-          onClick={() => { if (currentDraft.current?.body.trim()) void p.keep?.(currentDraft.current); }}>Keep draft on device</LinkButton>}
+          onClick={e => { if (e.currentTarget instanceof Element && !p.compositionIn(e.currentTarget.closest("form")) && currentDraft.current?.body.trim()) void p.keep?.(currentDraft.current); }}>Keep draft on device</LinkButton>}
       </form>
       <h3 class="notes-h">On this revision ({mine.length})</h3>
       <NoteList notes={mine} {...p} />
@@ -484,25 +603,28 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
             {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
             <form onSubmit={(e) => {
               e.preventDefault();
-              if (p.busy || !p.mayEditReply(n.id)) return;
+              if (p.busy || !p.mayEditReply(n.id) || p.compositionIn(e.currentTarget)) return;
               const field = e.currentTarget.elements.namedItem("reply");
               if (field instanceof HTMLInputElement && field.value.trim()) p.reply(n, field.value);
             }}>
               <input class="inp" name="reply" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
             </form>
-            {pending ? <div aria-label="Unconfirmed reply">
+            {pending && p.replyCleanup(pending) ? <section aria-label="Confirmed reply cleanup">
+              <p class="note-status" role="status">Portal confirmed this reply. Only the check on this device remains.</p>
+              <LinkButton size="inline" disabled={p.busy} onClick={() => p.retryReplyCleanup(pending)}>Retry reply cleanup</LinkButton>
+            </section> : pending ? <section aria-label="Unconfirmed reply">
               <p class="note-status" role="status">Reply not confirmed. Reader will not send it again.</p>
               <LinkButton size="inline" disabled={p.busy} onClick={() => p.checkReply(pending)}>Check reply in Portal</LinkButton>
               <details><summary>View private reply</summary><p class="note-body">{pending.body}</p></details>
-            </div> : !p.mayEditReply(n.id) && <p class="note-status">{p.replyBlock || "Finish an open reply before starting another."}</p>}
+            </section> : !p.mayEditReply(n.id) && <p class="note-status">{p.replyBlock || "Finish an open reply before starting another."}</p>}
             {!pending && (saved ? <div aria-label="Saved reply draft">
               <p class="note-status">Saved privately on this device. Nothing was sent.</p>
               <button type="button" class="link" disabled={p.busy || !!p.getReply(n.id) || !p.mayEditReply(n.id)}
                 onClick={() => p.restoreReply(n)}>Restore saved reply</button>
               <button type="button" class="link" disabled={p.busy} onClick={() => p.removeReply(n)}>Remove saved reply</button>
             </div> : p.keepReply && p.getReply(n.id).trim() && <button type="button" class="link" disabled={p.busy || !p.mayEditReply(n.id)}
-              onClick={() => p.keepReply?.(n)}>Keep reply draft</button>)}
-            {message && <p class="note-status" role="status">{message}</p>}
+              onClick={e => { if (!p.compositionIn(e.currentTarget.closest("li"))) p.keepReply?.(n); }}>Keep reply draft</button>)}
+            {message && !(pending && p.replyCleanup(pending)) && <p class="note-status" role="status">{message}</p>}
           </li>
         );
       })}
@@ -537,6 +659,8 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const [target, setTarget] = useState("new");
   const [title, setTitle] = useState(p.local.title);
   const currentTitle = useRef(title);
+  const composingTitle = useRef(false);
+  const editTitle = (text: string) => { currentTitle.current = text; setTitle(text); };
   const destinationRevision = useRef(0);
   const reviewedDestination = destinationRevision.current;
   useEffect(() => {
@@ -572,12 +696,13 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const send = () => p.run(async () => {
     const reviewedTitle = currentTitle.current.trim();
     if (reviewedDestination !== destinationRevision.current || (!existing && !reviewedTitle)) return;
+    if (p.isDraftScopeCurrent?.(p.client.account, p.draftWorkspace) === false) return;
     const body = uploadBody(plan, bytes, p.local.texts);
     const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, reviewedTitle, body);
     p.onChanged(view);
   });
   return (
-    <form class="share" onSubmit={(e) => { e.preventDefault(); if (canShare) void send(); }}>
+    <form class="share" onSubmit={(e) => { e.preventDefault(); if (canShare && (existing || !composingTitle.current)) void send(); }}>
       <label for="share-project">Project</label>
       <select id="share-project" class="inp" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
@@ -600,7 +725,10 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         <p role="alert">Could not verify reviews in this project.</p>
         <LinkButton size="inline" disabled={p.busy} onClick={() => { setListing(null); setListAttempt(value => value + 1); }}>Retry reviews</LinkButton>
       </div>}
-      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => { currentTitle.current = e.currentTarget.value; setTitle(currentTitle.current); }} /></>}
+      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy}
+        onCompositionStart={() => { composingTitle.current = true; }}
+        onCompositionEnd={e => { editTitle(e.currentTarget.value); composingTitle.current = false; }}
+        onInput={e => editTitle(e.currentTarget.value)} /></>}
       <section class="leaves" aria-label="What leaves this device">
         <h3 class="notes-h">What leaves this device</h3>
         <ul>

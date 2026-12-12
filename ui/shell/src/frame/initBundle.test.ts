@@ -23,6 +23,14 @@ describe("initBundle", () => {
     expect(out).toMatchObject({ accent: "#3366ff", onAccent: "#ffffff", contrast: "more", packTokens: { "--radius": "8px" }, packLayout: { field: "filled" } });
   });
 
+  it("carries packLook only when it says something", () => {
+    const withLook = (look?: { c: Record<string, string>; m: string[] }) => ({ ...base, look: { ...base.look, pack: { ...base.look.pack, look } } });
+    expect("packLook" in initBundle(base)).toBe(false);
+    expect("packLook" in initBundle(withLook({ c: {}, m: [] }))).toBe(false);
+    expect(initBundle(withLook({ c: { "btn-r": "12px" }, m: [] }))).toMatchObject({ packLook: { c: { "btn-r": "12px" }, m: [] } });
+    expect(initBundle(withLook({ c: {}, m: ["flat"] }))).toMatchObject({ packLook: { c: {}, m: ["flat"] } });
+  });
+
   it("says a hidden frame is hidden, with the sidebar closed and the event stream down", () => {
     expect(initBundle({ ...base, visible: false, lifecycle: "hidden", sidebarVisible: false, eventsConnected: false }))
       .toMatchObject({ visible: false, lifecycle: "hidden", sidebarVisible: false, eventsConnected: false });

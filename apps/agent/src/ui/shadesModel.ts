@@ -73,9 +73,10 @@ export function afterword(step: Step | undefined, ask = false): string | undefin
   return `Allowed: ${name}`;
 }
 
-/** The box's shorter words while a run goes; the full hint about Alt+Enter moves to the box's title. */
-export function runningPlaceholder(followUp: "queue" | "steer"): string {
-  return followUp === "steer" ? "Steer the run" : "Queue a follow-up";
+/** The box's shorter words while a run goes; the full hint about Alt+Enter moves to the box's title. `ask`: the setting
+ *  asks Steer now or Queue for next when the message is sent (flow AGT-04). */
+export function runningPlaceholder(followUp: "ask" | "queue" | "steer"): string {
+  return followUp === "steer" ? "Steer the run" : followUp === "queue" ? "Queue a follow-up" : "Message while it works";
 }
 
 /** Find a step in a run by id (the afterword reads the step that was waiting). */

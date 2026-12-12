@@ -34,6 +34,9 @@ export interface SidebarEntry {
   thumbnail?: string;
   /** A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). */
   spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };
+  /** Publish a stable order on tab rows to keep them in app order as focus moves.
+   * When the automatic Thread lens selects Tabs, Mini gives the focused app a compact sidebar
+   * with a Workspace toggle. An explicit lens choice takes precedence. */
   order?: number;
   /** `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). */
   private?: boolean;
@@ -56,11 +59,16 @@ export const KIN_RELS: readonly KinRel[] = ["opened", "found", "made", "cites", 
 export const MAX_KIN_LINKS = 3;
 const MAX_KIN_ID = 200;
 
+/** A `cites` link's `page`, in bytes, at most (`MAX_KIN_PAGE` in crates/mini-host/src/sidebar.rs). */
+export const MAX_KIN_PAGE = 2048;
+
 /**
- * One inbound link: this entry came from the entry `id`. Ids only: never the other entry's title or address.
+ * One inbound link: this entry came from the entry `id`. Ids only: never the other entry's title.
  * `appId` is the app that published the other entry; absent means the same app as this one.
+ * `page` (a `cites` link only): the web page the other entry showed when this one cited it, as origin and path (no query or
+ * fragment), so a reader can tell whether a tab still shows that page. Checked by `kinCitedPage`; dropped on any other relation.
  */
-export interface KinLink { rel: KinRel; id: string; appId?: string }
+export interface KinLink { rel: KinRel; id: string; appId?: string; page?: string }
 
 export type KinCheck = { ok: true; from?: KinLink[] } | { ok: false; error: string };
 
@@ -81,10 +89,31 @@ function kinId(v: unknown): string | null {
   return s && utf8(s) <= MAX_KIN_ID && !/[\u0000-\u001f\u007f-\u009f]/.test(s) ? s : null;
 }
 
+const HOST_WS_ANY = new RegExp(`[${HOST_WS}]`);
+/**
+ * The page a `cites` link may carry, as the host keeps it (`kin_page` in crates/mini-host/src/sidebar.rs): a text with no
+ * white space or control characters; any query or fragment is cut off (from the first `?` or `#`); then it must start
+ * `http://` or `https://` (any case), name a host with no user info (no `@` before the path), and be at most 2048 bytes.
+ * Anything else is no page (null): the link is kept without it, never refused.
+ */
+export function kinCitedPage(v: unknown): string | null {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+  if (typeof v !== "string" || HOST_WS_ANY.test(v) || /[\u0000-\u001f\u007f-\u009f]/.test(v)) return null;
+  const cut = v.search(/[?#]/);
+  const s = cut < 0 ? v : v.slice(0, cut);
+  const scheme = /^https?:\/\//i.exec(s);
+  if (!scheme) return null;
+  const rest = s.slice(scheme[0].length);
+  const slash = rest.indexOf("/");
+  const host = slash < 0 ? rest : rest.slice(0, slash);
+  return host && !host.includes("@") && utf8(s) <= MAX_KIN_PAGE ? s : null;
+}
+
 /**
  * The `from` of one published entry, as the host keeps it. Absent or null: none. A wrong shape is refused (`invalid_input`);
- * an unknown `rel`, a link to the entry itself and a repeated link are dropped; more than 3 are cut to the first 3. An entry
- * marked `private: true` keeps no `from` at all. A list that ends up empty is left out.
+ * an unknown `rel`, a link to the entry itself and a repeated link are dropped; more than 3 are cut to the first 3. A `cites`
+ * link keeps a valid `page` (`kinCitedPage`; the first of repeated links wins), any other relation none. An entry marked
+ * `private: true` keeps no `from` at all. A list that ends up empty is left out.
  */
 export function checkEntryKin(entry: unknown): KinCheck {
   if (!kinObj(entry)) return { ok: false, error: "entry must be an object" };
@@ -111,7 +140,10 @@ export function checkEntryKin(entry: unknown): KinCheck {
     const key = `${k.rel}\u001f${appId ?? ""}\u001f${id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push(appId === undefined ? { rel: k.rel as KinRel, id } : { rel: k.rel as KinRel, id, appId });
+    const link: KinLink = appId === undefined ? { rel: k.rel as KinRel, id } : { rel: k.rel as KinRel, id, appId };
+    const page = k.rel === "cites" ? kinCitedPage(k.page) : null;
+    if (page) link.page = page;
+    out.push(link);
   }
   if (entry.private === true) return { ok: true };
   const from = out.slice(0, MAX_KIN_LINKS);

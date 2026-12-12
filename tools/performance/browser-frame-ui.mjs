@@ -24,15 +24,30 @@ try {
   await page.addInitScript(() => {
     if (window.__fx) return;
     const q = new URLSearchParams(location.search);
-    const fx = (window.__fx = { inst: q.get("instance"), frames: [], acks: [], lagged: [], draws: [], hello: [] });
+    const fx = { inst: q.get("instance"), frames: [], acks: [], lagged: [], draws: [], hello: [] };
+    window.__fx = fx;
     const epoch = () => performance.timeOrigin + performance.now();
+    const utf8 = new TextDecoder();
     const OW = window.WebSocket;
     function W(url, p) {
       let u = String(url);
       if (fx.inst && u.includes("/api/v1/events")) u = u.replace("//127.0.0.1:", "//localhost:") + "&probe=" + fx.inst;   // localhost -> ::1 -> the stall proxy (CSP allows it)
       const ws = p === undefined ? new OW(u) : new OW(u, p);
       if (fx.inst && u.includes("/api/v1/events")) ws.addEventListener("message", (e) => {
-        if (typeof e.data !== "string") return; const t = epoch();
+        const t = epoch();
+        // The SDK requests binary frames. Read only the MWF1 header and page id (frame_wire.rs),
+        // keeping the image buffer out of the measurement log. Older hosts may send text instead.
+        if (e.data instanceof ArrayBuffer) {
+          const v = new DataView(e.data);
+          if (v.byteLength < 36 || v.getUint32(0) !== 0x4d574631) throw new Error("Unexpected frame wire format");
+          const len = v.getUint8(6);
+          if (!len || 36 + len + v.getUint8(7) >= v.byteLength) throw new Error("Truncated MWF1 frame");
+          const id = utf8.decode(new Uint8Array(e.data, 36, len));
+          const seq = v.getUint32(8, true), gen = v.getUint8(5) & 1 ? v.getUint32(12, true) : null;
+          fx.frames.push({ t, id, seq, gen, bytes: v.byteLength });
+          return;
+        }
+        if (typeof e.data !== "string") throw new Error("Unexpected events socket payload");
         if (e.data.startsWith('{"type":"webview.frame"') || e.data.includes('"type":"webview.frame"')) {
           const id = /"id":"(cr_[^"]+)"/.exec(e.data)?.[1], seq = +/"seq":(\d+)/.exec(e.data)?.[1], gen = +/"generation":(\d+)/.exec(e.data)?.[1];
           fx.frames.push({ t, id, seq, gen, bytes: e.data.length });
@@ -89,13 +104,13 @@ try {
   const u0 = hostUse(); const w0 = Date.now();
   await sleep(8000);
   const u1 = hostUse(); const w1 = Date.now();
-  let [fa, fb] = await snap();
-  const ownId = (f) => { const c = new Map(); for (const a of f.acks) c.set(a.id, (c.get(a.id) ?? 0) + 1); return [...c.entries()].sort((x, y) => y[1] - x[1])[0]?.[0]; };
-  let views2 = [fa, fb];
-  // order so that V1 shows page A (the first iframe may be either)
-  const idOf = views2.map(ownId);
-  check(idOf[0] && idOf[1] && idOf[0] !== idOf[1], "each view acks frames of its own page only", { pages: idOf, acks: views2.map((f) => [...new Set(f.acks.map((a) => a.id))].length) });
+  const views2 = await snap();
   const inWin = (xs, k = "t") => xs.filter((x) => x[k] >= w0 && x[k] <= w1);
+  // Before the split one iframe owned both pages. Only post-split acks identify the current owner.
+  const ackedPages = (f) => [...new Set(f.acks.filter((a) => a.t0 >= w0).map((a) => a.id))];
+  const ids = views2.map(ackedPages);
+  const idOf = ids.map(([id]) => id);
+  check(ids.length === 2 && ids.every((a) => a.length === 1 && a[0]) && idOf[0] !== idOf[1], "each view acks frames of its own page only", { pages: idOf, acks: ids.map((a) => a.length) });
   const per = views2.map((f, i) => {
     const mine = inWin(f.frames).filter((x) => x.id === idOf[i]), theirs = inWin(f.frames).filter((x) => x.id !== idOf[i]);
     const acks = inWin(f.acks, "t0").filter((a) => a.id === idOf[i]);
@@ -125,8 +140,10 @@ try {
   const movingId = [...recentIds.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
   const pageB = idOf.find((id) => id !== movingId) ?? idOf[1]; const pageA = movingId;
   const vB = idOf.indexOf(pageB), vA = idOf.indexOf(pageA);
+  if (vA < 0 || vB < 0 || vA === vB) throw new Error(`Cannot identify moving and static pages. Acked: ${JSON.stringify(idOf)}. Recent frames: ${JSON.stringify([...recentIds])}`);
   const instB = quiet[vB].inst, instA = quiet[vA].inst;
   check(vB !== vA && !!pageA && !!pageB, "page B went static; page A (other view) keeps animating", { pageA, pageB, instA, instB });
+  if (!px.socks.has(instB)) throw new Error("No events socket for page B reached the IPv6 stall proxy");
   px.stall(instB);
   const stallT = Date.now();
   await sleep(4500);                                   // page A floods the stalled socket of view B
@@ -135,7 +152,8 @@ try {
   const mid = await snap();
   const bFramesSeenByA = mid[vA].frames.filter((x) => x.id === pageB && x.t >= bOnT).length;
   const bDrawsDuring = mid[vB].draws.filter((t) => t >= bOnT).length;
-  const aDraws = mid[vA].draws.filter((t) => t >= stallT + 500 && t <= bOnT + 3500);
+  check(bDrawsDuring === 0, "view B draws no new frames while its socket is blocked", bDrawsDuring);
+  const aDraws = mid[vA].draws.filter((t) => t >= stallT && t < stallT + 8000);
   const aGaps = aDraws.slice(1).map((t, i) => t - aDraws[i]);
   check(bFramesSeenByA >= 1 && bFramesSeenByA <= 4, "while view B's socket is stalled its page emits only a window's worth of frames (seen on view A) and then goes quiet", { bFramesSeenByA });
   check(aDraws.length / 8 > 25 && Math.max(...aGaps) < 250, "view A keeps drawing smoothly through view B's stall", { fps: +(aDraws.length / 8).toFixed(1), p95GapMs: pct(aGaps, 0.95), maxGapMs: +Math.max(...aGaps).toFixed(1) });
@@ -149,6 +167,7 @@ try {
   const bAfter = B.frames.filter((x) => x.id === pageB && x.t >= resumeT);
   const bDrawAfter = B.draws.filter((t) => t >= resumeT);
   const lastSeenByA = mid[vA].frames.filter((x) => x.id === pageB).at(-1);   // the host's newest frame of page B before the stall ended
+  if (!lastSeenByA) throw new Error("View A never received a frame for page B to compare with the replay");
   const firstAfterLag = lag[0] ? B.frames.find((x) => x.id === pageB && x.t >= lag[0].t) : null;
   const ackAfter = B.acks.filter((a) => a.t0 >= resumeT && a.id === pageB);
   const newest = bAfter.filter((x) => x.seq > lastSeenByA.seq)[0];
@@ -158,12 +177,11 @@ try {
   console.log(JSON.stringify(out.phases.lag, null, 1));
   check(lag.length >= 1, "view B's Browser received events.lagged after its socket drained", lag.length);
   check(!!firstAfterLag && firstAfterLag.seq === lastSeenByA.seq && firstAfterLag.gen === lastSeenByA.gen, "first frame of page B after the lag marker is the host's newest frame of it (same seq + generation)", { replay: out.phases.lag.replayedFirst, host: out.phases.lag.hostNewestBeforeResume });
-  check(ackAfter.length > 0 && ackAfter[0].status === 200, "view B acks the replayed frame (accepted) and page B resumes", { firstAckSeq: ackAfter[0]?.seq, resumeToNewFrameMs: out.phases.lag.resumeToFirstNewFrameMs });
+  check(!!newest && ackAfter.some((a) => a.seq === lastSeenByA.seq && a.gen === lastSeenByA.gen && a.status === 200), "view B acks the replayed frame (accepted) and page B resumes", { firstAckSeq: ackAfter[0]?.seq, resumeToNewFrameMs: out.phases.lag.resumeToFirstNewFrameMs });
   check(out.phases.lag.bDrawFpsLast2s > 25, "page B draws at a normal rate again", out.phases.lag.bDrawFpsLast2s);
   check(A.lagged.length === 0, "view A never lagged and was never given a replay (the other viewer's recovery did not touch it)", A.lagged.length);
   // ack accounting for view A across the whole run: only page A
   // After the split (the steady window onwards) each view acks exactly one page: its own. (Before the split view A held both tabs.)
-  const ackedPages = (f) => [...new Set(f.acks.filter((a) => a.t0 >= w0).map((a) => a.id))];
   check(ackedPages(A).length === 1 && ackedPages(B).length === 1 && ackedPages(A)[0] === pageA && ackedPages(B)[0] === pageB, "from the split on each view acked exactly one page (its own), through the stall and the replay", [ackedPages(A), ackedPages(B)]);
   const bf = B.frames.filter((x) => x.t >= resumeT - 100);
   out.phases.lag.afterResume = { lagMarkerOffsetsMs: lag.map((l) => Math.round(l.t - resumeT)),

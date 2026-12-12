@@ -3,12 +3,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Portfolio } from "../src/Portfolio";
+import { GoalChangeProposal } from "../src/GoalChangeProposal";
+import { GoalProposalSharing } from "../src/GoalProposalSharing";
 import type { PortfolioData } from "../src/portfolio-model";
 
-const fx = vi.hoisted(() => ({ request: vi.fn() }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), readCheck: vi.fn(async () => undefined), saveCheck: vi.fn(async () => true) }));
 vi.mock("@mini/sdk", async load => ({
   ...await load<object>(),
-  mini: { view: { params: {} }, portal: { request: fx.request }, ui: { setTitle() {} } },
+  mini: { view: { params: {} }, kv: { get: fx.readCheck, compareExchange: fx.saveCheck }, portal: { request: fx.request }, ui: { setTitle() {} } },
 }));
 it.each(["duplicate click", "switch portfolio"] as const)("records only the current portfolio review after a %s", async action => {
   fx.request.mockReset();
@@ -54,6 +56,199 @@ it.each(["duplicate click", "switch portfolio"] as const)("records only the curr
     expect(writes()).toHaveLength(1);
   } finally {
     finish({ review: { id: "saved" } });
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+
+it("does not show a stale goal-sharing status after a failed refresh", async () => {
+  const path = "portfolios/first/goal-proposals/requester/3/review-shares";
+  const recipient = { id: "peer", name: "Peer team" };
+  const base = { portfolioId: "first", requestingWorkspaceId: "requester", proposalRevision: 3, currentProposal: true };
+  fx.request.mockReset()
+    .mockResolvedValueOnce({ ...base, teams: [{ recipient, share: null, decision: null }] })
+    .mockRejectedValueOnce(new Error("Fixture Portal unavailable"))
+    .mockResolvedValueOnce({ ...base, teams: [{ recipient,
+      share: { shareId: "shared", reviewBinding: "a".repeat(64) }, decision: { choice: "acknowledged", reason: null },
+    }] });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  try {
+    await act(() => render(<GoalProposalSharing account="fixture" portfolio="first" workspace="requester"
+      revision={3} goal="Ship the pilot" checkScope={() => {}} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Not shared"));
+    const refresh = () => button("Refresh team review status")?.click();
+    await act(refresh);
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture Portal unavailable"));
+    expect(root.textContent).not.toContain("Not shared");
+    expect(button("Review share with Peer team")).toBeUndefined();
+    await act(refresh);
+    await vi.waitFor(() => expect(root.textContent).toContain("Shared · Acknowledged"));
+    expect(root.textContent).not.toContain("Fixture Portal unavailable");
+    expect(fx.request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["fixture", "GET", path, undefined]));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+
+it("previews the latest goal and selected work orders before repaint", async () => {
+  const recipient = { id: "peer", name: "Peer team" };
+  const orders = ["one", "two"].map(id => ({ workOrderId: id, label: id, status: "queued", recipient }));
+  const previewPath = "portfolios/first/goal-change-preview";
+  fx.request.mockReset().mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET") return { portfolioId: "first", requestingWorkspaceId: "requester", orders, next: null };
+    if (path === previewPath) return {
+      portfolioId: "first", requestingWorkspaceId: "requester", proposedGoal: body.proposedGoal,
+      latestProposalRevision: 1, reviewBinding: "a".repeat(64), changesApplied: false, approvalsCarriedForward: false,
+      impact: body.workOrderIds.map((workOrderId: string) => ({ workOrderId, recipient, status: "queued",
+        disposition: "review_before_dispatch", reusableUnderProposedGoal: false })),
+    };
+    throw new Error("No proposal should be recorded by Preview");
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const findButton = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Preview goal impact");
+  const onClose = vi.fn();
+  try {
+    await act(() => render(<GoalChangeProposal ctx={{ account: "fixture", workspace: "fixture/requester" }}
+      portfolio="first" owner="lead" onClose={onClose} />, root));
+    await vi.waitFor(() => expect(document.querySelectorAll('ul[aria-label="Work orders available to review"] input')).toHaveLength(2));
+    const text = document.querySelector("textarea");
+    const [first, second] = document.querySelectorAll<HTMLInputElement>('ul[aria-label="Work orders available to review"] input');
+    if (!text || !first || !second) throw new Error("Missing goal draft fixture");
+    const type = (value: string) => { text.value = value; text.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => { type("Earlier goal"); first.click(); });
+    const preview = findButton();
+    if (!preview || preview.disabled) throw new Error("Missing enabled goal preview");
+    await act(() => { type("Latest goal"); second.click(); first.click(); preview.click(); preview.click(); });
+    const writes = fx.request.mock.calls.filter(call => call[1] === "POST");
+    expect(writes).toEqual([["fixture", "POST", previewPath, {
+      proposedGoal: "Latest goal", requestingWorkspaceId: "requester", workOrderIds: ["two"],
+    }]]);
+    await vi.waitFor(() => expect(document.querySelector("h4")?.textContent).toBe("Latest goal"));
+    const find = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find(b => b.textContent?.trim() === label);
+    const close = find("Close");
+    const oldRecord = find("Record reviewed proposal");
+    if (!close || !oldRecord) throw new Error("Missing open goal review controls");
+    fx.saveCheck.mockClear();
+    await act(async () => { close.click(); oldRecord.click(); });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(fx.saveCheck).not.toHaveBeenCalled();
+    expect(fx.request.mock.calls.filter(call => call[1] === "POST")).toEqual(writes);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("allows reviewing a different portfolio while the first portfolio confirmation is pending", async () => {
+  const data = (id: string): PortfolioData => ({ portfolio: { id, name: id, leadUserId: "lead" },
+    view: "lead", items: [], projects: [], dependencies: [], reviewVersion: `visible-${id}` });
+  let finish!: () => void;
+  const pending = new Promise(resolve => { finish = () => resolve({ review: { id: "first-review" } }); });
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (path === "orgs/org/portfolios") return { portfolios: [
+      { id: "first", name: "First portfolio", role: "lead" }, { id: "second", name: "Second portfolio", role: "lead" },
+    ] };
+    if (method === "POST") return path.includes("/first/") ? pending : { review: { id: "second-review" } };
+    return data(path.split("/")[1]);
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Mark reviewed");
+  const select = async (id: string) => {
+    const picker = root.querySelector('select[aria-label="Portfolio"]') as HTMLSelectElement;
+    await act(() => { picker.value = id; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    await act(() => button()?.click());
+    expect(button()?.disabled).toBe(true);
+    await select("second");
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    await act(() => button()?.click());
+    expect(fx.request.mock.calls.filter(call => call[1] === "POST")).toEqual([
+      ["fixture", "POST", "portfolios/first/reviews", { reviewVersion: "visible-first" }],
+      ["fixture", "POST", "portfolios/second/reviews", { reviewVersion: "visible-second" }],
+    ]);
+    await select("first");
+    await vi.waitFor(() => expect(button()?.disabled).toBe(true));
+    await act(async () => { finish(); await pending; });
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  } finally {
+    finish();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps a dismissed goal proposal closed when returning to its portfolio", async () => {
+  const data = (id: string): PortfolioData => ({ portfolio: { id, name: id, leadUserId: "lead" },
+    view: "lead", items: [], projects: [], dependencies: [], reviewVersion: `visible-${id}` });
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (method !== "GET") throw new Error("No proposal should be written");
+    if (path === "orgs/org/portfolios") return { portfolios: [
+      { id: "first", name: "First portfolio", role: "lead" }, { id: "second", name: "Second portfolio", role: "lead" },
+    ] };
+    if (path === "portfolios/first" || path === "portfolios/second") return data(path.split("/")[1]);
+    return { portfolioId: "first", requestingWorkspaceId: "ws", orders: [], next: null };
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const propose = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Propose goal change");
+  const dialog = () => root.querySelector('[role="dialog"][aria-label="Propose a goal change"]');
+  const select = (id: string, after?: () => void) => act(() => {
+    const picker = root.querySelector<HTMLSelectElement>('select[aria-label="Portfolio"]');
+    if (!picker) throw new Error("Missing portfolio selector");
+    picker.value = id;
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+    after?.();
+  });
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(propose()).toBeTruthy());
+    const old = propose();
+    await act(() => old?.click());
+    expect(dialog()).not.toBeNull();
+    await select("second", () => old?.click());
+    await vi.waitFor(() => expect(propose()).toBeTruthy());
+    expect(dialog()).toBeNull();
+    await select("first");
+    await vi.waitFor(() => expect(propose()).toBeTruthy());
+    expect(dialog()).toBeNull();
+    await act(() => propose()?.click());
+    expect(dialog()).not.toBeNull();
+    expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("retries an unreadable goal proposal check without submitting or writing another one", async () => {
+  const recipient = { id: "peer", name: "Peer team" };
+  fx.request.mockReset().mockResolvedValue({ portfolioId: "first", requestingWorkspaceId: "requester",
+    orders: [{ workOrderId: "one", label: "First order", status: "queued", recipient }], next: null });
+  fx.readCheck.mockClear().mockRejectedValueOnce(new Error("Fixture storage unavailable"));
+  fx.saveCheck.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  const close = vi.fn();
+  const retry = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry saved proposal check");
+  try {
+    await act(() => render(<GoalChangeProposal ctx={{ account: "fixture", workspace: "fixture/requester" }}
+      portfolio="first" owner="lead" onClose={close} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture storage unavailable"));
+    expect(fx.request).not.toHaveBeenCalled();
+    expect(retry()).toBeTruthy();
+    await act(() => { retry()?.click(); retry()?.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("First order"));
+    expect(fx.readCheck).toHaveBeenCalledTimes(2);
+    expect(fx.request.mock.calls).toEqual([["fixture", "GET", "portfolios/first/goal-change-options?requestingWorkspaceId=requester", undefined]]);
+    expect(fx.saveCheck).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  } finally {
     await act(() => render(null, root));
     root.remove();
   }

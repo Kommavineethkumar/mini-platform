@@ -118,6 +118,32 @@ it("P69 previews, recovers exactly one private save, isolates accounts, reopens 
   expect(request.mock.calls.every(([a]) => a === "author" || a === "neighbor")).toBe(true);
 });
 
+it("does not open a saved partner draft under a different recipient", async () => {
+  const id = "fixture-draft";
+  let consistent = false;
+  request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/drafts")) return { drafts: [{ requestId: id, recipient, savedAt: 1 }], next: null };
+    if (path.endsWith("/proposals")) return { proposals: [], next: null };
+    if (path.endsWith(`/drafts/${id}`)) return {
+      state: "privateDraft", requestId: id, reviewDigest: "a".repeat(64), savedAt: 1, blockers: [],
+      candidate: { recipient: { address: consistent ? recipient : "user:unexpected@fixture.test", portal: "fixture.test" },
+        objective: consistent ? "Checked terms" : "Unrelated partner terms", acceptanceCondition: "Review the plan" },
+    };
+    throw new Error("Unexpected fixture request");
+  });
+  await show();
+  await click("Open draft");
+  await vi.waitFor(() => expect(shown()).toContain("Portal did not return the selected partner draft."));
+  expect(shown()).not.toContain("Unrelated partner terms");
+  expect(button("Preview message to partner")).toBeUndefined();
+
+  consistent = true;
+  await click("Open draft");
+  await vi.waitFor(() => expect(shown()).toContain("Checked terms"));
+  expect(button("Preview message to partner")).toBeDefined();
+});
+
 it("keeps a late page out of a different scope and supports older Portals without sending", async () => {
   let ready!: (v: unknown) => void;
   const held = new Promise(resolve => { ready = resolve; });
@@ -243,8 +269,11 @@ it("P69 sends only the displayed proposal and recovers delivery after a lost rep
   expect(shown()).toContain(expectedSubject);
   expect(shown()).toContain("cannot be recalled");
   expect(sends()).toHaveLength(0);
-  await click("Cancel message preview");
+  const staleSend = need(button("Confirm and send proposal"), "old proposal send");
+  await act(async () => { need(button("Cancel message preview"), "Cancel").click(); staleSend.click(); });
+  expect(sends()).toHaveLength(0);
   expect(button("Confirm and send proposal")).toBeUndefined();
+  expect(button("Check proposal delivery")).toBeUndefined();
   await click("Preview message to partner");
   await click("Confirm and send proposal");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm sending"));
@@ -411,7 +440,7 @@ it("sender withdraws the reviewed revision once and recovers the receipt", async
   await click("Confirm withdrawal");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm withdrawal."));
   expect(button("Withdraw reviewed revision")).toBeUndefined();
-  await click("Check withdrawal receipt");
+  await click("Check that the withdrawal was saved");
   await vi.waitFor(() => expect(shown()).toContain("Proposal withdrawn. The original message was not recalled."));
   expect(row.textContent).toContain("Withdrawn");
   expect(displayed?.revision).toBe(2);
@@ -524,7 +553,7 @@ it("sender attaches one reviewed existing result and recovers the receipt", asyn
   await click("Confirm result attachment");
   await vi.waitFor(() => expect(shown()).toContain("Portal did not confirm attachment."));
   expect(button("Attach reviewed result")).toBeUndefined();
-  await click("Check result attachment receipt");
+  await click("Check that the result was attached");
   await vi.waitFor(() => expect(shown()).toContain("Result attached to agreement revision 1. It has not been accepted."));
   expect(reviewedDigest).toMatch(/^[a-f0-9]{64}$/);
   expect(request.mock.calls.filter(([, , p]) => p === path).map(([a, m, , b]) => [a, m, b])).toEqual([

@@ -4,16 +4,23 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
-import { askWhereOn, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
+import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
+import { agentNoNote } from "../core/agentNo";
+import { popupFromLine, popupOpenedLine, popupsOpenedFrom, popupViaLine } from "../core/askPopup";
+import { downloadFromLine, downloadsStartedFrom } from "../core/askDownload";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
-import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
-import { earlyAnchorOf } from "../askEarly";
-import { ASK_WHERE_UNKNOWN, askCostCell, askUndoCell, askWhatCell } from "../core/askCells";
+import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
+import { earlyAnchorOf, pageOriginOf } from "../askEarly";
+import { noteSystemYes, systemNoteFor } from "../askSystem";
+import { dialogFromFor } from "../askDialog";
+import { dialogFromLine } from "../core/askDialog";
+import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
 import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv, type AnchorArgs } from "../webview";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
+import { signedInThrough } from "../signIns";
 
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
@@ -25,7 +32,7 @@ const failed = (what: string) => (e: unknown) => mini.ui.toastError(`${what} ${(
  * Labs switch `labsAskWhere` on it is the AskWhere card instead: three answers, under the address the request came from.
  */
 export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab; evalPage?: PageEval; anchorPage?: PageAnchor }) {
-  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
+  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} profile={props.profile} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
 }
 
 function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
@@ -105,7 +112,10 @@ export type PageAnchor = (a: AnchorArgs) => Promise<unknown>;
  * another) finds again the control that was pressed as the request arrived (askEarly.ts), at that box and by its name, through the
  * page script, and outlines it. When it can't (the page changed), the card still names it, without claiming an outline.
  */
-function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionPrompt, evalPage?: PageEval, anchorPage?: PageAnchor) {
+/** What usePageAnchor needs of a request: a permission request, or (round thirty-nine) a file chooser with the page's own origin. */
+type AnchoredAsk = Pick<PermissionPrompt, "requestId" | "origin" | "at" | "agent">;
+
+function usePageAnchor(ref: { current: HTMLElement | null }, prompt: AnchoredAsk, evalPage?: PageEval, anchorPage?: PageAnchor) {
   const [anchor, setAnchor] = useState<AskAnchor | null>(null);
   const [place, setPlace] = useState<{ left: number; tip: number } | null>(null);
   // False when the anchor is only what was found as the request arrived, not outlined on the page now (round thirty-four).
@@ -204,7 +214,7 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
  * Round twenty-nine: on the person's own tab the veil also holds the page's pointer input while the request waits, with what asked
  * left clear and the wheel let through (core/askAnchor.ts ASK_HOLD_KEY), and the Where cell says so. Never on a tab a run drives.
  */
-export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; evalPage?: PageEval; anchorPage?: PageAnchor }) {
+export function AskWhere({ prompt, extra, tab, privateTab = false, profile, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; profile?: string; evalPage?: PageEval; anchorPage?: PageAnchor }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const x = useAddressAnchor(ref);
@@ -232,11 +242,17 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
     const allow = a !== "deny";
     // A yes leaves a small mark on the button that asked, for as long as the yes lasts (askPageMarks.ts); never on a private tab.
     // The task's answer is noted before the request settles, so the mark's task is already there when the outline turns into it.
+    // Round seventy: a yes takes macOS past its own question for these kinds, so the note stops showing for them on this Mac.
+    if (allow) noteSystemYes(prompt, privateTab);
     if (allow) noteYes(prompt.requestId, { scope: a === "task" ? "task" : "once", tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab });
+    // Round fifty: a no leaves the same mark, grey and struck through, for as long as that no is the answer on this page.
+    else noteNo(prompt.requestId, { tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab, ...(profile ? { profile } : {}) });
     // Where it asked from goes with the answer, so site information can say it later (round eighteen). Only what the card showed.
     const from = fromRef.current;
     if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, permissionKey(prompt), a === "task" ? "allow" : "deny", Date.now(), from);
     else noteOnceAnswer(taskTab, prompt.origin, permissionKey(prompt), Date.now(), from);
+    // Round forty-one: the person answered this request themselves, so an earlier no from the agent is no longer the reason.
+    dropAgentNoes(taskTab.id, prompt.origin, permissionsOfKey(permissionKey(prompt)));
     settlePrompt(prompt.requestId, ASK_OUTCOME[a]);
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
   };
@@ -263,6 +279,9 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
   // The Cost cell names the site that asked, an embedded frame's own when a frame asked: that is who gets it.
   const asker = originLabel(prompt.origin);
   const fromShown = !!at.anchor && (at.anchor.kind === "element" || !framed);
+  // Round seventy (core/askSystem.ts): on a Mac, macOS asks once per app after the first yes for the camera, microphone, location
+  // or screen. Said before the answer, only until a yes for that kind was given here.
+  const macNote = systemNoteFor(prompt);
   return (
     <div ref={ref} class={`ask-where${at.place ? " anchored at-page" : x === null ? "" : " anchored"}`} style={at.place ? { "--ask-x": `${at.place.left}px`, "--ask-tip": `${at.place.tip}px` } : x === null ? undefined : { "--ask-x": `${x}px` }} role="alertdialog" aria-label={label} aria-describedby={`ask-${prompt.requestId}`} tabIndex={-1} data-mini-region="permission-ask" data-mini-region-label="Permission request">
       <div class="ask-head">
@@ -282,6 +301,7 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
           <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{askCostCell(prompt, asker)}</dd></div>
           <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{askUndoCell(taskSite, !!(prompt.waiting || taskTab.agent))}</span></dd></div>
         </dl>
+        {macNote && <div class="ask-os muted" data-os-note=""><span class="ask-os-ic"><Icon name="laptop" size={12} /></span><span>{macNote}</span></div>}
         {(prompt.waiting || extra > 0) && <div class="ask-sub muted">
           {prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : ""}{prompt.waiting && extra > 0 ? " " : ""}{extra > 0 ? `${extra} more waiting.` : ""}
         </div>}
@@ -306,7 +326,14 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
   if (!askWhereOn.value) return null;
   const rows = taskAnswersOf(tab.id);
   const once = onceAnswersOf(tab.id);
-  if (rows.length === 0 && once.length === 0) return null;
+  const noes = agentNoesOf(tab.id);
+  // Round fifty-two (core/askPopup.ts): where this tab came from, when a page opened it as a pop-up. Shown only.
+  const popup = tab.private ? undefined : popupFromOf(tab.id);
+  // Round fifty-seven: the pop-ups this page opened, which is what the small mark on the control that opened one means. Shown only.
+  const opened = popupsOpenedFrom(popupFroms.value, tab);
+  // Round fifty-eight (core/askDownload.ts): the downloads started from this page, and what was used for each. Shown only.
+  const downs = downloadsStartedFrom(downloadFroms.value, tab);
+  if (rows.length === 0 && once.length === 0 && noes.length === 0 && !popup && opened.length === 0 && downs.length === 0) return null;
   const canBlock = !tab.private && !tab.agent;
   const pageOrigin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   // A lasting answer is kept for every permission the task's answer covers (camera and microphone), so each is listed under
@@ -356,6 +383,40 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
           <div class="ask-sub muted">A yes given once can't be taken back. The site asks again next time.</div>
         </>
       )}
+      {/* Round forty-one (core/agentNo.ts): what the agent said no to on this page, and where it asked from. Shown only. */}
+      {noes.length > 0 && (
+        <div data-agent-noes="">
+          <div class="sec-title" style={{ padding: rows.length + once.length > 0 ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>The agent said no on this page</div>
+          {noes.map((r) => (
+            <div key={`no|${r.origin}|${r.permission}`} class="perm-row">
+              <span class="t" title={r.origin}>{whatOf(r)}{fromLine(r.from)}</span>
+              <Pill kind="warn">Not allowed</Pill>
+            </div>
+          ))}
+          <div class="ask-sub muted">{agentNoNote(noes.map((r) => r.by))}</div>
+        </div>
+      )}
+      {popup && (
+        <div data-popup-from="">
+          <div class="sec-title" style={{ padding: rows.length + once.length + noes.length > 0 ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Opened as a pop-up</div>
+          <div class="ask-sub muted" title={popupFromLine(popup)}>{popupFromLine(popup)}</div>
+          {/* Round sixty-six: a pop-up sent on to another site as it opened says from where. Shown only. */}
+          {popupViaLine(popup) && <div class="ask-sub muted" data-popup-via="">{popupViaLine(popup)}</div>}
+        </div>
+      )}
+      {opened.length > 0 && (
+        <div data-popups-opened="">
+          <div class="sec-title" style={{ padding: rows.length + once.length + noes.length > 0 || popup ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Pop-ups opened from this page</div>
+          {opened.map((p) => <div key={`opened|${p.tabId}`} class="ask-sub muted" title={popupOpenedLine(p)}>{popupOpenedLine(p)}</div>)}
+          {opened.some((p) => p.from?.kind === "control") && <div class="ask-sub muted">Where Mini found the part of the page that opened one, it keeps a small mark there while the pop-up is open.</div>}
+        </div>
+      )}
+      {downs.length > 0 && (
+        <div data-downloads-from="">
+          <div class="sec-title" style={{ padding: rows.length + once.length + noes.length + opened.length > 0 || popup ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Downloads started from this page</div>
+          {downs.map((d) => <div key={`down|${d.rowId}`} class="ask-sub muted" title={downloadFromLine(d)}>{downloadFromLine(d)}</div>)}
+        </div>
+      )}
     </div>
   );
 }
@@ -390,12 +451,15 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   }, [host]);
   const send = async (cancel: boolean) => {
     settlePrompt(prompt.requestId, cancel ? "cancelled" : "signed in");
-    await wv.answerAuth(prompt.wvId, prompt.requestId, cancel ? { cancel: true } : { username: user, password: pass }).catch(failed("The site didn't get your answer."));
+    let sent = true;
+    await wv.answerAuth(prompt.wvId, prompt.requestId, cancel ? { cancel: true } : { username: user, password: pass }).catch((e) => { sent = false; failed("The site didn't get your answer.")(e); });
+    // Signed in through the Browser's own dialog: Look again keeps that site's pages no more (signIns.ts). Never for a proxy.
+    if (sent && !cancel && !prompt.isProxy) signedInThrough(prompt.tabId, host);
   };
   // The vault answers the challenge for this request (CONTRACT § 3.1.1: `vault/fill` with `requestId`). If it cannot, say so and keep the dialog.
   const useLogin = async (l: Login) => {
     setBusy(true); setMsg(null);
-    try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId, host: authHost(prompt.host) }); settlePrompt(prompt.requestId, "signed in from the vault"); }
+    try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId, host: authHost(prompt.host) }); settlePrompt(prompt.requestId, "signed in from the vault"); if (!prompt.isProxy) signedInThrough(prompt.tabId, host); }
     catch (e) { setBusy(false); if (l.username) setUser(l.username); setMsg(`Mini couldn't sign in with “${l.title}” here (${(e as Error).message}). Type the password instead.`); }
   };
   const what = prompt.isProxy ? `the network proxy at ${originLabel(host)}` : originLabel(host);
@@ -423,9 +487,14 @@ const DIALOG_WORDS: Record<DialogPrompt["dialog"], { title: (h: string) => strin
   beforeunload: { title: () => "Leave this page?", ok: "Leave page", cancel: "Stay on page" },
 };
 
-/** A page's alert, confirm, prompt or "leave this page?" question. The page waits for the answer. */
+/**
+ * A page's alert, confirm, prompt or "leave this page?" question. The page waits for the answer. Round seventy-two, with the Labs
+ * switch `labsAskWhere` on: a dialog on a tab the agent drives says which control the agent used just before it (askDialog.ts).
+ * A line only: the buttons and what the engine is told are unchanged.
+ */
 export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: string }) {
   const words = DIALOG_WORDS[prompt.dialog];
+  const from = prompt.agent ? dialogFromFor(prompt.requestId) : undefined;
   const [text, setText] = useState(prompt.defaultText);
   useOcclusion(true, "page-dialog");
   const send = async (accept: boolean) => {
@@ -436,29 +505,109 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
   return (
     <Dialog width={400} title={words.title(host || "This page")} sub={prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : undefined} onClose={() => void send(false)} label="Page message"
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
+      {from && <div class="br-dialog-from" data-known={"unknown" in from ? "no" : "yes"}><span class="br-dialog-from-ic"><Icon name="cursor" size={13} /></span><span>{dialogFromLine(from)}</span></div>}
       <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "var(--fs-body)", maxHeight: 240, overflow: "auto" }}>{message}</div>
       {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={setText} autoFocus onEnter={() => void send(true)} /></div>}
     </Dialog>
   );
 }
 
-/** A page wants a file. Choosing opens the operating system's own dialog; the Browser never sees the paths. */
-export function FileBar({ prompt, host }: { prompt: FilePrompt; host: string }) {
-  const kinds = prompt.accept.length ? ` (${prompt.accept.slice(0, 4).join(", ")}${prompt.accept.length > 4 ? ", …" : ""})` : "";
-  const choose = async () => {
-    settlePrompt(prompt.requestId, "chose a file");
-    await wv.answerFileChooser(prompt.wvId, prompt.requestId, { pick: true }).catch(failed("The page didn't get your file."));
-  };
-  const cancel = async () => {
-    settlePrompt(prompt.requestId, "cancelled");
-    await wv.answerFileChooser(prompt.wvId, prompt.requestId, { cancel: true }).catch(() => {});
-  };
+/**
+ * A page wants a file. Choosing opens the operating system's own dialog; the Browser never sees the paths.
+ * Round thirty-nine, with the Labs switch `labsAskWhere` on and `anchored` (no permission card is up in the same view, since one
+ * outline is drawn at a time): the request is the Ask from where it asked card instead (AskFile).
+ */
+export function FileBar(props: { prompt: FilePrompt; host: string; anchored?: boolean; tab?: { id: string; url: string; agent?: boolean }; evalPage?: PageEval; anchorPage?: PageAnchor }) {
+  return askWhereOn.value && props.anchored ? <AskFile {...props} /> : <FileBarClassic prompt={props.prompt} host={props.host} />;
+}
+
+const answerFile = async (prompt: FilePrompt, pick: boolean) => {
+  settlePrompt(prompt.requestId, pick ? "chose a file" : "cancelled");
+  if (pick) await wv.answerFileChooser(prompt.wvId, prompt.requestId, { pick: true }).catch(failed("The page didn't get your file."));
+  else await wv.answerFileChooser(prompt.wvId, prompt.requestId, { cancel: true }).catch(() => {});
+};
+
+function FileBarClassic({ prompt, host }: { prompt: FilePrompt; host: string }) {
+  const kinds = fileKinds(prompt.accept);
   return (
     <div class="prompt-bar" role="alertdialog" aria-label="File request">
       <span class="prompt-ic"><Icon name="upload" size={15} /></span>
       <span class="prompt-t"><b>{host || "This page"}</b> wants {prompt.multiple ? "files" : "a file"}{kinds}{waitingLine(prompt)}</span>
-      <Button size="sm" onClick={() => void cancel()}>Cancel</Button>
-      <Button size="sm" kind="primary" onClick={() => void choose()}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
+      <Button size="sm" onClick={() => void answerFile(prompt, false)}>Cancel</Button>
+      <Button size="sm" kind="primary" onClick={() => void answerFile(prompt, true)}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
+    </div>
+  );
+}
+
+/**
+ * Labs, Ask from where it asked, round thirty-nine: a page's file request ("Upload photo" opening the file chooser) as the same
+ * compact card as a permission request, grown out of the control that asked. Where the page can tell (usePageAnchor, the engine's
+ * page layer first, the page-script guess as fallback, and what was pressed as the request arrived for a card drawn later), the
+ * card points at the control, it is outlined, and on the person's own tab the rest of the page waits behind the veil, all exactly
+ * as for a permission; it all goes when the request leaves the queue (askPageMarks.ts). The four cells say what is asked, where it
+ * came from, what the page gets and that Mini can't take a file back. The answers are unchanged: Cancel (Escape) and Choose file,
+ * which opens the operating system's own dialog. Choose file waits ASK_GUARD_MS after the card appears, so a click aimed at the
+ * page can't open it; Cancel is safe at once. A file chooser leaves no mark: nothing is allowed that lasts.
+ */
+function AskFile({ prompt, host, tab, evalPage, anchorPage }: { prompt: FilePrompt; host: string; tab?: { id: string; url: string; agent?: boolean }; evalPage?: PageEval; anchorPage?: PageAnchor }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+  const x = useAddressAnchor(ref);
+  const origin = pageOriginOf(tab?.url);
+  const agent = !!(tab?.agent || prompt.agent);
+  // Nothing is looked for on a page with no web origin: the card says it couldn't tell.
+  const at = usePageAnchor(ref, { requestId: prompt.requestId, origin, at: prompt.at, ...(agent ? { agent: true } : {}) }, origin ? evalPage : undefined, origin ? anchorPage : undefined);
+  const [armed, setArmed] = useState(false);
+  const armedRef = useRef(false);
+  useEffect(() => {
+    const t = setTimeout(() => { armedRef.current = true; setArmed(true); }, ASK_GUARD_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const answer = async (pick: boolean) => {
+    if (done.current) return;
+    if (pick && !armedRef.current) return;
+    done.current = true;
+    await answerFile(prompt, pick);
+  };
+  useEffect(() => {
+    const el = ref.current;
+    const take = () => { if (el && !done.current && cardMayTakeFocus(document)) el.focus({ preventScroll: true }); };
+    take();
+    window.addEventListener("focus", take);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const a = document.activeElement;
+      if (a && a !== document.body && !el?.contains(a)) return;
+      e.preventDefault();
+      void answer(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("focus", take); };
+  }, []);
+  const site = host || "This page";
+  const wants = prompt.multiple ? "files" : "a file";
+  return (
+    <div ref={ref} class={`ask-where ask-file${at.place ? " anchored at-page" : x === null ? "" : " anchored"}`} style={at.place ? { "--ask-x": `${at.place.left}px`, "--ask-tip": `${at.place.tip}px` } : x === null ? undefined : { "--ask-x": `${x}px` }} role="alertdialog" aria-label={`${site} wants ${wants}`} aria-describedby={`ask-${prompt.requestId}`} tabIndex={-1} data-mini-region="file-ask" data-mini-region-label="File request">
+      <div class="ask-head">
+        <span class="prompt-ic"><Icon name="upload" size={15} /></span>
+        <span class="ask-t"><span class="ask-origin"><b>{site}</b></span> wants {wants}</span>
+      </div>
+      <div id={`ask-${prompt.requestId}`}>
+        <dl class="ask-cells">
+          <div class="ask-cell" data-cell="what"><dt>What</dt><dd>{fileWhatCell(prompt.multiple, prompt.accept, host)}</dd></div>
+          <div class="ask-cell" data-cell="where"><dt>Where</dt><dd>
+            {at.anchor?.kind === "element" ? <div class="ask-from"><Icon name="cursor" size={13} /><span>{anchorLine(at.anchor, agent ? "the agent" : "you", at.outlined)}</span></div> : <span class="muted">{ASK_WHERE_UNKNOWN}</span>}
+            {at.held && <div class="ask-held muted" data-held="">{ASK_HELD_LINE}</div>}
+          </dd></div>
+          <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{fileCostCell(prompt.multiple, host)}</dd></div>
+          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{FILE_UNDO_CELL}</span></dd></div>
+        </dl>
+        {prompt.waiting && <div class="ask-sub muted">{prompt.waiting.label} is waiting for your answer.</div>}
+      </div>
+      <div class="ask-acts">
+        <Button size="sm" kind="primary" disabled={!armed} onClick={() => void answer(true)}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
+        <Button size="sm" onClick={() => void answer(false)}>Cancel</Button>
+      </div>
     </div>
   );
 }

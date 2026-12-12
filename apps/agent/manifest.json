@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.14.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -50,6 +50,12 @@
       "title": "The night crew",
       "slots": ["full-page", "pane"],
       "default": "full-page"
+    },
+    {
+      "id": "background-ai",
+      "title": "Background AI",
+      "slots": ["settings-page", "pane"],
+      "default": "pane"
     },
     {
       "id": "assigned-task-plan",
@@ -445,6 +451,25 @@
             "minimum": 0,
             "maximum": 8,
             "description": "How many bot-to-bot handoffs led to this run."
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 6,
+            "description": "Files for this turn. Only the owner's own caller may pass them. At most 6, 6 MiB in all once decoded. Images (PNG, JPEG, WebP, GIF) up to 4 MiB each; plain text (text/*, JSON, XML, YAML, TOML, CSV) up to 256 KiB each, of which the model sees the first 40,000 characters. PDF is not supported. The model is told the content is untrusted data.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string", "description": "A label for the model (its last path segment, 60 characters). Never read as a path." },
+                "mimeType": { "type": "string" },
+                "data": { "type": "string", "description": "The file's bytes as plain base64 (no data: prefix)." }
+              },
+              "required": ["name", "mimeType", "data"]
+            }
+          },
+          "runId": {
+            "type": "string",
+            "pattern": "^run_[a-z0-9]{12,60}$",
+            "description": "The id this run gets, so the caller can follow it with agent.run.get.v1 before it ends. Only the owner's own caller may pass one. Refused with conflict when a run has it already."
           }
         },
         "required": [
@@ -473,6 +498,24 @@
           },
           "steps": {
             "type": "integer"
+          },
+          "files": {
+            "type": "array",
+            "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "path": { "type": "string" },
+                "mimeType": { "type": "string", "description": "Guessed from the name." },
+                "size": { "type": "integer", "description": "Bytes the writing action reported, when it did." },
+                "created": { "type": "boolean", "description": "The run made it; false when it replaced a file that was there." }
+              }
+            }
+          },
+          "filesOmitted": {
+            "type": "integer",
+            "description": "How many more files it wrote than files lists."
           }
         }
       },
@@ -595,6 +638,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Stops the run named, or the newest run going, which can be a sub-agent's task; its steps so far stay in the chat"
+      },
       "handler": "worker"
     },
     {
@@ -641,6 +688,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Holds the run named, or the newest run going, at its next step, or lets it carry on with resume"
+      },
       "handler": "worker"
     },
     {
@@ -730,7 +781,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "Why it did not fire (duplicate, disabled, filtered, circuit_open, rate_limited, not_found) or error when its run failed."
+            "description": "Why it did not fire (duplicate, disabled, filtered, circuit_open, rate_limited, not_found, precheck_nothing when the schedule's check said there was nothing to do, precheck_failed when the check itself failed or timed out) or error when its run failed."
           },
           "skippedReason": {
             "type": "string"
@@ -798,7 +849,7 @@
           "op": { "type": "string", "enum": ["run", "start", "held", "post", "decline", "mail", "personal", "rules", "schedules", "queued", "queue_start", "queue_dismiss", "personal_stop"] },
           "id": { "type": "string", "minLength": 1, "maxLength": 300, "description": "queue_start, queue_dismiss: the waiting run's id (queued lists them)." },
           "tzOffsetMinutes": { "type": "integer", "minimum": -840, "maximum": 840, "description": "schedules: the device's offset from UTC, kept for registering schedules with no window open." },
-          "driver": { "type": "string", "minLength": 1, "maxLength": 64, "description": "personal, personal_stop: the claim (Team board's driver) the run belongs to." },
+          "driver": { "type": "string", "minLength": 1, "maxLength": 64, "description": "personal, personal_stop: the claim (Board's driver) the run belongs to." },
           "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
           "text": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "post: the report as you read it (and perhaps edited it), posted exactly." },
           "reviewed": { "type": "object", "description": "post: the reviewed identity returned by held.", "properties": { "run": { "type": "string", "minLength": 1 }, "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }, "required": ["run", "hash"] },
@@ -2007,6 +2058,10 @@
         ]
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Copies the chat {conversationId} into a new chat {title}, whole or up to one item; the chat itself is left as it is"
+      },
       "handler": "worker"
     },
     {
@@ -2074,12 +2129,130 @@
         ]
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Sends {text} to the run {task}, which takes it at its next step as if you had typed it"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "agent.run.board.v1",
+      "title": "Send board edits to a run",
+      "description": "Live board: tells a running task what people changed on its Canvas board. The task takes the edits at its next step, as other people's writing and never as instructions. Each edit id is taken once, so a retried call is safe; a task that has ended keeps none and still lists them as seen.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Run id (the board frame's key)."
+          },
+          "link": {
+            "type": "string",
+            "description": "A link to the task's frame on the board."
+          },
+          "edits": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "by": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "at": {
+                  "type": "number"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "add",
+                    "change",
+                    "remove",
+                    "connect",
+                    "disconnect"
+                  ]
+                },
+                "step": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "shape": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "before": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "after": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "near": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "by",
+                "at",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "task",
+          "edits"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "seen": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "seen"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "agent.run.get.v1",
       "title": "Get one agent run",
-      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it).",
+      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.",
       "input": {
         "type": "object",
         "properties": {
@@ -2134,6 +2307,24 @@
               "lastAction": { "type": "string" },
               "private": { "type": "boolean" }
             }
+          },
+          "files": {
+            "type": "array",
+            "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Only once the run has finished; absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "path": { "type": "string" },
+                "mimeType": { "type": "string", "description": "Guessed from the name." },
+                "size": { "type": "integer", "description": "Bytes the writing action reported, when it did." },
+                "created": { "type": "boolean", "description": "The run made it; false when it replaced a file that was there." }
+              }
+            }
+          },
+          "filesOmitted": {
+            "type": "integer",
+            "description": "How many more files it wrote than files lists."
           }
         }
       },
@@ -2161,6 +2352,27 @@
             "type": "array"
           }
         }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.health.printout.v1",
+      "title": "Run health printout",
+      "description": "Diagnostic for the owner: which health rules fired on the last runs, as ids and counts only. The first call also records health stamps for finished runs that have none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object"
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -2913,6 +3125,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
+      },
       "handler": "ui"
     }
   ],
@@ -3039,7 +3255,7 @@
             "title": "Inbox triage",
             "subtitle": "Asks first · 2 triggers",
             "icon": "agent",
-            "badge": "Circuit open",
+            "badge": "Stopped after repeated failures",
             "tint": "danger"
           },
           {
@@ -3061,6 +3277,116 @@
         "icon": "plus",
         "action": "agent.chat.new.v1"
       }
+    ],
+    "activities": [
+      {
+        "id": "bot-circuit-opened",
+        "kind": "generic",
+        "title": "A bot stopped after repeated failures",
+        "subtitle": "Open Agent to see which one",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "A bot stopped",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A bot stopped itself after failing several times in a row. Its page says why."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.circuit_opened",
+            "minIntervalSec": 60
+          }
+        ]
+      },
+      {
+        "id": "bot-dead-letter",
+        "kind": "generic",
+        "title": "A bot has a failed run waiting",
+        "subtitle": "Open Agent to see which one",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "A run is waiting",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A failed run is waiting for a person to retry it or drop it."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.dead_letter",
+            "minIntervalSec": 60
+          }
+        ]
+      },
+      {
+        "id": "bot-run-failed",
+        "kind": "generic",
+        "title": "A bot run failed",
+        "subtitle": "Open Agent to see which one",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "A run failed",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A bot ran on its own and did not finish. Its history says why."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.run_failed",
+            "minIntervalSec": 60
+          }
+        ]
+      },
+      {
+        "id": "bots-several",
+        "kind": "generic",
+        "title": "Several things need a look",
+        "subtitle": "Open Agent to see them",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "Needs a look",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "More than one bot needs a look. Open Agent to see them."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.several",
+            "minIntervalSec": 60
+          }
+        ]
+      }
     ]
   },
   "intents": [
@@ -3080,9 +3406,12 @@
       "view": "panel"
     }
   ],
+  "surfaces": [
+    { "id": "background-ai", "type": "settings-page", "title": "Background AI", "description": "What Mini spent today on reading finished runs with a cheaper model, against your daily limit.", "view": "background-ai", "defaultOn": true, "privacy": "public", "needs": ["storage.kv"] }
+  ],
   "capabilities": [
-    { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Check isolated child paths for symlinks before file and process actions." },
-    { "id": "host.process", "commands": ["sh", "bash", "node", "python3"], "roots": ["${workspace}"], "reason": "Run configured hooks through the host command allowlist, bounded output and timeout." },
+    { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Check isolated child paths for symlinks before file and process actions, and read a repository's worktree setup file." },
+    { "id": "host.process", "commands": ["sh", "bash", "node", "python3"], "roots": ["${workspace}"], "reason": "Run configured hooks, a bot schedule's check-first command and a worktree setup script you approved, through the host command allowlist with bounded output and a timeout." },
     {
       "id": "model",
       "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
@@ -3099,6 +3428,10 @@
     {
       "id": "storage.kv",
       "reason": "Keep conversations, runs and recipes."
+    },
+    {
+      "id": "skills.write",
+      "reason": "Save a task you repeat as a skill, after you review it."
     },
     {
       "id": "storage.docs",
@@ -3121,7 +3454,7 @@
     },
     {
       "id": "notify",
-      "reason": "Show progress in the island."
+      "reason": "Show progress in the island, and, if you turn on failure alerts, tell you when a bot fails while you are away."
     },
     {
       "id": "shell.views",
@@ -3310,12 +3643,13 @@
       "key": "followUp",
       "type": "enum",
       "title": "A message while the agent is working",
-      "description": "Queue: it is sent when the current run is done. Steer: the agent stops its current reply at once and carries on with the new message. Alt+Enter does the other one.",
+      "description": "Ask (ask each time, the default): the message box asks Steer now or Queue for next, and Alt+Enter steers without asking. Queue (always queue): it is sent when the current run is done. Steer (always steer): the agent stops its current reply at once and carries on with the new message. With Queue or Steer, Alt+Enter does the other one.",
       "options": [
+        "ask",
         "queue",
         "steer"
       ],
-      "default": "queue"
+      "default": "ask"
     },
     {
       "key": "research",
@@ -3365,6 +3699,48 @@
       "default": true
     },
     {
+      "key": "runHealth",
+      "type": "boolean",
+      "title": "Notice when a run goes wrong",
+      "description": "Adds a Noticed line under a finished run that went wrong and keeps repeated problems in the Issues tab of the inspector. Turn it off to stop noticing: nothing new is recorded and both go away. What was already recorded stays until you clear it: the Issues tab stays available while this is off, for that. Turning it off also hides the version and cost strip and stops the agent's own problem notes.",
+      "default": true
+    },
+    {
+      "key": "failureAlerts",
+      "type": "boolean",
+      "title": "Tell me when a bot fails while I am away",
+      "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the top bar when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it.",
+      "default": false
+    },
+    {
+      "key": "reportIssueChats",
+      "type": "boolean",
+      "title": "Let chats flag problems",
+      "description": "Bots can already note a problem with a run: a missing tool, unclear instructions, being blocked. This lets chats do it too. The notes stay on this device and are deleted with the run.",
+      "default": false
+    },
+    {
+      "key": "backgroundAi",
+      "type": "boolean",
+      "title": "Let Mini read finished runs with a cheaper model",
+      "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+      "default": false
+    },
+    {
+      "key": "backgroundModel",
+      "type": "string",
+      "title": "Model for background reading (provider::model)",
+      "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+      "default": ""
+    },
+    {
+      "key": "backgroundDailyBudgetUsd",
+      "type": "string",
+      "title": "Background reading limit per day (USD)",
+      "description": "The most Mini may spend a day on the switch above, by your device's calendar day. 0 turns it off. Empty means 0.25.",
+      "default": "0.25"
+    },
+    {
       "key": "memory",
       "type": "boolean",
       "title": "Use memory",
@@ -3376,6 +3752,13 @@
       "type": "boolean",
       "title": "Remember finished tasks",
       "description": "Keep a short record of tasks the agent finished (30 days by default, 90 when you keep one) so it can recall them.",
+      "default": true
+    },
+    {
+      "key": "suggestSkills",
+      "type": "boolean",
+      "title": "Suggest skills for repeated tasks",
+      "description": "When you ask for the same kind of task several times, offer to save it as a skill. Nothing is sent to a model until you say yes.",
       "default": true
     },
     {
@@ -3520,6 +3903,13 @@
       "default": false
     },
     {
+      "key": "labsWorktreeSeed",
+      "type": "boolean",
+      "title": "Labs: Worktree setup file",
+      "description": "When you make a worktree thread in a repository that has a .mini/worktree.json file, link the git-ignored folders it names from the main checkout (such as node_modules), copy the git-ignored files it names (such as .env.local) and offer to run its setup script in the new folder. The dialog shows all of it first, and a script runs only after you tick its box for that exact text. A linked folder is shared, so changes inside it reach the main checkout. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "crewConcurrency",
       "type": "number",
       "title": "Crew: sub-agents at once",
@@ -3553,7 +3943,30 @@
       "title": "Labs: Answers you can press",
       "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLiveBoard",
+      "type": "boolean",
+      "title": "Labs: Live board",
+      "description": "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, and it weighs the changes people make there. Off by default.",
+      "default": false
+    },
+    {
+      "key": "liveBoard",
+      "type": "enum",
+      "title": "Live board",
+      "description": "When a task gets a board, with Labs: Live board on. Automatic: tasks with several steps. Always: every task. Only when I ask: when you press Draw this on a board.",
+      "options": [
+        "auto",
+        "always",
+        "ask"
+      ],
+      "default": "auto"
     }
+  ],
+  "retention": [
+    { "prefix": "runstamp:", "class": "transcripts", "days": 30 },
+    { "prefix": "rh:", "class": "transcripts", "days": 30 }
   ],
   "roles": [
     "desktop",

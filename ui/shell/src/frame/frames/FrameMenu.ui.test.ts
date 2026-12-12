@@ -15,6 +15,7 @@ vi.mock("../../state/store", async () => {
   return {
     activeLabel: sig({ workspace: "Personal" }),
     agentApp: sig({ id: "dev.mini.agent" }),
+    agentPanelOpen: sig(false),
     focused: sig({ id: "v1", appId: "dev.mini.dashboard" }),
     layout: sig({ mode: 1, items: [{ id: "v1", appId: "dev.mini.dashboard", slot: "pane" }] }),
     maxPanes: sig(3),

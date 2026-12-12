@@ -7,7 +7,7 @@
 // visible to the shell (the browser handles them inside the iframes): apps report them with `seam.crossed`
 // (`mini.seam.crossed`), recorded by seamsCrossed.ts. A Browser tab dropped onto another Browser pane is handled in
 // frame/Panes.tsx; `tabDropSeam` is what that drop records. What the Agent itself changes in or reads from another pane's app
-// (an action it called) is recorded by seamsAgent.ts.
+// (an action it called), and what it read in one pane's app and then changed in another's, are recorded by seamsAgent.ts.
 import { computed, signal } from "@preact/signals";
 import type { BrowserTabDrag } from "@mini/types";
 import { labSeams } from "./labs";
@@ -22,7 +22,7 @@ export const seamPairsNow = computed(() => seamPairs(seamLog.value));
 export const seamTotal = signal(0);
 
 /** Record one crossing. False (and nothing kept) with the lab off or when the parts do not make a crossing. */
-export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; place?: SeamPlace; landing?: string; source?: string; action?: string; approval?: SeamApproval }, at: number = Date.now()): boolean {
+export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; place?: SeamPlace; landing?: string; source?: string; action?: string; approval?: SeamApproval; readAction?: string; cable?: string }, at: number = Date.now()): boolean {
   if (!labSeams.peek()) return false;
   const s = makeSeam(input, at);
   if (!s) return false;
@@ -31,10 +31,15 @@ export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; 
   return true;
 }
 
-/** Record an intent the shell delivered: `from` sent it, the handler's app took it. */
-export function recordIntentSeam(from: SeamEnd, toApp: string, intent: string, data: Record<string, unknown>, at?: number): boolean {
+/**
+ * Record an intent the shell delivered: `from` sent it, the handler's app took it. `place` (round sixty-two) is where in the
+ * sending app it was made, the app's own view params (`mini.seam.place`, ids only, checked again by `makeSeam`): from a Lasso
+ * send, the selection's place; from an app's own `intent.send`, the place the SDK read at the send. It is kept only when the
+ * sending pane is known, since only that pane is ever handed it back, on the person's "Go to where it came from".
+ */
+export function recordIntentSeam(from: SeamEnd, toApp: string, intent: string, data: Record<string, unknown>, at?: number, place?: SeamPlace): boolean {
   if (!labSeams.peek()) return false;
-  return recordSeam({ from, to: { app: toApp }, kind: "share", content: contentOfIntent(intent, data) }, at);
+  return recordSeam({ from, to: { app: toApp }, kind: "share", content: contentOfIntent(intent, data), ...(place && from.item ? { place } : {}) }, at);
 }
 
 /**
@@ -53,6 +58,21 @@ export function tabDropSeam(tab: BrowserTabDrag, targetInstance: string | undefi
 export function markSeamUndone(item: string, landing: string): boolean {
   const log = seamLog.peek();
   const i = log.findIndex((s) => s.to.item === item && s.landing === landing && !s.undone);
+  const was = log[i];
+  if (!was) return false;
+  const next = log.slice();
+  next[i] = { ...was, undone: true };
+  seamLog.value = next;
+  return true;
+}
+
+/**
+ * Patch cables took its crossing `cable` back out (the person's Undo, from the seam's ledger or the cable's own list, or a
+ * followed paragraph replacing what it carried last): that crossing is marked taken back out. True when one was marked.
+ */
+export function markCableUndone(cable: string): boolean {
+  const log = seamLog.peek();
+  const i = log.findIndex((s) => s.kind === "cable" && s.cable === cable && !s.undone);
   const was = log[i];
   if (!was) return false;
   const next = log.slice();

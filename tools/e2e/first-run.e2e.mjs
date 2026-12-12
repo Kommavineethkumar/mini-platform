@@ -76,7 +76,8 @@ const aged = spawnSync("sqlite3", [join(dir, "portal", "portal.db")], { input: `
 const home = join(dir, "profile");
 mkdirSync(home, { recursive: true });
 let hout = "";
-const hp = spawn(BIN, ["serve", "--dev", "--port", String(HP), "--profile", home], { stdio: ["ignore", "pipe", "pipe"] });
+// The keystore is a key file in the profile, never the login Keychain (a caller's own MINI_KEYSTORE still wins; see lib.mjs).
+const hp = spawn(BIN, ["serve", "--dev", "--port", String(HP), "--profile", home], { env: { MINI_KEYSTORE: "keyfile", ...process.env }, stdio: ["ignore", "pipe", "pipe"] });
 procs.push(hp);
 hp.stdout.on("data", (d) => (hout += d)); hp.stderr.on("data", (d) => (hout += d));
 await waitFor(() => existsSync(join(home, "runtime.json")) && /Mini host running/.test(hout), "host start");

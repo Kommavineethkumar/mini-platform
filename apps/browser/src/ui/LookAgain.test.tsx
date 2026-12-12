@@ -136,6 +136,26 @@ describe("with the switch on", () => {
     expect(chip()).not.toBeNull(); // the note stays for the rest of the visit
   });
 
+  it("does not steal focus from another control after the changes panel closes", async () => {
+    await visit(P("Alpha"), P("Bravo"));
+    t += DAY;
+    await visit(P("Alpha"), P("Bravo"), P("Charlie"));
+    const changes = chip();
+    if (!changes) throw new Error("Expected a changes button after revisiting the page");
+    await act(async () => { changes.click(); });
+    await settle();
+    const outside = document.createElement("input");
+    document.body.append(outside);
+    try {
+      const close = root.querySelector<HTMLButtonElement>('[aria-label="Close changes"]');
+      if (!close) throw new Error("Expected the changes panel close button");
+      await act(() => { close.click(); outside.focus(); });
+      await settle();
+      expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(outside);
+    } finally { outside.remove(); }
+  });
+
   it("a price change shows as one changed paragraph with the old and new amount inline", async () => {
     await visit(P("Alpha"), `Day return €22, ${filler}`);
     t += DAY * 2;
@@ -183,6 +203,24 @@ describe("with the switch on", () => {
     expect(L.neverHosts.value).toEqual([]);
     await visit(P("Alpha"), P("Delta"));
     expect(await L.snapshots().count()).toBe(1);
+  });
+
+  it("keeps Undo available after the site preference could not be saved", async () => {
+    const kv = memKv();
+    L.resetSnapshotsForTests(kv, () => t);
+    await act(async () => { await L.neverKeepSite(tab.id, URL_); });
+    const undo = () => root.querySelector<HTMLButtonElement>('button[aria-label="Undo: keep pages from news.example again"]');
+    const write = vi.spyOn(kv, "set").mockRejectedValueOnce(new Error("Fixture write failed"));
+    await act(async () => { undo()?.click(); });
+    await settle();
+    expect(L.neverHosts.value).toEqual(["news.example"]);
+    expect(undo()?.disabled).toBe(false);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("couldn’t undo");
+    await act(async () => { const retry = undo() as HTMLButtonElement; retry.click(); retry.click(); });
+    await settle();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(L.neverHosts.value).toEqual([]);
+    expect(undo()).toBeNull();
   });
 
   it("turning the switch off takes the chip away", async () => {

@@ -4,12 +4,13 @@
  * consumed record, never re-derived).
  */
 import { Button, ErrorNote, Pill } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { attachmentKey, attachmentRevision, contextItemId,
   type ConsumedContext, type ContextItem, type ContextItemKind, type ContextProblem, type LeftOutReason } from "../core/context-review";
 import { redactSecrets } from "../core/memory/safety";
 import type { DraftItemState } from "../core/context-preview";
 import type { Controller, UiState } from "./controller";
+import { REVIEW_REGION_ID, reviewRows, runSummary, sentTokens, TOKEN_NOTE, tokenText } from "./contextSummary";
 
 const KIND_LABEL: Record<ContextItemKind, string> = {
   attachment: "Attachment",
@@ -87,8 +88,8 @@ function useCapturePreviews(review: UiState["contextReview"]) {
   return result?.review === review ? result?.captures : undefined;
 }
 
-function ItemRow({ toggle, item, removed, state, capture }: {
-  toggle: (id: string) => void; item: ContextItem; removed: boolean; state?: DraftItemState; capture?: CapturePreview;
+function ItemRow({ toggle, item, removed, state, capture, disabled }: {
+  toggle: (id: string) => void; item: ContextItem; removed: boolean; state?: DraftItemState; capture?: CapturePreview; disabled?: boolean;
 }) {
   const bad = state && state !== "unchanged";
   const labelId = `ctx-review-${item.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
@@ -103,7 +104,7 @@ function ItemRow({ toggle, item, removed, state, capture }: {
           {removed && <Pill kind="neutral">Removed</Pill>}
         </div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          {item.reason}{item.bytes > 0 ? ` · ${sizeText(item.bytes)}` : ""} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
+          {item.reason}{typeof item.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(item.tokens)}</span></> : ""}{item.bytes > 0 ? ` · ${sizeText(item.bytes)}` : ""} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
         </div>
         {!bad && capture?.revision === item.revision && <details style={{ marginBlockStart: "var(--sp-1)" }}>
           <summary>Captured page{capture.source ? `: ${capture.source}` : ""}</summary>
@@ -112,14 +113,14 @@ function ItemRow({ toggle, item, removed, state, capture }: {
           </pre> : <p>No excerpt was attached.</p>}
         </details>}
       </div>
-      <Button size="sm" kind="ghost" describedBy={labelId} pressed={removed} onClick={() => toggle(item.id)}>
+      <Button size="sm" kind="ghost" describedBy={labelId} pressed={removed} disabled={disabled} onClick={() => toggle(item.id)}>
         {removed ? "Put back" : "Remove"}
       </Button>
     </li>
   );
 }
 
-/** An item's size as measured (bytes), never an estimated token count. */
+/** An item's size as measured (bytes). Its token size is shown beside it, marked as an estimate (`tokenText`). */
 export function sizeText(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
@@ -130,21 +131,37 @@ export function sizeText(bytes: number): string {
 export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiState; onLaunched?: (text: string) => void }) {
   const r = s.contextReview;
   const captures = useCapturePreviews(r);
+  const pending = useRef<UiState["contextReview"]>();
+  const unconfirmed = useRef(new WeakSet<NonNullable<UiState["contextReview"]>>());
+  const [, repaint] = useState(0);
+  const [sending, setSending] = useState<UiState["contextReview"]>();
   if (!r) return null;
-  const removed = new Set(r.removed);
-  const rows = r.recheck
-    ? r.recheck.items.map((x) => ({ item: x.item, state: x.state, removed: removed.has(x.item.id) }))
-    : r.preview.items.map((item) => ({ item, state: undefined as DraftItemState | undefined, removed: removed.has(item.id) }));
-  const kept = rows.filter((x) => !x.removed).length;
-  const keptBytes = rows.reduce((n, x) => (x.removed ? n : n + Math.max(0, x.item.bytes || 0)), 0);
-  const stale = !!r.recheck && !r.recheck.clean;
+  const launching = sending === r;
+  const uncertain = unconfirmed.current.has(r);
+  const launch = async () => {
+    if (pending.current === r || unconfirmed.current.has(r)) return;
+    pending.current = r;
+    setSending(r);
+    let sent = false;
+    try { sent = await c.launchReview(undefined, r); }
+    catch {
+      unconfirmed.current.add(r);
+      repaint(n => n + 1);
+    } finally {
+      if (pending.current === r) { pending.current = undefined; setSending(undefined); }
+    }
+    if (sent) onLaunched?.(r.text);
+  };
+  const rows = reviewRows(r);
+  const sum = runSummary(r);
+  const { kept, stale } = sum;
   return (
-    <section role="region" aria-label="Context review: what this run will read" class="ag-context-review"
+    <section id={REVIEW_REGION_ID} tabIndex={-1} role="region" aria-label="Context review: what this run will read" class="ag-context-review"
       style={{ border: "1px solid var(--line)", borderRadius: "var(--r-xl)", padding: "var(--sp-25) var(--sp-3)", margin: "0 0 var(--sp-2)", background: "var(--raised)" }}>
       <header style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline", flexWrap: "wrap" }}>
         <strong>What this run will read</strong>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          {kept} of {rows.length} item{rows.length === 1 ? "" : "s"}{keptBytes > 0 ? ` · ${sizeText(keptBytes)}` : ""} · from {where(r.preview.scope)} · to {destinationText(r.preview.destination)}
+          {kept} of {rows.length} item{rows.length === 1 ? "" : "s"}{sum.tokens !== undefined && kept > 0 ? <> · <span title={TOKEN_NOTE}>{tokenText(sum.tokens)}</span></> : ""}{sum.bytes > 0 ? ` · ${sizeText(sum.bytes)}` : ""} · from {where(r.preview.scope)} · to {destinationText(r.preview.destination)}
         </span>
       </header>
       {r.notice && <p role="status" style={{ margin: "var(--sp-15) 0" }}>{r.notice}</p>}
@@ -154,8 +171,9 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
       {rows.length === 0
         ? <p class="muted" style={{ margin: "var(--sp-15) 0" }}>This run reads nothing beyond your message.</p>
         : <ul aria-label="Items" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {rows.map((x) => <ItemRow key={x.item.id} toggle={(id) => void c.toggleReviewItem(id, r)} item={x.item} removed={x.removed} state={x.state} capture={captures?.get(x.item.id)} />)}
+            {rows.map((x) => <ItemRow key={x.item.id} toggle={(id) => void c.toggleReviewItem(id, r)} item={x.item} disabled={launching || uncertain} removed={x.removed} state={x.state} capture={captures?.get(x.item.id)} />)}
           </ul>}
+      {sum.removed > 0 && <p class="muted" style={{ margin: "var(--sp-15) 0 0", fontSize: "var(--fs-sm)" }}>Removed items are not sent. Saved memory, notes and files are unchanged.</p>}
       {r.preview.denied.length > 0 && (
         <div style={{ marginTop: "var(--sp-15)" }}>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Refused by the host, so the run cannot read them:</div>
@@ -164,9 +182,11 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
           </ul>
         </div>
       )}
+      {launching && <p role="status">Sending this reviewed run…</p>}
+      {uncertain && <p role="alert">Mini could not confirm whether this run started. Please check the chat before trying again.</p>}
       <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-        <Button size="sm" kind="primary" disabled={stale} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void c.launchReview(undefined, r).then((ok) => { if (ok) onLaunched?.(r.text); })}>Launch</Button>
-        {stale && <Button size="sm" onClick={() => void c.refreshReview(r)}>Review again</Button>}
+        <Button size="sm" kind="primary" disabled={stale || launching || uncertain} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
+        {stale && <Button size="sm" disabled={launching || uncertain} onClick={() => void c.refreshReview(r)}>Review again</Button>}
         <Button size="sm" kind="ghost" onClick={() => void c.discardReview(r)}>Cancel review</Button>
       </footer>
     </section>
@@ -176,6 +196,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
 /** What a reviewed run actually received, from its consumed record. */
 export function ConsumedContextView({ c, run, consumed }: { c: Controller; run: Parameters<Controller["reviewRunAgain"]>[0]; consumed?: ConsumedContext }) {
   if (!consumed) return <p class="muted">This run was not reviewed, so no record of its context was kept.</p>;
+  const sent = sentTokens(consumed);
   return (
     <section aria-label="What this run received">
       <p class="muted" style={{ margin: "0 0 var(--sp-15)", fontSize: "var(--fs-sm)" }}>From {where(consumed.scope)} · to {destinationText(consumed.destination)}</p>
@@ -188,11 +209,11 @@ export function ConsumedContextView({ c, run, consumed }: { c: Controller; run: 
           <Button size="sm" onClick={() => void c.reviewRunAgain(run)}>Review again</Button>
         </div>
       )}
-      <h4 style={{ margin: "var(--sp-15) 0 var(--sp-05)" }}>Sent ({consumed.sent.length})</h4>
+      <h4 style={{ margin: "var(--sp-15) 0 var(--sp-05)" }}>Sent ({consumed.sent.length}){consumed.sent.length > 0 && sent !== undefined ? <span class="muted" title={TOKEN_NOTE}> · {tokenText(sent)}</span> : null}</h4>
       {consumed.sent.length === 0 ? <p class="muted">Nothing beyond the message.</p> : (
         <ul aria-label="Sent items" style={{ margin: 0, paddingLeft: 18 }}>
           {consumed.sent.map((x) => (
-            <li key={x.id}>{KIND_LABEL[x.kind]}: {x.label} · revision <code>{x.revision.slice(0, 8)}</code>{x.redactions > 0 ? ` · ${x.redactions} secret${x.redactions === 1 ? "" : "s"} redacted` : ""}</li>
+            <li key={x.id}>{KIND_LABEL[x.kind]}: {x.label}{typeof x.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(x.tokens)}</span></> : ""} · revision <code>{x.revision.slice(0, 8)}</code>{x.redactions > 0 ? ` · ${x.redactions} secret${x.redactions === 1 ? "" : "s"} redacted` : ""}</li>
           ))}
         </ul>
       )}

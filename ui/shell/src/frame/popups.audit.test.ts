@@ -27,6 +27,7 @@ const rel = (f: string) => relative(SRC, f).replace(/\\/g, "/");
  */
 const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string }> = {
   "sidebar.css": { holder: "frame/Frame.tsx", matches: /occlude\("sidebar-sheet"\)/ },
+  "frame/browserBand.css": { holder: "frame/BrowserBand.tsx", matches: /occlude\("address"\)/ },
   "frame/layoutEdit/layoutEdit.css": { holder: "state/layoutEdit.ts", matches: /occlude\("layout-edit"\)/ }, // the layout editor holds it for the whole session
   "styles.css": { holder: "frame/Palette.tsx", matches: /occlude\("palette"\)/ }, // .palette and .pal-scrim; .isl-scrim is checked below
   "frame/launcher.css": { holder: "frame/Launcher.tsx", matches: /useOverlayHold\("launcher"\)/ },
@@ -53,8 +54,12 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
   "frame/deskTab.css": { holder: "frame/DeskTab.tsx", matches: /occlude\("desk-tab"\)/ }, // the ghost of the next move, only while it overlaps a native page (labs.desktab)
   "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the cue sheet beside its group in the sidebar (labs.cuesheet)
+  "frame/welcomeTour.css": { holder: "frame/WelcomeTour.tsx", matches: /useOverlayHold\("welcome-tour"\)/ }, // the Replay tour's card and ring (flow ONB-15) while a tour runs
   "frame/firstHint.css": { holder: "frame/FirstHint.tsx", matches: /occlude\("first-hint"\)/ }, // a first-run hint (flow ONB-22), only while no free side was left and it covers a page
+  "frame/pastedPerform.css": { holder: "frame/PastedPerform.tsx", matches: /useOverlayHold\("pasted-perform"\)/ }, // the hand on its way to a pasted line's button (labs.copycall)
   "frame/native.css": { why: "the occlusion pictures themselves" },
+  "frame/frameOpensOverlay.css": { why: "the ?perf=1 app-open table, a corner diagnostic: holding occlusion would swap the native pages being timed for pictures and skew the numbers, so over a native page it may sit under it" },
+  "frame/approvalCard.css": { why: "the layer that \"See what Stain kept\" draws its sheet and confirm in, over the review dialog (pages/settings/StainKept.tsx): it draws nothing and takes no pointer itself; the kit Sheet and Dialog in it hold occlusion, as the review dialog under it does all along" },
   "frame/circleIt.css": { holder: "frame/CircleIt.tsx", matches: /useOverlayHold\("circleit", /, }, // Circle it's prompt while it asks (labs.circleit); the pen trace takes no pointer events and may sit under a native page
   "frame/pointerTail.css": { holder: "frame/PointerTail.tsx", matches: /useOverlayHold\("pointer-tail-steer"\)/ }, // the Steer box (labs.pointertail); its menu is the kit's Popover, and the folded tail takes no pointer but its own and may sit under a native page
   "frame/remoteHand.css": { why: "the remote hand's second cursor (labs.remotehand): a pointer that takes no pointer events; over a native page it may sit under it, and the hand never presses inside a page in a pane" },
@@ -86,7 +91,8 @@ describe("every fixed-position surface takes part in occlusion", () => {
 
   it("the kit's overlays hold occlusion, and the shell installs the hold", () => {
     const kit = readFileSync(join(KIT, "components.tsx"), "utf8");
-    for (const reason of ["dialog", "sheet", "menu"]) expect(kit).toContain(`useOverlayHold("${reason}")`);
+    for (const reason of ["dialog-backdrop", "sheet"]) expect(kit).toContain(`useOverlayHold("${reason}")`);
+    expect(kit).toContain('useOverlayHold(onClose ? "menu-backdrop" : "menu")');
     expect(read("state/occlusion.ts")).toMatch(/setOverlayHold\(occlude\)/);
   });
 
@@ -141,7 +147,12 @@ describe("menus all go through the kit's Popover", () => {
 
 describe("the stacking order the menus rely on", () => {
   const css = readFileSync(join(KIT, "tokens.css"), "utf8");
-  const z = (sel: string) => Number(new RegExp(`${sel.replace(/[.]/g, "\\.")}\\s*\\{[^}]*?z-index:\\s*(\\d+)`).exec(css)?.[1]);
+  /** A layer's number: written out, or named by a `--z-*` token that tokens.css defines once. */
+  const z = (sel: string) => {
+    const value = new RegExp(`${sel.replace(/[.]/g, "\\.")}\\s*\\{[^}]*?z-index:\\s*([^;}]+)`).exec(css)?.[1]?.trim() ?? "";
+    const token = /^var\((--z-[\w-]+)\)$/.exec(value)?.[1];
+    return Number(token ? new RegExp(`${token}:\\s*(\\d+)`).exec(css)?.[1] : value);
+  };
 
   it("a menu is above dialogs, sheets and the occlusion pictures, and its backdrop is just under it", () => {
     expect(z(".mini-menu")).toBeGreaterThan(z(".mini-dialog"));

@@ -1,6 +1,7 @@
 // Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
 import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, rehome, restorePlace, settleHomes, takeBackPlace, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
+import { historyTitle } from "./history";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
 
@@ -27,13 +28,15 @@ const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
   parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isHome, given: isGivenPlace,
 };
 
+const optionalFields = Object.entries(OPTIONAL) as [keyof Tab, (v: unknown) => boolean][];
+
 function restoreTab(raw: unknown): Tab | null {
   if (!isObj(raw) || !str(raw.id) || !raw.id || !str(raw.url)) return null;
   const tab: Tab = {
     id: raw.id, url: raw.url, title: str(raw.title) ? raw.title : "",
     pinned: raw.pinned === true, private: raw.private === true, agent: raw.agent === true, lastActive: num(raw.lastActive) ? raw.lastActive : 0,
   };
-  for (const [key, ok] of Object.entries(OPTIONAL) as [keyof Tab, (v: unknown) => boolean][]) {
+  for (const [key, ok] of optionalFields) {
     if (raw[key] !== undefined && ok(raw[key])) (tab as unknown as Record<string, unknown>)[key] = raw[key];
   }
   return tab;
@@ -42,9 +45,13 @@ function restoreTab(raw: unknown): Tab | null {
 const restoreGroup = (raw: unknown): Group | null =>
   isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true } : null;
 
-/** The saved value's size as the host measures it: the bytes of its UTF-8 JSON (kv.rs `serde_json::to_vec`), not its UTF-16 length. */
-function savedSize(raw: unknown): number {
-  try { return new TextEncoder().encode(JSON.stringify(raw) ?? "").length; } catch { return Infinity; }
+// UTF-8 takes at most three bytes per UTF-16 code unit. Only allocate a byte buffer near the host limit.
+function fitsStorage(raw: unknown): boolean {
+  try {
+    const json = JSON.stringify(raw);
+    return json.length * 3 <= MAX_SAVED_TABS_BYTES
+      || (json.length <= MAX_SAVED_TABS_BYTES && new TextEncoder().encode(json).length <= MAX_SAVED_TABS_BYTES);
+  } catch { return false; }
 }
 
 /**
@@ -55,7 +62,7 @@ function savedSize(raw: unknown): number {
  * names a restored tab.
  */
 export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState {
-  if (!isObj(raw) || !Array.isArray(raw.tabs) || savedSize(raw) > MAX_SAVED_TABS_BYTES) return emptyTabs();
+  if (!isObj(raw) || !Array.isArray(raw.tabs) || !fitsStorage(raw)) return emptyTabs();
   const seen = new Set<string>();
   const tabs: Tab[] = [];
   for (const t of raw.tabs.map(restoreTab)) {
@@ -77,10 +84,10 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState
 }
 
 export type TabAction =
-  | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
+  | { type: "open"; peek?: true; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: Tab["run"]; profile?: string; openedBy?: Tab["openedBy"]; forkedFrom?: string }
   | { type: "close"; id: string }
   | { type: "activate"; id: string; now: number }
-  | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run">> }
+  | { type: "update"; id: string; patch: Partial<Pick<Tab, "url" | "title" | "zoom" | "muted" | "muteAsk" | "engine" | "run" | "peek">> }
   /** With `now`, unpinning keeps the place a minute so it can be taken back (core/place.ts `givePlace`). */
   | { type: "pin"; id: string; pinned: boolean; now?: number }
   /** Pins as places: make the page a pinned tab is on its place; with `now`, the old place is kept a minute for Undo. */
@@ -148,9 +155,9 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "open": {
       if (s.tabs.some((t) => t.id === a.id)) return s;
       const tab: Tab = {
-        id: a.id, url: a.url, title: a.title ?? "", group: a.group ?? null, pinned: !!a.pinned,
+        id: a.id, url: a.url, title: historyTitle(a.title ?? ""), group: a.group ?? null, pinned: !!a.pinned,
         private: !!a.private, agent: !!a.agent, control: a.agent ? "agent" : undefined, lastActive: a.now,
-        openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
+        ...(a.peek ? { peek: true } : {}), openedAt: a.now, ...(a.parentId ? { parentId: a.parentId } : {}), ...(a.agent && a.run ? { run: a.run } : {}),
         ...(a.profile && !a.private && !a.agent ? { profile: a.profile } : {}),
         ...(a.openedBy && !a.private && !a.agent && isOpenedBy(a.openedBy) ? { openedBy: { appId: a.openedBy.appId, id: a.openedBy.id } } : {}),
         ...(a.forkedFrom && !a.private && !a.agent && a.forkedFrom !== a.id ? { forkedFrom: a.forkedFrom } : {}),
@@ -177,8 +184,11 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     }
     case "touch":
       return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, lastActive: a.now } : t)) });
-    case "update":
-      return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, ...a.patch } : t)) });
+    case "update": {
+      // A late page title shares the same one-MiB storage value as every other tab.
+      const patch = a.patch.title === undefined ? a.patch : { ...a.patch, title: historyTitle(a.patch.title) };
+      return bump(s, { tabs: s.tabs.map((t) => (t.id === a.id ? { ...t, ...patch } : t)) });
+    }
     case "pin": {
       // Unpinning from Mini (with the time) keeps the place a minute for Undo; pinning again starts a new place.
       const give = (t: Tab): Tab => {
@@ -293,7 +303,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     case "closePrivate": {
       const tabs = s.tabs.filter((t) => !t.private);
       const active = s.tabs.find((t) => t.id === s.activeId);
-      return bump(s, { tabs, activeId: active?.private ? tabs.sort((x, y) => y.lastActive - x.lastActive)[0]?.id ?? null : s.activeId });
+      return bump(s, { tabs, activeId: active?.private ? neighbour({ ...s, tabs }, active) : s.activeId });
     }
   }
 }
@@ -318,6 +328,6 @@ export function sections(s: TabsState) {
 }
 
 export const splitPrivate = (s: TabsState) => ({
-  shared: { ...s, tabs: s.tabs.filter((t) => !t.private), activeId: s.tabs.find((t) => t.id === s.activeId && !t.private)?.id ?? null },
-  priv: s.tabs.filter((t) => t.private),
+  shared: { ...s, tabs: s.tabs.filter((t) => !t.private && !t.peek), activeId: s.tabs.find((t) => t.id === s.activeId && !t.private && !t.peek)?.id ?? null },
+  priv: s.tabs.filter((t) => t.private && !t.peek),
 });

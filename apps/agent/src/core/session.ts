@@ -2,6 +2,7 @@
 // opening the app to read a chat does not load the engine: the engine is imported the first time a turn runs.
 import { Control, type RunSlots, type Steer } from "./control";
 import type { ContextReview } from "./context-review";
+import type { LiveBoardOptions } from "./liveboard/types";
 import type { ReviewedEdit } from "./reviewed-edit";
 import { stricterMode } from "./guard";
 import { roleFromBot } from "./roles";
@@ -75,6 +76,13 @@ export interface Queued {
   contextReview?: ContextReview;
   /** Exact provider/model for one reviewed goal continuation. Never use a fallback. */
   reviewedGoalRoute?: { provider?: string; model: string; readOnly?: boolean };
+  /** Model key explicitly chosen for a separate queued human message. */
+  reviewedModelRoute?: string;
+  /** Live board (labs): what the person chose for this message's run (draw it, which board, the task it continues from).
+   *  It replaces the session's own `liveBoard` for the run this message starts; a message that steers a run carries none. */
+  liveBoard?: LiveBoardOptions;
+  /** The person typed this message in the composer and sent it unchanged (`RunOptions.typed`). Never set on a steering message handed back as a queued one. */
+  typed?: boolean;
   queuedAt?: number;
 }
 
@@ -90,8 +98,14 @@ export interface SendOptions {
   contextReview?: ContextReview;
   /** Exact provider/model for one reviewed goal continuation. Never use a fallback. */
   reviewedGoalRoute?: { provider?: string; model: string; readOnly?: boolean };
+  /** Model key explicitly chosen for a separate queued human message. */
+  reviewedModelRoute?: string;
+  /** Live board (labs): the person's board choices for the run this message starts (`Queued.liveBoard`). */
+  liveBoard?: LiveBoardOptions;
   /** Asked right before the message joins a run (`Admit`). */
   admit?: Admit;
+  /** The person typed this message in the composer and sent it unchanged: its run may count toward a skill offer. */
+  typed?: boolean;
 }
 
 export interface SessionState {
@@ -150,7 +164,7 @@ export class AgentSession {
 
   constructor(
     private p: AgentPlatform,
-    private options: () => RunOptions,
+    private options: (reviewedModelRoute?: string) => RunOptions,
     conversationId?: string,
     private onState: (s: SessionState) => void = () => {},
     private slots?: RunSlots,
@@ -219,10 +233,13 @@ export class AgentSession {
       ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
       ...(o.contextReview ? { contextReview: o.contextReview } : {}),
       ...(o.reviewedGoalRoute ? { reviewedGoalRoute: o.reviewedGoalRoute } : {}),
+      ...(o.reviewedModelRoute ? { reviewedModelRoute: o.reviewedModelRoute } : {}),
+      ...(o.liveBoard ? { liveBoard: o.liveBoard } : {}),
+      ...(o.typed ? { typed: true } : {}),
       queuedAt: this.p.now ? this.p.now() : Date.now(),
     };
-    // A message for another mode or another bot is a turn of its own: it never steers the running one.
-    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && !o.reviewedGoalRoute && interactionMode === this.runningInteractionMode && this.canSteer()) {
+    // A message for another mode or another bot, or one with board choices, is a turn of its own: it never steers the running one.
+    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && !o.reviewedGoalRoute && !o.reviewedModelRoute && !o.liveBoard && interactionMode === this.runningInteractionMode && this.canSteer()) {
       if (admit) this.steerAdmitted(q, admit);
       else this.steer(q);
       return q;
@@ -292,7 +309,7 @@ export class AgentSession {
     const at = this.state.queue.findIndex((q) => q.id === id);
     if (at < 0) return false;
     const current = this.state.queue[at];
-    if (current.reviewedGoalRoute) return false;
+    if (current.reviewedGoalRoute || (current.reviewedModelRoute && patch.how === "steer")) return false;
     const next: Queued = { ...current, ...(typeof patch.text === "string" && patch.text.trim() ? { text: patch.text } : {}), ...(patch.how ? { how: patch.how } : {}) };
     if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && !next.contextReview && next.interactionMode === this.runningInteractionMode && this.canSteer()) {
       const admit = this.admits.get(id);
@@ -427,8 +444,11 @@ export class AgentSession {
 
   /** The run options for one message: the session's, with the message's own mode and, for a bot, that bot's role. */
   private async optionsFor(q: Queued): Promise<RunOptions> {
-    const base = this.options();
+    const base = this.options(q.reviewedModelRoute);
     let o: RunOptions = q.interactionMode ? { ...base, interactionMode: q.interactionMode } : base;
+    if (q.liveBoard) o = { ...o, liveBoard: q.liveBoard };
+    // a message to a bot runs under that bot's role and actions, so it is not the person's own work
+    if (q.typed && !q.targetBotId) o = { ...o, typed: true };
     if (q.targetBotId) {
       const bot = await new AgentStore(this.p.store).getConversation(q.targetBotId).catch(() => undefined);
       if (!bot?.bot) throw Object.assign(new Error("That bot no longer exists."), { code: "not_found", detail: { conversation: q.targetBotId } });
@@ -451,7 +471,7 @@ export class AgentSession {
     return q.reviewedGoalRoute
       ? { ...o, provider: q.reviewedGoalRoute.provider, model: q.reviewedGoalRoute.model,
           fallbackModel: undefined, ...(q.reviewedGoalRoute.readOnly ? { mode: "read" as const } : {}) }
-      : o;
+      : q.reviewedModelRoute ? { ...o, ...parseModelKey(q.reviewedModelRoute), fallbackModel: undefined } : o;
   }
 
   /** A one-shot reviewed edit is never entered into the replayable message queue. */

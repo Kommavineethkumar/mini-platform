@@ -1,7 +1,7 @@
-import { Button, Field, Icon, Pill, Select } from "@mini/kit";
+import { Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, type RunRecord, type StepResult, AGENT_APP, appInfo, formatWhen, deviceTzOffset } from "../core";
+import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 
 /** Everything the views show, loaded together and refreshed on demand, on focus and when a routine fires. */
@@ -12,13 +12,16 @@ export function useData() {
   const [error, setError] = useState<string | null>(null);
   const [routineError, setRoutineError] = useState<string | null>(null);
   const inflightRef = useRef<Promise<void> | null>(null);
+  const refreshVersion = useRef(0);
   const lastWakeRef = useRef(0);
   /** An event asked for a refresh that has not run yet (the frame was parked, or a refresh was running). */
   const owedRef = useRef(false);
 
   const refresh = useCallback(async () => {
+    const version = ++refreshVersion.current;
     const p = (async () => {
       const [r, a, ro] = await Promise.allSettled([api.list(), api.actions(), api.routines()]);
+      if (version !== refreshVersion.current) return;
       if (r.status === "fulfilled") { setRecipes(r.value); setError(null); } else { setRecipes((c) => c ?? []); setError(explain(r.reason)); }
       if (a.status === "fulfilled") setActions(a.value);
       if (ro.status === "fulfilled") { setRoutines(ro.value); setRoutineError(null); } else { setRoutines((c) => c ?? []); setRoutineError(explain(ro.reason)); }
@@ -54,7 +57,7 @@ export function useData() {
     window.addEventListener("focus", refreshOnWake);
     // No polling (every list call is an action, logged in Activity): the host's `schedule.fired` event, focus and
     // visibility refresh it. A parked frame keeps those events as one owed refresh; a burst during a refresh adds one.
-    return () => { live = false; offVis(); offActive(); offCtx(); offFired(); window.removeEventListener("focus", refreshOnWake); };
+    return () => { live = false; refreshVersion.current++; offVis(); offActive(); offCtx(); offFired(); window.removeEventListener("focus", refreshOnWake); };
   }, [refresh]);
 
   const installed = useMemo(() => new Set(actions.map((a) => a.appId)), [actions]);
@@ -74,21 +77,52 @@ export function DayPicker({ days, onChange }: { days: number[]; onChange: (days:
   );
 }
 
-/** Events a routine can wait for. Any other event name can still be typed in. */
-export const KNOWN_EVENTS = ["teamboard.task.assigned", "teamboard.task.moved", "notes.updated", "portal.bot.published"];
-const OTHER_EVENT = "__other__";
+/** Events a routine can wait for (core.ts). Re-exported for callers that read them from here. */
+export { KNOWN_EVENTS };
 
-/** "Event trigger (optional)": a list of the known events plus an "Another event…" row that opens a text field, drawn with the kit's own select and field instead of a browser datalist. */
-export function EventTrigger({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [other, setOther] = useState(value !== "" && !KNOWN_EVENTS.includes(value));
-  const shown = other ? OTHER_EVENT : value;
+/**
+ * "Event trigger (optional)" (flow AGT-67): what the routine waits for now, with Choose or Change. That opens a picker of the
+ * known app events grouped by app, with a search; "Another event…" (or "Use" on a searched name that is not listed) keeps any
+ * other event name typed in by hand.
+ */
+export function EventTrigger({ value, onChange, events = KNOWN_EVENTS }: { value: string; onChange: (v: string) => void; events?: readonly string[] }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [other, setOther] = useState(value !== "" && !events.includes(value));
+  const groups = useMemo(() => eventGroups(events, q), [events, q]);
+  const now = value ? eventChoice(value) : null;
+  const typed = q.trim();
+  const pick = (v: string) => { onChange(v); setOther(false); setOpen(false); setQ(""); };
   return (
-    <>
-      <Select<string> label="Event trigger (optional)" value={shown}
-        options={[{ value: "", label: "No event" }, ...KNOWN_EVENTS.map((e) => ({ value: e, label: e })), { value: OTHER_EVENT, label: "Another event…" }]}
-        onChange={(v) => { if (v === OTHER_EVENT) { setOther(true); if (KNOWN_EVENTS.includes(value)) onChange(""); } else { setOther(false); onChange(v); } }} />
-      {other && <Field label="Event name" ariaLabel="Event name" value={value} onInput={onChange} mono placeholder="app.thing.happened" />}
-    </>
+    <fieldset class="rc-evt">
+      <legend class="lbl">Event trigger (optional)</legend>
+      <div class="rc-evt-now">
+        <span class="rc-evt-what">{now ? <>{now.app} · {now.label}</> : "No event"}{now && now.label !== now.event ? <code class="rc-mono"> {now.event}</code> : null}</span>
+        <Button size="sm" expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : value ? "Change" : "Choose an event"}</Button>
+      </div>
+      {open && (
+        <div class="rc-evt-pick">
+          <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />
+          {groups.map((g) => (
+            <fieldset key={g.appId} class="rc-evt-app">
+              <legend class="rc-evt-cap">{g.app}</legend>
+              {g.items.map((e) => (
+                <button key={e.event} type="button" class="rc-evt-opt" aria-pressed={value === e.event} onClick={() => pick(e.event)}>
+                  <span>{e.label}</span><code class="rc-mono">{e.event}</code>
+                </button>
+              ))}
+            </fieldset>
+          ))}
+          {groups.length === 0 && <div class="rc-sub">No listed event matches “{typed}”.</div>}
+          {typed && looksLikeEvent(typed) && !events.includes(typed) && <Button size="sm" onClick={() => { onChange(typed); setOther(true); setOpen(false); setQ(""); }}>Use “{typed}”</Button>}
+          <div class="rc-evt-foot">
+            {value && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
+            <Button size="sm" kind="ghost" onClick={() => { if (events.includes(value)) onChange(""); setOther(true); setOpen(false); setQ(""); }}>Another event…</Button>
+          </div>
+        </div>
+      )}
+      {other && !open && <Field label="Event name" value={value} onInput={onChange} mono placeholder="app.thing.happened" />}
+    </fieldset>
   );
 }
 

@@ -347,6 +347,18 @@ describe("find in page", () => {
     expect(r).toEqual({ found: false, count: 0 });
   });
 
+  it("recounts the same query when article text is replaced at the same address", async () => {
+    await show();
+    const find = must(readerFinder.value, "finder");
+    let r!: ReturnType<typeof find>;
+    await act(() => { r = find("marker25", false); });
+    expect(r).toMatchObject({ found: true, count: 1 });
+    const blocks = article.blocks.map((b) => ({ ...b, text: b.text.replace("marker25", "revised") }));
+    await show({ article: { ...article, blocks } });
+    await act(() => { r = find("marker25", false); });
+    expect(r).toEqual({ found: false, count: 0 });
+  });
+
   it("steps through matches from where the reader is, and lands in the spread that holds each", async () => {
     await show({}, 1400);
     const find = must(readerFinder.value, "finder");
@@ -383,4 +395,31 @@ describe("Reader settings", () => {
     await act(async () => { render(h(ReaderControls, { prefs: DEFAULT_READER, typeset: false, onChange: () => {}, onAsk: () => {} }), root); });
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Pages")).toBe(false);
   });
+});
+
+it("scrolling the Highlights rail does not turn the underlying article page", async () => {
+  await show({ gathered: true });
+  await act(async () => { button("Show highlights").click(); });
+  const rail = must(root.querySelector(".hl-rail"), "highlights rail");
+  const wheel = async (target: Element) => {
+    await act(async () => { target.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 80 })); });
+    await settle();
+  };
+  expect(Math.abs(shownAt())).toBe(0);
+  await wheel(rail);
+  expect(Math.abs(shownAt())).toBe(0);
+  await wheel(must(root.querySelector(".ts-in p"), "article paragraph"));
+  expect(shownAt()).toBe(1);
+});
+
+it.each([
+  { mode: 1, amount: 3 },
+  { mode: 2, amount: 1 },
+])("turns a page on ordinary wheel movement reported in unit $mode", async ({ mode, amount }) => {
+  await show();
+  const n = pageCountNow();
+  expect(label()).toBe(`Page 1 of ${n}`);
+  const paragraph = must(root.querySelector(".ts-in p"), "article paragraph");
+  await act(async () => { paragraph.dispatchEvent(new WheelEvent("wheel", { deltaMode: mode, deltaY: amount, bubbles: true })); });
+  expect(label()).toBe(`Page 2 of ${n}`);
 });

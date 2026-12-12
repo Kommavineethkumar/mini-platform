@@ -41,6 +41,20 @@ describe("undo from the bar", () => {
     expect((store.get(`note:${made.id}`) as Note).trashedAt).toBe(1_000_900);
   });
 
+  it("does not let an earlier Undo restore a note that was put in Trash again later", async () => {
+    const { ctx, store } = fakeCtx();
+    const note = await run("notes.create.v1", { text: "Plan" }, ctx);
+    const first = await run("notes.delete.v1", { id: note.id }, ctx);
+    vi.setSystemTime(1_000_100);
+    await run("notes.restore.v1", { id: note.id }, ctx);
+    await run("notes.update.v1", { id: note.id, text: "Newer plan" }, ctx);
+    vi.setSystemTime(1_000_200);
+    const second = await run("notes.delete.v1", { id: note.id }, ctx);
+    await expect(runUndo(first, ctx)).rejects.toThrow(/changed in Trash/i);
+    expect(store.get(`note:${note.id}`)).toMatchObject({ text: "Newer plan", trashedAt: 1_000_200 });
+    expect(await runUndo(second, ctx)).toMatchObject({ restored: true });
+  });
+
   it("leaves a note taken out of Trash alone once it was edited after", async () => {
     const { ctx, store } = fakeCtx();
     const made = await run("notes.create.v1", { text: "Standup" }, ctx);
@@ -110,6 +124,7 @@ describe("undo from the bar", () => {
     for (const a of ["notes.delete.v1", "notes.restore.v1", u.action]) expect(ids.has(a)).toBe(true);
     const props = (id: string) => Object.keys((must(manifest.actions.find((a) => a.id === id), id).input as { properties: object }).properties);
     expect(props("notes.delete.v1")).toContain("expectedUpdatedAt");
+    expect(props("notes.restore.v1")).toContain("expectedTrashedAt");
     expect(props("notes.revisions.restore.v1")).toContain("expectedUpdatedAt");
     expect(undoText([], "Old", n)).toBeNull();
   });

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
 const context = { workspace: "fixture-workspace" };
+const kvGet = vi.fn(async (k: string, _workspace?: string) => store.get(k));
 const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, structuredClone(v)); });
 const request = vi.fn(async (_m: string, _p: string, _b?: unknown): Promise<any> => ({}));
 const clearStore = vi.fn(async (s: string) => ({ store: s, cleared: ["system"] }));
@@ -23,7 +24,7 @@ vi.mock("./mini", () => ({
     cap,
     request,
     kv: {
-      get: async (k: string) => store.get(k),
+      get: kvGet,
       set: kvSet,
       delete: async (k: string) => { store.delete(k); },
       list: async () => [],
@@ -37,12 +38,14 @@ const PS = await import("./profileState");
 const P = await import("./profiles");
 const { openTab } = await import("./tabActions");
 const { KV } = await import("./core/types");
+const { snapshots } = await import("./lookAgain");
+const forgetProfile = vi.spyOn(snapshots(), "forgetProfile");
 
 const acme = { key: "prj-acme-1", projectId: "prj_acme", name: "Acme", createdAt: 1 };
 const beta = { key: "prj-beta-1", projectId: "prj_beta", name: "Beta", createdAt: 2 };
 
 beforeEach(async () => {
-  context.workspace = "fixture-workspace"; store.clear(); kvSet.mockClear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear(); cap.mockClear();
+  context.workspace = "fixture-workspace"; store.clear(); kvGet.mockClear(); kvSet.mockClear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear(); cap.mockClear(); forgetProfile.mockClear();
   store.set(KV.profiles, [acme, beta]);
   await P.loadProfiles();
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
@@ -75,6 +78,35 @@ describe("the profile for new tabs", () => {
   });
 });
 
+it.each(["same workspace", "another workspace"] as const)("ignores a late profile refresh after a newer one in %s", async (scope) => {
+  let finish!: (value: unknown) => void;
+  const waiting = new Promise<unknown>((resolve) => { finish = resolve; });
+  store.set(KV.newTabProfile, `project-${acme.key}`);
+  kvGet.mockReturnValueOnce(waiting);
+  const old = P.refreshProfiles();
+  if (scope === "another workspace") context.workspace = "another";
+  store.set(KV.profiles, [beta]);
+  store.set(KV.newTabProfile, `project-${beta.key}`);
+  await P.refreshProfiles();
+  expect(PS.newTabIdentity.value).toEqual({ kind: "project", key: beta.key });
+  finish([acme]);
+  await old;
+  expect(PS.profiles.value).toEqual([beta]);
+  expect(PS.newTabIdentity.value).toEqual({ kind: "project", key: beta.key });
+  expect(kvGet).toHaveBeenCalledWith(KV.profiles, context.workspace);
+});
+
+it("does not publish a profile refresh after leaving its workspace, even without a replacement refresh", async () => {
+  let finish!: (value: unknown) => void;
+  const waiting = new Promise<unknown>((resolve) => { finish = resolve; });
+  kvGet.mockReturnValueOnce(waiting);
+  const old = P.refreshProfiles();
+  context.workspace = "another";
+  finish([beta]);
+  await old;
+  expect(PS.profiles.value).toEqual([acme, beta]);
+});
+
 describe("clearing one project profile", () => {
   it("closes only its tabs, clears only its store and only its history", async () => {
     const mine = await openTab("https://site.test/", { profile: `project-${acme.key}` });
@@ -97,6 +129,8 @@ describe("clearing one project profile", () => {
     expect(PS.profiles.value.map((p) => p.key)).toEqual([acme.key, beta.key]);
     await P.clearProfile(beta.key, { remove: true });
     expect(PS.profiles.value.map((p) => p.key)).toEqual([acme.key]);
+    // Look again: the page text kept in each cleared profile goes with its history (and only that profile's).
+    expect(forgetProfile.mock.calls.map((c) => c[0])).toEqual([`project-${acme.key}`, `project-${beta.key}`]);
     expect(store.get(KV.profiles)).toEqual([acme]);
   });
 

@@ -1,0 +1,54 @@
+// NTF-11: Home's "Needs you" list says what each inbox row is (a mention, work handed to you, a review, something from
+// your bots), filters by that, and notices a new mention that arrives while it is open. Pure; the section only renders it.
+import type { OrgNotification } from "@mini/types";
+
+export type InboxKind = "mention" | "handoff" | "review" | "work";
+export type InboxFilter = "all" | InboxKind;
+export const INBOX_FILTERS: readonly InboxFilter[] = ["all", "mention", "handoff", "review", "work"];
+export const FILTER_LABEL: Record<InboxFilter, string> = { all: "All", mention: "Mentions", handoff: "Handed to you", review: "Reviews", work: "From your bots" };
+export const KIND_PILL: Record<InboxKind, { label: string; tone: "warn" | "progress" | "agent" | "neutral" }> = {
+  mention: { label: "Mention", tone: "warn" },
+  handoff: { label: "Handed to you", tone: "progress" },
+  review: { label: "Review", tone: "agent" },
+  work: { label: "From your bots", tone: "neutral" },
+};
+
+/** What a row is: a mention in a comment or message, work handed to the reader, a review to give or read, or bot work. */
+export function inboxKind(n: Pick<OrgNotification, "kind">): InboxKind {
+  switch (n.kind) {
+    case "task_assigned": return "handoff";
+    case "task_work": return "work";
+    case "review_requested": case "assigned_plan_changes": case "assigned_plan_revision_ready": case "assigned_plan_revision_decided":
+    case "assigned_plan_successor_ready": case "assigned_plan_successor_decided": return "review";
+    default: return "mention";
+  }
+}
+
+/** Unread rows per filter. "All" counts every unread row. */
+export function filterCounts(rows: readonly Pick<OrgNotification, "kind" | "readAt">[]): Record<InboxFilter, number> {
+  const c: Record<InboxFilter, number> = { all: 0, mention: 0, handoff: 0, review: 0, work: 0 };
+  for (const r of rows) if (!r.readAt) { c.all++; c[inboxKind(r)]++; }
+  return c;
+}
+
+/** The chips worth showing: All, and each kind that has a row (read or not). With one kind only, no chips at all. */
+export function visibleFilters(rows: readonly Pick<OrgNotification, "kind">[]): InboxFilter[] {
+  const present = new Set(rows.map(inboxKind));
+  return present.size < 2 ? [] : INBOX_FILTERS.filter((f) => f === "all" || present.has(f));
+}
+
+export const applyFilter = <T extends Pick<OrgNotification, "kind">>(rows: readonly T[], f: InboxFilter): T[] =>
+  f === "all" ? [...rows] : rows.filter((r) => inboxKind(r) === f);
+
+/**
+ * Unread mentions that were not in the last list the inbox read: the ones to announce. `seen` is null before the first
+ * read, so the mentions already waiting when the inbox opens are not announced.
+ */
+export function newMentions<T extends Pick<OrgNotification, "id" | "kind" | "readAt">>(seen: ReadonlySet<string> | null, rows: readonly T[]): T[] {
+  if (!seen) return [];
+  return rows.filter((r) => !r.readAt && inboxKind(r) === "mention" && !seen.has(r.id));
+}
+
+/** "Marcus Lee mentioned you in #atlas-release". */
+export const mentionToast = (r: Pick<OrgNotification, "sender" | "title">): string =>
+  r.title ? `${r.sender} mentioned you in ${r.title}` : `${r.sender} mentioned you`;

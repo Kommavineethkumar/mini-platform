@@ -1,13 +1,13 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
-import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark } from "./core/bookmarks";
-import { recordVisit, updateTitle } from "./core/history";
-import { fromHost, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
+import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
+import { historyScope, historyTitle, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
+import { fromHost, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
-import { INTERNAL_SCHEME } from "./core/url";
+import { INTERNAL_SCHEME, urlKey } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
@@ -39,6 +39,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
   if (typeof raw.askBeforeEngineSwitch === "boolean") s.askBeforeEngineSwitch = raw.askBeforeEngineSwitch;
+  if (raw.pdfLinks === "reader" || raw.pdfLinks === "ask" || raw.pdfLinks === "keep") s.pdfLinks = raw.pdfLinks;
   if (typeof raw.labsHands === "boolean") s.labsHands = raw.labsHands;
   if (typeof raw.labsLookAgain === "boolean") s.labsLookAgain = raw.labsLookAgain;
   if (typeof raw.labsAskWhere === "boolean") s.labsAskWhere = raw.labsAskWhere;
@@ -51,6 +52,8 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 
   if (typeof raw.labsLens === "boolean") s.labsLens = raw.labsLens;
   if (typeof raw.labsExtHole === "boolean") s.labsExtHole = raw.labsExtHole;
+  if (typeof raw.labsDesignPick === "boolean") s.labsDesignPick = raw.labsDesignPick;
+  if (typeof raw.labsFrameRefused === "boolean") s.labsFrameRefused = raw.labsFrameRefused;
   return s;
 }
 
@@ -74,6 +77,11 @@ type SavedPrivate = Pick<TabsState, "tabs" | "rev">;
 
 function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): TabsState {
   const all = [...shared.tabs, ...priv.tabs];
+  // Refreshing shared storage must not tear down a pane's live preview.
+  for (const tab of local.tabs) if (tab.peek) {
+    const source = all.findIndex(t => t.id === tab.parentId);
+    all.splice(source < 0 ? all.length : source + 1, 0, tab);
+  }
   const keep = local.activeId && all.some((t) => t.id === local.activeId) ? local.activeId : null;
   return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev) };
 }
@@ -188,38 +196,90 @@ export async function refreshTabs() {
 // ---------------------------------------------------------------- history
 
 type PendingVisit = { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string; profile?: string };
+type PendingTitle = { url: string; title: string; scope: string };
+const visitOwner = (tab: Tab) => tab.agent
+  ? { by: "agent" as const, run: tab.run?.id, runName: tab.run?.name }
+  : { by: "you" as const, profile: tab.profile };
 /** Visits not yet written to the Browser's own list. They are written at once: a quit or a stopped host a second later must not lose them. */
 let unsavedVisits: PendingVisit[] = [];
+let visitSaveQueued = false;
+const HOST_HISTORY_LIMIT = 400;
 /** Visits and title patches waiting for the debounced flush, which patches titles and tells the host (with the final title). */
 let pendingVisits: PendingVisit[] = [];
-let pendingTitles: { url: string; title: string }[] = [];
+let pendingTitles: PendingTitle[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Record a visit. Private tabs are dropped here and nowhere else gets to see them (not the Browser's list, not the host's). */
 export function noteVisit(tab: Tab, url: string, title?: string) {
-  if (tab.private) return;
-  const v: PendingVisit = { url, title, at: Date.now(), by: tab.agent ? "agent" : "you", ...(tab.agent && tab.run ? { run: tab.run.id, runName: tab.run.name } : {}), ...(tab.profile && !tab.agent ? { profile: tab.profile } : {}) };
+  if (tab.private || tab.peek) return;
+  const v: PendingVisit = { url, title: title && historyTitle(title), at: Date.now(), ...visitOwner(tab) };
   unsavedVisits.push(v); pendingVisits.push(v);
-  queueMicrotask(() => { void saveVisits(); });
+  // One immediate save per burst. Otherwise a failed batch retries once per visit before backoff starts.
+  if (!visitSaveQueued) {
+    visitSaveQueued = true;
+    queueMicrotask(() => { if (visitSaveQueued) saveVisits().catch((e) => console.warn("history not saved", e)); });
+  }
   schedule();
 }
 export function noteTitle(tab: Tab, url: string, title: string) {
-  if (tab.private || !title) return;
-  pendingTitles.push({ url, title });
+  if (tab.private || tab.peek || !title) return;
+  // Include an early title in the visit's first write. Keep the patch in case the write is already in flight.
+  const last = unsavedVisits.at(-1);
+  const patch = { url, title: historyTitle(title), scope: historyScope(visitOwner(tab)) };
+  if (last?.url === url && historyScope(last) === patch.scope) last.title = patch.title;
+  pendingTitles.push(patch);
   schedule();
 }
-function schedule() { if (!flushTimer) flushTimer = setTimeout(() => { flushTimer = null; void flushHistory(); }, 1200); }
+/** The wait before a history flush: short normally, doubling (up to the cap) while storage keeps failing, back to short after a write lands. */
+const FLUSH_MS = 1200;
+const MAX_FLUSH_MS = 30_000;
+let flushDelay = FLUSH_MS;
+function schedule() { if (!flushTimer) flushTimer = setTimeout(() => { flushTimer = null; flushHistoryQuietly(); }, flushDelay); }
+/** For callers nobody awaits: a failed flush is logged, not an unhandled rejection. */
+function flushHistoryQuietly() { flushHistory().catch((e) => console.warn("history not saved", e)); }
+
+/** The most visits or title patches kept for a retry while storage keeps failing. */
+const MAX_RETRY = 500;
+
+/** Bound the retry queue and try again on the next flush. */
+function requeue<T>(items: T[]): T[] {
+  schedule();
+  flushDelay = Math.min(flushDelay * 2, MAX_FLUSH_MS);
+  return items.slice(-MAX_RETRY);
+}
+
+/** A stored value is never trusted to have the shape this code wrote: anything else reads as empty. */
+function readHistory(raw: unknown): HistoryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((h): h is HistoryEntry => !!h && typeof h === "object" && typeof h.url === "string" && typeof h.title === "string" && typeof h.visitedAt === "number" && (h.by === "you" || h.by === "agent"));
+}
+
+function readBookmarks(raw: unknown): BookmarksState {
+  if (!raw || typeof raw !== "object") return emptyBookmarks();
+  const { folders, items } = raw as Partial<Record<keyof BookmarksState, unknown>>;
+  const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object";
+  return {
+    folders: Array.isArray(folders) ? folders.filter((f): f is BookmarksState["folders"][number] => isObject(f) && typeof f.id === "string" && typeof f.name === "string") : [],
+    items: Array.isArray(items) ? items.filter((b): b is BookmarksState["items"][number] => isObject(b) && typeof b.id === "string" && typeof b.url === "string" && typeof b.title === "string" && typeof b.addedAt === "number" && (b.folder === null || typeof b.folder === "string")) : [],
+  };
+}
 
 function saveVisits(): Promise<void> {
+  visitSaveQueued = false;
   if (!unsavedVisits.length) return Promise.resolve();
-  const visits = unsavedVisits;
-  unsavedVisits = [];
   return enqueue(async () => {
-    let list: HistoryEntry[] = [];
-    try { list = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? []; } catch { list = history.value; }
-    for (const v of visits) list = recordVisit(list, { url: v.url, title: v.title, at: v.at }, { by: v.by, run: v.run, runName: v.runName, profile: v.profile });
+    // Keep in-flight visits visible to clearHistory. Failed writes must never resurrect a deleted visit.
+    if (!unsavedVisits.length) return;
+    const visits = new Set(unsavedVisits);
+    // A failed read says nothing about what is stored (another view may have written since this one loaded), so it never becomes a write.
+    let list: HistoryEntry[];
+    try { list = readHistory(await mini.kv.get<unknown>(KV.history)); } catch { unsavedVisits = requeue(unsavedVisits); return; }
+    for (const v of visits) list = recordVisit(list, v, v);
+    list = historyWindow(list);
+    try { await mini.kv.set(KV.history, list); } catch (e) { console.warn("history not saved", e); unsavedVisits = requeue(unsavedVisits); return; }
+    unsavedVisits = unsavedVisits.filter((v) => !visits.has(v));
+    flushDelay = FLUSH_MS;
     history.value = list;
-    try { await mini.kv.set(KV.history, list); } catch (e) { console.warn("history not saved", e); }
   });
 }
 
@@ -230,39 +290,52 @@ export async function flushHistory(): Promise<void> {
   pendingVisits = []; pendingTitles = [];
   await enqueue(async () => {
     if (titles.length) {
-      let list: HistoryEntry[] = [];
-      try { list = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? []; } catch { list = history.value; }
-      for (const t of titles) list = updateTitle(list, t.url, t.title);
-      history.value = list;
-      try { await mini.kv.set(KV.history, list); } catch (e) { console.warn("history not saved", e); }
+      let list: HistoryEntry[] | undefined;
+      try { list = readHistory(await mini.kv.get<unknown>(KV.history)); } catch { /* retried below */ }
+      if (list) {
+        // updateTitle matches by URL key and preserves the reference when nothing changed.
+        const stored = list;
+        const latest = new Map(titles.map(t => [t.scope + urlKey(t.url), t]));
+        for (const t of latest.values()) list = updateTitle(list, t.url, t.title, t.scope);
+        try {
+          if (list !== stored) {
+            list = historyWindow(list);
+            await mini.kv.set(KV.history, list);
+            flushDelay = FLUSH_MS;
+          }
+          history.value = list;
+        } catch (e) { console.warn("history not saved", e); list = undefined; }
+      }
+      if (!list) pendingTitles = requeue([...titles, ...pendingTitles]);
     }
     await mirrorToHost(visits, titles);
   });
 }
 
 /** Tell the host about each visit, so its history (sealed, with who opened it) is complete. Failures are not the Browser's problem. */
-async function mirrorToHost(visits: PendingVisit[], titles: { url: string; title: string }[]) {
+async function mirrorToHost(visits: PendingVisit[], titles: PendingTitle[]) {
   if (!visits.length) return;
-  const latestTitle = new Map(titles.map((t) => [t.url, t.title] as const));
+  const latestTitle = new Map(titles.map((t) => [t.scope + t.url, t.title] as const));
   const posted: HistoryEntry[] = [];
   for (const v of visits) {
     try {
-      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title: latestTitle.get(v.url) ?? v.title }));
+      const title = latestTitle.size ? latestTitle.get(historyScope(v) + v.url) ?? v.title : v.title;
+      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }));
       if (r?.recorded && r.entry) posted.push(fromHost(r.entry));
     } catch { return; /* no host, locked, or an older host: the Browser's own list still has it */ }
   }
-  if (posted.length) hostHistory.value = [...hostHistory.value, ...posted];
+  if (posted.length) hostHistory.value = mergeByTime(hostHistory.value, posted).slice(-HOST_HISTORY_LIMIT);
 }
 
 // Leaving (quit, reload, view closed) or going to the background: store what still waits, tabs first.
 if (typeof window !== "undefined") {
-  window.addEventListener("pagehide", () => { void flushTabs(); void flushHistory(); });
+  window.addEventListener("pagehide", () => { void flushTabs(); flushHistoryQuietly(); });
   window.addEventListener("beforeunload", () => { void flushTabs(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flushTabs(); });
 }
 
 export async function loadHistory() {
-  history.value = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
+  history.value = readHistory(await mini.kv.get<unknown>(KV.history));
   await loadHostHistory();
 }
 
@@ -272,9 +345,9 @@ let hostHistoryRead = 0;
 export async function loadHostHistory() {
   const read = ++hostHistoryRead;
   try {
-    const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", "/api/v1/history?limit=400");
+    const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", `/api/v1/history?limit=${HOST_HISTORY_LIMIT}`);
     if (read !== hostHistoryRead) return;
-    hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt);
+    hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt).slice(-HOST_HISTORY_LIMIT);
   } catch { /* standalone, locked or an older host */ }
 }
 
@@ -290,7 +363,7 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   pendingVisits = pendingVisits.filter(keep);
   if (!pred) pendingTitles = [];
   return enqueue(async () => {
-    const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history));
     const next = pred ? cur.filter((h) => !pred(h)) : [];
     await mini.kv.set(KV.history, next);
     history.value = next;
@@ -315,10 +388,58 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   });
 }
 
+export interface RangeClear {
+  /** The host confirmed the deletion. */
+  ok: boolean;
+  /** The entries taken from the Browser's own list (what Undo can put back). */
+  removed: HistoryEntry[];
+  /** Rows the host deleted from its sealed history (null: it did not say). Those cannot come back. */
+  host: number | null;
+}
+
+/**
+ * BRW-18: delete every visit at or after `since` (the last hour, today), from the Browser's own list and, through Delete
+ * Browsing Data with `since`, from the host's history and the Browser's list in every workspace. Visits still waiting to be
+ * saved or mirrored in that range go too.
+ */
+export function clearHistorySince(since: number): Promise<RangeClear> {
+  const keep = (v: PendingVisit) => v.at < since;
+  unsavedVisits = unsavedVisits.filter(keep);
+  pendingVisits = pendingVisits.filter(keep);
+  return enqueue(async () => {
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history));
+    const removed = cur.filter((h) => h.visitedAt >= since);
+    const next = removed.length ? cur.filter((h) => h.visitedAt < since) : cur;
+    if (removed.length) await mini.kv.set(KV.history, next);
+    history.value = next;
+    try {
+      const r = await mini.request<{ host?: unknown }>("POST", "/api/v1/data/clear-browsing", { since });
+      hostHistoryRead++;
+      hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < since);
+      return { ok: true, removed, host: typeof r?.host === "number" ? r.host : null };
+    } catch { return { ok: false, removed, host: null }; }
+  });
+}
+
+/** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
+export function restoreHistory(back: HistoryEntry[]): Promise<void> {
+  return enqueue(async () => {
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history));
+    const next = historyWindow(restoreEntries(cur, back));
+    await mini.kv.set(KV.history, next);
+    history.value = next;
+  });
+}
+
 // ---------------------------------------------------------------- bookmarks
 
-export async function loadBookmarks() {
-  bookmarks.value = (await mini.kv.get<BookmarksState>(KV.bookmarks)) ?? emptyBookmarks();
+export function loadBookmarks() {
+  const workspace = mini.context?.workspace;
+  return enqueue(async () => {
+    if (mini.context?.workspace !== workspace) return;
+    const raw = await mini.kv.get<unknown>(KV.bookmarks, workspace);
+    if (mini.context?.workspace === workspace) bookmarks.value = readBookmarks(raw);
+  });
 }
 
 export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
@@ -326,7 +447,7 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
     const write = tabWriter((cap, op, args) => mini.cap?.(cap, op, args), (key, value) => mini.kv.set(key, value));
     for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
       const stored = await mini.kv.get<BookmarksState>(KV.bookmarks);
-      const cur = stored ?? emptyBookmarks();
+      const cur = readBookmarks(stored);
       const next = fn(cur);
       if (next !== cur && !await write(KV.bookmarks, stored, next)) continue;
       bookmarks.value = next;
@@ -335,10 +456,13 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
     throw new Error("Bookmarks kept changing while saving.");
   });
 }
-export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeFolder, move: moveBookmark };
+export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeFolder, move: moveBookmark, rename: renameBookmark, renameFolder };
 
 // ---------------------------------------------------------------- boot
 
+let settingsWired = false;
+
+/** Safe to run again after a failed attempt: the settings listener is added once and tabs are only read, never rewritten. */
 export async function boot(opts: { wipePrivate: boolean }) {
   const init = await miniReady();
   settings.value = readSettings(init.settings);
@@ -346,17 +470,26 @@ export async function boot(opts: { wipePrivate: boolean }) {
     const stored = await mini.kv.get<Partial<Settings>>(KV.settings);
     if (stored) settings.value = readSettings({ ...stored });
   }
-  mini.on("settings", (s: Record<string, unknown>) => { settings.value = readSettings(s); });
+  if (!settingsWired) {
+    settingsWired = true;
+    mini.on("settings", (s: Record<string, unknown>) => { settings.value = readSettings(s); });
+    mini.on("storage.changed", (event) => {
+      if (event.appId === mini.app?.id && event.workspace === mini.context?.workspace && event.key === KV.bookmarks) {
+        void loadBookmarks().catch(() => {});
+      }
+    });
+  }
   if (opts.wipePrivate) {
     // A fresh Browser session never restores private tabs (their webview data is gone).
     try { await mini.kv.delete(KV.private); } catch { /* nothing stored */ }
   }
   const { shared, all } = await readSavedTabs(!opts.wipePrivate);
   const wanted = viewParams().tabId as string | undefined;
-  const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus);
+  // The focus hint only picks which tab is active; without it the saved active tab is used.
+  const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus).catch(() => undefined);
   const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) as string | undefined ?? null;
   tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev };
-  await Promise.all([loadHistory(), loadBookmarks(), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms(), loadAskedFrom()]);
+  await Promise.all([loadHistory().catch(() => {}), loadBookmarks().catch(() => {}), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms(), loadAskedFrom()]);
   noteSnoozed();
   ready.value = true;
 }

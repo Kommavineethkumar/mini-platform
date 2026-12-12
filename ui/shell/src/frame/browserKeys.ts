@@ -1,0 +1,40 @@
+// The Browser's keys while a Browser view has focus in the shell's document (Frame.tsx sends the command to the view). Pure, so the
+// chords are tested without the frame.
+
+/** The Browser command a key press means, or null. `mod` is ⌘ on a Mac and Ctrl elsewhere. */
+export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
+  if (e.isComposing || e.keyCode === 229 || (e.ctrlKey && e.metaKey)) return null;
+  // Tab cycling uses Control on every platform, including macOS.
+  if (e.key === "Tab" && e.ctrlKey && !e.altKey) return e.shiftKey ? "browser.prevTab" : "browser.nextTab";
+  if (e.key === "F12") return "browser.inspect";
+  if (!mod) return null;
+  const code = e.code || `Key${e.key.toUpperCase()}`;
+  if (code === "KeyI" && ((e.metaKey && (e.altKey || e.shiftKey)) || (e.ctrlKey && e.shiftKey))) return "browser.inspect";
+  if (code === "KeyC" && e.shiftKey) return "browser.inspectPick";
+  const k = e.key.toLowerCase();
+  // Reader (BRW-07): ⇧⌘R, as in other browsers; ⌥⌘R, its older key, still works where the page does not have the keyboard.
+  if ((k === "r" || code === "KeyR") && (e.shiftKey || e.altKey)) return "browser.reader";
+  if (e.altKey) return null;
+  // Keep ⌘H for Hide and Ctrl+Y for Redo. Use the physical key only on non-Latin layouts.
+  if (!e.repeat) {
+    if (k === "j" && (e.metaKey ? e.shiftKey : !e.shiftKey)) return "browser.downloads";
+    const historyKey = e.metaKey ? "y" : "h";
+    if (!e.shiftKey && (k === historyKey || (!/^[a-z]$/.test(k) && code === `Key${historyKey.toUpperCase()}`))) return "browser.history";
+  }
+  if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+    return e.code === "BracketLeft" ? "browser.prevTab" : "browser.nextTab";
+  }
+  if (k === "t" && e.shiftKey) return "browser.reopenClosedTab";
+  if (k === "t") return "browser.newTab";
+  if (k === "n" && e.shiftKey) return "browser.newPrivateTab";
+  if (k === "l" && !e.shiftKey) return "browser.focusAddress";
+  if (k === "f" && !e.shiftKey) return "browser.find";
+  if (k === "r") return "browser.reload";
+  if (k === "d") return "browser.bookmark";
+  if (e.key === "[") return "browser.back";
+  if (e.key === "]") return "browser.forward";
+  if (e.key === "=" || e.key === "+") return "browser.zoomIn";
+  if (e.key === "-") return "browser.zoomOut";
+  if (e.key === "0") return "browser.zoomReset";
+  return null;
+}

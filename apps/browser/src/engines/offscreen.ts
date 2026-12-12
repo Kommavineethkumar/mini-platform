@@ -385,14 +385,31 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
   const cut = (e: ClipboardEvent) => { e.preventDefault(); void clipboard("cut"); };
   const wantsPaste = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && (e.code === "KeyV" || e.key.toLowerCase() === "v");
   const editing = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && ["KeyC", "KeyX"].includes(e.code || `Key${e.key.toUpperCase()}`);
-  const skip = (e: KeyboardEvent) => composing || e.isComposing || e.keyCode === 229 || e.key === "Unidentified" || isAppShortcut(e) || wantsPaste(e);
+  const compositionKey = (e: KeyboardEvent) => composing || e.isComposing || e.keyCode === 229 || e.key === "Unidentified";
+  const skip = (e: KeyboardEvent) => isAppShortcut(e) || wantsPaste(e);
+  const altGraphKeys = new Set<string>();
   const keydown = (e: KeyboardEvent) => {
+    if (compositionKey(e)) return;
+    const physical = e.code || e.key;
+    if (!e.metaKey && e.getModifierState("AltGraph") && [...e.key].length === 1) {
+      // AltGr can arrive as Ctrl+Alt; send the resulting character, not a Browser shortcut or a clipboard command.
+      altGraphKeys.add(physical);
+      e.preventDefault(); e.stopPropagation();
+      send({ type: "text", text: e.key }, true);
+      return;
+    }
+    altGraphKeys.delete(physical);
     if (skip(e)) return;
     e.preventDefault(); e.stopPropagation();
     if (editing(e)) { void clipboard(e.code === "KeyX" || e.key.toLowerCase() === "x" ? "cut" : "copy"); return; }
     send(keyEvent("down", e), true);
   };
-  const keyup = (e: KeyboardEvent) => { if (skip(e) || editing(e)) return; e.preventDefault(); e.stopPropagation(); send(keyEvent("up", e)); };
+  const keyup = (e: KeyboardEvent) => {
+    if (altGraphKeys.delete(e.code || e.key)) { e.preventDefault(); e.stopPropagation(); return; }
+    if (compositionKey(e) || skip(e) || editing(e)) return;
+    e.preventDefault(); e.stopPropagation();
+    send(keyEvent("up", e));
+  };
   const paste = (e: ClipboardEvent) => {
     e.preventDefault();
     const text = e.clipboardData?.getData("text/plain");

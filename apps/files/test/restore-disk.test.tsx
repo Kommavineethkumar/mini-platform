@@ -133,7 +133,7 @@ it("refuses a stale restore and accepts a fresh comparison on disposable bytes",
   }
 });
 
-it("keeps the current file when a canceled checkpoint confirmation fires again", async () => {
+it.each(["Cancel", "Switch workspace"])("keeps the current file when a checkpoint confirmation fires after %s", async action => {
   const { f, ctx, rootEl, press, cleanup } = await diskFixture();
   try {
     await writeFile(f, "Saved checkpoint contents");
@@ -152,9 +152,14 @@ it("keeps the current file when a canceled checkpoint confirmation fires again",
     const cancel = buttons.find(b => b.textContent?.trim() === "Cancel");
     const stale = buttons.find(b => b.textContent?.trim() === "Restore file");
     if (!cancel || !stale) throw new Error("Checkpoint confirmation controls missing");
-    await act(() => { cancel.click(); stale.click(); });
+    await act(() => {
+      if (action === "Cancel") cancel.click();
+      else wired.context.workspace = "replacement-workspace";
+      stale.click();
+    });
     expect(wired.restore).not.toHaveBeenCalled();
     expect(await readFile(f, "utf8")).toBe("Current fixture contents");
+    wired.context.workspace = "fixture-workspace";
     await press("Restore");
     await vi.waitFor(() => expect(rootEl.querySelector('[aria-label="Reviewed checkpoint comparison"]')).not.toBeNull());
     await press("Restore file");
@@ -214,6 +219,63 @@ it("keeps a private edit when an external save changes the opened file", async (
   } finally {
     await cleanup();
   }
+});
+
+it("keeps a Files draft and refuses the old Save after a workspace switch", async () => {
+  const { f, writes, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "original A");
+    await act(async () => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("original A"));
+    await press("Edit");
+    const draft = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (!draft) throw new Error("Missing file edit fixture");
+    await act(() => {
+      draft.value = "Only this workspace's draft";
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    wired.context.workspace = "other-workspace";
+    await press("Save file");
+    expect(wired.write).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    expect(await readFile(f, "utf8")).toBe("original A");
+    expect(draft.value).toBe("Only this workspace's draft");
+    expect(rootEl.textContent).toContain("The workspace changed.");
+  } finally { await cleanup(); }
+});
+
+it.each(["before the read", "during the read"])("keeps Files disk comparison in its opened workspace (%s)", async phase => {
+  const { f, ctx, rootEl, press, cleanup } = await diskFixture();
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await writeFile(f, "Original workspace file");
+    wired.write.mockRejectedValue(new Error("The file changed since you opened it."));
+    await act(() => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Original workspace file"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (!area) throw new Error("Missing file editor");
+    await act(() => {
+      area.value = "Private draft remains";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Save file");
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("changed since you opened"));
+    await writeFile(f, "Comparison bytes must not appear");
+    if (phase === "before the read") wired.context.workspace = "different-workspace";
+    else wired.read.mockImplementationOnce(async (path: string) => {
+      await held;
+      return worker["files.read.v1"]({ path }, ctx);
+    });
+    await press("Compare with disk");
+    expect(wired.read).toHaveBeenCalledTimes(phase === "before the read" ? 1 : 2);
+    wired.context.workspace = "different-workspace";
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Reopen the file in its original workspace to compare"));
+    expect(rootEl.textContent).not.toContain("Comparison bytes must not appear");
+    expect(area.value).toBe("Private draft remains");
+  } finally { release(); await cleanup(); }
 });
 
 it("protects an immediate unsaved edit and ignores stale discard after Keep editing", async () => {
@@ -283,6 +345,37 @@ it("writes the latest file draft before repaint and keeps newer typing while it 
   }
 });
 
+it("writes a Files draft only after its body text finishes composing", async () => {
+  const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Starting file bytes");
+    wired.write.mockImplementation((path: string, text: string, expectedRevision: string) =>
+      worker["files.write.v1"]({ path, content: text, expectedRevision }, ctx));
+    await act(() => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Starting file bytes"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const save = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save file");
+    if (!area || !save) throw new Error("Missing file editor");
+    await act(() => {
+      area.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      area.value = "確認";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      save.click();
+    });
+    expect(wired.write).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    expect(await readFile(f, "utf8")).toBe("Starting file bytes");
+    await act(() => {
+      area.value = "確認しました。";
+      area.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      save.click();
+    });
+    await vi.waitFor(() => expect(writes).toEqual(["確認しました。"]));
+    expect(await readFile(f, "utf8")).toBe("確認しました。");
+  } finally { await cleanup(); }
+});
+
 it("saves a rejected draft only to a deliberately named new file", async () => {
   const { root, f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
   const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
@@ -332,8 +425,16 @@ it("saves a rejected draft only to a deliberately named new file", async () => {
     const create = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Create copy");
     if (!area || !create) throw new Error("Missing Files copy controls");
     await act(() => {
-      area.value = "latest draft at copy";
+      area.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      area.value = "未";
       area.dispatchEvent(new Event("input", { bubbles: true }));
+      create.click();
+    });
+    expect(wired.create).toHaveBeenCalledTimes(2);
+    expect(rootEl.textContent).toContain("Finish composing the file text");
+    await act(() => {
+      area.value = "latest draft at copy";
+      area.dispatchEvent(new Event("compositionend", { bubbles: true }));
       create.click(); create.click();
     });
     await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt"));
@@ -347,6 +448,45 @@ it("saves a rejected draft only to a deliberately named new file", async () => {
   } finally {
     await cleanup();
   }
+});
+
+it("does not offer to copy an older Files draft into a new workspace", async () => {
+  const { root, f, ctx, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Opened source");
+    wired.write.mockRejectedValue(new Error("The file changed since you opened it."));
+    wired.create.mockImplementation((path: string, content: string) =>
+      worker["files.create.v1"]({ path, content }, ctx));
+    await act(() => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Opened source"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (!area) throw new Error("Missing original draft editor");
+    await act(() => {
+      area.value = "Private to original workspace";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Save file");
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("changed since you opened"));
+    wired.context.workspace = "different-workspace";
+    await press("Save a copy");
+    expect(rootEl.querySelector('[role="dialog"]')).toBeNull();
+    expect(wired.create).not.toHaveBeenCalled();
+    expect(rootEl.textContent).toContain("original workspace");
+    expect(area.value).toBe("Private to original workspace");
+    wired.context.workspace = "fixture-workspace";
+    await press("Save a copy");
+    const name = rootEl.querySelector<HTMLInputElement>('[aria-label="Name"]');
+    if (!name) throw new Error("Missing copy name");
+    await act(() => {
+      name.value = "copy.txt";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Create copy");
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt"));
+    expect(wired.create.mock.calls).toEqual([["copy.txt", "Private to original workspace"]]);
+    expect(await readFile(join(root, "copy.txt"), "utf8")).toBe("Private to original workspace");
+  } finally { await cleanup(); }
 });
 
 it("leaves the disk unchanged when an old Save fires during discard review", async () => {

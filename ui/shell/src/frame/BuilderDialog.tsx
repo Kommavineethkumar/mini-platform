@@ -2,7 +2,7 @@
 import { Button, Dialog, KV } from "@mini/kit";
 import { InstallFlow } from "../pages/library/InstallFlow";
 import { builderInstallRequest } from "../state/builderHook";
-import { builderCommand, builderRequest, builderInstalled, builderLaunch, closeBuilder, closeBuilderLaunch, launchBuilder, openBuilder } from "../state/builderHook";
+import { agentInstalled, builderCommand, builderRequest, builderInstalled, builderLaunch, closeBuilder, closeBuilderLaunch, launchBuilder, openAgentToBuild, openBuilder } from "../state/builderHook";
 import { openView } from "../state/store";
 import { shellToast } from "../pages/common/shell";
 
@@ -13,7 +13,7 @@ function AppToBuild({ sentence, retry }: { sentence: string; retry: () => void }
   };
   return (
     <Dialog title="Build a small app" sub="Start in the Builder from this sentence." width={520} onClose={closeBuilder}
-      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button><Button onClick={() => void copy()}>Copy sentence</Button><Button kind="primary" onClick={() => {if(builderInstalled())retry();else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
+      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button>{agentInstalled() && <Button onClick={() => { if (openAgentToBuild()) closeBuilder(); }}>Build with the Agent</Button>}<Button onClick={() => void copy()}>Copy sentence</Button><Button kind="primary" onClick={() => {if(builderInstalled())retry();else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
       <div data-testid="builder-sentence">
         <p style={{ margin: 0, userSelect: "all" }}>{sentence}</p>
         <p class="muted" style={{ margin: "var(--sp-25) 0 0", fontSize: "var(--fs-sm)" }}>It names actions and their apps, nothing of yours. Paste it where the Builder asks you to describe the app.</p>
@@ -32,7 +32,7 @@ export function BuilderDialog() {
     );
   }
   const install = builderInstallRequest.value;
-  if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64}}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
+  if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64},local:true}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
   const r = builderRequest.value;
   if (!r) return null;
   if (r.sentence !== undefined) return <AppToBuild sentence={r.sentence} retry={() => openBuilder(r)} />;

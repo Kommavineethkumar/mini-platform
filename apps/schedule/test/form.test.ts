@@ -94,6 +94,19 @@ describe("eventOf", () => {
 });
 
 describe("draftOf", () => {
+  it("preserves the original attendee identities until the people list is edited", () => {
+    const original = { id: "u-original", name: "Sam" }, other = { id: "u-other", name: "Sam" };
+    const comma = { id: "u-comma", name: "Doe, Jane" };
+    const event: ScheduleEvent = {
+      title: "Team meeting", kind: "meeting", start: at(7, 14), end: at(7, 15), host: rico,
+      attendees: [original, comma],
+    };
+    const known = [original, other, comma, nova];
+    const copy = draftOf(event);
+    expect(eventOf({ ...copy, title: "Renamed meeting" }, rico, known, event)?.attendees).toEqual([original, comma]);
+    expect(eventOf({ ...copy, people: "Nova" }, rico, known, event)?.attendees).toEqual([nova]);
+  });
+
   it("round-trips an event through the form unchanged", () => {
     const event: ScheduleEvent = {
       title: "Offsite planning", kind: "brainstorm", start: at(7, 14, 15), end: at(7, 15, 45), host: rico, attendees: [nova],

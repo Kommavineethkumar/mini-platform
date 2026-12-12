@@ -1,11 +1,93 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("./mini", () => ({ mini: { kv: { get: async () => undefined, set: vi.fn(async () => {}) } }, standalone: true }));
+const store = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("./mini", () => ({ mini: { kv: {
+  get: async (key: string) => store.get(key),
+  set: vi.fn(async (key: string, value: unknown) => { store.set(key, value); }),
+  compareExchange: vi.fn(async (key: string, expected: unknown, value: unknown) => {
+    if (store.get(key) !== expected) return false;
+    store.set(key, value);
+    return true;
+  }),
+} }, standalone: true }));
 const T = await import("./thumbs");
 type ThumbSource = import("./thumbs").ThumbSource;
 const png = "iVBORw0KGgo=";
 
-beforeEach(() => T.resetThumbs());
+beforeEach(() => { T.resetThumbs(); store.clear(); });
+
+it("persists the newest thumbnails without exceeding the host's one-MiB KV limit", async () => {
+  const { mini } = await import("./mini");
+  const { KV } = await import("./core/types");
+  const set = vi.mocked(mini.kv.set);
+  set.mockClear();
+  vi.useFakeTimers();
+  try {
+    const data = "data:image/jpeg;base64," + "A".repeat(T.MAX_THUMB_BYTES - 32);
+    for (let i = 0; i < 24; i++) T.setThumb(`t${i}`, data);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(Object.keys(T.thumbs.peek())).toHaveLength(24);
+    expect(set).toHaveBeenCalledTimes(1);
+    const write = set.mock.calls[0];
+    expect(write?.[0]).toBe(KV.thumbs);
+    const saved = write?.[1];
+    expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBeLessThanOrEqual(1024 * 1024);
+    const ids = Object.keys(saved as Record<string, string>);
+    expect(ids.length).toBeGreaterThan(1);
+    expect(ids).toEqual(Object.keys(T.thumbs.peek()).slice(-ids.length));
+    expect(ids).not.toContain("t0");
+  } finally { vi.useRealTimers(); }
+});
+
+it("accepts a thumbnail payload exactly at the serialized storage limit", async () => {
+  const { mini } = await import("./mini");
+  const set = vi.mocked(mini.kv.set);
+  set.mockClear();
+  vi.useFakeTimers();
+  try {
+    const prefix = "data:image/jpeg;base64,";
+    const data = prefix + "A".repeat(T.MAX_THUMB_BYTES - 16 - prefix.length);
+    const newest = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`t${i}`, data]));
+    const max = 1024 * 1024;
+    let remaining = max - new TextEncoder().encode(JSON.stringify(newest)).length;
+    for (const [id, value] of Object.entries(newest)) {
+      const extra = Math.min(remaining, T.MAX_THUMB_BYTES - value.length);
+      newest[id] = value + "A".repeat(extra);
+      remaining -= extra;
+    }
+    expect(remaining).toBe(0);
+    T.setThumb("older", data);
+    for (const [id, value] of Object.entries(newest)) T.setThumb(id, value);
+    await vi.advanceTimersByTimeAsync(3000);
+    const saved = set.mock.calls[0]?.[1];
+    expect(saved).toEqual(newest);
+    expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBe(max);
+  } finally { vi.useRealTimers(); }
+});
+
+it("prunes a closed tab's saved thumbnail without discarding newer previews from another pane", async () => {
+  const { mini } = await import("./mini");
+  const { KV } = await import("./core/types");
+  const swap = vi.mocked(mini.kv.compareExchange);
+  if (!swap) throw new Error("Mock KV compareExchange is unavailable");
+  swap.mockClear();
+  vi.useFakeTimers();
+  try {
+    T.setThumb("closing", "data:image/jpeg;base64,AAA=");
+    T.setThumb("open", "data:image/jpeg;base64,BBB=");
+    await vi.advanceTimersByTimeAsync(3000);
+    const initial = { closing: "data:image/jpeg;base64,AAA=", open: "data:image/jpeg;base64,BBB=" };
+    expect(store.get(KV.thumbs)).toEqual(initial);
+    swap.mockImplementationOnce(async () => {
+      store.set(KV.thumbs, { ...initial, otherPane: "data:image/jpeg;base64,CCC=" });
+      return false;
+    });
+    T.dropThumbs(new Set(["open", "otherPane"]));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(store.get(KV.thumbs)).toEqual({ open: initial.open, otherPane: "data:image/jpeg;base64,CCC=" });
+    expect(swap).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
 
 describe("thumbnails for Stacks", () => {
   it("fitToBudget steps down until the JPEG fits 64 KB, and gives up when nothing does", () => {
@@ -91,4 +173,23 @@ describe("thumbnails for Stacks", () => {
   });
 
   void png;
+});
+
+it("does not restore a closed tab's thumbnail when encoding finishes late", async () => {
+  let started!: () => void;
+  const encoding = new Promise<void>(r => { started = r; });
+  let finish!: (blob: Blob) => void;
+  const image = new Promise<Blob>(r => { finish = r; });
+  vi.stubGlobal("OffscreenCanvas", class {
+    getContext() { return { fillRect() {}, drawImage() {}, fillStyle: "" }; }
+    async convertToBlob() { started(); return image; }
+  });
+  try {
+    const pending = T.maybeCapture("closed", async () => ({ source: { width: 100, height: 90 } as ThumbSource }), 1_000_000);
+    await encoding;
+    T.dropThumbs(new Set(["other"]));
+    finish(new Blob([new Uint8Array(10)], { type: "image/jpeg" }));
+    expect(await pending).toBe(false);
+    expect(T.thumbs.value).not.toHaveProperty("closed");
+  } finally { vi.unstubAllGlobals(); }
 });

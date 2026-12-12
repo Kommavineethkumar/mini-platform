@@ -32,6 +32,7 @@ const sdk = vi.hoisted(() => {
       sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
       // This fake shell always shows the frame, so the SDK's parked-frame gate is a plain interval here.
       activeInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
+      onActive: () => () => {}, visible: true,
       portal: { request: vi.fn() },
     },
   };
@@ -341,8 +342,11 @@ describe("milestones", () => {
     await click([...must(sheet(), "sheet()").querySelectorAll(".ms-row")].find((r) => r.textContent?.includes("Release 1.4")));
     await type(document.getElementById("ms-title") as HTMLInputElement, "Release 1.4.1");
     await choose(document.getElementById("ms-status") as HTMLSelectElement, "closed");
+    const teammateDate = "2040-04-12";
+    must(milestones.find(m => m.id === "ms1"), "fixture milestone").dueDate = teammateDate;
     await click(button("Save", must(sheet(), "sheet()")));
-    expect(must(sent("PATCH", /^milestones\/ms1$/)[0], "sent(\"PATCH\", /^milestones\\/ms1$/)[0]").body).toMatchObject({ title: "Release 1.4.1", status: "closed", dueDate: must(milestones[0], "milestones[0]").dueDate });
+    expect(sent("PATCH", /^milestones\/ms1$/).map(write => write.body)).toEqual([{ title: "Release 1.4.1", status: "closed" }]);
+    expect(milestones.find(m => m.id === "ms1")?.dueDate).toBe(teammateDate);
     expect(must(sheet(), "sheet()").textContent).toContain("Closed");
 
     await click([...must(sheet(), "sheet()").querySelectorAll(".ms-row")].find((r) => r.textContent?.includes("Docs push")));
@@ -427,6 +431,76 @@ describe("blockers in the task sheet", () => {
     expect(must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')").textContent).toContain("Blocked by"); // the card is flagged at once
   });
 
+  it("keeps a new blocker search typed while the previous blocker is saving", async () => {
+    let confirm!: () => void;
+    const reply = new Promise<void>(resolve => { confirm = resolve; });
+    const request = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "POST" && path === "tasks/a4/dependencies" && body.dependsOnTaskId === "a2") await reply;
+      return request(account, method, path, body);
+    });
+    await mount();
+    await click(host.querySelector('[data-task="a4"]'));
+    const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
+    const search = must(panel.querySelector<HTMLInputElement>('input[type="search"]'));
+    await type(search, "ship");
+    await click(panel.querySelector(".dep-opt"));
+    expect(sent("POST", /^tasks\/a4\/dependencies$/)).toHaveLength(1);
+    await type(search, "write docs");
+    await act(async () => confirm());
+    await flush();
+    expect(search.value).toBe("write docs");
+    expect(panel.querySelector(".dep-list")?.textContent).toContain("Ship build");
+    expect(panel.querySelector(".dep-opt")?.textContent).toBe("Write docs");
+    await click(panel.querySelector(".dep-opt"));
+    expect(sent("POST", /^tasks\/a4\/dependencies$/).map(entry => entry.body.dependsOnTaskId)).toEqual(["a2", "a1"]);
+    expect(search.value).toBe("");
+  });
+
+  it("does not add a blocker from the previous search before the results repaint", async () => {
+    await mount();
+    await openTask("a4");
+    const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
+    const search = must(panel.querySelector<HTMLInputElement>('input[type="search"]'));
+    await type(search, "ship");
+    const stale = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
+    expect(stale.textContent).toBe("Ship build");
+    await act(async () => {
+      search.value = "write docs";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      stale.click();
+    });
+    expect(sent("POST", /^tasks\/a4\/dependencies$/)).toEqual([]);
+    const current = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
+    expect(current.textContent).toBe("Write docs");
+    await click(current);
+    expect(sent("POST", /^tasks\/a4\/dependencies$/).map(entry => entry.body.dependsOnTaskId)).toEqual(["a1"]);
+  });
+
+  it("does not overlap adding and removing task blockers", async () => {
+    await mount();
+    await click(host.querySelector('[data-task="b1"]'));
+    const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
+    const find = must(byLabel("Find a task that blocks this one", panel)) as HTMLInputElement;
+    await type(find, "ship");
+    const add = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
+    const remove = must(byLabel("Remove blocker Write docs", panel)) as HTMLButtonElement;
+    await act(async () => { add.click(); remove.click(); });
+    expect(sent("POST", /^tasks\/b1\/dependencies$/)).toHaveLength(1);
+    expect(sent("DELETE", /^tasks\/b1\/dependencies\/a1$/)).toHaveLength(0);
+    expect(panel.textContent).toContain("Write docs");
+    expect(panel.textContent).toContain("Ship build");
+    const ready = await vi.waitFor(() => {
+      const control = must(byLabel("Remove blocker Write docs", must(sheet()))) as HTMLButtonElement;
+      expect(control.disabled).toBe(false);
+      return control;
+    });
+    await click(ready);
+    expect(sent("DELETE", /^tasks\/b1\/dependencies\/a1$/)).toHaveLength(1);
+    expect(sheet()?.textContent).not.toContain("Write docs");
+    expect(sheet()?.textContent).toContain("Ship build");
+  });
+
   it("offers a valid blocker but not another matching task that already waits on this task through a chain", async () => {
     tasks.push(
       mk("pack", "Release checklist", "todo", 4, { blockedBy: [{ id: "b1", title: "Blocked work", done: true }] }),
@@ -484,7 +558,8 @@ describe("the blocked-move gate", () => {
     expect(d.textContent).toContain("Doing");
     expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Blocked work"); // still in To do
 
-    await click(button("Cancel", d));
+    const stale = must(button("Move anyway", d));
+    await act(async () => { must(button("Cancel", d)).click(); stale.click(); });
     expect(dialog()).toBeNull();
     expect(sent("POST", /\/move$/)).toHaveLength(0);
 
@@ -608,6 +683,8 @@ describe("the blocked-move gate", () => {
     expect(d.textContent).toContain("This task is blocked");
     expect(d.textContent).toContain("Security sign-off");
     expect(button("Move anyway", d)).toBeUndefined();
+    await click(button("OK", d));
+    expect(dialog()).toBeNull();
     expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Loose task");
     expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
   });

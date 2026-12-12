@@ -1,0 +1,166 @@
+// @vitest-environment happy-dom
+// The card above the composer that offers to save a repeated task as a skill: its copy, real buttons, a labelled name field,
+// and no focus taken from the composer when it appears.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SkillOfferCard } from "../src/ui/Composer";
+import type { SkillOfferUi } from "../src/ui/uiState";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => render(null, root));
+
+const base: SkillOfferUi = { convId: "a", hintId: "h", title: "Give me a before and after of these design changes", count: 3, runIds: ["r1"], phase: "offer" };
+const draft = { name: "before-after", description: "Show a before and after of design changes", body: "1. Read the changed files.\n2. Show them side by side." };
+
+function controller() {
+  return { dismissSkillOffer: vi.fn(async () => {}), acceptSkillOffer: vi.fn(async () => {}), saveSkillOffer: vi.fn(async (_n: string) => {}), cancelSkillOffer: vi.fn() };
+}
+const show = async (c: ReturnType<typeof controller>, skillOffer: SkillOfferUi | undefined, convId = "a") => {
+  await act(async () => { render(<SkillOfferCard c={c as never} s={{ conv: { id: convId }, skillOffer } as never} />, root); });
+};
+const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
+/** A button that must be there. */
+const need = (name: string): HTMLButtonElement => {
+  const b = button(name);
+  if (!b) throw new Error(`no "${name}" button`);
+  return b;
+};
+const press = (name: string) => act(async () => { need(name).click(); });
+const field = (): HTMLInputElement => {
+  const i = root.querySelector("input");
+  if (!i) throw new Error("no input");
+  return i;
+};
+
+describe("skill offer card", () => {
+  it("offers with the fixed copy and two real buttons", async () => {
+    const c = controller();
+    await show(c, base);
+    expect(root.textContent).toContain("Turn this into a skill?");
+    expect(root.textContent).toContain("You've asked for something like “Give me a before and after of these design changes” 3 times in the last two weeks.");
+    expect(root.querySelector("section")?.getAttribute("aria-label")).toBe("Turn this into a skill?");
+    expect(button("Not now")?.tagName).toBe("BUTTON");
+    expect(button("Yes")?.getAttribute("type")).toBe("button");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Turn this into a skill?");
+    await press("Not now");
+    expect(c.dismissSkillOffer).toHaveBeenCalledTimes(1);
+    await press("Yes");
+    expect(c.acceptSkillOffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows nothing without an offer or in another chat", async () => {
+    const c = controller();
+    await show(c, undefined);
+    expect(root.textContent).toBe("");
+    await show(c, base, "other");
+    expect(root.textContent).toBe("");
+  });
+
+  it("does not take focus from the composer when it appears", async () => {
+    const box = document.createElement("textarea");
+    document.body.append(box);
+    box.focus();
+    const c = controller();
+    await show(c, base);
+    expect(document.activeElement).toBe(box);
+    box.remove();
+  });
+
+  it("says it is writing while it drafts, and can be cancelled", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "drafting" });
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Writing the skill…");
+    await press("Cancel");
+    expect(c.cancelSkillOffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("previews with a labelled name, steps behind a disclosure, and saves the edited name", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "preview", draft });
+    const input = field();
+    const label = root.querySelector(`label[for="${input.id}"]`);
+    expect(label?.textContent).toBe("Name");
+    expect(input.value).toBe("before-after");
+    expect(root.textContent).toContain(draft.description);
+    expect(root.textContent).not.toContain("Read the changed files");
+    const toggle = need("Show steps");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { toggle.click(); });
+    expect(button("Hide steps")?.getAttribute("aria-expanded")).toBe("true");
+    expect(root.textContent).toContain("Read the changed files");
+    await act(() => { input.value = "design-diff"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await press("Save");
+    expect(c.saveSkillOffer).toHaveBeenCalledWith("design-diff");
+    await press("Cancel");
+    expect(c.cancelSkillOffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels the preview on Escape in the name field, but not while it is saving", async () => {
+    const c = controller();
+    const pressEscape = () => act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await show(c, { ...base, phase: "saving", draft });
+    await pressEscape();
+    expect(c.cancelSkillOffer).not.toHaveBeenCalled();
+    await show(c, { ...base, phase: "preview", draft });
+    await pressEscape();
+    expect(c.cancelSkillOffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the preview and the edited name open with the reason after a refusal", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "preview", draft });
+    await act(() => { const i = field(); i.value = "my-name"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    await show(c, { ...base, phase: "saving", draft: { ...draft, name: "my-name" } });
+    expect(button("Save")?.disabled).toBe(true);
+    await show(c, { ...base, phase: "preview", draft: { ...draft, name: "my-name" }, error: "A skill named my-name already exists. Change the name and try again." });
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("A skill named my-name already exists. Change the name and try again.");
+    expect(field().value).toBe("my-name");
+    expect(button("Save")?.disabled).toBe(false);
+  });
+
+  it("confirms the save", async () => {
+    const c = controller();
+    await show(c, { ...base, phase: "saved", draft });
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("/before-after saved. Type / to use it.");
+  });
+
+  it("moves focus into the card only when the pressed button went away with its phase", async () => {
+    const c = controller();
+    await show(c, base);
+    const yes = need("Yes");
+    yes.focus();
+    await show(c, { ...base, phase: "drafting" });
+    await show(c, { ...base, phase: "preview", draft });
+    expect(root.contains(document.activeElement)).toBe(true);
+    // focus the composer: a later phase must not take it
+    const box = document.createElement("textarea");
+    document.body.append(box);
+    box.focus();
+    await show(c, { ...base, phase: "saving", draft });
+    await show(c, { ...base, phase: "saved", draft });
+    expect(document.activeElement).toBe(box);
+    box.remove();
+  });
+
+  it("hands focus back to the composer when Not now or Cancel takes the card away", async () => {
+    const box = document.createElement("textarea");
+    document.body.append(box);
+    const focusComposer = vi.fn(() => box.focus());
+    const c = controller();
+    const open = (skillOffer: SkillOfferUi) => act(async () => { render(<SkillOfferCard c={c as never} s={{ conv: { id: "a" }, skillOffer } as never} focusComposer={focusComposer} />, root); });
+    await open(base);
+    await press("Not now");
+    await press("Yes");
+    expect(focusComposer).toHaveBeenCalledTimes(1);
+    for (const phase of ["drafting", "preview"] as const) {
+      await open({ ...base, phase, draft });
+      await press("Cancel");
+    }
+    expect(focusComposer).toHaveBeenCalledTimes(3);
+    expect(c.cancelSkillOffer).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(box);
+    box.remove();
+  });
+});

@@ -1,0 +1,38 @@
+# Default surface
+
+What a new person sees in Mini before they change anything. This list is a budget: it is capped at ten features, and
+`ui/shell/src/state/defaultSurface.ui.test.ts` fails when the code and this page disagree, so a feature cannot become
+default-on without someone editing this page and saying why.
+
+Idea I63 from `docs/research/vibe-teardown-2026-12-11.md`. Nothing is removed, hidden or turned off on its own. Settings ›
+Labs does say, on the row of a lab that is on, "Not used on this device in N days" once it has been quiet for 60 days, and
+leaves the switch to the person. Only labs with a palette command report use (Change it by pointing, the data receipt,
+Quiet, Cairn, Focus dim; `state/labUse.ts`), so the other labs are not measured and never called quiet. The record is day
+numbers in this device's localStorage and goes when the usage counters are deleted. A release-note "what we removed" line is
+a release step and is not built.
+
+## Sidebar layout
+
+One layout is the default: **Classic (Thread + Lens)** (`DEFAULT_LAYOUT` in `state/sidebar.ts`). The other layouts
+(Rooms, Browser, Day, Stacks, Tab Zero, Sites) are chosen in Settings › Appearance or from the sidebar menu. Journal and
+Tape appear only while their lab is on.
+
+## Labs that are on by default
+
+These are the labs marked `defaultOn` in `state/labs.ts`. Each is fully working, waits on nothing from the host and never
+lets the Agent do more without asking. Each can be turned off in Settings › Labs.
+
+1. Kin
+2. Change it by pointing
+3. What it can touch
+4. The bar knows the pane
+5. Pre-mended
+6. Gravity
+7. Tide
+8. The data receipt
+9. Accessibility that previews
+
+## Adding to the list
+
+Mark a lab `defaultOn` only when it meets the rule above, add its name here in the same change, and keep the total at ten
+or fewer. To go past ten, retire or demote one first.

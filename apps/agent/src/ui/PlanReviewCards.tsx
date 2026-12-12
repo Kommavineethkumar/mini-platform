@@ -1,8 +1,8 @@
 // The plan a plan-mode run produced (approve it, or send it back with feedback) and the report of a review-mode run
 // (findings by severity, each with a way to ask for the fix). The callbacks are optional: without them the cards only show.
-import { Button, Icon, Pill, StepsBar } from "@mini/kit";
-import type { JSX } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { Button, Chip, ChipGroup, type ChipTone, Icon, Pill, StepsBar } from "@mini/kit";
+import { Fragment, type JSX } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { Mode, PlanArtifact, PlanStep, ReviewFinding, ReviewReport } from "../core/types";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
@@ -46,7 +46,13 @@ export interface PlanCardProps {
 
 export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardProps) {
   const [risksOpen, setRisksOpen] = useState(false);
-  const [revising, setRevising] = useState(false);
+  const [revising, showRevision] = useState(false);
+  const revisionOpen = useRef(false);
+  const setRevising = (open: boolean) => {
+    revisionOpen.current = open;
+    composingFeedback.current = false;
+    showRevision(open);
+  };
   const [feedback, setFeedback] = useState("");
   const [sent, setSent] = useState("");
   const decided = useRef(false);
@@ -65,7 +71,7 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   };
   const revise = (value: string) => {
     const t = value.trim();
-    if (!canAct || !t || busy || decided.current || composingFeedback.current || !onRevisePlan) return;
+    if (!canAct || !revisionOpen.current || !t || busy || decided.current || composingFeedback.current || !onRevisePlan) return;
     decided.current = true;
     setSent("Sent back for changes.");
     setRevising(false);
@@ -125,7 +131,7 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
         <div class="plan-acts" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", alignItems: "center" }}>
           {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy} onClick={() => approve()}>Approve & Execute</Button>}
           {onApprovePlan && <Button size="sm" disabled={busy} onClick={() => approve("full")}>Approve (Full auto)</Button>}
-          {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy} expanded={revising} onClick={() => setRevising(!revising)}>Revise…</Button>}
+          {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy} expanded={revising} onClick={() => setRevising(!revisionOpen.current)}>Revise…</Button>}
         </div>
       )}
       {canAct && revising && onRevisePlan && (
@@ -186,6 +192,31 @@ export interface ReviewCardProps {
   busy?: boolean;
 }
 
+/** "1 critical", "2 warnings": a count with the severity's shipped name. */
+export function severityCount(sev: Severity, n: number): string {
+  const s = SEVERITY[sev] ?? SEVERITY.suggestion;
+  return `${n} ${n === 1 ? s.label.toLowerCase() : s.plural}`;
+}
+
+/** What the count chips show, as one line ("Showing 2 warnings of 6 findings."), for the status that a screen reader reads. */
+export function filterLine(sev: Severity | null, shown: number, total: number): string {
+  if (!sev) return `Showing all ${total} finding${total === 1 ? "" : "s"}.`;
+  return `Showing ${severityCount(sev, shown)} of ${total} finding${total === 1 ? "" : "s"}.`;
+}
+
+/** Left/Right (and Home/End) move focus between the count chips; Tab still leaves the row. */
+function chipKeys(this: HTMLElement, e: KeyboardEvent) {
+  const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
+  if (!keys.includes(e.key)) return;
+  const chips = [...this.querySelectorAll<HTMLButtonElement>("button.review-count:not(:disabled)")];
+  const at = chips.indexOf(document.activeElement as HTMLButtonElement);
+  if (at < 0 || !chips.length) return;
+  e.preventDefault();
+  const next = e.key === "Home" ? 0 : e.key === "End" ? chips.length - 1
+    : (at + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + chips.length) % chips.length;
+  chips[next]?.focus();
+}
+
 export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
   const [asked, setAsked] = useState<string[]>([]);
   const requested = useRef(new Set<string>());
@@ -198,6 +229,19 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
   const findings = sortFindings(review.findings ?? []);
   const v = VERDICT[review.verdict] ?? VERDICT.comment;
   const counts = SEVERITY_ORDER.map((sev) => ({ sev, n: findings.filter((f) => f.severity === sev).length })).filter((x) => x.n > 0);
+  // The chip pressed, if any: only that severity's findings show. A severity no longer in the report shows them all.
+  const [picked, setPicked] = useState<Severity | null>(null);
+  const filter = picked && counts.some((x) => x.sev === picked) ? picked : null;
+  const shown = filter ? findings.filter((f) => f.severity === filter) : findings;
+  // The row's arrow keys, on the chips' own keydown as it bubbles (the row itself is not a control).
+  const countsRow = useRef<HTMLDivElement>(null);
+  const hasCounts = counts.length > 0;
+  useEffect(() => {
+    const row = countsRow.current;
+    if (!row) return;
+    row.addEventListener("keydown", chipKeys);
+    return () => row.removeEventListener("keydown", chipKeys);
+  }, [hasCounts]);
   return (
     <section class="review-card" aria-label={`Review${review.target ? ` of ${review.target}` : ""}: ${v.label}`} style={card}>
       <div style={headRow}>
@@ -207,17 +251,28 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
       </div>
       {review.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{review.summary}</div>}
       {counts.length > 0 ? (
-        <div class="review-counts" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>
-          {counts.map(({ sev, n }) => <Pill key={sev} kind={SEVERITY[sev].kind}>{n} {n === 1 ? SEVERITY[sev].label.toLowerCase() : SEVERITY[sev].plural}</Pill>)}
+        <div class="review-counts" ref={countsRow}>
+          <ChipGroup label="Show findings by severity">
+            {counts.map(({ sev, n }, i) => (
+              <Fragment key={sev}>
+                {i > 0 && <span class="review-count-dot" aria-hidden="true">·</span>}
+                <Chip class="review-count" size="sm" tone={SEVERITY[sev].kind as ChipTone}
+                  pressed={filter === sev} title={filter === sev ? "Show all findings" : `Show only ${SEVERITY[sev].plural}`}
+                  onClick={() => setPicked(filter === sev ? null : sev)}>{severityCount(sev, n)}</Chip>
+              </Fragment>
+            ))}
+          </ChipGroup>
+          {filter && <Button size="sm" kind="ghost" class="review-show-all" onClick={() => setPicked(null)}>Show all</Button>}
+          <span role="status" class="visually-hidden">{filterLine(filter, shown.length, findings.length)}</span>
         </div>
       ) : (
         <div style={meta}>No findings.</div>
       )}
-      {findings.length > 0 && (
-        <ul class="review-findings" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-          {findings.map((f, i) => {
+      {shown.length > 0 && (
+        <ul class="review-findings" aria-label={filter ? `Findings: ${SEVERITY[filter].plural}` : "Findings"} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          {shown.map((f) => {
             const sev = SEVERITY[f.severity] ?? SEVERITY.suggestion;
-            const key = f.id ?? String(i);
+            const key = f.id ?? String(findings.indexOf(f));
             const was = asked.includes(key);
             return (
               <li key={key} class={`review-finding ${f.severity}`} style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
@@ -229,7 +284,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
                 {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.body}</div>}
                 {f.fixPrompt && onApplyFix && (
                   <div>
-                    <Button size="sm" icon="wand" disabled={busy || was} label={was ? undefined : `Fix this: ${f.title}`} onClick={() => requestFix(key, f.fixPrompt)}>{was ? "Asked for the fix" : "Fix this"}</Button>
+                    <Button size="sm" icon="wand" disabled={busy || was} label={was ? undefined : `Ask for the fix: ${f.title}`} onClick={() => requestFix(key, f.fixPrompt)}>{was ? "Asked for the fix" : "Ask for the fix"}</Button>
                   </div>
                 )}
               </li>

@@ -1,5 +1,11 @@
 import type { ActionInfo, AskResult, KvStore, ModelInfo, ProviderGroup, Run, WaitResult } from "../core/types";
 
+const FALLBACK_READ_LIMIT = 8;
+const REFUSED_READS = new Set([
+  "forbidden", "unauthorized", "unauthenticated", "denied_by_rule", "request_denied",
+  "capability_not_granted", "capability_not_declared", "rate_limited",
+]);
+
 /** Keep reads ordered across hosts. A confirmed unsupported operation needs only one probe per platform. */
 export function batchKvReader(
   batch: (keys: readonly string[]) => Promise<{ values?: unknown } | undefined>,
@@ -16,14 +22,28 @@ export function batchKvReader(
           values = (await batch(chunk))?.values;
         } catch (error) {
           const message = error instanceof Error ? error.message : "";
-          if (/^storage\.kv has no operation getMany\.?$|^Unknown capability op storage\.kv\/getMany\b/i.test(message)) unsupported = true;
+          const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+          if (REFUSED_READS.has(code)) throw error;
+          // Native unknown_op reports invalid_input with the operation in backticks.
+          if (/^storage\.kv has no operation (?:`getMany`|getMany)\.?$|^Unknown capability op storage\.kv\/getMany\b/i.test(message)) unsupported = true;
+          else if (code === "invalid_input") throw error;
         }
       }
-      if (Array.isArray(values)) out.push(...chunk.map((_, j) => values[j] ?? undefined));
-      else if (values && typeof values === "object") {
+      if (Array.isArray(values)) {
+        // A partial positional reply cannot tell us which key was skipped.
+        if (values.length === chunk.length && chunk.every((_, j) => Object.hasOwn(values, j))) {
+          out.push(...values.map((value) => value ?? undefined));
+          continue;
+        }
+      } else if (values && typeof values === "object") {
         const entries = values as Record<string, unknown>;
         out.push(...chunk.map((key) => Object.hasOwn(entries, key) ? entries[key] ?? undefined : undefined));
-      } else out.push(...await Promise.all(chunk.map((key) => get(key))));
+        continue;
+      }
+      for (let j = 0; j < chunk.length; j += FALLBACK_READ_LIMIT) {
+        const group = chunk.slice(j, j + FALLBACK_READ_LIMIT);
+        out.push(...await Promise.all(group.map((key) => get(key))));
+      }
     }
     return out;
   };

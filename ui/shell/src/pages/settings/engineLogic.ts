@@ -257,12 +257,32 @@ export function switchCopy(from: EngineInfo | undefined, to: EngineInfo): Switch
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** "Moved 214 cookies · some sites may ask you to sign in again". */
-export function switchToast(r: SwitchResult | undefined, to?: Pick<EngineInfo, "builtIn" | "family" | "label">): string {
-  const tail = "some sites may ask you to sign in again";
-  const moved = r?.cookies?.moved;
-  if (typeof moved === "number" && moved > 0) return `Moved ${plural(moved, "cookie")} · ${tail}`;
-  return `${to ? `Switched to ${shortName(to)}` : "Engine switched"} · ${tail}`;
+/** The host's names for the site storage a switch leaves behind (`notMoved`), in plain words. */
+const STORAGE_WORDS: Record<string, string> = { localStorage: "local storage", indexedDB: "IndexedDB", serviceWorkers: "service workers", cache: "cache" };
+const count = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined);
+const listWords = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/**
+ * ENG-03: the one line after a switch, naming what moved and what was skipped, from the host's own counts (`cookies.moved`,
+ * `cookies.skipped`, `notMoved`). Shown also when nothing moved. Nothing is worked out: a count the host did not send is said to be
+ * missing, never guessed. `migrate` false (no cookies were asked for) says so instead of "no cookies moved".
+ * "Switched to Chromium. Moved 412 cookies; 9 skipped. Not moved: local storage, IndexedDB, service workers and cache."
+ */
+export function switchResultLine(r: SwitchResult | undefined, to?: Pick<EngineInfo, "builtIn" | "family" | "label">, migrate = true): string {
+  const head = `${to ? `Switched to ${shortName(to)}` : "Engine switched"}.`;
+  const moved = count(r?.cookies?.moved);
+  const skipped = count(r?.cookies?.skipped);
+  let cookies: string;
+  if (!migrate) cookies = "Cookies were not carried over.";
+  else if (moved === undefined) cookies = skipped === undefined ? "Mini did not say how many cookies moved or were skipped." : `Mini did not say how many cookies moved; ${skipped} skipped.`;
+  else {
+    const m = moved > 0 ? `Moved ${plural(moved, "cookie")}` : "No cookies moved";
+    cookies = skipped === undefined ? `${m}; Mini did not say how many were skipped.` : `${m}; ${skipped > 0 ? `${skipped} skipped` : "none skipped"}.`;
+  }
+  const notMoved: unknown = r?.notMoved;
+  const left = Array.isArray(notMoved) ? notMoved.filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => STORAGE_WORDS[x] ?? x) : [];
+  const storage = left.length ? ` Not moved: ${listWords(left)}.` : "";
+  return `${head} ${cookies}${storage}`;
 }
 
 /** Warnings the host adds to a switch, joined for display. */

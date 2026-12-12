@@ -25,12 +25,15 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
   const scope = useRef(0);
   const lock = useRef(false);
   const [ready,setReady] = useState(false);
+  const [failedRead,setFailedRead] = useState<number>();
   const [busy,setBusy] = useState(false);
   const [pending,setPending] = useState<Pending>();
   const [receipt,setReceipt] = useState<GatewayEstimateCorrectionReceipt>();
   const [missing,setMissing] = useState(false);
   const [error,setError] = useState("");
-  const [draft,setDraft] = useState<{ key:string; caseId:string; cost:string; input:string; output:string; confirmed:boolean }>();
+  const [draft,paintDraft] = useState<{ key:string; caseId:string; cost:string; input:string; output:string; confirmed:boolean }>();
+  const currentDraft = useRef<typeof draft>();
+  const setDraft = (next?: typeof draft) => { currentDraft.current = next; paintDraft(next); };
   const correct = request.reason === "usage_attested_correction";
   const active = () => !!person && !!workspace && mini.context?.workspace === workspace && getAccount() === account;
   const current = (turn: number) => scope.current === turn && active();
@@ -40,18 +43,18 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
     if (saved != null && !/^[a-f0-9]{64}$/.test(saved.witness)) throw new Error("Invalid saved correction check.");
     return saved ?? undefined;
   };
+  const load = async () => {
+    const turn = ++scope.current;
+    setReady(false); setBusy(false); setFailedRead(undefined); setPending(undefined); setReceipt(undefined); setMissing(false); setDraft(undefined); setError("");
+    if (!active()) return;
+    try {
+      const saved = await read(await address());
+      if (current(turn)) { setPending(saved); setReady(true); }
+    } catch {
+      if (current(turn)) { setFailedRead(turn); setError("Mini couldn’t read the saved correction check."); }
+    }
+  };
   useEffect(() => {
-    const load = async () => {
-      const turn = ++scope.current;
-      setReady(false); setBusy(false); setPending(undefined); setReceipt(undefined); setMissing(false); setDraft(undefined); setError("");
-      if (!active()) return;
-      try {
-        const saved = await read(await address());
-        if (current(turn)) { setPending(saved); setReady(true); }
-      } catch {
-        if (current(turn)) setError("Mini couldn’t read the saved correction check.");
-      }
-    };
     void load();
     const stop = mini.on?.("context",() => void load());
     return () => { scope.current++; stop?.(); };
@@ -137,11 +140,14 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
     right={<Button size="sm" kind="ghost" onClick={close}>Close estimate review</Button>}>
     {active() && <>
       {error && <p role="alert">{error}</p>}
+      {failedRead !== undefined && <Button size="sm" onClick={() => { if (current(failedRead)) void load(); }}>
+        Retry saved correction check
+      </Button>}
       {receipt && <p role="status">Recorded correction for <code>{receipt.requestId}</code> · {receipt.billingDay} (UTC).
         <br />Was {amounts(receipt.before)}. Now {amounts(receipt.after)}. No payment was sent.</p>}
       {!receipt && (correct || pending) && <>
         <p>{pending ? "A correction check is saved. Checking does not resend it." : "Open the recorded correction without changing it."}</p>
-        <Button disabled={busy || !ready} onClick={() => void run()}>Check correction receipt</Button>
+        <Button disabled={busy || !ready} onClick={() => void run()}>Check that the correction was saved</Button>
       </>}
       {!correct && (!pending || missing) && !receipt && <Async res={res} rows={2}>{review => {
         if (!review) return <p>This Portal does not offer a review for this booked estimate.</p>;
@@ -150,8 +156,9 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
         const costMicros = enteredCost(fields.cost,true), inputTokens = enteredTokens(fields.input), outputTokens = enteredTokens(fields.output);
         const exact = costMicros !== undefined && inputTokens !== undefined && outputTokens !== undefined
           ? {costMicros,inputTokens,outputTokens} : undefined;
+        const latestFields = () => currentDraft.current?.key === key ? currentDraft.current : fields;
         const enter = (field:"caseId"|"cost"|"input"|"output") => (event: Event) =>
-          setDraft({...fields,[field]:(event.currentTarget as HTMLInputElement).value,confirmed:false});
+          setDraft({...latestFields(),[field]:(event.currentTarget as HTMLInputElement).value,confirmed:false});
         const { providerReference, settledAt, before } = review;
         const caseId = fields.caseId.trim();
         return <>
@@ -166,11 +173,13 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
             <label>Actual output tokens <input class="inp" inputMode="numeric" value={fields.output} onInput={enter("output")} /></label>
             <p>Enter 0 only if the evidence says zero. This changes Mini’s ledger, not what you pay the provider.</p>
             {exact && <p>Replace {amounts(before)} with {amounts(exact)} in the original billing period.</p>}
-            <label><input type="checkbox" aria-label="Confirm exact correction" checked={fields.confirmed} onChange={e =>
-              setDraft({...fields,confirmed:e.currentTarget.checked})} /> I reviewed separate evidence confirming this exact amount and both token counts.</label>
+            <label><input type="checkbox" aria-label="Confirm exact correction" checked={fields.confirmed} onChange={e => {
+              const latest = latestFields();
+              setDraft({...latest,confirmed:latest === fields && e.currentTarget.checked});
+            }} /> I reviewed separate evidence confirming this exact amount and both token counts.</label>
             <Button kind="primary" disabled={!ready || busy || res.loading || !!res.error || !exact || !fields.confirmed || !validHoldCase(caseId)}
               onClick={() => {
-                if (!exact || !fields.confirmed || !validHoldCase(caseId) || res.loading || res.error) return;
+                if (currentDraft.current !== fields || !exact || !fields.confirmed || !validHoldCase(caseId) || res.loading || res.error) return;
                 void run({settledAt,providerReference,evidenceReference:caseId,before,after:exact,confirmedUsageAndCost:true});
               }}>{pending ? "Send the same correction again" : "Record correction"}</Button>
           </div>}

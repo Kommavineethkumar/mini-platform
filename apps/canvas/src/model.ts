@@ -2,11 +2,16 @@
 // rules for changing it. Creating and deleting are explicit ops: an update to an id that is not there does nothing, so
 // a late edit can never bring back a shape someone deleted. Undo keeps a deleted shape's props, so only the person who
 // deleted it can bring it back. A shape's x, y are relative to its parent frame, so moving a frame is one write.
+import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
+import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
-export type ShapeKind = "rect" | "ellipse" | "text" | "frame";
-export const SHAPE_KINDS: readonly ShapeKind[] = ["rect", "ellipse", "text", "frame"];
+/** Kinds that are a box: placed at x, y with a size and a turn. */
+export type { BoxKind } from "./kinds";
+export { BOX_KINDS, DEFAULT_FILL, KIND_NAME } from "./kinds";
+export type ShapeKind = BoxKind | "connector";
+export const SHAPE_KINDS: readonly ShapeKind[] = [...BOX_KINDS, "connector"];
 /** Client id plus a counter: made offline, unique without asking the server. */
 export type ShapeId = `${string}:${number}`;
 export type ParentId = ShapeId | "root";
@@ -14,15 +19,103 @@ export type ParentId = ShapeId | "root";
 export const FILLS = ["neutral", "accent", "ok", "progress", "danger", "private", "none"] as const;
 export type Fill = (typeof FILLS)[number];
 
-export interface Shape {
-  kind: ShapeKind;
+export interface BoxShape {
+  kind: BoxKind;
   /** The parent and the position among its children are one property, so they always change together. */
   parent: { id: ParentId; pos: string };
   /** The top-left corner in the parent frame's space: relative to its origin (the canvas origin at the root). */
   x: number; y: number; w: number; h: number; rot: number;
   fill: Fill; stroke: Fill;
   text?: string;
+  /**
+   * Set on a node of a mind map (mindTree.ts), and only there. The tree itself is not stored: it is read from the
+   * connectors between the marked shapes. `dir` is where the map grows and counts on its root only (none: both sides);
+   * `folded` hides the branch under the node. A build that does not know the field keeps it and draws plain shapes.
+   */
+  mind?: MindMark;
+  /**
+   * Set on a top-level frame that is passed over when the board is presented (slides.ts); `false` and absent mean the
+   * same. It is the board's, so everyone presents the same deck. A build that does not know the field keeps it (an
+   * update merges into the stored shape) and presents every frame.
+   */
+  skip?: boolean;
+  /**
+   * Set on a frame that shows what it holds only inside its own box (clip.ts): the rest is not drawn, not hit and not
+   * exported. `false` and absent mean the same, and it means nothing on any other kind. It is the board's, so everyone
+   * sees the same picture. A build that does not know the field keeps it (an update merges into the stored shape) and
+   * draws the frame's contents whole.
+   */
+  clip?: boolean;
 }
+
+export const MIND_DIRS = ["both", "right", "left", "down", "up"] as const;
+export type MindDir = (typeof MIND_DIRS)[number];
+export interface MindMark { dir?: MindDir; folded?: boolean }
+
+export type Side = "top" | "right" | "bottom" | "left";
+export const SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
+/** One end of a connector: on a shape (`auto` picks the side nearest the other end), or a free point in the parent's space. */
+export type End = { shape: ShapeId; side: Side | "auto" } | { x: number; y: number };
+export type Route = "elbow" | "straight";
+export const ROUTES: readonly Route[] = ["elbow", "straight"];
+export type Head = "none" | "arrow";
+export const HEADS: readonly Head[] = ["none", "arrow"];
+/** How a connector's line is drawn when it is not plain. A plain line stores no `line` at all. */
+export type Line = "dashed" | "thick";
+export const LINES: readonly Line[] = ["dashed", "thick"];
+
+/**
+ * A line between two ends, one room entry like any shape, so undo, sync and validation are the same. It stores no
+ * geometry of the shapes it joins: where it runs is derived from their boxes as drawn (connector.ts), so moving a shape
+ * writes nothing here. Each end and each head is its own field: the portal merges an entry field by field, and two
+ * people re-attaching different ends both keep their change.
+ *
+ * `line` came in 0.3.0 and is written only on a dashed or thick connector, so a plain one is stored exactly as 0.2.0
+ * stored it. A 0.2.0 build refuses a connector that carries `line` (its `validConnector` allows no key it does not
+ * know): it does not draw that connector and cannot select or change it, and it leaves the entry in the room untouched.
+ */
+export interface Connector {
+  kind: "connector";
+  parent: { id: ParentId; pos: string };
+  from: End; to: End;
+  route: Route;
+  fromHead: Head; toHead: Head;
+  stroke: Fill;
+  /** Absent: a plain line. */
+  line?: Line;
+  text?: string;
+}
+export type Shape = BoxShape | Connector | OpaqueShape;
+export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
+/** A shape of a kind this build knows. */
+export type KnownShape = BoxShape | Connector;
+/** The kind of a shape made by a build newer than this one: any string that is not one of ours. */
+export type OpaqueKind = string & { readonly opaque: true };
+/**
+ * A shape whose kind this build does not know. It is kept whole, every field as stored, so the build that made it
+ * gets it back unchanged. With a box (see `isPlaceholderBox`) it is drawn as a placeholder; without one it is hidden.
+ */
+export interface OpaqueShape { kind: OpaqueKind; parent: { id: ParentId; pos: string }; [k: string]: unknown }
+type Kinded = { kind: string } | undefined;
+const BOX_KIND_SET: ReadonlySet<string> = new Set(BOX_KINDS);
+export const isKnown = (s: Kinded): s is KnownShape => !!s && isKnownKind(s.kind);
+/** One of this build's box kinds: not a connector, and not a kind it does not know, whatever fields that carries. */
+export const isBox = (s: Kinded): s is BoxShape => !!s && BOX_KIND_SET.has(s.kind);
+export const isOpaque = (s: Kinded): s is OpaqueShape => !!s && !isKnownKind(s.kind);
+/** An opaque shape with a usable box: x, y, w, h finite, no negative size, and a finite `rot` if it has one. */
+export const isPlaceholderBox = (s: Kinded): s is OpaqueShape => {
+  if (!isOpaque(s)) return false;
+  const { x, y, w, h, rot } = s;
+  return finite(x) && finite(y) && finite(w) && finite(h) && w >= 0 && h >= 0 && (rot === undefined || finite(rot));
+};
+/** Whether the shape appears on the canvas: every known shape, and an opaque one that has a box. */
+export const isDrawn = (s: Kinded): boolean => !!s && (!isOpaque(s) || isPlaceholderBox(s));
+/** A known shape's text. An opaque shape's `text` is whatever its own build meant by it, so it is never read. */
+export const textOf = (s: Kinded): string | undefined => (isKnown(s) ? s.text : undefined);
+/** The shape at `id` when it is one with a box (anything but a connector). */
+export const boxOf = (doc: Doc, id: ShapeId): BoxShape | undefined => { const s = doc.get(id); return isBox(s) ? s : undefined; };
+
+export const attached = (e: End): e is Extract<End, { shape: ShapeId }> => "shape" in e;
 export type Doc = ReadonlyMap<ShapeId, Shape>;
 
 export type DocOp =
@@ -37,18 +130,73 @@ const SHAPE_ID = /^[a-z0-9]{1,16}:\d{1,9}$/;
 export const isShapeId = (s: unknown): s is ShapeId => typeof s === "string" && SHAPE_ID.test(s);
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 
+const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text"]);
+const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line"]);
+/** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
+export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
+const own = (o: object) => Object.keys(o).sort().join();
+
+function validEnd(e: unknown): boolean {
+  if (!e || typeof e !== "object" || Array.isArray(e)) return false;
+  const v = e as Record<string, unknown>;
+  if ("shape" in v) return own(v) === "shape,side" && isShapeId(v.shape) && (v.side === "auto" || SIDES.includes(v.side as Side));
+  return own(v) === "x,y" && finite(v.x) && finite(v.y);
+}
+
+/** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip"]);
+
+/**
+ * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
+ * through and kept, as it is on a box, so that a field a later build adds does not make this one refuse the whole
+ * connector (DECISIONS D76). An unknown value of a field it does know is still refused.
+ */
+function validConnector(id: string, c: Record<string, unknown>): string | null {
+  for (const k of Object.keys(c)) if (BOX_ONLY.has(k)) return `a connector has no ${k}`;
+  if (!validEnd(c.from) || !validEnd(c.to)) return "an end is {shape, side} or {x, y}";
+  const from = c.from as End, to = c.to as End;
+  if (attached(from) && (from.shape === id || (attached(to) && to.shape === from.shape))) return "a connector joins two different shapes";
+  if (attached(to) && to.shape === id) return "a connector joins two different shapes";
+  if (!ROUTES.includes(c.route as Route)) return "unknown route";
+  if (!HEADS.includes(c.fromHead as Head) || !HEADS.includes(c.toHead as Head)) return "unknown arrowhead";
+  if (c.stroke === "none" || !FILLS.includes(c.stroke as Fill)) return "unknown stroke";
+  if (c.line !== undefined && !LINES.includes(c.line as Line)) return "unknown line style";
+  if (c.text !== undefined && (typeof c.text !== "string" || c.text.length > MAX_TEXT)) return "the text is too long";
+  return null;
+}
+
 /** The room's `validate`: a teammate's malformed write must not break the canvas. */
 export function validShape(id: string, value: unknown): string | null {
   if (!isShapeId(id)) return "a shape id is <client>:<counter>";
-  const s = value as Partial<Shape> | null;
-  if (!s || typeof s !== "object") return "a shape is an object";
-  if (!SHAPE_KINDS.includes(s.kind as ShapeKind)) return "unknown shape kind";
+  const s = value as Partial<BoxShape> | null;
+  if (!s || typeof s !== "object" || Array.isArray(s)) return "a shape is an object";
+  const kind: unknown = s.kind;
+  if (typeof kind !== "string" || !kind) return "unknown shape kind";
   const p = s.parent;
   if (!p || typeof p !== "object" || !(p.id === "root" || isShapeId(p.id)) || !validPos(p.pos)) return "the parent is {id, pos}";
+  // A kind this build does not know is kept on its envelope alone: its other fields belong to the build that wrote it.
+  if (!isKnownKind(kind)) return null;
+  if ((s.kind as ShapeKind) === "connector") return validConnector(id, s as Record<string, unknown>);
   if (![s.x, s.y, s.w, s.h, s.rot].every(finite) || s.w! < 0 || s.h! < 0) return "the geometry is not numbers";
   if (!FILLS.includes(s.fill as Fill) || !FILLS.includes(s.stroke as Fill)) return "unknown fill";
   if (s.text !== undefined && (typeof s.text !== "string" || s.text.length > MAX_TEXT)) return "the text is too long";
+  if (s.mind !== undefined && !validMind(s.mind)) return "the mind map mark is {dir?, folded?}";
+  if (s.skip !== undefined && typeof s.skip !== "boolean") return "skip is true or false";
+  if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   return null;
+}
+
+function validMind(m: unknown): boolean {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return false;
+  const { dir, folded } = m as Record<string, unknown>;
+  return (dir === undefined || MIND_DIRS.includes(dir as MindDir)) && (folded === undefined || typeof folded === "boolean");
+}
+
+/** The shape with `patch` laid over it. A field the patch sets to `undefined` is removed, not stored as `undefined` (an optional field, such as a connector's `line`, is cleared by absence). */
+function patched(cur: Shape, patch: Partial<Shape>): Shape {
+  const out: Record<string, unknown> = { ...cur, ...patch };
+  for (const k of Object.keys(patch)) if (out[k] === undefined) delete out[k];
+  return out as unknown as Shape;
 }
 
 /** One op. Returns the same doc when the op does nothing (create over an existing id, update or delete of a missing one). */
@@ -57,7 +205,7 @@ export function applyOp(doc: Doc, op: DocOp): Doc {
   if (op.op === "create" ? cur : !cur) return doc;
   const next = new Map(doc);
   if (op.op === "delete") next.delete(op.id);
-  else next.set(op.id, op.op === "create" ? op.shape : { ...cur!, ...op.patch });
+  else next.set(op.id, op.op === "create" ? op.shape : patched(cur!, op.patch));
   return next;
 }
 
@@ -67,7 +215,7 @@ function inverseOf(doc: Doc, op: DocOp): DocOp {
   if (op.op === "create") return { op: "delete", id: op.id };
   if (op.op === "delete") return { op: "create", id: op.id, shape: cur! };
   const patch: Record<string, unknown> = {};
-  for (const k of Object.keys(op.patch) as (keyof Shape)[]) patch[k] = cur![k];
+  for (const k of Object.keys(op.patch)) patch[k] = (cur as unknown as Record<string, unknown>)[k];
   return { op: "update", id: op.id, patch: patch as Partial<Shape> };
 }
 
@@ -105,7 +253,7 @@ export function record(h: History, inverse: DocOp[], extend = false): History {
 function squash(ops: DocOp[]): DocOp[] {
   if (ops.some((o) => o.op !== "update")) return ops;
   const byId = new Map<ShapeId, Partial<Shape>>();
-  for (const o of ops as Extract<DocOp, { op: "update" }>[]) byId.set(o.id, { ...byId.get(o.id), ...o.patch });
+  for (const o of ops as Extract<DocOp, { op: "update" }>[]) byId.set(o.id, { ...byId.get(o.id), ...o.patch } as Partial<Shape>);
   return [...byId].map(([id, patch]) => ({ op: "update", id, patch }));
 }
 
@@ -154,6 +302,11 @@ const byPos = (doc: Doc) => (a: ShapeId, b: ShapeId) => {
 
 export interface Tree { parents: Map<ShapeId, ParentId>; children: Map<ParentId, ShapeId[]>; order: ShapeId[]; rank: Map<ShapeId, number> }
 
+/** The paint order without the hidden elements: what the canvas draws, hit-tests and selects. They stay in the doc. */
+export function drawnOrder(doc: Doc, tree: Tree): ShapeId[] {
+  return tree.order.filter((id) => isDrawn(doc.get(id)));
+}
+
 /** Children by parent, sorted by position (ties by id), and the paint order: a frame, then what it holds. */
 export function buildTree(doc: Doc): Tree {
   const parents = effectiveParents(doc);
@@ -196,7 +349,8 @@ export function reorder(doc: Doc, tree: Tree, ids: ShapeId[], side: "front" | "b
   for (const id of sorted) {
     const parent = t.parents.get(id)!;
     const pos = edgePos(scratch, t, parent, side);
-    const op: DocOp = { op: "update", id, patch: { parent: { id: parent, pos } } };
+    // The displayed root can stand in for a frame not yet present. A stack-order change must not reparent the shape.
+    const op: DocOp = { op: "update", id, patch: { parent: { id: scratch.get(id)!.parent.id, pos } } };
     ops.push(op);
     scratch = applyOp(scratch, op);
     t = buildTree(scratch);
@@ -204,9 +358,35 @@ export function reorder(doc: Doc, tree: Tree, ids: ShapeId[], side: "front" | "b
   return ops;
 }
 
-/** Delete shapes and what their frames hold. */
-export function removeOps(tree: Tree, ids: ShapeId[]): DocOp[] {
-  return withContents(tree, ids).reverse().map((id) => ({ op: "delete", id }));
+/** The connectors with an end on one of `ids`. */
+export function connectorsOf(doc: Doc, ids: Iterable<ShapeId>): ShapeId[] {
+  const set = new Set(ids), out: ShapeId[] = [];
+  for (const [id, s] of doc) {
+    if (isConnector(s) && ((attached(s.from) && set.has(s.from.shape)) || (attached(s.to) && set.has(s.to.shape)))) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * Delete shapes, what their frames hold, and the connectors attached to any of them: all in one change, so it is one
+ * undo step and undo brings the connectors back with their shapes.
+ */
+export function removeOps(doc: Doc, tree: Tree, ids: ShapeId[]): DocOp[] {
+  const gone = withContents(tree, ids), set = new Set(gone);
+  const lines = connectorsOf(doc, gone).filter((id) => !set.has(id));
+  return [...lines, ...gone.reverse()].map((id) => ({ op: "delete", id }));
+}
+
+/** A shape moved by an offset in its parent's space. A connector moves by its free ends: an attached end stays on its shape. */
+export function shifted<S extends Shape>(s: S, by: Pt): S {
+  // A placeholder moves by its box; a hidden opaque element has no place to move from, and is handed back as it is.
+  if (isOpaque(s)) return isPlaceholderBox(s) ? ({ ...s, x: (s.x as number) + by.x, y: (s.y as number) + by.y } as S) : s;
+  if (isConnector(s)) {
+    const end = (e: End): End => (attached(e) ? e : { x: e.x + by.x, y: e.y + by.y });
+    return { ...s, from: end(s.from), to: end(s.to) };
+  }
+  const box: BoxShape = s;
+  return { ...s, x: box.x + by.x, y: box.y + by.y };
 }
 
 export const center = (s: Rect) => ({ x: s.x + s.w / 2, y: s.y + s.h / 2 });
@@ -217,6 +397,8 @@ export interface World {
   readonly tree: Tree;
   /** From a shape's own box to canvas coordinates: the transforms up its parent chain. */
   transform(id: ShapeId): Mat | undefined;
+  /** The clipping frames a shape is drawn inside (clip.ts), outermost first. */
+  clipOf(id: ShapeId): readonly Clip[];
 }
 /** The space the children of `parent` are placed in. */
 export const frameMatrix = (w: World, parent: ParentId): Mat => (parent === "root" ? IDENTITY : w.transform(parent) ?? IDENTITY);
@@ -224,19 +406,19 @@ export const frameMatrix = (w: World, parent: ParentId): Mat => (parent === "roo
 export const toLocal = (w: World, parent: ParentId, p: Pt): Pt => apply(invert(frameMatrix(w, parent)), p);
 
 /** The x, y (rounded, like every write) and rotation that put a shape at `world` inside `space`. */
-export function placeIn(space: Mat, world: Mat, s: Shape): Pick<Shape, "x" | "y"> & Partial<Pick<Shape, "rot">> {
+export function placeIn(space: Mat, world: Mat, s: BoxShape): Pick<BoxShape, "x" | "y"> & Partial<Pick<BoxShape, "rot">> {
   const at = placementOf(multiply(invert(space), world), s.w, s.h);
   return { x: Math.round(at.x), y: Math.round(at.y), ...(Math.abs(at.rot - s.rot) > 1e-9 ? { rot: at.rot } : {}) };
 }
 
-/** The topmost frame under a canvas point, leaving out `skip` (what is being moved). */
+/** The topmost frame under a canvas point, leaving out `skip` (what is being moved) and any frame a clipping frame hides there: nothing is dropped into what cannot be seen. */
 export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set()): ParentId {
   const { doc, tree } = w;
   for (let i = tree.order.length - 1; i >= 0; i--) {
     const id = tree.order[i]!, s = doc.get(id)!;
-    if (s.kind !== "frame" || skip.has(id)) continue;
+    if (!isBox(s) || s.kind !== "frame" || skip.has(id)) continue;
     const q = apply(invert(w.transform(id)!), p);
-    if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h) return id;
+    if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h && inClips(w.clipOf(id), p)) return id;
   }
   return "root";
 }
@@ -245,7 +427,8 @@ export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set())
  * Move shapes by a canvas offset. Only the top-level ones are written: a frame carries what it holds. With `drop`, each
  * lands in the frame under its centre (or out on the root), and its parent, a new position there and its x, y in the new
  * parent's space go in one write, so it stays where it was dropped. Every reparent writes a new `pos` too: the portal
- * merges nested fields one by one, and a fresh `pos` keeps the pair from being merged apart.
+ * merges nested fields one by one, and a fresh `pos` keeps the pair from being merged apart. A connector is never
+ * dropped into a frame: only its free ends move, rounded like every write.
  */
 export function moveOps(w: World, ids: ShapeId[], dx: number, dy: number, drop: boolean): DocOp[] {
   const { doc, tree } = w;
@@ -255,9 +438,23 @@ export function moveOps(w: World, ids: ShapeId[], dx: number, dy: number, drop: 
   const ops: DocOp[] = [];
   for (const id of top) {
     const s = doc.get(id)!, parent = tree.parents.get(id)!, space = frameMatrix(w, parent);
+    if (isOpaque(s) && !isPlaceholderBox(s)) continue;
     const by = applyLinear(invert(space), { x: dx, y: dy });
-    const moved = { ...s, x: s.x + by.x, y: s.y + by.y };
-    let patch: Partial<Shape> = { x: Math.round(moved.x), y: Math.round(moved.y) };
+    if (isConnector(s)) {
+      const end = (e: End): End => (attached(e) ? e : { x: Math.round(e.x), y: Math.round(e.y) });
+      const at = shifted(s, by), from = end(at.from), to = end(at.to);
+      const patch: Partial<Connector> = { ...(sameEnd(from, s.from) ? {} : { from }), ...(sameEnd(to, s.to) ? {} : { to }) };
+      if (patch.from || patch.to) ops.push({ op: "update", id, patch });
+      continue;
+    }
+    if (isOpaque(s)) {
+      // A placeholder moves by its box and stays in the parent it was stored with: what its kind may sit in is not ours to say.
+      const at = shifted(s, by), x = Math.round(at.x as number), y = Math.round(at.y as number);
+      if (x !== s.x || y !== s.y) ops.push({ op: "update", id, patch: { x, y } });
+      continue;
+    }
+    const moved = shifted(s, by);
+    let patch: Partial<BoxShape> = { x: Math.round(moved.x), y: Math.round(moved.y) };
     if (drop) {
       const world = multiply(space, localMatrix(moved));
       const target = frameAt(w, apply(world, { x: s.w / 2, y: s.h / 2 }), moving);
@@ -282,10 +479,11 @@ export function topLevel(tree: Tree, ids: ShapeId[]): ShapeId[] {
   });
 }
 
-export const DEFAULT_FILL: Record<ShapeKind, { fill: Fill; stroke: Fill }> = {
-  rect: { fill: "accent", stroke: "accent" }, ellipse: { fill: "ok", stroke: "ok" },
-  text: { fill: "none", stroke: "none" }, frame: { fill: "neutral", stroke: "neutral" },
-};
+export const sameEnd = (a: End, b: End): boolean =>
+  attached(a) ? attached(b) && a.shape === b.shape && a.side === b.side : !attached(b) && a.x === b.x && a.y === b.y;
+
+/** A new connector's colour: the neutral stroke is too faint for a line that has no fill behind it. */
+export const CONNECTOR_STROKE: Fill = "accent";
 
 /** A new client id for this session: short, because presence carries ids and is capped at 4 KB. */
 export function newClientId(): string {

@@ -1,11 +1,12 @@
 import { Bars, Button, Card, Pill, Section, SegBar, Segmented, Stat, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, RiskPill, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, RiskPill, useResource, PageHead } from "../kitx";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { ComponentChildren } from "preact";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
+import { healthRow, waitingRow } from "../overviewRows";
 
 function StatCard({ onClick, label, children }: { onClick?: () => void; label: string; children?: ComponentChildren }) {
   return (
@@ -71,8 +72,14 @@ function OverviewNumbers() {
   const agent = useResource(() => api.agentRequests(org, "pending"), [org]);
   const listings = useResource(() => api.pendingListings(org), [org]);
 
+  // The server's own health report: only a server operator may read it, so no one else makes the call or sees the row.
+  const health = useResource(() => api.adminHealth(), [], !s.isOperator);
+
   const week = (ov.data?.activity ?? []).slice(-7).reduce((a, b) => a + b, 0);
-  const waitingTotal = (agent.data?.length ?? 0) + (listings.data?.length ?? 0);
+  const known = !agent.error && !listings.error && !agent.loading && !listings.loading && agent.data !== undefined && listings.data !== undefined;
+  const waitingTotal = known ? agent.data!.length + listings.data!.length : agent.error || listings.error ? "Unknown" : "…";
+  const waitRow = known ? waitingRow(agent.data!, listings.data!, Date.now()) : null;
+  const hRow = s.isOperator && health.data ? healthRow(health.data) : null;
 
   return (
     <>
@@ -93,6 +100,35 @@ function OverviewNumbers() {
         )}
       </Async>
 
+      {(waitRow || hRow) && (
+        <Card style={{ padding: "var(--sp-1) var(--sp-3)" }}>
+          <ul class="portal-list" aria-label="What waits and how the server is" data-testid="overview-rows">
+            {waitRow && (
+              <li class="portal-row">
+                <button type="button" class="portal-rowbtn" onClick={() => s.go("approvals")} aria-label={`${waitRow.line} waiting. ${waitRow.oldest ?? ""}. Open approvals`}>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{waitRow.line}</span>
+                    {waitRow.oldest && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{waitRow.oldest}</span>}
+                  </span>
+                  <Pill kind="warn">Needs approvers</Pill>
+                </button>
+              </li>
+            )}
+            {hRow && (
+              <li class="portal-row">
+                <button type="button" class="portal-rowbtn" onClick={() => s.go("server")} aria-label={`${hRow.title}: ${hRow.line}. ${hRow.pill}. Open server health`}>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{hRow.title}</span>
+                    <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{hRow.line}</span>
+                  </span>
+                  <Pill kind={hRow.healthy ? "ok" : "warn"}>{hRow.pill}</Pill>
+                </button>
+              </li>
+            )}
+          </ul>
+        </Card>
+      )}
+
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) minmax(0,1fr)", gap: 26 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
           <Section title={`Activity across ${s.org.name}`} sub="audit events per day, last 14 days">
@@ -111,7 +147,10 @@ function OverviewNumbers() {
 
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
           <Section title="Waiting for an admin" right={<Button size="sm" kind="ghost" onClick={() => s.go("approvals")}>Approvals</Button>}>
-            <Async res={agent} rows={2} isEmpty={(d) => d.length === 0 && !(listings.data?.length)} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
+            {listings.error && <Note icon="warn">Could not check catalog approvals.{" "}
+              <Button size="sm" disabled={listings.loading} onClick={listings.reload}>Retry catalog approvals</Button>
+            </Note>}
+            <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
               {(rows) => (
                 <div style={{ display: "flex", flexDirection: "column" }}>
                   {rows.slice(0, 3).map((r) => (

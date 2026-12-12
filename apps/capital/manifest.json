@@ -103,6 +103,10 @@
         "type": "object",
         "properties": {}
       },
+      "preview": {
+        "kind": "text",
+        "template": "Plans the hour {intention} at {startTime} on {date}, kept on this device"
+      },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -166,6 +170,10 @@
       "output": {
         "type": "object",
         "properties": {}
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Closes the hour {id}: what you did, a value and focus from 1 to 5, energy and interruptions"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -241,6 +249,10 @@
         "type": "object",
         "properties": {}
       },
+      "preview": {
+        "kind": "text",
+        "template": "Adds {title} to the backlog as a {minutes}-minute opportunity"
+      },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -288,6 +300,10 @@
         "type": "object",
         "properties": {}
       },
+      "preview": {
+        "kind": "text",
+        "template": "Marks the opportunity {id} completed and takes it off the open backlog"
+      },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -318,6 +334,10 @@
       "output": {
         "type": "object",
         "properties": {}
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Adds {title} to the Agent queue; nothing goes to the Agent until you hand it over"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -382,6 +402,10 @@
       "output": {
         "type": "object",
         "properties": {}
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Sets the agent task {id} to {status} in Capital; the Agent is not told"
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -519,10 +543,49 @@
           "expectedWorkspace": {
             "type": "string",
             "description": "The workspace that must still be active when saving."
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The updatedAt the record had when this was read; the change is refused if it changed since."
           }
         },
         "required": [
           "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Deletes the hour {id} from your plan; for 10 minutes Undo in the bar can put it back"
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.restore.v1",
+      "title": "Put an hour back",
+      "description": "Put back an hour as an earlier change or delete left it. Refused when the hour changed since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it was, with its id, from an earlier answer's way back."
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "hour"
         ]
       },
       "output": {
@@ -546,10 +609,49 @@
           "expectedWorkspace": {
             "type": "string",
             "description": "The workspace that must still be active when saving."
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The updatedAt the record had when this was read; the change is refused if it changed since."
           }
         },
         "required": [
           "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Deletes the opportunity {id} from the backlog; for 10 minutes Undo in the bar can put it back"
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.restore.v1",
+      "title": "Put an opportunity back",
+      "description": "Put back a backlog opportunity as an earlier change or delete left it. Refused when it changed since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The opportunity as it was, with its id, from an earlier answer's way back."
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "item"
         ]
       },
       "output": {
@@ -607,13 +709,17 @@
         "type": "object",
         "properties": {}
       },
+      "preview": {
+        "kind": "text",
+        "template": "Changes only the fields you give on the opportunity {id}"
+      },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.promote.teamboard.v1",
-      "title": "Share to Team board",
-      "description": "Create a Team board task using only the explicitly supplied title, notes and assignee.",
+      "title": "Share to Board",
+      "description": "Create a Board task using only the explicitly supplied title, notes and assignee.",
       "input": {
         "type": "object",
         "properties": {

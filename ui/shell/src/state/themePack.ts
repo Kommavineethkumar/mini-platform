@@ -18,8 +18,10 @@ import { sanitizePackStyle } from "./packStyle";
 import { accentTextBound } from "./accentText";
 import { backdropFile, readBackdrop, type PackBackdrop } from "./backdrop";
 import { readWelcome, type PackWelcome } from "./rehearse";
+import { LOOK_LIMITS, LOOK_SLOTS, compileLook, type Look, type LookSource, type LookTokens } from "@mini/sdk/theme-look";
 import dial from "../themes/dial/theme.json";
 import matte from "../themes/matte/theme.json";
+import mist from "../themes/mist/theme.json";
 import night from "../themes/night/theme.json";
 import pearl from "../themes/pearl/theme.json";
 import pencil from "../themes/pencil/theme.json";
@@ -80,7 +82,9 @@ export type WipeHandle = (typeof WIPE_HANDLES)[number];
 /** Tokens every pack has, that a wipe's line can be drawn in; a pack's own `x-` tokens are allowed when both modes give them. */
 export const WIPE_LINE_TOKENS = ["ink", "muted", "faint", "accent"] as const;
 export interface PackWipe { from?: WipeFrom; line?: string; handle?: WipeHandle }
-export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; /** The getting-started list (Rehearsal lab, state/rehearse.ts): its title and which of Mini's steps it holds; absent when the pack says nothing. */ welcome?: PackWelcome; light: PackPalette; dark: PackPalette }
+export interface ThemePack { id: string; name: string; /** 2 when the file says `"format": 2` (theme format 2: `scales` and `components`); 1 otherwise. */ format: 1 | 2; /** The file's `scales` and `components` as written, already checked; absent for a format 1 pack and for a format 2 file that has neither. */ look?: PackLookSource; material: PackMaterial; radius: number; layout: PackLayout; /** How the Theme wipe brings this pack in; absent when the pack says nothing. */ wipe?: PackWipe; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; /** The getting-started list (Rehearsal lab, state/rehearse.ts): its title and which of Mini's steps it holds; absent when the pack says nothing. */ welcome?: PackWelcome; light: PackPalette; dark: PackPalette }
+/** What a format 2 theme file says about how controls look (spec 1.3, 1.4), before it is compiled for a mode. */
+export type PackLookSource = Pick<LookSource, "scales" | "components">;
 export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
 
 export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -92,6 +96,14 @@ export const PACK_OWN_MAX = 24;
 /** Text a person reads (4.5:1) and marks they only need to find (3:1), as the kit's own contrast tests ask. */
 export const PACK_TEXT_MIN = 4.5;
 export const PACK_MARK_MIN = 3;
+/** A themed field's edge against the surface around it: a hairline that can be seen, not a mark (the kit's own card hairline draws at about 1.14:1). */
+export const PACK_EDGE_MIN = 1.1;
+
+/** The washes the kit lays over a fill on hover and press (--hover, --sel, --press in ui/kit/src/tokens.css): their alpha, over white in dark and black in light. */
+export const KIT_WASHES: Record<PackMode, { rgb: Rgb; hover: number; sel: number; press: number }> = {
+  light: { rgb: [0, 0, 0], hover: 0.035, sel: 0.06, press: 0.065 },
+  dark: { rgb: [1, 1, 1], hover: 0.045, sel: 0.085, press: 0.075 },
+};
 
 const REQUIRED = ["ground", "raised", "ink", "muted", "faint"] as const;
 const OPTIONAL = ["raised2", "desk", "side", "wash", "field", "accent", "on-accent", "hair", "find", "on-find"] as const;
@@ -100,7 +112,7 @@ const KNOWN = new Set<string>([...REQUIRED, ...OPTIONAL]);
 const OPAQUE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const WITH_ALPHA = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 /** The kit's radii in px (ui/kit/src/tokens.css), which a pack's one `radius` number scales. */
-const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14]];
+const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14], ["3xl", 16]];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const rgbOf = (hex: string): Rgb => { const c = parseColor(hex); if (!c) throw new Error(`${hex} is not a colour`); return c.rgb; };
@@ -164,12 +176,131 @@ function checkContrast(p: PackPalette, mode: PackMode, errors: string[]): void {
   if (p.find && p.onFind) need(p.onFind, "on-find", p.find, "find", PACK_TEXT_MIN);
 }
 
+const SURFACES = ["ground", "raised", "raised2", "desk", "side", "wash", "field"] as const;
+const longHex = (h: string): string => { const x = h.toLowerCase(); return /^#[0-9a-f]{3}$/.test(x) ? `#${x[1]}${x[1]}${x[2]}${x[2]}${x[3]}${x[3]}` : x; };
+const hasOwn = (o: object, k: string): boolean => Object.hasOwn(o, k);
+
+/** The theme's own tokens for one mode, as `compileLook` reads them: long hex only (the palette keeps the three-digit forms). */
+function lookTokens(p: PackPalette): Record<string, string> {
+  const t: Record<string, string> = {};
+  for (const s of SURFACES) t[s] = longHex(p[s]);
+  for (const k of ["ink", "ink2", "muted", "faint"] as const) t[k] = longHex(p[k]);
+  if (p.accent && p.onAccent) { t.accent = longHex(p.accent); t["on-accent"] = longHex(p.onAccent); }
+  if (p.hair) t.hair = longHex(p.hair);
+  if (p.find && p.onFind) { t.find = longHex(p.find); t["on-find"] = longHex(p.onFind); }
+  for (const [k, v] of Object.entries(p.x)) t[k] = longHex(v);
+  return t;
+}
+
+/** The look of a pack for one mode as an app hears it (target "app"); empty for a pack with no components. `accent` is the person's, or the pack's when omitted. */
+export function packLook(pack: ThemePack, mode: PackMode, accent?: string): Look {
+  const p = pack[mode];
+  const a = accent ?? p.accent ?? undefined;
+  return compileLook(pack.look, lookTokens(p), { target: "app", accent: a === undefined ? undefined : longHex(a) });
+}
+
+/** The value written for one slot of a look source, or undefined. Own properties only: a name from the file never reaches `Object.prototype`. */
+function slotAt(look: PackLookSource, c: string, s: string, k: string): unknown {
+  const comps = look.components;
+  if (!comps || !hasOwn(comps, c)) return undefined;
+  const states = comps[c] as Record<string, Record<string, unknown>>;
+  if (!hasOwn(states, s)) return undefined;
+  const slots = states[s] as Record<string, unknown>;
+  return hasOwn(slots, k) ? slots[k] : undefined;
+}
+
+/** Spec 1.4 to 1.6 for one mode: compile the look (errors are the SDK's own texts), then the contrast rules C1 to C4. */
+function checkLook(look: PackLookSource, p: PackPalette, mode: PackMode, errors: string[]): void {
+  const tokens = lookTokens(p);
+  const accent = tokens.accent;
+  const compile = (a: string | undefined): Look | null => {
+    try { return compileLook(look, tokens as LookTokens, { target: "app", accent: a }); }
+    catch (e) { errors.push((e instanceof Error ? e.message : String(e)).replace("tokens.<mode>", `tokens.${mode}`)); return null; }
+  };
+  const own = compile(accent);
+  if (!own || look.components === undefined) return;
+  const need = (fg: string, fgName: string, bg: string, bgName: string, min: number) => {
+    const r = contrastRatio(fg, bg);
+    if (r < min) errors.push(`${mode}: ${fgName} ${fg} on ${bgName} ${bg} is ${r.toFixed(2)}:1, and it needs ${min}:1`);
+  };
+  // C1 and C4: a slot fill is an eighth surface. One that uses the accent must hold for the two extreme accents.
+  const fills = LOOK_SLOTS.filter((s) => s.kind === "fill" && s.variable !== null && slotAt(look, s.component, s.state, s.slot) !== undefined);
+  const onAccent = (v: unknown) => typeof v === "string" && /^\$accent(?:@\d+)?$/.test(v);
+  const extremes = fills.some((s) => onAccent(slotAt(look, s.component, s.state, s.slot))) ? ["0", "f"].map((d) => compile(`#${d.repeat(6)}`)) : [];
+  for (const s of fills) {
+    const label = `${s.component}.${s.state}.${s.slot}`;
+    const v = s.variable as string;
+    const accentFill = onAccent(slotAt(look, s.component, s.state, s.slot));
+    const looks = accentFill ? extremes : [own];
+    for (const l of looks) {
+      if (!l || !hasOwn(l.c, v)) continue;
+      const bg = l.c[v] as string;
+      for (const g of ["ink", "ink2", "muted", "faint"] as const) need(tokens[g] as string, g, bg, label, g === "faint" && accentFill ? PACK_MARK_MIN : PACK_TEXT_MIN);
+    }
+  }
+  // C2: an ink against the fill it sits on.
+  const pair = (inkVar: string, ink: string, fillVar: string, fallback: string, fallbackName: string, label: string, min: number) => {
+    if (!hasOwn(own.c, inkVar)) return;
+    const hasFill = hasOwn(own.c, fillVar);
+    need(own.c[inkVar] as string, ink, hasFill ? (own.c[fillVar] as string) : fallback, hasFill ? label : fallbackName, min);
+  };
+  pair("row-sel-ink-c", "row.selected.ink", "row-sel-c", tokens.ground as string, "ground", "row.selected.fill", PACK_TEXT_MIN);
+  pair("chip-glyph-c", "chip.rest.glyph", "chip-c", tokens.raised as string, "raised", "chip.rest.fill", PACK_MARK_MIN);
+  // C5: the kit lays its own washes over a fill while it is hovered or pressed, so the texts and marks drawn on it must hold on
+  // the composite too, not only at rest. A pack cannot set these washes (they are not tokens a pack can name), so they are the kit's
+  // own: --sel, --press and --hover in ui/kit/src/tokens.css, white in dark and black in light. Chip: hover is --sel, press is --press
+  // over --sel (parts/chip.css); the selected tab: hover is --hover over its fill (shell styles.css). Faint is not drawn on either.
+  const wash = KIT_WASHES[mode];
+  const over = (base: string, layers: readonly number[]): string => layers.reduce((under, a) => hex(blendOver(wash.rgb, a, rgbOf(under))), base);
+  const washed: readonly { component: string; state: string; fillVar: string; glyphVar: string | null; states: readonly (readonly [string, readonly number[]])[] }[] = [
+    { component: "chip", state: "rest", fillVar: "chip-c", glyphVar: "chip-glyph-c", states: [["hovered", [wash.sel]], ["pressed", [wash.sel, wash.press]]] },
+    { component: "tab", state: "selected", fillVar: "tab-sel-c", glyphVar: null, states: [["hovered", [wash.hover]]] },
+  ];
+  for (const w of washed) {
+    const given = slotAt(look, w.component, w.state, "fill");
+    if (given === undefined) continue;
+    const accentFill = onAccent(given);
+    for (const l of accentFill ? extremes : [own]) {
+      if (!l || !hasOwn(l.c, w.fillVar)) continue;
+      for (const [state, layers] of w.states) {
+        const bg = over(l.c[w.fillVar] as string, layers);
+        const bgName = `${w.component}.${w.state}.fill while ${state}`;
+        for (const g of ["ink", "ink2", "muted"] as const) need(tokens[g] as string, g, bg, bgName, PACK_TEXT_MIN);
+        if (w.glyphVar !== null && hasOwn(l.c, w.glyphVar)) need(l.c[w.glyphVar] as string, "chip.rest.glyph", bg, bgName, PACK_MARK_MIN);
+      }
+    }
+  }
+  // C3: the field keeps an edge: an unblurred ring of 1px or more that, drawn on each surface, stands apart from it by a
+  // hairline's weight (PACK_EDGE_MIN). It may be see-through, like the hairline on a card. The 3:1 ring is the kit's own,
+  // and it returns under Increase contrast, where every look variable is reset (`lookCss`). A popover keeps one too: it floats
+  // over whatever is behind it, so a fill and a soft shadow alone would let a menu dissolve into the page.
+  const usesAccent = (l: { color: string }) => /^\$(?:on-)?accent(?:@\d+)?$/.test(l.color);
+  /** A layer's colour as it is written out: the token's value, with the layer's own `@` transparency when it has one. */
+  const drawn = (l: { color: string }): string | null => {
+    const m = LOOK_LIMITS.tokenRef.exec(l.color);
+    if (m === null || m[1] === undefined || !hasOwn(tokens, m[1])) return null;
+    const value = tokens[m[1]] as string;
+    return m[2] === undefined ? value : alphaHex(value, Number(m[2]) / 100);
+  };
+  for (const [component, state] of [["field", "rest"], ["field", "hover"], ["popover", "rest"]] as const) {
+    const ev = slotAt(look, component, state, "elevation");
+    if (ev === undefined) continue;
+    const at = `components.${component}.${state}.elevation`;
+    const layers = typeof ev === "string" && ev.startsWith("$") && look.scales?.shadows && hasOwn(look.scales.shadows, ev.slice(1)) ? look.scales.shadows[ev.slice(1)] ?? [] : [];
+    const rings = layers.filter((l) => l.inset !== true && (l.blur ?? 0) === 0 && (l.spread ?? 0) >= 1);
+    const ring = rings.find((l) => !usesAccent(l) && drawn(l) !== null);
+    if (!ring) { errors.push(rings.some(usesAccent) ? `${at} the edge layer cannot use $accent or $on-accent` : `${at} needs an edge layer: not inset, blur 0, spread 1 or more`); continue; }
+    const edge = drawn(ring) as string;
+    for (const s of SURFACES) { const bg = tokens[s] as string; need(hex(drawnOn(edge, rgbOf(bg))), `the edge of ${at}`, bg, s, PACK_EDGE_MIN); }
+  }
+}
+
 /** Read a `theme.json`. Anything unknown is an error, not ignored: a pack that is accepted does all it says. */
 export function parseThemePack(raw: unknown): PackResult {
   const errors: string[] = [];
   if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
   const t = raw.theme;
-  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe", "welcome"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens", "wipe", "welcome", "format", "scales", "components"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
   const layout = readLayout(t.layout, errors);
   let frame: PackFrame = "classic";
   let options: FrameOptions = {};
@@ -187,6 +318,17 @@ export function parseThemePack(raw: unknown): PackResult {
   if (!name || name.length > PACK_NAME_MAX) errors.push(`theme.name must be 1 to ${PACK_NAME_MAX} characters`);
   const material = t.material === undefined ? "solid" : t.material;
   if (material !== "solid" && material !== "any") errors.push('theme.material must be "solid" or "any"');
+  const format = t.format === undefined ? 1 : t.format;
+  if (format !== 1 && format !== 2) errors.push("theme.format must be 1 or 2");
+  else if (format === 1) {
+    if (t.scales !== undefined) errors.push('theme.scales needs "format": 2');
+    if (t.components !== undefined) errors.push('theme.components needs "format": 2');
+  } else if (material === "any") errors.push('theme.material must be "solid" in a format 2 theme');
+  const look: PackLookSource = {};
+  if (format === 2) {
+    if (t.scales !== undefined) { if (isObj(t.scales)) look.scales = t.scales as LookSource["scales"]; else errors.push("theme.scales must be an object"); }
+    if (t.components !== undefined) { if (isObj(t.components)) look.components = t.components as LookSource["components"]; else errors.push("theme.components must be an object"); }
+  }
   const radius = t.radius === undefined ? 1 : t.radius;
   if (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > PACK_RADIUS_MAX) errors.push(`theme.radius must be a number from 0 to ${PACK_RADIUS_MAX}`);
   const backdrop = readBackdrop(t.backdrop, errors);
@@ -196,10 +338,17 @@ export function parseThemePack(raw: unknown): PackResult {
   const dark = readPalette(tokens.dark, "dark", errors);
   if (light) checkContrast(light, "light", errors);
   if (dark) checkContrast(dark, "dark", errors);
+  const hasLook = look.scales !== undefined || look.components !== undefined;
+  if (hasLook && light && dark && errors.length === 0) {
+    const found: string[] = [];
+    checkLook(look, light, "light", found);
+    checkLook(look, dark, "dark", found);
+    errors.push(...new Set(found));
+  }
   const wipe = readWipe(t.wipe, light, dark, errors);
   const welcome = readWelcome(t.welcome, errors);
   if (errors.length || !id || !light || !dark) return { ok: false, errors };
-  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), ...(welcome ? { welcome } : {}), frame, options, style: style as string, backdrop, light, dark } };
+  return { ok: true, pack: { id, name, format: format as 1 | 2, ...(hasLook ? { look } : {}), material: material as PackMaterial, radius: radius as number, layout, ...(wipe ? { wipe } : {}), ...(welcome ? { welcome } : {}), frame, options, style: style as string, backdrop, light, dark } };
 }
 
 function readWipe(raw: unknown, light: PackPalette | null, dark: PackPalette | null, errors: string[]): PackWipe | null {
@@ -244,6 +393,37 @@ const radii = (pack: ThemePack): Record<string, string> =>
   Object.fromEntries(RADII.map(([k, px]) => [`r-${k}`, `${Math.round(px * pack.radius * 100) / 100}px`]));
 const surfaces = (p: PackPalette): Record<string, string> =>
   ({ ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field });
+/** The kit's own strengths (ui/kit/src/tokens.css) for the translucent tints that sit over a surface, per mode. */
+const OVERLAY_ALPHA: Record<PackMode, Record<string, number>> = {
+  light: { sel: 0.06, "sel-strong": 0.08, "sel-strong-line": 0.11, hover: 0.035, press: 0.065, fill: 0.035, fill2: 0.055, "focus-line": 0.14 },
+  dark: { sel: 0.085, "sel-strong": 0.115, "sel-strong-line": 0.135, hover: 0.045, press: 0.075, fill: 0.045, fill2: 0.075, "focus-line": 0.2 },
+};
+/** The two stronger hairlines. Increase contrast has its own values for these, so they are kept apart from the tints above. */
+const HAIR_ALPHA: Record<PackMode, Record<string, number>> = { light: { hair2: 0.16, hair3: 0.24 }, dark: { hair2: 0.145, hair3: 0.21 } };
+const inInk = (p: PackPalette, alphas: Record<string, number>): Record<string, string> =>
+  Object.fromEntries(Object.entries(alphas).map(([k, a]) => [k, alphaHex(p.ink, a)]));
+/**
+ * What the kit draws over a surface (selection, hover, press, fills, the focus line) in the pack's own ink, so a warm or
+ * tinted pack is not washed with the kit's grey. The pack never has to give them; none of them is read as text.
+ */
+const overlays = (p: PackPalette, mode: PackMode): Record<string, string> => inInk(p, OVERLAY_ALPHA[mode]);
+/** The field, field-border and input-ring hairlines in the pack's ink; absent under Increase contrast, which has stronger ones. */
+const hairlines = (p: PackPalette, mode: PackMode): Record<string, string> => inInk(p, HAIR_ALPHA[mode]);
+/**
+ * The solid surfaces a popover, a pill and a sheet sit on. The kit's own are fixed whites and greys, so under a pack they
+ * were a different colour from the pack's raised surface; the opaque fallbacks of the translucent materials read them too,
+ * and the materials' own tint is mixed from the same surface (`matBase`).
+ * In dark a popover and a pill sit one step above the raised surface so they still lift.
+ */
+const floating = (p: PackPalette, mode: PackMode): Record<string, string> =>
+  ({ pop: mode === "dark" ? p.raised2 : p.raised, pill: mode === "dark" ? p.raised2 : p.raised, sheet: p.raised, ...matBase(p, mode) });
+/**
+ * The colour the three translucent materials (--mat-thin, --mat-regular, --mat-chrome) are mixed from: the popover's solid
+ * surface, as space-separated 0-255 channels. Only this token is set, never the tints: the kit's reduced-transparency and
+ * Increase-contrast fallbacks set the tints themselves and must keep out-ranking a pack, which a pack rule on the tints would not.
+ */
+const matBase = (p: PackPalette, mode: PackMode): Record<string, string> =>
+  ({ "mat-rgb": rgbOf(mode === "dark" ? p.raised2 : p.raised).map((n) => Math.round(n * 255)).join(" ") });
 /** How light or dark the accent is drawn when it is text on this pack's surfaces (kit `--accent-text`; state/accentText.ts). */
 const accentBound = (p: PackPalette, mode: PackMode): Record<string, string> =>
   ({ [mode === "light" ? "accent-text-max" : "accent-text-min"]: String(accentTextBound(mode, Object.values(surfaces(p)), p.accent)) });
@@ -281,8 +461,8 @@ export function packTokens(pack: ThemePack, mode: PackMode, opts: { liquid: bool
   const p = pack[mode];
   return {
     ...radii(pack),
-    ...(opts.liquid && pack.material === "any" ? {} : surfaces(p)),
-    ink: p.ink, ink2: p.ink2, ...accentBound(p, mode),
+    ...(opts.liquid && pack.material === "any" ? {} : { ...surfaces(p), ...floating(p, mode) }),
+    ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...overlays(p, mode), ...(opts.contrastMore ? {} : hairlines(p, mode)),
     ...(opts.contrastMore ? ownStrongerGreys(p, mode) : { muted: p.muted, faint: p.faint }),
     ...p.x,
   };
@@ -376,11 +556,13 @@ export function themePackCss(pack: ThemePack): string {
   for (const mode of ["light", "dark"] as const) {
     const p = pack[mode];
     const root = mode === "dark" ? `:root.dark${on}` : `:root:not(.dark)${on}`;
-    rules.push(`${root}${glass}{${decl(surfaces(p))}}`);
+    rules.push(`${root}${glass}{${decl({ ...surfaces(p), ...floating(p, mode) })}}`);
     const extra: Record<string, string> = {};
     if (p.hair) extra.hair = p.hair;
     if (p.find && p.onFind) { extra.find = p.find; extra["on-find"] = p.onFind; }
-    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...extra, ...p.x })}}`);
+    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...overlays(p, mode), ...extra, ...p.x })}}`);
+    // Pack hairlines apply under no-preference only; `less` and `custom` fall back to the kit's own greys (a deliberate narrow rule).
+    rules.push(`@media (prefers-contrast: no-preference){${root}:not([data-contrast="more"]){${decl(hairlines(p, mode))}}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
     // Increase contrast, chosen in Mini or asked for by the system: CSS cannot put a media query and a selector in one list,
     // so the rule is written twice. The second carries the :not() so it out-ranks the greys just above while the system asks.
@@ -402,6 +584,7 @@ export function themePackCss(pack: ThemePack): string {
     const sys = systemAccentBound(p, mode);
     if (sys !== null) rules.push(`${root}{${decl({ [mode === "light" ? "accent-mark-max" : "accent-mark-min"]: String(sys) })}}`);
   }
+  rules.push(...lookCss(pack, on));
   // The pack’s own rules last, rebuilt from part names (state/packStyle.ts). Checked when the pack was read; a pack whose
   // text no longer passes (the dialect narrowed since it was saved) keeps its colours and loses its rules.
   const own = pack.style ? sanitizePackStyle(pack.style, styleScope(pack.id)) : null;
@@ -409,7 +592,36 @@ export function themePackCss(pack: ThemePack): string {
   return rules.join("\n");
 }
 
+/**
+ * The look's variables (spec 5.3): a rule per mode with no `:not()`, then one shared reset that sets every name to `initial` for
+ * Increase contrast (chosen in Mini, then asked for by the system), so `var(--c-x, <literal>)` falls to the kit's own drawing.
+ * The reset rules have the base rules' specificity (0,3,0) and come after them, which is why they win. A pack with no look adds nothing.
+ */
+function lookCss(pack: ThemePack, on: string): string[] {
+  const vars = (mode: PackMode) => compileLook(pack.look, lookTokens(pack[mode]), { target: "css" }).c;
+  const light = vars("light"), dark = vars("dark");
+  const names = [...new Set([...Object.keys(light), ...Object.keys(dark)])];
+  if (names.length === 0) return [];
+  const set = (c: Record<string, string>) => names.filter((n) => hasOwn(c, n)).map((n) => `--c-${n}:${c[n]}`).join(";");
+  const reset = names.map((n) => `--c-${n}:initial`).join(";");
+  return [
+    `:root:not(.dark)${on}{${set(light)}}`,
+    `:root.dark${on}{${set(dark)}}`,
+    `:root${on}[data-contrast="more"]{${reset}}`,
+    `@media (prefers-contrast: more){:root${on}:not([data-contrast="more"]){${reset}}}`,
+  ];
+}
+
+/** The value of `data-look` for a pack: its marks joined by a space, "" for variables with no mark, null for no look at all. Marks do not depend on the mode. */
+function lookMark(pack: ThemePack): string | null {
+  const l = packLook(pack, "light");
+  return l.m.length === 0 && Object.keys(l.c).length === 0 ? null : l.m.join(" ");
+}
+
 export const PACK_STYLE_ID = "mini-theme-pack";
+/** The attributes a pack puts on the root, besides its `data-fo-*` options: every path that takes a pack off or remembers one uses this list. */
+export const ROOT_MARKS: readonly string[] = ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", "data-look"];
+
 /** The `data-fo-*` attributes applyThemePack last wrote to the root. */
 let frameMarks: string[] = [];
 
@@ -419,19 +631,35 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
   const wrote = frameMarks; // the data-fo-* marks the last call set, so a later call takes exactly those off
-  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); try { localStorage.removeItem(PACK_BOOT_LS); } catch { /* private mode */ } return; }
+  if (!pack) { style?.remove(); for (const a of [...ROOT_MARKS, "data-pack-switcher", "data-pack-lists", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); forgetBoot(PACK_BOOT_LS, PACK_BOOT_V2_LS); return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   frameMarks = paintPack(pack, root, style, wrote);
   rememberBoot(pack, root, style);
 }
 
-/** localStorage key of the last pack drawn: its sheet and marks, for index.html to put on the page before the first paint. */
+/**
+ * localStorage key of the last format 1 pack drawn: its sheet and marks, for index.html to put on the page before the first paint.
+ * A shell from before format 2 reads exactly this key (it paints `{ id, css, attrs }` when `id` is the chosen pack's id, before
+ * it finds out it cannot read a format 2 pack and falls back), so nothing of a format 2 pack may ever be written here.
+ */
 export const PACK_BOOT_LS = "mini.packBoot";
+/** The same memory for a format 2 pack, under a key no earlier shell reads, so a rollback never paints its colours (spec 5.4). */
+export const PACK_BOOT_V2_LS = "mini.packBoot.v2";
+function forgetBoot(...keys: string[]): void {
+  for (const k of keys) { try { localStorage.removeItem(k); } catch { /* private mode */ } }
+}
+/**
+ * Keep the pack just drawn for the next launch: under `mini.packBoot.v2` when it is format 2, under `mini.packBoot` when it is
+ * format 1. The other key is cleared, so a copy a build from before the split wrote for a format 2 pack (that key, the pack's
+ * id, its sheet) is gone after the first launch of this one, and an old copy of a format 1 pack does not outlive its choice.
+ */
 function rememberBoot(pack: ThemePack, root: HTMLElement, style: HTMLElement): void {
   if (typeof root.getAttribute !== "function") return; // a stubbed DOM
   const attrs: Record<string, string> = {};
-  for (const a of ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
-  try { localStorage.setItem(PACK_BOOT_LS, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
+  for (const a of [...ROOT_MARKS, ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
+  const [keep, drop] = pack.format === 2 ? [PACK_BOOT_V2_LS, PACK_BOOT_LS] : [PACK_BOOT_LS, PACK_BOOT_V2_LS];
+  forgetBoot(drop);
+  try { localStorage.setItem(keep, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
 }
 
 /**
@@ -453,6 +681,9 @@ export function paintPack(pack: ThemePack, root: HTMLElement, style: HTMLElement
   mark("data-pack-working", pack.layout.working, "pill");
   mark("data-pack-narrow", pack.layout.narrow, "drawer");
   root.setAttribute("data-frame", pack.frame);
+  const look = lookMark(pack);
+  if (look === null) root.removeAttribute("data-look");
+  else root.setAttribute("data-look", look);
   const marks = frameOptionAttrs(pack.options, FRAME_OPTIONS[pack.frame]);
   for (const a of wrote) if (!(a in marks)) root.removeAttribute(a);
   // A mark the page was loaded with (index.html writes the pack's marks before the bundle runs) is not in `wrote`.
@@ -476,6 +707,7 @@ const BUILTIN_FILES: readonly (readonly [raw: unknown, file: string])[] = [
   [poster, "themes/poster/theme.json"],
   [matte, "themes/matte/theme.json"],
   [tint, "themes/tint/theme.json"],
+  [mist, "themes/mist/theme.json"],
 ];
 /**
  * The packs that ship with Mini, in the order the picker lists them. A file that fails its checks stops the build's tests.
@@ -506,7 +738,7 @@ export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string,
     ...(p.find && p.onFind ? { find: p.find, "on-find": p.onFind } : {}),
     ...p.x,
   });
-  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), ...(pack.welcome ? { welcome: pack.welcome } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, ...(pack.format === 2 ? { format: 2, ...(pack.look?.scales ? { scales: pack.look.scales } : {}), ...(pack.look?.components ? { components: pack.look.components } : {}) } : {}), radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), ...(pack.wipe ? { wipe: pack.wipe } : {}), ...(pack.welcome ? { welcome: pack.welcome } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
 }
 
 /** Kept on this device only for now: the host has no core setting for it yet. */
@@ -515,17 +747,30 @@ export const PACK_LS = "mini.themePack";
 export const USER_PACKS_LS = "mini.themePacks";
 export const USER_PACKS_MAX = 24;
 
-function readUserPacks(): ThemePack[] {
+/** Format 2 packs are kept apart from `USER_PACKS_LS`. A shell from before format 2 refuses such a file whole, and its next add or drop rewrites its own key without what it refused; a key it never reads cannot be rewritten by it, so rolling back and returning keeps the person's themes. */
+export const USER_PACKS_V2_LS = "mini.themePacks.v2";
+
+function readUserPackKey(key: string, only2: boolean): ThemePack[] {
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(USER_PACKS_LS) ?? "[]");
+    const v: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     if (!Array.isArray(v)) return [];
     const out: ThemePack[] = [];
     for (const raw of v.slice(0, USER_PACKS_MAX)) {
       const r = parseThemePack(raw);
-      if (r.ok && !isBuiltinId(r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
+      if (r.ok && (!only2 || r.pack.format === 2) && !isBuiltinId(r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
     }
     return out;
   } catch { return []; }
+}
+/**
+ * Both keys. A format 2 pack still in `USER_PACKS_LS` (written before they had a key of their own) is read, and moves at the next save; the same id in both keys is the one in `USER_PACKS_V2_LS`.
+ * Each key is capped on its own and the two together are not: an older shell can fill its key while the format 2 key already holds packs, and cutting the joined list would drop those from the next save. `addUserPack` still refuses an add at the cap, so a longer list cannot grow.
+ */
+function readUserPacks(): ThemePack[] {
+  const byId = new Map<string, ThemePack>();
+  for (const p of readUserPackKey(USER_PACKS_LS, false)) byId.set(p.id, p);
+  for (const p of readUserPackKey(USER_PACKS_V2_LS, true)) byId.set(p.id, p);
+  return [...byId.values()];
 }
 /** The packs a person has added on this device. */
 export const userPacks = signal<readonly ThemePack[]>(readUserPacks());
@@ -588,7 +833,12 @@ export const packFrame = computed<PackFrame>(() => {
 
 function saveUserPacks(next: readonly ThemePack[]): void {
   userPacks.value = next;
-  try { localStorage.setItem(USER_PACKS_LS, JSON.stringify(next.map(packFile))); } catch { /* private mode: kept for this window only */ }
+  const two = next.filter((p) => p.format === 2);
+  try {
+    // The key an older shell does not read goes first: if the second write fails, a format 2 pack is still stored.
+    if (two.length) localStorage.setItem(USER_PACKS_V2_LS, JSON.stringify(two.map(packFile))); else localStorage.removeItem(USER_PACKS_V2_LS);
+    localStorage.setItem(USER_PACKS_LS, JSON.stringify(next.filter((p) => p.format !== 2).map(packFile)));
+  } catch { /* private mode: kept for this window only */ }
 }
 
 /**
@@ -612,7 +862,18 @@ export function extendPack(raw: unknown): { ok: true; file: unknown } | { ok: fa
   // A backdrop is laid over field by field too (state/backdrop.ts); its colours, mode by mode.
   const bb = isObj(b.backdrop) ? b.backdrop : undefined, gb = given.backdrop;
   const backdrop = isObj(bb) && isObj(gb) ? { ...bb, ...gb, ...(isObj(bb.colors) && isObj(gb.colors) ? { colors: { ...bb.colors, ...gb.colors } } : {}) } : over(bb, gb);
-  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), ...(backdrop === undefined ? {} : { backdrop }), tokens } } };
+  // `scales` merge by kind and name, `components` by component, state and slot; the child wins. New objects are built, never written into.
+  const scales = merge(b.scales, given.scales, 2), components = merge(b.components, given.components, 3);
+  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), ...(backdrop === undefined ? {} : { backdrop }), ...(scales === undefined ? {} : { scales }), ...(components === undefined ? {} : { components }), tokens } } };
+}
+
+/** `a` with `c` laid over it, `levels` deep, by own keys only; whatever is not an object on both sides is replaced by `c`. Neither input is changed. */
+function merge(a: unknown, c: unknown, levels: number): unknown {
+  if (c === undefined) return a;
+  if (levels === 0 || !isObj(a) || !isObj(c)) return c;
+  const out = new Map<string, unknown>(Object.entries(a));
+  for (const [k, v] of Object.entries(c)) out.set(k, out.has(k) ? merge(out.get(k), v, levels - 1) : v);
+  return Object.fromEntries(out);
 }
 
 /**

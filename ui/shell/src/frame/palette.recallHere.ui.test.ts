@@ -195,7 +195,7 @@ describe("Half-remembered: open here", () => {
     await flush();
     expect(layout.value).toBe(SCREEN);
     const bridge = await import("../state/desktopBridge");
-    expect(bridge.dispatchPalettePayload).toHaveBeenCalledWith({ kind: "command", command: "recallThing:rc1/0@here" });
+    expect(bridge.dispatchPalettePayload).toHaveBeenCalledWith({ kind: "command", command: expect.stringMatching(/^recallThing:rc1\/0@here(#|$)/) }); // with the sentence saying why after @here (state/recallWhy.ts)
     settings.mockRestore();
   });
 });

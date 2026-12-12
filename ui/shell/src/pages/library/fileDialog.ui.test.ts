@@ -45,3 +45,12 @@ it("asks for the location of a file the engine gave without a path", async () =>
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
   expect(root.ownerDocument.body.textContent).toContain("Mini got notes.minipkg but not where it is on disk.");
 });
+
+it("shows the dropped package's name and size, and drops the line once the path is typed over (LIB-05)", async () => {
+  const file = new File([new Uint8Array(2048)], "notes-1.0.0.minipkg");
+  await drop("drop", { "text/uri-list": "file:///Users/me/Builds/notes-1.0.0.minipkg" }, [file]);
+  const line = () => root.ownerDocument.querySelector('[data-testid="pkg-picked"]');
+  expect(line()?.textContent).toBe("notes-1.0.0.minipkg · 2.0 KB");
+  act(() => { pathField().value = "/Users/me/other.minipkg"; pathField().dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(line()).toBeNull();
+});

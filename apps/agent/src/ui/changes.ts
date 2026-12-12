@@ -1,6 +1,7 @@
 // The Changes pane as data: git status and diff (host.git) merged into one list of changed files, each with its state,
 // line counts and its own part of the patch. Pure, so it is tested without a host.
 import { parsePatch, type GitDiff, type GitStatus } from "@mini/types";
+import type { Run } from "../core/types";
 
 /** What the pane compares: the work tree with the index, the index with HEAD, or the branch with where it started. */
 export type ChangeScope = "unstaged" | "staged" | "base";
@@ -104,10 +105,26 @@ export interface LineComment {
   excerpt: string; patchHash: string; text: string; stale?: boolean;
 }
 
+const COMMENTS_GUIDE = 'Each note quotes the line it was left on in "excerpt". Line numbers may have moved since; find the line by its excerpt. "stale": true means the file changed after the note was written.';
+
+/** Line notes as one pinned text: only what the model can use, fenced as JSON so a quoted line cannot break out. */
 export function commentsContext(comments: readonly LineComment[]): string {
-  return "Diff review comments\n```json\n" + JSON.stringify(comments, null, 2).replace(/`/g, "\\u0060") + "\n```";
+  const notes = comments.map(({ path, side, line, excerpt, text, stale }) => ({ path, side, line, excerpt, text, ...(stale ? { stale: true } : {}) }));
+  return "Diff review comments\n" + COMMENTS_GUIDE + "\n```json\n" + JSON.stringify(notes, null, 2).replace(/`/g, "\\u0060") + "\n```";
 }
 
 export function prPrefill(title: string, summary: string, evidence: readonly string[] = []) {
   return { title: (summary.trim().split("\n")[0] || title).slice(0, 120), body: [summary, ...evidence].filter(Boolean).join("\n\n") };
+}
+
+/** How long after a tool result the open Changes pane waits before it reads git again: one burst of edits is one read. */
+export const LIVE_RELOAD_MS = 300;
+
+/**
+ * How many tool calls (and local-agent reports of its own tool calls) of the run going have finished. A finished call
+ * is the moment its files are on disk, so a change of this number is when the pane is stale. Zero when no run is going.
+ */
+export function settledToolCalls(running: boolean, run: Run | undefined): number {
+  if (!running || !run) return 0;
+  return run.steps.filter((s) => (s.kind === "tool" || s.kind === "agent") && s.status !== "running" && s.status !== "waiting").length;
 }

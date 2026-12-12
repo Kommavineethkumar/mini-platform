@@ -8,8 +8,10 @@ import { coverageHostFixture } from "./coverage-host-fixture";
 import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
 import { TaskSheet } from "../src/TaskSheet";
+import { AssignedAgentPlanReview } from "../src/AssignedAgentPlanReview";
+import { RevisedPlanDecision } from "../src/RevisedPlanDecision";
 import type { BoardData, Task } from "../src/core";
-import { boardApi, type PortalClient } from "../src/portal";
+import { boardApi, type AssignedAgentReviewPlan, type PortalClient } from "../src/portal";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
@@ -93,6 +95,174 @@ async function show(request: PortalClient["request"], options: { personal?: bool
     onClose={() => {}} onSaved={saved} onCommented={() => {}} onDeleted={options.onDeleted ?? (() => {})} />, root); });
   return saved;
 }
+
+it("retries an unavailable original Agent plan without leaving the task or making a decision", async () => {
+  const plan = { id: "original", digest: first, output: "Checked original fixture plan", supportsChangeRequests: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const read = vi.fn<() => Promise<AssignedAgentReviewPlan>>()
+    .mockRejectedValueOnce(new Error("Temporary read failure")).mockResolvedValueOnce(plan);
+  const signoff = vi.fn(async (_method: "GET" | "POST", _plan: AssignedAgentReviewPlan) => false);
+  const changes = vi.fn(async (_method: "GET" | "POST", _plan: AssignedAgentReviewPlan) => null);
+  await act(() => render(<AssignedAgentPlanReview scope={scope} current={() => true} read={read}
+    signoff={signoff} changes={changes} readRevision={async () => null} decideRevision={async () => null} />, root));
+  await click("Open Agent text plan");
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini could not verify an Agent text plan"));
+  expect(root.textContent).not.toContain(plan.output);
+  const retry = must(button("Retry Agent text plan"), "visible retry action");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain(plan.output));
+  expect(read).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(button("Sign off on text plan")?.disabled).toBe(false));
+  expect(signoff.mock.calls).toEqual([["GET", plan]]);
+  expect(changes.mock.calls).toEqual([["GET", plan]]);
+  expect(sdk.values.size).toBe(0);
+});
+
+it("keeps cancelled feedback on the original Agent plan private", async () => {
+  const plan = { id: "original", digest: first, output: "Original plan", supportsChangeRequests: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const changes = vi.fn(async (method: "GET" | "POST", _plan: AssignedAgentReviewPlan, note?: string) => method === "POST" ? note ?? null : null);
+  await act(() => render(<AssignedAgentPlanReview scope={scope} current={() => true} read={async () => plan}
+    signoff={async () => false} changes={changes} readRevision={async () => null} decideRevision={async () => null} />, root));
+  await click("Open Agent text plan");
+  await vi.waitFor(() => expect(button("Request changes to text plan")?.disabled).toBe(false));
+  const type = (value: string) => {
+    const field = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Plan change feedback"]'));
+    field.value = value; field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await click("Request changes to text plan");
+  await act(() => type("Draft not ready to send."));
+  await act(async () => {
+    must(button("Cancel change request")).click();
+    must(button("Confirm change request")).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  const writes = () => changes.mock.calls.filter(([method]) => method === "POST");
+  expect(writes()).toHaveLength(0);
+  expect(sdk.values.size).toBe(0);
+  await click("Request changes to text plan");
+  await act(() => type("An earlier reason."));
+  await act(async () => { type("Include the current verification notes."); must(button("Confirm change request")).click(); });
+  await vi.waitFor(() => expect(writes()).toEqual([["POST", plan, "Include the current verification notes."]]));
+  await vi.waitFor(() => expect(sdk.values.size).toBe(0));
+});
+
+it("keeps unfinished original-plan feedback private until composition ends", async () => {
+  const plan = { id: "original", digest: first, output: "Original plan", supportsChangeRequests: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const changes = vi.fn(async (method: "GET" | "POST", _plan: AssignedAgentReviewPlan, note?: string) => method === "POST" ? note ?? null : null);
+  await act(() => render(<AssignedAgentPlanReview scope={scope} current={() => true} read={async () => plan}
+    signoff={async () => false} changes={changes} readRevision={async () => null} decideRevision={async () => null} />, root));
+  await click("Open Agent text plan");
+  await vi.waitFor(() => expect(button("Request changes to text plan")?.disabled).toBe(false));
+  await click("Request changes to text plan");
+  const field = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Plan change feedback"]'));
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  const writes = () => changes.mock.calls.filter(([method]) => method === "POST");
+  await act(() => type("Earlier feedback."));
+  await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type("Unfinished feedback.");
+    must(button("Confirm change request")).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(writes()).toHaveLength(0);
+  expect(sdk.values.size).toBe(0);
+  await act(() => {
+    field.value = "Completed feedback ✓";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await click("Confirm change request");
+  await vi.waitFor(() => expect(writes()).toEqual([["POST", plan, "Completed feedback ✓"]]));
+});
+
+it("does not record a cancelled revised plan decision and sends the current feedback on a fresh review", async () => {
+  const original = { id: "original", digest: first, output: "Original plan" };
+  const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
+    version: 2 as const, publishedAt: 1, supportsRevisionDecision: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const decide = vi.fn(async (input?: Parameters<Parameters<typeof RevisedPlanDecision>[0]["decide"]>[0]) => input ?? null);
+  await act(() => render(<RevisedPlanDecision scope={scope} original={original} plan={plan} current={() => true} decide={decide} />, root));
+  await vi.waitFor(() => expect(button("Review revised plan sign-off")?.disabled).toBe(false));
+  await click("Review revised plan sign-off");
+  await act(async () => {
+    must(button("Cancel revised decision")).click();
+    must(button("Confirm revised plan sign-off")).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(decide).toHaveBeenCalledTimes(1);
+  expect(sdk.values.size).toBe(0);
+  await click("Request changes to revised plan");
+  const field = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Revised plan feedback"]'));
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("An earlier reason."));
+  await act(async () => { type("Keep the verification note."); must(button("Confirm revised plan changes")).click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Changes requested on the revised text plan."));
+  expect(decide.mock.calls).toEqual([[undefined], [{decision: "changes-requested", feedback: "Keep the verification note."}]]);
+  expect(sdk.values.size).toBe(0);
+});
+
+it("does not strand an unsent version decision when its review closes while saving the check", async () => {
+  const original = { id: "original", digest: first, output: "Original plan" };
+  const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
+    version: 2 as const, publishedAt: 1, supportsRevisionDecision: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const decide = vi.fn(async (input?: Parameters<Parameters<typeof RevisedPlanDecision>[0]["decide"]>[0]) => input ?? null);
+  const cas = sdk.mini.kv.compareExchange;
+  let settle!: () => void;
+  const held = new Promise<void>(resolve => { settle = resolve; });
+  const save = vi.spyOn(sdk.mini.kv, "compareExchange").mockImplementation(async (...args) => {
+    if (args[2] !== undefined) await held;
+    return cas(...args);
+  });
+  const openReview = () => act(() => render(<RevisedPlanDecision scope={scope} original={original} plan={plan} current={() => true} decide={decide} />, root));
+  try {
+    await openReview();
+    await vi.waitFor(() => expect(button("Review revised plan sign-off")).toBeTruthy());
+    await click("Review revised plan sign-off");
+    await click("Confirm revised plan sign-off");
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await act(() => render(null, root));
+    await act(async () => { settle(); await held; });
+    await openReview();
+    await vi.waitFor(() => expect(Boolean(button("Review revised plan sign-off") || button("Check revised decision"))).toBe(true));
+    expect(button("Check revised decision")).toBeUndefined();
+    expect(sdk.values.size).toBe(0);
+    expect(decide.mock.calls).toEqual([[undefined], [undefined]]);
+    await click("Review revised plan sign-off");
+    await click("Confirm revised plan sign-off");
+    await vi.waitFor(() => expect(root.textContent).toContain("Signed off on the revised text plan."));
+    expect(decide.mock.calls.filter(([input]) => !!input)).toEqual([[{ decision: "signed-off" }]]);
+  } finally { settle(); save.mockRestore(); }
+});
+
+it("waits for the finished text before sending revised plan feedback", async () => {
+  const original = { id: "original", digest: first, output: "Original plan" };
+  const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
+    version: 2 as const, publishedAt: 1, supportsRevisionDecision: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const decide = vi.fn(async (input?: Parameters<Parameters<typeof RevisedPlanDecision>[0]["decide"]>[0]) => input ?? null);
+  await act(() => render(<RevisedPlanDecision scope={scope} original={original} plan={plan} current={() => true} decide={decide} />, root));
+  await vi.waitFor(() => expect(button("Request changes to revised plan")?.disabled).toBe(false));
+  await click("Request changes to revised plan");
+  const field = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Revised plan feedback"]'));
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("Existing feedback"));
+  await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type("Unfinished composition");
+    must(button("Confirm revised plan changes")).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(decide.mock.calls).toEqual([[undefined]]);
+  expect(sdk.values.size).toBe(0);
+  await act(() => {
+    field.value = "Confirm the finished text ✓";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await click("Confirm revised plan changes");
+  await vi.waitFor(() => expect(decide.mock.calls).toEqual([[undefined], [{ decision: "changes-requested", feedback: "Confirm the finished text ✓" }]]));
+});
 
 it("reviews current shared deletion and refuses a teammate change without falling back", async () => {
   let reviewedDeletion = first, commentCount = 1, title = "Exact shared task";
@@ -219,6 +389,28 @@ if (process.env.MINI_P162_DELETE_PORTAL) it("reviews deletion through a real dis
   await vi.waitFor(() => expect(deleted).toHaveBeenCalledExactlyOnceWith(id));
   expect((await send(peer, "GET", card)).status).toBe(404);
   expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(2);
+});
+
+it("retires Apply after a fast conflict and requires a fresh Team Board review", async () => {
+  const f = fixture();
+  const saved = await show(f.request as PortalClient["request"]);
+  await notes("Keep my draft");
+  await click("Review edits");
+  await vi.waitFor(() => expect(button("Apply reviewed edits")?.disabled).toBe(false));
+  const old = must(button("Apply reviewed edits"), "old Apply");
+  f.set("Old checks", second);
+  await act(async () => {
+    old.click();
+    for (let n = 0; n < 15; n++) await Promise.resolve();
+    old.click();
+  });
+  expect(f.patches()).toEqual([["PATCH", "/tasks/t1", { notes: "Keep my draft", reviewedRevision: first }]]);
+  expect(saved).not.toHaveBeenCalled();
+  await click("Load latest task");
+  await vi.waitFor(() => expect(button("Apply reviewed edits")?.disabled).toBe(false));
+  await click("Apply reviewed edits");
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(f.patches().at(-1)).toEqual(["PATCH", "/tasks/t1", { notes: "Keep my draft", reviewedRevision: second }]);
 });
 
 it("reviews the current task, showing a teammate title and applying only the draft notes", async () => {
@@ -431,6 +623,38 @@ it("compares the current proposal pair and applies only its latest conflict choi
   expect(request.mock.calls.filter(call => call[1].endsWith("/apply"))).toEqual([
     ["POST", "/tasks/t1/edit-proposals/apply", { leftId: "a", rightId: "b", mergeRevision: first, choices: { title: "right" } }],
   ]);
+});
+
+it("does not apply Team Board proposals after closing their comparison", async () => {
+  const left = { id: "a", createdAt: 1, createdBy: { id: "1", name: "First" } };
+  const right = { id: "b", createdAt: 1, createdBy: { id: "2", name: "Second" } };
+  const request = vi.fn(async (_method: string, path: string, _body?: unknown) => {
+    if (path.endsWith("/edit-proposals")) return { proposals: [left, right] };
+    if (path.endsWith("/preview")) return { taskId: task.id, left, right, mergeRevision: first, safePatch: { notes: "Reviewed notes" }, conflicts: [] };
+    if (path.endsWith("/apply")) return { applied: true, task: { ...task, notes: "Reviewed notes" } };
+    if (path.endsWith("/comments")) return { comments: [] };
+    return {};
+  });
+  await show(request as PortalClient["request"], { initial: { ...task, projectId: "p1" } });
+  const review = async () => {
+    await click("Compare proposals");
+    await vi.waitFor(() => expect(root.querySelector('option[value="a"]')).not.toBeNull());
+    await useProposal("First proposal", left.id);
+    await useProposal("Second proposal", right.id);
+    await click("Compare");
+    await vi.waitFor(() => expect(resolvedText()).toContain("Reviewed notes"));
+  };
+  const applies = () => request.mock.calls.filter(call => call[1].endsWith("/apply"));
+  await review();
+  const close = must(root.querySelector<HTMLButtonElement>('[role="dialog"][aria-label="Compare task proposals"] button[aria-label="Close"]'));
+  await act(() => { close.click(); must(button("Apply compared edits")).click(); });
+  expect(applies()).toEqual([]);
+
+  await review();
+  const apply = must(button("Apply compared edits"));
+  await act(() => { apply.click(); apply.click(); });
+  expect(applies()).toEqual([["POST", "/tasks/t1/edit-proposals/apply",
+    { leftId: left.id, rightId: right.id, mergeRevision: first, choices: {} }]]);
 });
 
 it("stops an apply preview being reused when its selected pair changes", async () => {
@@ -666,3 +890,32 @@ if (liveBase && process.env.MINI_P109_TASK) it("recovers the exact cross-team me
     try { await secondHost?.close(); } finally { await host?.close(); }
   }
 }, 30000);
+
+it("never submits a reviewed deletion after Cancel retires the review", async () => {
+  const deleted = vi.fn();
+  let revision = first;
+  const request = vi.fn(async (method: string, path: string, _body?: unknown) => {
+    if (path === "/tasks/t1/deletion-review" && method === "GET") {
+      return { taskId: "t1", title: "Shared checklist", commentCount: 0, reviewedDeletion: revision };
+    }
+    if (path === "/tasks/t1/deletion-review" && method === "POST") return { ok: true };
+    if (path.endsWith("/comments")) return { comments: [] };
+    return { members: [] };
+  });
+  const writes = () => request.mock.calls.filter(([verb]) => verb === "POST" || verb === "DELETE");
+  await show(request as PortalClient["request"], { onDeleted: deleted });
+  await click("Delete");
+  await vi.waitFor(() => expect(button("Delete task")).toBeDefined());
+  const retired = must(button("Delete task"));
+  const cancel = must([...root.querySelectorAll<HTMLButtonElement>(".mini-dialog button")].find(b => b.textContent === "Cancel"), "delete cancellation");
+  await act(() => { cancel.click(); retired.click(); });
+  expect(writes()).toEqual([]);
+  expect(deleted).not.toHaveBeenCalled();
+
+  revision = second;
+  await click("Delete");
+  await vi.waitFor(() => expect(button("Delete task")).toBeDefined());
+  await click("Delete task");
+  await vi.waitFor(() => expect(deleted).toHaveBeenCalledExactlyOnceWith("t1"));
+  expect(writes()).toEqual([["POST", "/tasks/t1/deletion-review", { reviewedDeletion: second }]]);
+});

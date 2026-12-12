@@ -1,51 +1,78 @@
 // A bot's run ledger: what fired it, what it cost and how it ended, newest first. Any run can be replayed (as a dry
 // run, or for real) or put on the Test Bench with the payload it was fired with.
 import { Button, Chip, Spinner } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { versionStrip } from "../../core/run-health-strip";
 import type { BotRunEntry, Conversation } from "../../core/types";
 import { stampText } from "../bot";
 import { dur, kTokens, openRun } from "../common";
 import type { Controller, UiState } from "../controller";
 import { StatusPill } from "../parts";
+import { STRIP_NOTE, rowStampText, stripLine } from "../runHealth";
 import { errText, ledgerTestInput, loadBotLedger, replayBotRun, type BotLedger } from "./actions";
 import { LoadFailed } from "./LoadFailed";
 import type { BenchSeed } from "./TestBench";
 
 export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conversation; onLoad: (seed: Omit<BenchSeed, "n">) => void }) {
   const [ledger, setLedger] = useState<BotLedger | undefined>();
+  const currentLedger = useRef<BotLedger>();
+  const refreshVersion = useRef(0);
   const [busy, setBusy] = useState("");
+  const pending = useRef(false);
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
   const [rev, setRev] = useState(0);
   const running = !!s.sessions[conv.id]?.running;
   useEffect(() => {
     let on = true;
-    void loadBotLedger(c, conv).then((l) => { if (on) { setFailed(undefined); setLedger(l); } }, (e) => { if (on) { setLedger(undefined); setFailed(errText(e)); } });
+    const version = refreshVersion.current;
+    const current = () => on && version === refreshVersion.current;
+    void loadBotLedger(c, conv).then((l) => {
+      if (current()) { currentLedger.current = l; setFailed(undefined); setLedger(l); }
+    }, (e) => {
+      if (current()) { currentLedger.current = undefined; setLedger(undefined); setFailed(errText(e)); }
+    });
     return () => { on = false; };
   }, [conv.id, rev, running, s.tasks.runs.length]);
-  const act = async (e: BotRunEntry, what: string, fn: () => Promise<string>) => {
+  const refresh = () => {
+    ++refreshVersion.current;
+    currentLedger.current = undefined;
+    setLedger(undefined);
+    setFailed(undefined);
+    setRev((n) => n + 1);
+  };
+  const canUseLedger = () => live.current && ledger !== undefined && currentLedger.current === ledger;
+  const act = async (e: BotRunEntry, what: "load" | "dry" | "live", fn: () => Promise<string>) => {
+    if (!canUseLedger() || pending.current || (what === "live" && running)) return;
+    pending.current = true;
     setBusy(`${what}:${e.runId}`);
     setNote(undefined);
     try {
-      setNote({ ok: true, text: await fn() });
+      const text = await fn();
+      if (!live.current) return;
+      setNote({ ok: true, text });
       setRev((n) => n + 1);
     } catch (err) {
-      setNote({ ok: false, text: errText(err) });
+      if (live.current) setNote({ ok: false, text: errText(err) });
     } finally {
-      setBusy("");
+      pending.current = false;
+      if (live.current) setBusy("");
     }
   };
   const load = (e: BotRunEntry) => act(e, "load", async () => {
     const { input, exact } = await ledgerTestInput(c, conv, e.runId);
     const text = exact ? `Loaded the run from ${stampText(e.at)}.` : `Loaded the run from ${stampText(e.at)}. Its payload is no longer kept, so only a preview could be shown.`;
-    onLoad({ input, note: text });
+    if (live.current) onLoad({ input, note: text });
     return text;
   });
   const h = ledger?.health;
   const list = ledger?.entries ?? [];
+  const strip = ledger ? versionStrip([...ledger.stamps.values()], ledger.versions) : [];
   return (
     <section class="bs-card bs-wide" aria-label="Run ledger">
-      <div class="bs-card-title">Run ledger<span class="muted">{list.length ? `${list.length} most recent` : ""}</span><Button size="sm" kind="ghost" icon="refresh" label="Refresh run ledger" onClick={() => setRev((n) => n + 1)}>Refresh</Button></div>
+      <div class="bs-card-title">Run ledger<span class="muted">{list.length ? `${list.length} most recent` : ""}</span><Button size="sm" kind="ghost" icon="refresh" label="Refresh run ledger" onClick={refresh}>Refresh</Button></div>
       {h && (h.totalRuns > 0 || h.avgTokens !== undefined) && (
         <dl class="bsx-metrics" aria-label="Ledger health">
           <div><dt>Avg duration</dt><dd>{h.avgDurationMs !== undefined ? dur(h.avgDurationMs) : "—"}</dd></div>
@@ -54,8 +81,14 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
           <div><dt>Escalations</dt><dd>{h.escalationCount ?? 0}</dd></div>
         </dl>
       )}
+      {strip.length > 0 && (
+        <section aria-label="Runs by version">
+          <ul class="bsx-list">{strip.map((r) => <li key={r.n}>{stripLine(r)}</li>)}</ul>
+          <div class="hint">{STRIP_NOTE}</div>
+        </section>
+      )}
       {list.length > 0 && failed === undefined && <div class="hint" id={`${conv.id}-ledger-live`}>{running ? "Replay live is off while a run is in progress. Wait for the current run to finish." : "Replay live makes the bot really act, within its mode and the apps it may use."}</div>}
-      {failed !== undefined ? <LoadFailed what="the run ledger" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !ledger ? <div class="muted" role="status"><Spinner size={10} /> Loading the ledger…</div> : list.length ? (
+      {failed !== undefined ? <LoadFailed what="the run ledger" reason={failed} onRetry={refresh} /> : !ledger ? <div class="muted" role="status"><Spinner size={10} /> Loading the ledger…</div> : list.length ? (
         <ul class="bsx-list bsx-ledger">
           {list.map((e) => (
             <li class="bsx-ledger-row" key={e.runId} data-run={e.runId}>
@@ -65,7 +98,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
                 {e.dryRun && <Chip>Dry run</Chip>}
                 {e.escalated && <Chip tone="warn">Escalated</Chip>}
                 {e.deadLetterId && <Chip tone="danger">Undelivered</Chip>}
-                <span class="muted">{[stampText(e.at), e.durationMs !== undefined ? dur(e.durationMs) : "", `${e.steps} step${e.steps === 1 ? "" : "s"}`, `${kTokens(e.tokens.inputTokens + e.tokens.outputTokens)} tokens`, e.model ?? ""].filter(Boolean).join(" · ")}</span>
+                <span class="muted">{[stampText(e.at), e.durationMs !== undefined ? dur(e.durationMs) : "", `${e.steps} step${e.steps === 1 ? "" : "s"}`, `${kTokens(e.tokens.inputTokens + e.tokens.outputTokens)} tokens`, e.model ?? "", rowStampText(ledger?.stamps.get(e.runId), ledger?.versions ?? []) ?? ""].filter(Boolean).join(" · ")}</span>
               </div>
               {(e.error || e.summary) && <div class={e.error ? "bs-dlq-err" : "muted"}>{(e.error ?? e.summary)!.slice(0, 240)}</div>}
               {e.payloadPreview && <code class="bsx-preview">{e.payloadPreview}</code>}
@@ -74,7 +107,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
                 <Button size="sm" icon="play" label={`Replay as dry run: ${e.source} ${stampText(e.at)}`} disabled={!!busy} onClick={() => void act(e, "dry", () => replayBotRun(c, conv.id, e.runId, true))}>{busy === `dry:${e.runId}` ? "Replaying…" : "Replay as dry run"}</Button>
                 <Button size="sm" kind="ghost" label={`Replay live: ${e.source} ${stampText(e.at)}`} disabled={!!busy || running} describedBy={`${conv.id}-ledger-live`} onClick={() => void act(e, "live", () => replayBotRun(c, conv.id, e.runId, false))}>Replay live</Button>
                 <Button size="sm" kind="ghost" icon="shield" label={`Load into Test Bench: ${e.source} ${stampText(e.at)}`} disabled={!!busy} onClick={() => void load(e)}>Load into Test Bench</Button>
-                <Button size="sm" kind="ghost" label={`Open trace: ${e.source} ${stampText(e.at)}`} onClick={() => openRun(c, e.runId)}>Open trace</Button>
+                <Button size="sm" kind="ghost" label={`Open trace: ${e.source} ${stampText(e.at)}`} onClick={() => { if (canUseLedger()) openRun(c, e.runId); }}>Open trace</Button>
               </div>
             </li>
           ))}

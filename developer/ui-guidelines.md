@@ -74,7 +74,27 @@ The body text is 13 px. Mini is dense on purpose; do not scale everything up you
 * **Right-click and menus.** Use `mini.ui.contextMenu` for a context menu so it matches the system's; it is drawn by the shell and appears above everything.
 * **Titles.** Set the pane title with `mini.ui.setTitle(title, subtitle?)`, and keep it current: it is what the person sees in the tab and in the Library.
 * **Resizing.** Your view lives in panes of any size from a narrow sidebar panel (about 300 px) to a full page. No fixed widths larger than the narrowest slot you declared, and no horizontal scroll.
-* **Loading.** Show the layout first and fill in (`Skeleton`, `Spinner` after a short delay). Never a blank page.
+* **Loading.** Show the layout first and fill in with `Skeleton`. Never a blank page. For an action, what the control shows depends on how long the work has run, so a fast call does not flash and a slow one is not silent:
+
+  | The work has run | Show |
+  |---|---|
+  | under 100 ms | Nothing new. Ignore a repeat press, but do not dim the control. |
+  | up to 1 s | The control disabled. Nothing else. |
+  | 1 to 3 s | Add a spinner in the control. |
+  | over 3 s | Name the step in the label ("Installing…"). The button must not shrink. |
+
+  When a refresh may be fast here and slow over the network, keep what is on screen and wait 200 ms before a spinner or skeleton replaces it. A first paint still shows the layout at once. The kit has the ladder as code: `BusyButton` draws it on a button, `usePending` gives the stage for your own control, `useDelayed` is the 200 ms wait, and `FEEDBACK_MS` holds the numbers. Do not pick your own thresholds.
+
+  ```tsx
+  import { BusyButton, Spinner, useDelayed } from "@mini/kit";
+
+  // Give it `busy` and it follows the ladder; from 3 s the label becomes `busyLabel` without the button shrinking.
+  <BusyButton kind="primary" busy={saving} busyLabel="Saving…" onClick={save}>Save</BusyButton>
+
+  // A refresh: the rows stay, and the spinner joins the heading only if the reload takes more than 200 ms.
+  const slow = useDelayed(reloading);
+  <h2>Recent {slow && <Spinner />}</h2>
+  ```
 * **Empty.** Say what is missing and offer the next step:
 
 ```tsx file=examples/cap-tour/src/kit.tsx region=empty
@@ -103,6 +123,8 @@ export function ConfirmDelete({ onDone }: { onDone: (deleted: boolean) => void }
 }
 ```
 
+* **Backing out is never destructive.** Cancel, Close, Dismiss, Not now, Back and Keep editing are plain or ghost, never `kind="danger"`, `tone="danger"` or a `danger` menu item. Danger is for the action that loses something. Discard is danger only when it throws away unsaved work. A verb with an object ("Cancel job", "Close and stop the app") is an action, not a back-out.
+
 ## Touch, small screens and text size
 
 Mini runs under a mouse, a finger and a trackpad, on phones with a notch, and at the text size the person picked. The kit's tokens carry all three; your part reads them.
@@ -119,6 +141,17 @@ Mini runs under a mouse, a finger and a trackpad, on phones with a notch, and at
 .my-row { min-height: max(32px, var(--row)); font-size: var(--fs-body); }
 .my-panel { max-height: calc(100 * var(--dvh) - 24px - var(--safe-top) - var(--bottom-inset)); }
 ```
+
+## Simple first
+
+People open an app to do one thing. Show that thing clearly and keep the rest close by, not in the way.
+
+* **One primary action per view.** Make it the only primary button. Two controls that do the same thing is a bug.
+* **Small budgets.** About 6 controls in a toolbar, 5 tabs in a row, 10 rows in a menu or side list, 6 fields in a form. Put the rest in a "More" menu (`Popover` + `MenuItem` from an `IconButton` labelled "More") or under a "More options" `<details>`.
+* **Show it when it applies.** Actions that need a selection appear with a selection; a filter or tab with nothing in it is hidden; optional form fields sit under "More details", opened when one already has a value.
+* **Plain words in front.** No internal names, ids, JSON, setting keys or command syntax in labels. Put exact terms in a `title` or under "Technical details". Give icons words unless they are universal.
+* **Empty views offer plain starters,** like "Summarise my notes", never commands.
+* **Moved, not removed.** Anything in a "More" menu keeps its shortcut and its command-bar entry, and a disclosure opens itself when what it hides needs attention.
 
 ## Words
 
@@ -202,7 +235,8 @@ Mini keeps each platform's own window frame. You never draw window controls or a
 * Works at 300 px and at full page, in light and dark, under a finger and at 130 % text.
 * Everything reachable and operable by keyboard, with the kit's solid focus ring (or `outline: 2px solid var(--focus-ring)`) on every control.
 * Glass only on floating layers, from the material tokens; no window controls or drag regions in the view.
-* Loading, empty and error states exist.
+* Loading, empty and error states exist; loading follows the duration ladder.
 * Plain, short, sentence-case words; verbs on buttons.
+* One primary action; toolbars, tabs and menus within the "Simple first" budgets, the rest behind "More".
 * No timers or animation while hidden.
 * Reduced motion respected.

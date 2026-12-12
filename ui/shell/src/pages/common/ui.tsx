@@ -1,7 +1,7 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
+import { BusyButton, Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { labKind, labPremended } from "../../state/labSignals";
 import { humanError } from "./errors";
@@ -574,12 +574,14 @@ export function Cap({ children }: { children?: ComponentChildren }) {
 export function ConfirmDialog(props: {
   title: string; sub?: string; children?: ComponentChildren; confirm: string; danger?: boolean; busy?: boolean; error?: string;
   onConfirm: () => void; onClose: () => void; width?: number; disabled?: boolean;
+  /** What the confirm button says once the work has run 3 s, naming the step ("Deleting…"). */
+  busyLabel?: string;
 }) {
   return (
     <Dialog title={props.title} sub={props.sub} width={props.width ?? 460} onClose={props.onClose}
       footer={<>
         <Button onClick={props.onClose} disabled={props.busy}>Cancel</Button>
-        <Button kind={props.danger ? "danger" : "primary"} onClick={props.onConfirm} disabled={props.busy || props.disabled}>{props.busy ? "Working..." : props.confirm}</Button>
+        <BusyButton kind={props.danger ? "danger" : "primary"} onClick={props.onConfirm} busy={!!props.busy} disabled={props.disabled} busyLabel={props.busyLabel ?? "Working…"}>{props.confirm}</BusyButton>
       </>}>
       {props.children}
       <ErrorNote error={props.error} />

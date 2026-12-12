@@ -1,7 +1,7 @@
 // Run from the app directory with pnpm test:browser (set CHROME_PATH if needed).
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { capRoute, editorStorageOp, fakeKv, fulfillJson } from "./fake-host.mjs";
+import { capRoute, editorStorageOp, fakeFsWatch, fakeKv, fulfillJson } from "./fake-host.mjs";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 try {
@@ -26,6 +26,7 @@ try {
       if (!editorStorageOp(op, args)) { unexpectedStorageOps.push(op); return fulfillJson(route, { status: 400, body: { error: { code: "invalid_input", message: `unexpected storage op ${op}` } } }); }
       return fulfillJson(route, kv.call(op, args));
     }
+    if (capability === "host.fs" && fakeFsWatch(op)) return fulfillJson(route, fakeFsWatch(op));
     if (capability !== "host.fs" || !["list", "stat", "read", "create", "write"].includes(op)) throw new Error(`fake host: no route for ${capability}/${op}`);
     const { path: raw, content } = route.request().postDataJSON();
     const path = raw.replace("${workspace}", "").replace(/^\//, "");
@@ -74,6 +75,8 @@ try {
   assert.equal(files["a.txt"], "hello!", "create must not overwrite an existing file");
   // A failed creation keeps the dialog open and the reviewed name editable.
   assert.equal(await frame.getByLabel("File name").inputValue(), "a.txt");
+  await frame.getByRole("button", { name: "Cancel", exact: true }).click();
+  await frame.getByRole("complementary", { name: "File explorer" }).getByRole("button", { name: "New file", exact: true }).click();
   await frame.getByLabel("File name").fill("new.txt");
   await frame.getByRole("button", { name: "Create", exact: true }).click();
   await frame.getByRole("tab", { name: "new.txt" }).waitFor();

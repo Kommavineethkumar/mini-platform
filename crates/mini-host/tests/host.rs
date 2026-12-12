@@ -1489,6 +1489,27 @@ async fn one_row_per_app_with_every_install_scope() {
     t.host.stop().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn disabled_app_stays_listed_and_its_token_request_is_pinned() {
+    let t = start(false).await;
+    let pkg = simple_pkg(&t.pkgs, "dev.test.dormant", json!([]));
+    t.install(&pkg, json!({ "kind": "user" }), &[]).await;
+    let (st, _) = t.post("/api/v1/apps/dev.test.dormant/disable", &t.shell, json!({})).await;
+    assert_eq!(st, 200);
+
+    let (st, apps) = t.get("/api/v1/apps", &t.shell).await;
+    assert_eq!(st, 200);
+    let row = apps.as_array().unwrap().iter().find(|a| a["id"] == "dev.test.dormant").expect("disabled app is still listed");
+    assert_eq!(row["enabled"], false);
+    assert_eq!(row["manifest"]["entry"]["ui"], "ui/index.html");
+    assert_eq!(row["manifest"]["views"][0]["id"], "main");
+
+    // The hidden mount needs a frame token. Can the shell get one for a disabled app?
+    let (st, r) = t.post("/api/v1/apps/dev.test.dormant/token", &t.shell, json!({ "instance": "i1" })).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
+    t.host.stop().await.unwrap();
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn registered_runtime_routes_to_the_selected_account_and_records_usage() {

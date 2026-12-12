@@ -12,7 +12,7 @@ import { api, bootstrap, HostError } from "../../api/client";
 import { apps, contexts, eventTaps, layout } from "../../state/store";
 import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience";
 import { protection } from "../../state/lock";
-import { readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
+import { moveInSidebar, readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import { SidebarWidgets, runWidgetButton } from "../../frame/sidebar/Widgets";
 import { usageInfo, widgetTaps } from "../../state/usage";
@@ -285,6 +285,30 @@ describe("the sidebar widget block", () => {
     await settle();
   };
 
+  it("S-06: neither draws nor asks for a widget of an app that is not installed in this workspace", async () => {
+    sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "recent" }, { id: "b", app: "dev.elsewhere.board", widget: "cards" }];
+    const watch = vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 });
+    read.mockImplementation(async () => st({}));
+    await act(async () => { render(h(SidebarWidgets, {}), root); });
+    await settle();
+    expect(root.querySelectorAll(".sw-list > *")).toHaveLength(1);
+    expect(watch.mock.calls.at(-1)?.[1]).toEqual([{ app: NOTES.id, widget: "recent", input: undefined }]);
+    expect(read.mock.calls.every((c) => c[0] === NOTES.id)).toBe(true);
+    // The entry stays in the setting, for the workspace that has the app.
+    expect(sidebarWidgets.value).toHaveLength(2);
+  });
+
+  it("moves across a hidden widget without changing its saved position", async () => {
+    sidebarWidgets.value = [
+      { id: "a", app: NOTES.id, widget: "recent" },
+      { id: "b", app: "dev.elsewhere.board", widget: "cards" },
+      { id: "c", app: SYS.id, widget: "cpu" },
+    ];
+    moveInSidebar("a", 1);
+    await settle();
+    expect(sidebarWidgets.value.map((w) => w.id)).toEqual(["c", "b", "a"]);
+  });
+
   it("opens the app while loading and after the initial read fails", async () => {
     sidebarWidgets.value = [{ id: "a", app: NOTES.id, widget: "recent" }];
     vi.spyOn(api, "widgetWatch").mockResolvedValue({ watching: 1 });
@@ -305,6 +329,23 @@ describe("the sidebar widget block", () => {
     expect(root.textContent).toContain("read failed");
     await act(async () => { button(root, "Open Notes")!.click(); });
     expect(layout.value.items.some((item) => item.appId === NOTES.id)).toBe(true);
+  });
+
+  it("keeps the tile of a turned-off app's widget in place and says it is paused, with Turn on (LIB-13)", async () => {
+    apps.value = [app(NOTES.id, "Notes", NOTES.manifest.widgets ?? [], false), SYS, BOARD];
+    await mountBlock(st({ status: "off", data: null, reason: "disabled" }));
+    expect(root.querySelector(".sw-subtitle")?.textContent).toBe("Paused");
+    await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")?.click(); });
+    expect(root.querySelector("[data-widget-paused]")?.textContent).toBe("Recent notes is paused while Notes is off.");
+    expect(root.querySelector(".sw-status")?.textContent).toContain("Notes is off.");
+    expect(button(root, "Turn on")).toBeDefined();
+  });
+
+  it("does not call a widget paused when it is gone rather than off", async () => {
+    await mountBlock(st({ status: "off", data: null, reason: "no_widget" }));
+    expect(root.querySelector(".sw-subtitle")).toBeNull();
+    await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")?.click(); });
+    expect(root.querySelector("[data-widget-paused]")).toBeNull();
   });
 
   it("only offers details without data when the audience permits interaction", async () => {

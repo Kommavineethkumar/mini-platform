@@ -52,6 +52,9 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
   const [text, setText] = useState("");
   const [ready, setReady] = useState(false);
   const [sending, setSending] = useState<string>();
+  const [confirmed, setConfirmed] = useState(false);
+  const [cleanupFailed, setCleanupFailed] = useState(false);
+  const confirmedId = useRef<string>();
   const [refused, setRefused] = useState(false);
   const [saving, setSaving] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -68,6 +71,9 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
     // A new key (another frame, thread or writer) starts unread: until its own draft has loaded nothing can be typed or
     // saved, so text from the previous key can never be written under this one nor be replaced by a late read.
     loaded.current = false;
+    confirmedId.current = undefined;
+    setConfirmed(false);
+    setCleanupFailed(false);
     setReady(false);
     void kv.get<Draft>(key, workspace).then((draft) => {
       if (!live) return;
@@ -97,6 +103,8 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
   const edit = (next: string) => {
     if (!loaded.current || inFlight.current || current.current?.sending) return;
     value.current = next;
+    confirmedId.current = undefined;
+    setConfirmed(false);
     setText(next);
     setSaving(true);
     void queue(() => replace(next ? { text: next } : undefined)).then(() => {
@@ -153,12 +161,14 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
     }
   };
 
-  const acknowledge = (id: string) => {
-    if (reconcile.current === id || current.current?.sending !== id) return;
+  const clearConfirmed = (id: string) => {
+    const exact = current.current;
+    if (confirmedId.current !== id || reconcile.current === id || exact?.sending !== id) return;
     reconcile.current = id;
+    setCleanupFailed(false);
     void queue(async () => {
       // A previous instance of this composer can receive the same acknowledgment while reopening.
-      const swapped = await kv.compareExchange?.(key, current.current, undefined, workspace);
+      const swapped = await kv.compareExchange?.(key, exact, undefined, workspace);
       if (swapped !== true && await kv.get(key, workspace) !== undefined) {
         throw new Error("The saved copy changed.");
       }
@@ -170,12 +180,21 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
       setProblem(undefined);
     }, () => {
       reconcile.current = undefined;
-      setProblem("Comment sent, but this device could not clear the saved copy. Reopen comments to refresh.");
+      setCleanupFailed(true);
+      setProblem("Comment sent, but this device could not clear the saved copy.");
     });
   };
 
+  const acknowledge = (id: string) => {
+    if (confirmedId.current === id || reconcile.current === id || current.current?.sending !== id) return;
+    confirmedId.current = id;
+    setConfirmed(true);
+    clearConfirmed(id);
+  };
+  const retryCleanup = () => { if (confirmedId.current) clearConfirmed(confirmedId.current); };
+
   const reject = (id: string) => {
-    if (current.current?.sending !== id || reconcile.current === id) return;
+    if (confirmedId.current === id || current.current?.sending !== id || reconcile.current === id) return;
     reconcile.current = id;
     void queue(async () => {
       if (current.current?.sending !== id) return;
@@ -188,5 +207,5 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
   };
 
   const canDiscard = ready && !!text && !sending && !saving && !discarding && current.current?.text === text;
-  return { text, ready, sending, saving, refused, problem, edit, submit, acknowledge, reject, canDiscard, discard, discarding };
+  return { text, ready, sending, saving, confirmed, cleanupFailed, retryCleanup, refused, problem, edit, submit, acknowledge, reject, canDiscard, discard, discarding };
 }

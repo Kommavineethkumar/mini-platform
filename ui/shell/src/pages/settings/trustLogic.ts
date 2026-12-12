@@ -2,7 +2,7 @@
 //
 // The lines come from the host's read model (GET /api/v1/trust, TRUST-HOST.md), which keeps struck lines for 30 days and
 // restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
-// (GET /api/v1/rules), with a struck line kept on this Mac for 30 days so it can be made again.
+// (GET /api/v1/rules), with a struck line kept on this computer for 30 days so it can be made again.
 import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaProposal, LeashTick, Risk, Rule, TrustExport, TrustLineDraft, TrustRevokeBody } from "@mini/types";
 import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, vouchCountRows, type TrustLine } from "../../state/trustModel";
 import { LEASH_LEVEL_LABEL, defaultFormatDay, leashBecause, type LeashLevel, type LeashProposal } from "../../state/leash";
@@ -33,7 +33,7 @@ export function hostLedgerLines(lines: HostTrustLine[], now: number, orgNameOf?:
   return lines.map((l) => lineFromHost(l, now, orgNameOf));
 }
 
-/** An older host's ledger: every rule as a line, and the lines struck on this Mac (spec step 7 not there yet). */
+/** An older host's ledger: every rule as a line, and the lines struck on this computer (spec step 7 not there yet). */
 export function ledgerLines(rules: Rule[], struck: Struck[], now: number, orgNameOf?: (id: string) => string | undefined): TrustLine[] {
   const live = rules.map((r) => lineFromRule(r, now, { orgNameOf }));
   const ids = new Set(rules.map((r) => r.id));
@@ -175,8 +175,8 @@ export function restoreRefusal(e: unknown): string | undefined {
 /** What a strike announces (spec 6.11): the sentence and what happens next. A harness line says when the agent ends. */
 export const struckMessage = (l: TrustLine, when?: TrustRevokeBody["when"]): string => {
   if (isConnectionLine(l)) return `Disconnected ${l.who.name}. It will ask to connect again.`;
-  // A vouch record (Stain): the send it was for has happened; striking it forgets the record.
-  if (l.source === "vouch") return `Forgot: ${l.sentence}. It was for one send, and the next one asks again.`;
+  // A vouch record (Stain): the send it was for has happened; striking it forgets the record and changes no send.
+  if (l.source === "vouch") return `Forgot: ${l.sentence}. Its one send has already gone; this changes no other send.`;
   // An ask line the earned leash widened (TRUST-HOST.md Part 6): the strike ends the widening, and the line asks every time.
   if (l.decision === "ask") return `Struck: ${l.sentence}. The widening ended, so it asks every time again.`;
   if (!isHarnessLine(l)) return `Struck: ${l.sentence}. It will ask next time.`;
@@ -477,6 +477,22 @@ export const ledgerRowId = (lineId: string): string => `tl-line-${lineId.replace
 /** What the ledger says when a link names a line it no longer lists. */
 export const GONE_LINE = "That yes is no longer in the ledger. It may have ended or been struck.";
 
+/**
+ * Where a link to one line shows it and what the ledger says. The view is the one the line is listed in (`viewLines`), so
+ * a yes a rewind took back to asking every time (Replay's note opens it) is found under Yeses, not Blocks. A block line
+ * opened from a refusal (Pre-mended) says it stopped it; a line a rewind shortened or struck says so with its because.
+ */
+export function linkedLine(l: TrustLine, now: number): { view: LedgerView; said: string } {
+  const view: LedgerView = isYesLine(l, now) ? "yes" : "blocks";
+  if (l.decision === "deny") return { view, said: `This is the line that stopped it: ${l.sentence}.` };
+  const because = leashOf(l)?.because;
+  if (because && /^Because you rewound/.test(because) && (wasShortened(l, now) || l.status === "revoked")) {
+    return { view, said: `Your rewind took this yes back: ${l.sentence}. ${because}` };
+  }
+  if (because && wasShortened(l, now)) return { view, said: `This yes asks every time again now: ${l.sentence}. ${because}` };
+  return { view, said: `This is the yes that allowed it: ${l.sentence}.` };
+}
+
 // ---------------------------------------------------------------- Legacy yeses (spec 6.11 "Never", step 13)
 
 /** Days a legacy yes gets when the person keeps it (spec 6.11: "Keep 30 days", "Set all to 30 days"). */
@@ -486,12 +502,23 @@ export const LEGACY_KEEP_DAYS = 30;
 export const isLegacyLine = (l: TrustLine): boolean =>
   !!l.fromHost && !!l.legacy && l.ref.store === "rule" && l.decision === "allow" && !l.locked && l.status !== "revoked" && l.expiresAt === null;
 
-/** What keeping legacy yeses announces: how many, and the day they now end. */
-export function keptMessage(done: number, total: number, now: number): string {
-  const end = dayWords(now + LEGACY_KEEP_DAYS * DAY);
+/** The end keeping legacy yeses gave them: the latest end the host sent back, else 30 days from the press. */
+export function keptEnd(kept: readonly { expiresAt?: number | null }[], at: number): number {
+  const ends = kept.map((k) => k.expiresAt).filter((e): e is number => typeof e === "number");
+  return ends.length ? Math.max(...ends) : at + LEGACY_KEEP_DAYS * DAY;
+}
+
+/** What keeping one legacy yes from its row announces: the line and the day it now ends. */
+export const keptLineMessage = (l: Pick<TrustLine, "sentence">, end: number): string =>
+  `Kept for ${LEGACY_KEEP_DAYS} days: ${l.sentence}. It ends on ${dayWords(end)}.`;
+
+/** What "Give them 30 days" announces: how many, and the day they now end. One row's Keep that kept nothing says so too. */
+export function gaveMessage(done: number, total: number, end: number): string {
+  if (done === 0) return total === 1 ? "This yes could not be kept. Strike it if you don't need it." : "None of these yeses could be kept. Strike any you don't need.";
   const yeses = (n: number) => `${n} ${n === 1 ? "yes" : "yeses"}`;
-  if (done === total) return `Kept ${yeses(done)} for ${LEGACY_KEEP_DAYS} days. ${done === 1 ? "It ends" : "They end"} on ${end}.`;
-  return `Kept ${done} of ${yeses(total)} for ${LEGACY_KEEP_DAYS} days. The rest still have no end.`;
+  const ends = `${done === 1 ? "It ends" : "They end"} on ${dayWords(end)}.`;
+  if (done === total) return `Gave ${yeses(done)} ${LEGACY_KEEP_DAYS} days. ${ends}`;
+  return `Gave ${done} of ${yeses(total)} ${LEGACY_KEEP_DAYS} days. ${ends} The rest still have no end.`;
 }
 
 // ---------------------------------------------------------------- Earned leash (spec 6.12, step 9c; TRUST-HOST.md Part 4)
@@ -640,9 +667,35 @@ export function rewindTicks(l: TrustLine): LeashTick[] {
 export const tickLabel = (t: LeashTick, fmt: (ms: number) => string = defaultFormatDay): string =>
   t.forgiven ? `Rewind on ${fmt(t.at)}, forgiven` : `Forgive the rewind on ${fmt(t.at)}`;
 
-/** What forgiving a rewind announces. It counts as clean again; nothing widens unless the person accepts a proposal. */
-export const forgivenMessage = (l: TrustLine, t: LeashTick, fmt: (ms: number) => string = defaultFormatDay): string =>
-  `Forgiven: the rewind on ${fmt(t.at)} for ${l.sentence}. It counts as a clean use. Nothing widens unless you accept a proposal.`;
+/** A run id the Agent's Replay takes (apps/agent core/replay-ledger.ts reads the same form). */
+const REPLAY_RUN = /^[A-Za-z0-9_.:-]{1,128}$/;
+/** At most this many rewound runs get their own Replay button on a row. */
+export const REPLAY_RUNS_MAX = 3;
+
+/**
+ * The runs a row's rewinds came from, newest first, each once (CRITIQUE: "drag across ticks to open those runs in Replay").
+ * Only ticks that name a run in the form the Agent takes are kept, at most `REPLAY_RUNS_MAX`. Forgiven rewinds count too:
+ * forgiving changes the count, not what happened.
+ */
+export function replayRuns(l: TrustLine): { run: string; at: number }[] {
+  const out: { run: string; at: number }[] = [];
+  for (const t of [...rewindTicks(l)].reverse()) {
+    if (out.length >= REPLAY_RUNS_MAX) break;
+    if (typeof t.run === "string" && REPLAY_RUN.test(t.run) && !out.some((r) => r.run === t.run)) out.push({ run: t.run, at: t.at });
+  }
+  return out;
+}
+
+/** A Replay button's words: one run is "See it in Replay", several are told apart by their day. */
+export const replayRunLabel = (r: { at: number }, several: boolean, fmt: (ms: number) => string = defaultFormatDay): string =>
+  several ? `See ${fmt(r.at)} in Replay` : "See it in Replay";
+
+/** The Agent's view params that open Replay at a rewound run. It only opens the chat there; nothing is rewound or changed. */
+export const replayRunParams = (run: string): { replay: { runId: string; from: "ledger" } } => ({ replay: { runId: run, from: "ledger" } });
+
+/** What forgiving a rewind announces. It counts as clean again; nothing widens by it (a proposal still waits for the person). */
+export const forgivenMessage = (l: Pick<TrustLine, "sentence">, t: LeashTick, fmt: (ms: number) => string = defaultFormatDay): string =>
+  `Forgave the rewind on ${fmt(t.at)}: ${l.sentence}. It counts as clean; nothing is widened.`;
 
 /** A refused forgive in plain words, and whether to read the lines again. Undefined for any other error. */
 export function forgiveRefusal(e: unknown): { text: string; reload: boolean } | undefined {

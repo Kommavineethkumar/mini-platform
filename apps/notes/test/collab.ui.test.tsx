@@ -9,6 +9,7 @@ import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, 
 const mocks = vi.hoisted(() => ({
   state: { collab: undefined as unknown, context: { workspace: "ws_1", account: "acc_1" as string | undefined } },
   toast: vi.fn(),
+  request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(),
   api: {
     list: vi.fn(async () => [{ id: "n_local", text: "Only mine", title: "Only mine", pinned: false, createdAt: 1, updatedAt: 1 }]),
     search: vi.fn(async () => []), create: vi.fn(), update: vi.fn(), remove: vi.fn(), revisions: vi.fn(async () => []), restoreRevision: vi.fn(),
@@ -19,6 +20,7 @@ vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get context() { return mocks.state.context; }, get collab() { return mocks.state.collab; },
+    request: mocks.request,
     kv: { get: async () => undefined, list: async () => [] },
     settings: {}, view: { params: {}, slot: "pane" },
     on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
@@ -28,7 +30,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, type CollabDriver, type CollabDriverContext, type CollabDriverEvent, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { BRIEF_ROOM, validSection, type BriefArrangement, type Section } from "../src/brief";
-import type { NotesArrangement, NotesRoom } from "../src/collab";
+import { NOTE_ENTRY_BYTES, type NotesArrangement, type NotesRoom } from "../src/collab";
 import type { Note } from "../src/core";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
@@ -93,9 +95,16 @@ function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   const rooms: string[] = [];
   const collab: MiniCollab = {
     scope: () => cur,
+    teamScope: () => cur.kind === "personal" && scope.kind !== "personal" ? scope : cur.kind === "personal" ? undefined : cur,
     onScope: host.onScope,
     room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => {
       rooms.push(name);
+      if (opts.scope === "team") {
+        const team = collab.teamScope?.();
+        if (!team) throw new Error("No team room.");
+        return createCollabRoom({ ...host, scope: () => collab.teamScope?.() ?? cur,
+          onScope: cb => host.onScope(() => cb(collab.teamScope?.() ?? cur)) }, name, { ...opts, driver: net.driver });
+      }
       const personal = cur.kind === "personal" || opts.scope === "personal";
       return createCollabRoom(host, name, personal ? opts : { ...opts, driver: net.driver });
     }) as MiniCollab["room"],
@@ -120,9 +129,9 @@ const mount = async (scope: CollabScope) => {
   return c;
 };
 /** A teammate on another device. */
-const teammate = async (name = "Asha", role: CollabRole = "member") => {
+const teammate = async (name = "Asha", role: CollabRole = "member", maxEntryBytes?: number) => {
   const c = fakeCollab(teamScope(role, { id: `usr_${name.toLowerCase()}`, name }), net);
-  const room = await c.collab.room<Note, NotesArrangement>("notes") as NotesRoom;
+  const room = await c.collab.room<Note, NotesArrangement>("notes", { maxEntryBytes }) as NotesRoom;
   opened.push(room);
   return room;
 };
@@ -141,6 +150,30 @@ const click = async (b: Element | null | undefined) => { expect(b).toBeTruthy();
 const polite = () => host.querySelector('[role="status"][aria-live="polite"]')?.textContent ?? "";
 
 describe("Notes in a team workspace", () => {
+  it("keeps both choices and the original draft when combined text cannot fit a shared note", async () => {
+    const asha = await teammate("Asha", "member", NOTE_ENTRY_BYTES);
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const mine = "私".repeat(12_000);
+    const theirs = "界".repeat(12_000);
+    await act(() => {
+      const ta = textarea();
+      ta.value = mine;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", theirs));
+    await vi.waitFor(() => expect(byText("Keep both")).toBeTruthy());
+    const writes = net.log.length;
+    await click(byText("Keep both"));
+    expect(host.querySelector('[data-testid="conflict-banner"]')?.textContent).toContain("Both versions together are too long");
+    expect(textarea().value).toBe(mine);
+    expect(net.log).toHaveLength(writes);
+    expect(asha.get("n_a")?.value.text).toBe(theirs);
+    await click(byText("Keep mine"));
+    expect(asha.get("n_a")?.value.text).toBe(mine);
+  });
+
   it("does not announce that a conflict choice was kept when its save was refused", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Base note"));
@@ -158,6 +191,169 @@ describe("Notes in a team workspace", () => {
     expect(asha.get("n_a")?.value.text).toBe("Teammate edit");
     expect(textarea().value).toBe("My private edit");
     expect(polite()).not.toContain("Kept your version.");
+  });
+
+  it("keeps the latest local draft when choosing a Notes conflict outcome", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "My first edit";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate edit"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    const keep = byText("Keep mine");
+    if (!keep) throw new Error("Missing conflict choice");
+    await act(() => {
+      const ta = textarea();
+      ta.value = "My latest edit after conflict";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      keep.click();
+    });
+    await vi.waitFor(() => expect(polite()).toContain("Kept your version."));
+    expect(asha.get("n_a")?.value.text).toBe("My latest edit after conflict");
+    expect(textarea().value).toBe("My latest edit after conflict");
+  });
+
+  it("updates a Notes conflict review when the teammate edits again", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Unsaved local draft";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate first revision"));
+    const review = () => host.querySelector('[aria-label="Their version"]')?.textContent ?? "";
+    await vi.waitFor(() => expect(review()).toContain("Teammate first revision"));
+    await asha.update("n_a", note("n_a", "Teammate current revision"));
+    await tick();
+    expect(review()).toContain("Teammate current revision");
+    expect(textarea().value).toBe("Unsaved local draft");
+    const writes = net.log.length;
+    await click(byText("Keep theirs"));
+    expect(textarea().value).toBe("Teammate current revision");
+    expect(asha.get("n_a")?.value.text).toBe("Teammate current revision");
+    expect(net.log).toHaveLength(writes);
+  });
+
+  it("keeps the Notes conflict draft and review when edit access is lost", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    const c = await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Local draft should survive";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate revision"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    const old = byText("Keep mine");
+    if (!old) throw new Error("Missing conflict choice");
+    const writes = net.log.length;
+    await act(() => { c.setScope(teamScope("guest")); old.click(); });
+    await tick();
+    expect(asha.get("n_a")?.value.text).toBe("Teammate revision");
+    expect(net.log).toHaveLength(writes);
+    expect(textarea().value).toBe("Local draft should survive");
+    expect(byText("Keep mine")?.disabled).toBe(true);
+    expect(byText("Keep both")?.disabled).toBe(true);
+    expect(byText("Keep theirs")?.disabled).toBe(false);
+    await act(() => { c.setScope(teamScope("member")); });
+    await vi.waitFor(() => expect(byText("Keep mine")?.disabled).toBe(false));
+    await click(byText("Keep mine"));
+    expect(asha.get("n_a")?.value.text).toBe("Local draft should survive");
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
+  it("does not publish unfinished Notes text when the editor blurs or the save timer fires", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const ta = textarea();
+    const writes = net.log.length;
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      ta.value = "確";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      ta.dispatchEvent(new Event("blur"));
+    });
+    await tick(750);
+    expect(asha.get("n_a")?.value.text).toBe("Base note");
+    expect(net.log).toHaveLength(writes);
+    await act(() => {
+      ta.value = "確認しました。";
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      ta.dispatchEvent(new Event("blur"));
+    });
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
+  it("keeps a Notes conflict choice private until the input method finishes", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const ta = textarea();
+    await act(() => {
+      ta.value = "Local draft";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate update"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    const keep = byText("Keep mine");
+    if (!keep) throw new Error("Missing conflict choice");
+    const writes = net.log.length;
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      ta.value = "確";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      keep.click();
+    });
+    await tick();
+    expect(asha.get("n_a")?.value.text).toBe("Teammate update");
+    expect(net.log).toHaveLength(writes);
+    await act(() => {
+      ta.value = "確認しました。";
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      keep.click();
+    });
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
+  it("keeps the Notes editor open if Preview is pressed during composition", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const ta = textarea();
+    const preview = [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === "Preview");
+    if (!preview) throw new Error("Missing Preview mode");
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      ta.value = "確";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      preview.click();
+    });
+    expect(textarea()).toBe(ta);
+    expect(asha.get("n_a")?.value.text).toBe("Base note");
+    await act(() => {
+      ta.value = "確認しました。";
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      ta.dispatchEvent(new Event("blur"));
+      preview.click();
+    });
+    expect(textarea()).toBeNull();
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
   });
 
   it("syncs notes and the pinned order between teammates", async () => {
@@ -277,6 +473,47 @@ describe("Notes for a view-only role", () => {
 });
 
 describe("Personal isolation", () => {
+  it("reviews a personal note against the team brief and only sends the confirmed text once", async () => {
+    const expected = teamScope("member");
+    const c = await mount(expected);
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    const personal = personalCollabScope("ws_1", { workspace: "Design" });
+    await act(async () => { c.setScope(personal); });
+    await tick();
+    await click(byLabel("New note"));
+    await type("# Private first brief\nKeep this draft.");
+    await vi.waitFor(() => expect(titles()).toContain("Private first brief"));
+    const sent = net.log.length;
+    await click(byText("Share as project brief…"));
+    await vi.waitFor(() => expect(byText("Keep it personal")).toBeTruthy());
+    expect(c.collab.scope().kind).toBe("personal");
+    expect(mocks.request).not.toHaveBeenCalled();
+    await click(byText("Keep it personal"));
+    expect(mocks.request).not.toHaveBeenCalled();
+    await click(byText("Back to notes"));
+    await click(byText("Share as project brief…"));
+    await vi.waitFor(() => expect(byText("Share with Design")).toBeTruthy());
+    let sections: Section[] = [];
+    mocks.request.mockImplementation(async (method, _path, body) => {
+      if (method === "POST") {
+        sections = (body as { sections: Section[] }).sections;
+        return {};
+      }
+      return { v: 1, room: BRIEF_ROOM, entries: Object.fromEntries(sections.map((value, i) => [value.id, { value, seq: i + 1, by: expected.self?.id ?? "" }])) };
+    });
+    await click(byText("Share with Design"));
+    await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2));
+    expect(mocks.request.mock.calls[0]).toEqual(["POST", "/api/v1/collab/workspace/ws_1/notes.brief/notes-brief-initialize-v1?account=acc_1&org=org_1", { sections }]);
+    expect(mocks.request.mock.calls[1]?.[0]).toBe("GET");
+    expect(sections).toEqual([{ id: expect.any(String), heading: "Private first brief", body: "Keep this draft." }]);
+    expect(net.log).toHaveLength(sent);
+    expect(c.collab.scope().kind).toBe("personal");
+    await click(byText("Back to notes"));
+    expect(textarea().value).toBe("# Private first brief\nKeep this draft.");
+  });
+
+
   it("my personal copy starts from the team's notes and stays apart from them", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Team plan"));

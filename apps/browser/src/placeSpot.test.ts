@@ -45,6 +45,18 @@ describe("keeping the spot", () => {
     expect(t.toasts).toEqual(["Couldn't read this page's spot. Try again once it has loaded."]);
   });
 
+  it("does not overwrite a newer remembered passage with a late capture", async () => {
+    const t = setup();
+    let finish!: (value: unknown) => void;
+    const waiting = new Promise(resolve => { finish = resolve; });
+    const old = t.spots.keepHere("a", () => waiting);
+    expect(await t.spots.keepHere("a", async () => ({ x: 0, y: 20, sel: "Newer passage" }))).toBe(true);
+    finish({ x: 0, y: 10, sel: "Earlier passage" });
+    expect(await old).toBe(false);
+    expect(t.get().home?.spot).toMatchObject({ y: 20, sel: "Newer passage" });
+    expect(t.deps.dispatch).toHaveBeenCalledTimes(1);
+  });
+
   it("drops the answer when the tab went to another page while it was read", async () => {
     const t = setup(null);
     const run = vi.fn(async () => { t.set({ type: "update", id: "a", patch: { url: "https://forum.example/t/1" } }); return { x: 0, y: 5 }; });

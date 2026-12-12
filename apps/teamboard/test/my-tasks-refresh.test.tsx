@@ -2,11 +2,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import type { ContextsTree } from "@mini/types";
+import { resolveContext, sameContext } from "../../../ui/shell/src/state/contextSwitch";
 import type { MyTask } from "../src/core";
 
-const fixture = vi.hoisted(() => ({ read: vi.fn(), sidebar: vi.fn(), board: vi.fn(async () => ({ can: { write: false } })) }));
+const fixture = vi.hoisted(() => ({ read: vi.fn(), sidebar: vi.fn(), openView: vi.fn(), board: vi.fn(async () => ({ can: { write: false } })) }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  on: () => () => {}, activeInterval: () => () => {}, ui: { setTitle() {} },
+  on: () => () => {}, activeInterval: () => () => {}, ui: { setTitle() {}, openView: fixture.openView },
 } }));
 vi.mock("../src/api", () => ({
   apiFor: (ctx: { account: string }) => ({ board: fixture.board, orgTasks: () => fixture.read(ctx.account) }),
@@ -17,7 +19,7 @@ vi.mock("../src/live", () => ({ useLiveSync: () => false }));
 import { MyTasks } from "../src/MyTasks";
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); root.remove(); fixture.read.mockReset(); fixture.sidebar.mockReset(); });
+afterEach(() => { render(null, root); root.remove(); fixture.read.mockReset(); fixture.sidebar.mockReset(); fixture.openView.mockReset(); });
 const renderPanel = (account: string) => act(async () => {
   document.body.append(root);
   render(<MyTasks key={account} ctx={{ account, org: "fixture-org", workspace: "fixture-workspace" }} />, root);
@@ -85,4 +87,43 @@ it("labels previously loaded tasks as last confirmed on a failed background refr
   await vi.waitFor(() => expect(listText()).toBe("Current task"));
   expect(root.textContent).not.toContain("Showing your last confirmed tasks.");
   expect(fixture.sidebar.mock.calls.map(([rows]) => rows[0].title)).toEqual(["Last confirmed task", "Current task"]);
+});
+
+it("opens each identical-title task on the exact workspace or project where it was assigned", async () => {
+  const [task] = tasks("Release checklist");
+  if (!task) throw new Error("Missing assignment fixture");
+  const active = { account: "acct", org: "org", workspace: "acct/current-ws", project: "current-project" };
+  const shell: ContextsTree = {
+    active, local: [], accounts: [{ id: "acct", portalUrl: "http://127.0.0.1:1", user: { id: "fixture", name: "Fixture", email: "fixture@example.test" },
+      orgs: [{ id: "org", name: "Team", role: "member", workspaces: [
+        { id: "acct/current-ws", name: "Current workspace", role: "member", projects: [{ id: "current-project", name: "Current project", role: "member" }] },
+        { id: "acct/release-ws", name: "Release team", role: "member", projects: [{ id: "rollout", name: "Rollout project", role: "member" }] },
+      ] }] }],
+  };
+  fixture.read.mockResolvedValue([
+    { ...task, id: "target", workspaceId: "release-ws", projectId: "rollout", scope: {
+      workspace: { id: "release-ws", name: "Release team" }, project: { id: "rollout", name: "Rollout project" },
+    } },
+    { ...task, id: "decoy", workspaceId: "current-ws", projectId: null, scope: {
+      workspace: { id: "current-ws", name: "Current workspace" }, project: null,
+    } },
+    { ...task, id: "local-project", workspaceId: "current-ws", projectId: "current-project", scope: {
+      workspace: { id: "current-ws", name: "Current workspace" }, project: { id: "current-project", name: "Current project" },
+    } },
+  ]);
+  document.body.append(root);
+  await act(() => render(<MyTasks ctx={{ ...active, org: "acct/org" }} />, root));
+  const row = (scope: string) => [...root.querySelectorAll<HTMLButtonElement>("button.mine")].find(b => b.textContent?.includes(scope));
+  await vi.waitFor(() => expect(row("Rollout project")).toBeDefined());
+  await act(() => row("Rollout project")?.click());
+  await act(() => row("Current workspace")?.click());
+  await act(() => row("Current project")?.click());
+  expect(fixture.openView.mock.calls).toEqual([
+    [{ view: "main", context: { account: "acct", org: "org", workspace: "acct/release-ws", project: "rollout" }, params: { task: "target" } }],
+    [{ view: "main", context: { account: "acct", org: "org", workspace: "acct/current-ws" }, params: { task: "decoy" } }],
+    [{ view: "main", params: { task: "local-project" } }],
+  ]);
+  const workspace = resolveContext(shell, fixture.openView.mock.calls[1]?.[0]?.context);
+  expect(workspace).toEqual({ account: "acct", org: "org", workspace: "acct/current-ws" });
+  expect(sameContext(workspace, shell.active)).toBe(false);
 });

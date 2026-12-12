@@ -1,7 +1,7 @@
 // Access to one project, for the people who manage it (Prompt 30): who can use it and why, what each person can use and
 // their Agents. A change is previewed first (what is lost, kept and left behind), confirmed, and then verified. The
 // view itself changes nothing.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, KV, Pill, Section, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
@@ -15,6 +15,11 @@ import type { AccessApplied, AccessChange, AccessPerson, AccessPreview, ProjectA
 import { ROLE_OPTIONS } from "./common";
 
 export function ProjectAccess({ projectId, onChanged }: { projectId: string; onChanged?: () => unknown }) {
+  const account = api.getAccount();
+  return <ProjectAccessScope key={JSON.stringify([account, projectId])} projectId={projectId} onChanged={onChanged} />;
+}
+
+function ProjectAccessScope({ projectId, onChanged }: { projectId: string; onChanged?: () => unknown }) {
   const res = useResource(() => api.projectAccess(projectId), [projectId]);
   const [target, setTarget] = useState<AccessPerson | null>(null);
   const refreshed = async () => { try { await res.reload(); await onChanged?.(); } catch { /* the view shows its own error */ } };
@@ -70,6 +75,7 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
   const roles = roleChoices(person);
   const [kind, setKind] = useState<AccessChange["kind"]>(choices[0]!.kind);
   const [role, setRole] = useState<ProjectRoleChoice>(roles[0]!);
+  const latestChoice = useRef({ kind, role });
   const [preview, setPreview] = useState<AccessPreview | null>(null);
   const [applied, setApplied] = useState<AccessApplied | null>(null);
   const [error, setError] = useState("");
@@ -77,58 +83,110 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
   const who = person.user.name || person.user.email;
   const labelOf = (key: string) => access.surfaces.find((s) => s.key === key)?.label ?? key;
   const previewVersion = useRef(0);
-  /** A new choice invalidates both the visible preview and any reply still pending. */
-  const choose = (next: () => void) => { previewVersion.current++; next(); setPreview(null); setError(""); };
+  const currentPreview = useRef<AccessPreview>();
+  const confirmation = useRef<AbortController>();
+  const active = useRef(true);
+  const account = api.getAccount();
+  const retire = () => {
+    previewVersion.current++;
+    currentPreview.current = undefined;
+    confirmation.current?.abort();
+    confirmation.current = undefined;
+  };
+  const close = () => { active.current = false; retire(); onClose(); };
+  useLayoutEffect(() => () => { active.current = false; retire(); }, []);
+  const current = () => active.current && api.getAccount() === account;
+  /** A new choice retires both its old preview and any final confirmation. */
+  const choose = (next: Partial<typeof latestChoice.current>) => {
+    retire();
+    latestChoice.current = { ...latestChoice.current, ...next };
+    setKind(latestChoice.current.kind);
+    setRole(latestChoice.current.role);
+    setPreview(null);
+    setError("");
+  };
 
   const load = (change: AccessChange, note = "") => wrap(async () => {
-    const version = ++previewVersion.current;
+    if (!current()) return;
+    retire();
+    const version = previewVersion.current;
     try {
       const result = await api.previewProjectAccess(projectId, change);
-      if (version !== previewVersion.current) return;
+      if (!current() || version !== previewVersion.current) return;
+      const returned = result?.change;
+      if (returned?.kind !== change.kind || returned.userId !== change.userId || result.person?.id !== change.userId ||
+          (change.kind === "setProjectRole" && (returned.kind !== "setProjectRole" || returned.role !== change.role)) ||
+          (result.canApply && !result.fingerprint?.trim())) {
+        throw new Error("Portal returned an access preview that did not match the selected change.");
+      }
+      currentPreview.current = result;
       setPreview(result);
       setError(note);
     } catch (e) {
-      if (version !== previewVersion.current) return;
+      if (!current() || version !== previewVersion.current) return;
       setPreview(null);
       setError(toPortalError(e).message);
     }
   });
 
   const apply = async () => {
-    if (!preview) return;
+    if (!current() || !preview || currentPreview.current !== preview || !preview.canApply || !preview.membershipChanges || confirmation.current) return;
     const change = preview.change;
-    if (!(await confirmDialog({ title: changeTitle(change, who), body: preview.summary, confirmLabel: changeConfirmLabel(change), danger: change.kind !== "setProjectRole" }))) return;
-    const stale = await wrap(async () => {
-      try {
-        const r = await api.applyProjectAccess(projectId, change, preview.fingerprint);
-        setApplied(r);
-        toast(r.verification.ok ? `${who}: change applied and verified` : `${who}: change applied, but the check found a mismatch`, r.verification.ok ? "ok" : "error");
-        await onApplied();
-        return false;
-      } catch (e) {
-        if (isStalePreview(e)) return true;
-        toast(toPortalError(e).message, "error");
-        return false;
-      }
-    });
-    if (stale) await load(change, "Who is in this project changed after you made this preview. Nothing was changed. This is a fresh preview: check it, then apply again.");
+    const scope = new AbortController();
+    confirmation.current = scope;
+    const valid = () => current() && !scope.signal.aborted && confirmation.current === scope && currentPreview.current === preview;
+    try {
+      const ok = await confirmDialog({ title: changeTitle(change, who), body: preview.summary, confirmLabel: changeConfirmLabel(change),
+        danger: change.kind !== "setProjectRole", signal: scope.signal });
+      if (!ok || !valid()) return;
+      const stale = await wrap(async () => {
+        try {
+          const r = await api.applyProjectAccess(projectId, change, preview.fingerprint);
+          if (!valid()) return false;
+          currentPreview.current = undefined;
+          setApplied(r);
+          toast(r.verification.ok ? `${who}: change applied and verified` : `${who}: change applied, but the check found a mismatch`, r.verification.ok ? "ok" : "error");
+          await onApplied();
+          return false;
+        } catch (e) {
+          if (!valid()) return false;
+          if (isStalePreview(e)) return true;
+          const error = toPortalError(e);
+          if (error.status === 0 || error.status === 408 || error.status >= 500) {
+            currentPreview.current = undefined;
+            setPreview(null);
+            setError("Portal did not confirm the access change. Preview current access before deciding again.");
+            return false;
+          }
+          toast(error.message, "error");
+          return false;
+        }
+      });
+      if (stale && valid()) await load(change, "Who is in this project changed after you made this preview. Nothing was changed. This is a fresh preview: check it, then apply again.");
+    } finally { if (confirmation.current === scope) confirmation.current = undefined; }
   };
 
   return (
-    <Dialog title={`Preview a change for ${who}`} sub="Nothing changes until you apply it." width={640} onClose={onClose}
+    <Dialog title={`Preview a change for ${who}`} sub="Nothing changes until you apply it." width={640} onClose={close}
       footer={<>
-        <Button onClick={onClose}>{applied ? "Close" : "Cancel"}</Button>
+        <Button onClick={close}>{applied ? "Close" : "Cancel"}</Button>
         {!applied && <Button kind={kind === "setProjectRole" ? "primary" : "danger"} disabled={busy || !preview?.canApply || !preview.membershipChanges} onClick={() => void apply()}>Apply change…</Button>}
       </>}>
       <div role="status" aria-live="polite">{applied && <Verification applied={applied} person={who} labelOf={labelOf} />}</div>
       {!applied && (
         <>
           <div class="portal-toolbar" style={{ alignItems: "flex-end" }}>
-            <Select<AccessChange["kind"]> label="Change" value={kind} options={choices.map((c) => ({ value: c.kind, label: c.label }))} onChange={(k) => choose(() => setKind(k))} />
+            <Select<AccessChange["kind"]> label="Change" value={kind} options={choices.map((c) => ({ value: c.kind, label: c.label }))} onChange={kind => choose({ kind })} />
             {kind === "setProjectRole" && (
-              <Select<string> label={`New role (now ${projectRoleOf(person) ?? "none"})`} value={role} options={ROLE_OPTIONS(roles)} onChange={(r) => choose(() => setRole(roles.find((x) => x === r) ?? role))} />
+              <Select<string> label={`New role (now ${projectRoleOf(person) ?? "none"})`} value={role} options={ROLE_OPTIONS(roles)} onChange={r => {
+                const role = roles.find(x => x === r);
+                if (role) choose({ role });
+              }} />
             )}
-            <Button disabled={busy} onClick={() => void load(buildChange(kind, person.user.id, role))}>Preview change</Button>
+            <Button disabled={busy} onClick={() => {
+              const choice = latestChoice.current;
+              void load(buildChange(choice.kind, person.user.id, choice.role));
+            }}>Preview change</Button>
           </div>
           {error && <ErrorState error={error} />}
           {preview && <PreviewPanel p={preview} />}

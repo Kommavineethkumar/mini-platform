@@ -23,7 +23,7 @@ import {
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
-  appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
+  appById, apps as appList, detentCaught, dragging, firstRunShown, recents, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, launchable, layout, layoutHistory, maxPanes,
   moveItem, openBeside, openCore, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, islands,
 } from "../state/store";
 import { tabletSplit } from "../state/tabletRooms";
@@ -44,14 +44,14 @@ import { commonsOpen } from "../state/commonsStore";
 import { Commons } from "./Commons";
 import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
-import { dividerSeams, dockNames, dockSeam, seamReach } from "../state/seamDivider";
+import { dividerSeams, dockNames, dockSeam, paneNames, seamReach } from "../state/seamDivider";
 import { publishSeamLayout } from "../state/seamQuote";
 import { seamDragFrom } from "../state/seamsCrossed";
 // Living seams (labs): what the Agent changes in or reads from the app of another pane is a crossing too (listens only with the lab on).
 import "../state/seamsAgent";
 // Living seams, the pop-out tether: a pane that moves to its own window and back keeps its crossings.
 import "../state/seamTether";
-import { SeamMark } from "./SeamMark";
+import { SeamMark, seamKey } from "./SeamMark";
 import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
 import { CableLayer } from "./CableLayer";
@@ -63,6 +63,8 @@ import { PaneLeash } from "./PaneLeash";
 import { ForkPaneNote, ForkSlotNote } from "./ForkBranch";
 import { DeskHour } from "./DeskHour";
 import { MiseCard } from "./MiseCard";
+import { emptyPaneRecents, recentViewName } from "../state/resumeModel";
+import { pageIcon, resolvePage } from "../state/pages";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
 import { LentBand } from "./PassingPaper";
@@ -73,6 +75,7 @@ import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
 import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
+import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
 import "./tabDrop.css";
 
@@ -188,10 +191,25 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <span class="app" title={longTip(t.app)}>{t.app}</span>
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" title={longTip(t.title)}>{t.title}</span></>}
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
+      <PaneEnvTag compact={compact} />
       {word && <span style={{ fontSize: textPx(11.5), color: state?.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
       {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
     </div>
+  );
+}
+
+/** SYN-09: "· on studio-mac" and a link glyph, on every pane of a window bound to a remote environment; nothing otherwise. */
+export function PaneEnvTag({ compact }: { compact?: boolean }) {
+  const tag = paneEnvironment.value;
+  if (!tag) return null;
+  return (
+    <span class="ph-env" data-state={tag.state} data-testid="pane-environment" title={tag.title}>
+      <span class="sep" aria-hidden="true">·</span>
+      {!compact && <span class="ph-env-t">{tag.text}</span>}
+      {compact && <span class="sr-only">{tag.text}</span>}
+      <Icon name="link" size={11} />
+    </span>
   );
 }
 
@@ -323,7 +341,9 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver }: 
 function EmptySlot({ index, style, joinLeft = false, joinRight = false, mise }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; /** The first empty pane offers the desk of the moment (labs.mise). */ mise?: boolean }) {
   const apps = launchable.value.slice(0, 8);
   // Always this column of the split, never the full page; an app already open in another column gets a second pane here.
-  const open = (appId: string) => openView({ appId, slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId) });
+  const open = (appId: string, viewId?: string, params?: unknown) => openView({ appId, ...(viewId ? { viewId } : {}), ...(params !== undefined ? { params } : {}), slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId && (!viewId || c.viewId === viewId)) });
+  // Closed views to bring back, on the first empty pane only (the others stay a plain list of apps).
+  const back = mise ? emptyPaneRecents(recents.value, layout.value.items, (appId, viewId) => (appId === CORE ? (resolvePage(viewId).def?.title ?? null) : recentViewName(appById.value.get(appId)?.manifest, viewId))) : [];
   // The desk at this hour (labs.deskhour) draws the first empty pane as a desk; the next thing then sits on it as a note.
   const desk = !!mise && deskHourOn.value;
   const body = (
@@ -334,6 +354,16 @@ function EmptySlot({ index, style, joinLeft = false, joinRight = false, mise }: 
       {mise && !desk && <NextThingCard />}
       <Icon name="lay1" size={20} />
       <div>Open something here</div>
+      {back.length > 0 && (
+        <fieldset class="slot-recents" aria-label="Recently closed">
+          <span class="slot-recents-label">Pick up where you left off</span>
+          {back.map((r) => (
+            <Button key={`${r.appId}/${r.viewId}`} size="sm" kind="ghost" onClick={() => open(r.appId, r.viewId, r.params)}>
+              {r.appId === CORE ? <Icon name={pageIcon(r.viewId)} size={13} /> : <AppIcon src={api.iconUrl(r.appId)} size={13} fallback="box" />}{r.name}
+            </Button>
+          ))}
+        </fieldset>
+      )}
       <div class="apps">
         {apps.map((a) => (
           <Button key={a.id} size="sm" onClick={() => open(a.id)}>
@@ -737,7 +767,11 @@ export function Panes() {
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
   // Living seams (labs): the dividers something crossed this session. Not while a pane, tab or sidebar row is being dragged.
   const seamsOn = labSeams.value && dragId === null && !tabDrag.value && !extOn;
-  const seams = seamsOn ? dividerSeams(seamPairsNow.value, slots, rendered).filter((sm) => sm.index < vis - 1) : [];
+  // A crossing between panes further apart is on every divider it went over; a dock under the first column counts as that column.
+  const seams = seamsOn ? dividerSeams(seamPairsNow.value, slots.slice(0, vis), rendered, dock && !spanAll ? dock : null).filter((sm) => sm.index < vis - 1) : [];
+  const seamNames = seams.some((sm) => sm.far || sm.gap)
+    ? paneNames(slots.slice(0, vis).map((p) => (p ? { id: p.id, name: itemTitle(p).app } : null)), dock && !spanAll ? { id: dock.id, name: itemTitle(dock).app } : null)
+    : {};
   // The dock's top edge counts as a seam: it borders every column side by side, or the first one only.
   const dockAbove = dock ? (spanAll ? slots.slice(0, vis) : slots.slice(0, 1)) : [];
   const dockEdge = seamsOn && dock ? dockSeam(seamPairsNow.value, dock, dockAbove, rendered) : null;
@@ -745,7 +779,8 @@ export function Panes() {
     ? dockNames({ id: dock.id, name: itemTitle(dock).app }, dockAbove.flatMap((p, column) => (p ? [{ id: p.id, name: itemTitle(p).app, column }] : [])), spanAll ? vis : 1)
     : {};
   // The drag glow: while a pane's frame drags something, the seams a drop from it could cross are lit.
-  const reach = seamsOn ? seamReach(seamDragFrom.value, slots.slice(0, vis), dock ?? null, dockAbove) : null;
+  // It reaches every divider a drop could be drawn on, nearer or further away; a dock under the first column counts as it.
+  const reach = seamsOn ? seamReach(seamDragFrom.value, slots.slice(0, vis), dock ?? null, dockAbove, dock && !spanAll ? dock : null) : null;
   // Quote the selection (state/seamQuote.ts): the Lasso card learns which panes sit across a seam from the selection's.
   useEffect(() => { publishSeamLayout(seamsOn ? { slots: slots.slice(0, vis), dock: dock ?? null, above: dockAbove } : null); });
   useEffect(() => () => publishSeamLayout(null), []);
@@ -773,10 +808,11 @@ export function Panes() {
         );
       })}
       {seams.map((sm) => (
-        <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)} shown={rendered}
+        // Beside an empty slot the divider's sides are the nearest panes past it, named as the ledger names them.
+        <SeamMark key={`seam:${seamKey(sm)}`} seam={sm} leftName={sm.gap ? seamNames[sm.left] ?? "" : nameOf(sm.index)} rightName={sm.gap ? seamNames[sm.right] ?? "" : nameOf(sm.index + 1)} names={seamNames} shown={rendered}
           style={{ gridColumn: 2 * sm.index + 2, gridRow: spanAll ? "1" : "1 / -1" }} />
       ))}
-      {reach?.dividers.map((i) => <SeamReach key={`reach:${i}`} style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }} />)}
+      {reach?.dividers.map((i) => <SeamReach key={`reach:${i}`} far={reach.far?.includes(i)} style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }} />)}
       {dock && dv && reach?.dock && <SeamReach key="reach:dock" edge="dock" style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }} />}
       {/* Patch cables (labs): the cables plugged between panes, over them. Not while a pane, tab or sidebar row is dragged. */}
       {dragId === null && !tabDrag.value && !extOn && <CableLayer />}

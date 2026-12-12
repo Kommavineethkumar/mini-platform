@@ -75,6 +75,10 @@ const field = (label: string) => {
   return root.querySelector<HTMLInputElement>(`#${l.getAttribute("for")}`)!;
 };
 const type = (label: string, value: string) => act(() => { const el = field(label); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+/** The element a test goes on with, or a plain failure when it is missing. */
+const must = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Expected the element"); return el; };
+const pressEscape = (el: Element | null) => act(() => { must(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+const trigger = (row: Element) => row.querySelector<HTMLButtonElement>('button[aria-label^="More for: "]');
 
 describe("Renew (in place)", () => {
   it("asks the ledger for every line, ended ones too", async () => {
@@ -172,6 +176,61 @@ describe("Renew (in place)", () => {
     expect(renew).toHaveBeenCalledWith("rule:r1", {});
     expect(createRule).not.toHaveBeenCalled();
     expect(deleteRule).not.toHaveBeenCalled();
+  });
+
+  it("puts the keyboard back on the row's menu after Cancel or Escape on a Renew from the menu", async () => {
+    lines = [line()];
+    await mount();
+    const row = must(root.querySelector<HTMLElement>("#tl-line-rule_r1"));
+    await openMenu();
+    await act(async () => { menuItem("Renew")?.click(); await Promise.resolve(); });
+    await flush();
+    act(() => { button("Cancel")?.click(); });
+    await flush();
+    expect(root.querySelector(".tl-renew-line")).toBeNull();
+    expect(document.activeElement).toBe(trigger(row));
+    await openMenu();
+    await act(async () => { menuItem("Renew")?.click(); await Promise.resolve(); });
+    await flush();
+    pressEscape(root.querySelector(".tl-renew-line"));
+    await flush();
+    expect(root.querySelector(".tl-renew-line")).toBeNull();
+    expect(document.activeElement).toBe(trigger(row));
+    expect(renew).not.toHaveBeenCalled();
+  });
+
+  it("puts the keyboard back on Renew after Cancel or Escape on a line that ended", async () => {
+    lines = [line({ status: "ended", endedAt: Date.now() - DAY, expiresAt: Date.now() - DAY })];
+    await mount();
+    await act(async () => { button("Renew")?.click(); await Promise.resolve(); });
+    await flush();
+    act(() => { button("Cancel")?.click(); });
+    await flush();
+    expect(document.activeElement).toBe(button("Renew"));
+    expect(document.activeElement?.classList.contains("tl-renew-btn")).toBe(true);
+    await act(async () => { button("Renew")?.click(); await Promise.resolve(); });
+    await flush();
+    pressEscape(root.querySelector(".tl-renew-line"));
+    await flush();
+    expect(document.activeElement).toBe(button("Renew"));
+  });
+
+  it("follows the renewed line to its menu after it moves", async () => {
+    lines = [line(), line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, action: "notes.edit.v1", expiresAt: Date.now() + 10 * DAY, status: "active" })];
+    renew.mockImplementationOnce(async () => {
+      lines = lines.map((x) => (x.id === "rule:r1" ? { ...x, expiresAt: Date.now() + 30 * DAY, status: "active" } : x));
+      return { line: line({ expiresAt: Date.now() + 30 * DAY, status: "active" }) };
+    });
+    await mount();
+    const row = () => must(root.querySelector<HTMLElement>("#tl-line-rule_r1"));
+    expect(row().parentElement?.firstElementChild).toBe(row());
+    await openMenu();
+    await act(async () => { menuItem("Renew")?.click(); await Promise.resolve(); });
+    await flush();
+    await act(async () => { button("Renew for 30 days")?.click(); await Promise.resolve(); });
+    await flush(); await flush();
+    expect(row().parentElement?.lastElementChild).toBe(row()); // it now ends last
+    expect(document.activeElement).toBe(trigger(row()));
   });
 
   it("says so when this version of Mini can't renew in place", async () => {
@@ -282,7 +341,7 @@ describe("legacy yeses (step 13)", () => {
     expect(keepTrust).toHaveBeenCalledWith({ ids: ["rule:a", "rule:b"], days: 30 });
     expect(createRule).not.toHaveBeenCalled();
     expect(deleteRule).not.toHaveBeenCalled();
-    expect(said()).toMatch(/^Kept 2 yeses for 30 days\. They end on /);
+    expect(said()).toMatch(/^Gave 2 yeses 30 days\. They end on /);
   });
 
   it("keeps one legacy yes from its row, and says how many when one is skipped", async () => {
@@ -294,7 +353,7 @@ describe("legacy yeses (step 13)", () => {
     keepTrust.mockImplementationOnce(async () => ({ kept: [legacy("a")], skipped: [{ id: "rule:b", reason: "has_end" }] }));
     await act(async () => { button("Give them 30 days")!.click(); await Promise.resolve(); });
     await flush();
-    expect(said()).toBe("Kept 1 of 2 yeses for 30 days. The rest still have no end.");
+    expect(said()).toMatch(/^Gave 1 of 2 yeses 30 days\. It ends on .+\. The rest still have no end\.$/);
   });
 
   it("keeps a legacy yes with limits too: the host keeps its limits", async () => {
@@ -407,6 +466,22 @@ describe("guests (TRUST-HOST.md Part 5)", () => {
     await act(async () => { buttonsIn(document, "Disconnect").at(-1)!.click(); await Promise.resolve(); });
     await flush();
     expect(revokeAgent).toHaveBeenCalledWith("ag_1");
+  });
+
+  it("puts the keyboard on \"It will ask to connect again\" after Disconnect", async () => {
+    lines = [connection()];
+    revokeAgent.mockImplementationOnce(async () => { lines = [connection({ status: "revoked", revokedAt: Date.now() })]; return {} as never; });
+    await mount();
+    const row = rowOf("Let Claude Code connect as a guest");
+    act(() => { buttonsIn(row, "Disconnect")[0]?.click(); });
+    await flush();
+    await act(async () => { buttonsIn(document, "Disconnect").at(-1)?.click(); await Promise.resolve(); });
+    await flush(); await flush();
+    expect(revokeAgent).toHaveBeenCalledWith("ag_1");
+    expect(document.body.textContent).not.toContain("Disconnect Claude Code?");
+    expect(document.activeElement?.classList.contains("tl-gone")).toBe(true);
+    expect(document.activeElement?.textContent).toBe("It will ask to connect again.");
+    expect(rowOf("Let Claude Code connect as a guest").contains(document.activeElement)).toBe(true);
   });
 
   it("has no Restore for a struck connection: the agent asks to connect again", async () => {

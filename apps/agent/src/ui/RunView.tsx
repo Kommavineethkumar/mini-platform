@@ -1,11 +1,12 @@
 import { costLabel } from "../core/pricing";
-// A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
+// A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
+// it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
-import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
-import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
+import type { ActionInfo, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
 import { sourceLabel } from "../core/skills";
 import { reviewRequest } from "./askBridge";
@@ -16,9 +17,13 @@ import { HaltedCard } from "./HaltedCard";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
+import { AgentSaid, Noticed } from "./Noticed";
+import { saveRunMessage } from "./composerAdd";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { PlaybookRunPanel } from "./Playbooks";
+import { ERROR_CLASS_WORDS } from "./runHealth";
 import { marksFor } from "./trustMark";
+import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { CustomsCarrying } from "./CustomsCarrying";
@@ -81,8 +86,6 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
   );
 }
 
-const ERROR_CLASS: Record<ErrorClass, string> = { transient: "Temporary error", rate_limit: "Rate limited", context_overflow: "Context too long", auth: "Sign-in problem", invalid: "Invalid request", no_progress: "No progress", unknown: "Error" };
-
 /** Each try of the run: its model, how long it took, why it ended, and whether it compacted or fell back. */
 function Attempts({ attempts }: { attempts: RunAttempt[] }) {
   return (
@@ -96,7 +99,7 @@ function Attempts({ attempts }: { attempts: RunAttempt[] }) {
               <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : "going"].filter(Boolean).join(" · ")}</span>
               {a.fallback && <Pill kind="warn">Fallback model</Pill>}
               {a.compacted && <Pill kind="neutral">Compacted first</Pill>}
-              {a.errorClass ? <Pill kind="danger">{ERROR_CLASS[a.errorClass] ?? "Error"}</Pill> : a.endedAt && !a.error ? <Pill kind="ok">OK</Pill> : null}
+              {a.errorClass ? <Pill kind="danger">{ERROR_CLASS_WORDS[a.errorClass] ?? "Error"}</Pill> : a.endedAt && !a.error ? <Pill kind="ok">OK</Pill> : null}
             </div>
             {a.error && <div style={{ color: "var(--danger-ink)", overflowWrap: "anywhere" }}>{a.error}</div>}
           </li>
@@ -126,7 +129,7 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
       const r = await c.saveRecipe(run);
       if (!active.current) return;
       setSaved(r);
-      toast(c, r.where === "recipes" ? `Saved “${r.title}” to Recipes` : r.where === "pending" ? "Saving the recipe waits for your OK in Requests" : `Saved “${r.title}” as a recipe`);
+      toast(c, saveRunMessage(r));
     } catch (e) {
       if (active.current) setError(`Could not save the recipe: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -195,24 +198,65 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   );
 }
 
-export function RunView({ c, runId }: { c: Controller; runId?: string }) {
+function InterruptedRunActions({ c, runId }: { c: Controller; runId: string }) {
+  const mounted = useRef(true);
+  const inFlight = useRef(false);
+  const [pending, setPending] = useState<"resume" | "discard">();
+  useLayoutEffect(() => () => { mounted.current = false; }, []);
+  const recover = async (choice: "resume" | "discard") => {
+    if (!mounted.current || inFlight.current) return;
+    inFlight.current = true;
+    setPending(choice);
+    try {
+      if (choice === "resume") await c.resumeInterrupted(runId);
+      else await c.discardInterrupted(runId);
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setPending(undefined);
+    }
+  };
+  return <>
+    <Button icon="play" kind="primary" disabled={!!pending} onClick={() => void recover("resume")}>{pending === "resume" ? "Resuming…" : "Resume"}</Button>
+    <Button disabled={!!pending} onClick={() => void recover("discard")}>{pending === "discard" ? "Discarding…" : "Discard"}</Button>
+  </>;
+}
+
+export function RunView(props: { c: Controller; runId?: string }) {
+  return <RunDetails key={props.runId} {...props} />;
+}
+
+function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const s = useCtl(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
+  const [readFailed, setReadFailed] = useState(false);
+  const retryRead = useRef<() => void>(() => {});
   // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
   const [activity, setActivity] = useState<{ of: string; events: ActivityEvent[] } | null>(null);
+  const [activityFailed, setActivityFailed] = useState(false);
+  const retryActivity = useRef<() => void>(() => {});
   const [triggers, setTriggers] = useState<{ of: string; list: RunStarterContext["triggers"] } | null>(null);
 
   useEffect(() => {
     if (!runId) return;
-    let alive = true;
+    let alive = true, reading = false, failed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
     const load = async () => {
+      if (!alive || reading) return;
+      reading = true;
       clearTimeout(timer);
       timer = undefined;
-      const own = Object.values(c.state.sessions).some((session) => session.running && session.runId === runId);
-      const r = (own ? c.state.runs[runId] : undefined) ?? (await c.store.getRun(runId).catch(() => undefined));
+      let r: Run | null | undefined;
+      try {
+        const own = Object.values(c.state.sessions).some((session) => session.running && session.runId === runId);
+        r = (own ? c.state.runs[runId] : undefined) ?? (await c.store.getRun(runId));
+      } catch {
+        if (alive) { failed = true; setReadFailed(true); }
+        return;
+      } finally { reading = false; }
       if (!alive) return;
+      failed = false;
+      setReadFailed(false);
       setRun(r ?? null);
       if (r) {
         try {
@@ -226,17 +270,20 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
       const live = r && (r.status === "running" || r.status === "waiting");
       if (live && !hidden()) timer = setTimeout(load, 1000);
     };
+    const retry = () => { if (failed) void load(); };
+    retryRead.current = retry;
     void load();
-    const back = () => { if (alive && !hidden() && !timer) void load(); };
+    const back = () => { if (alive && !failed && !hidden() && !timer) void load(); };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
     return () => {
       alive = false;
+      if (retryRead.current === retry) retryRead.current = () => {};
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("focus", back);
     };
-  }, [runId, runId ? s.runs[runId]?.status : undefined]);
+  }, [c, runId, runId ? s.runs[runId]?.status : undefined]);
 
   // An action taken in this window (a change set applied or reverted) lands on the controller's copy of the run; show it
   // here too, since a finished run is not polled.
@@ -246,14 +293,29 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   }, [kept]);
 
   useEffect(() => {
-    if (!runId) return;
-    let alive = true;
-    c.mini.activity
-      .list({ actor: `agent:${runId}`, limit: 100 })
-      .then((evs) => { if (alive) setActivity({ of: runId, events: evs.filter((e) => !e.task || e.task === runId) }); })
-      .catch(() => { if (alive) setActivity(null); });
-    return () => { alive = false; };
-  }, [runId, run?.status, run?.steps.length]);
+    if (!runId || run?.id !== runId) return;
+    let alive = true, reading = false, failed = false;
+    const load = async () => {
+      if (!alive || reading) return;
+      reading = true;
+      try {
+        const events = await c.mini.activity.list({ actor: `agent:${runId}`, limit: 100 });
+        if (!alive) return;
+        failed = false;
+        setActivityFailed(false);
+        setActivity({ of: runId, events: events.filter(e => !e.task || e.task === runId) });
+      } catch {
+        if (alive) { failed = true; setActivityFailed(true); setActivity(null); }
+      } finally { reading = false; }
+    };
+    const retry = () => { if (failed) void load(); };
+    retryActivity.current = retry;
+    void load();
+    return () => {
+      alive = false;
+      if (retryActivity.current === retry) retryActivity.current = () => {};
+    };
+  }, [c, runId, run?.id, run?.status, run?.steps.length]);
   const events = activity && activity.of === runId ? activity.events : [];
 
   // A run that one of the bot's triggers started names that trigger, so the bot's triggers are read (only then).
@@ -268,6 +330,10 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   }, [triggersOf]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
+  if (readFailed) return <div style={{ padding: "var(--sp-6)" }}>
+    <ErrorNote error="Could not read this run. Checking again will not restart it." />
+    <Button size="sm" onClick={() => retryRead.current()}>Retry run details</Button>
+  </div>;
   if (run === undefined || (run && run.id !== runId)) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
   if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
@@ -294,6 +360,10 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: id });
   const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
   const reply = live ? "" : replyText(run);
+  // Where the steps reached (ui/runReach.ts), and whether that can be undone.
+  const reach = runReach(run.steps, s.actions);
+  const reversible = runReversibility(run, reach);
+  const receipt = receiptRows({ started: fmtTime(run.startedAt), finished: run.endedAt ? fmtTime(run.endedAt) : undefined, cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
     <div class="run"><div class="run-body">
@@ -315,16 +385,21 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
               ? <Button icon="play" kind="primary" onClick={() => void c.requestResume(run.id)}>{pausing ? "Cancel pause" : "Resume"}</Button>
               : <Button icon="pause" onClick={() => void c.requestPause(run.id)}>Pause</Button>)}
           {live && <Button icon="stop" onClick={() => void c.requestStop(run.id)}>Stop</Button>}
-          {run.status === "interrupted" && <><Button icon="play" kind="primary" onClick={() => void c.resumeInterrupted(run.id)}>Resume</Button><Button onClick={() => void c.discardInterrupted(run.id)}>Discard</Button></>}
+          {run.status === "interrupted" && <InterruptedRunActions c={c} runId={run.id} />}
           {reply && <IconSwapButton icon="copy" activeIcon="check" label="Copy reply" activeLabel="Copied" size={14} onClick={() => copyText(reply)}>Copy reply</IconSwapButton>}
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)" }}>
-          <div class="num" style={{ fontSize: 34, fontWeight: "var(--fw-semibold)", lineHeight: 1 }}>
-            {done}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {live ? Math.max(tools.length, done + 1) : tools.length}</span>
+          <div class="run-count" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+            <div class="num" style={{ fontSize: 34, fontWeight: "var(--fw-semibold)", lineHeight: 1 }}>
+              {live
+                ? <>{done}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {Math.max(tools.length, done + 1)}</span></>
+                : <>{tools.length}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> step{tools.length === 1 ? "" : "s"}</span></>}
+            </div>
+            <div class="run-reach muted num" style={{ fontSize: "var(--fs-sm)" }}>{reachLine(reach)}</div>
           </div>
-          <div style={{ flex: 1 }}>{tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
+          <div style={{ flex: 1 }}>{live && tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
           {live && <span class="muted"><RunClock run={run} /></span>}
           {run.dryRun && <Pill kind="warn">Dry run</Pill>}
           {run.escalatedAt && <Pill kind="agent" icon="zap">Escalated</Pill>}
@@ -343,6 +418,8 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         {run.todo && run.todo.length > 0 && <TodoList items={run.todo} expanded />}
         {run.error && <ErrorNote error={run.error} />}
         {run.status === "stopped" && <HaltedCard run={run} />}
+        <Noticed run={run} c={c} />
+        <AgentSaid run={run} c={c} />
 
         <div>
           {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace marks={marks} /></div>}
@@ -394,12 +471,24 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         )}
         {c.state.customsLab && <CustomsCarrying run={run} />}
         {(run.skills?.length ?? 0) > 0 && <RunSkills key={run.id} c={c} run={run} />}
-        <div class="cap">Receipt</div>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <span class="cap" style={{ flex: 1 }}>Receipt</span>
+          {!live && <Pill kind={reversible.kind}>{reversible.label}</Pill>}
+        </div>
         <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
           {live
             ? "When it finishes, this page is the run's receipt: steps, what it was allowed, and cost. Mini's Activity has the same record."
-            : `${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}, ${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens${run.grantsUsed.length ? `, ${run.grantsUsed.length} allowed for this task` : ""}.`}
+            : `${reversible.why} ${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}.`}
         </div>
+        {!live && (
+          <dl class="run-receipt" aria-label="Receipt" style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+            {receipt.map(([k, v]) => <Fragment key={k}><dt class="muted">{k}</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{v}</dd></Fragment>)}
+          </dl>
+        )}
+        {activityFailed && <div>
+          <p class="muted" role="status">Could not load this run’s activity.</p>
+          <Button size="sm" onClick={() => retryActivity.current()}>Retry run activity</Button>
+        </div>}
         {events.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             {events.slice(0, 8).map((e) => (

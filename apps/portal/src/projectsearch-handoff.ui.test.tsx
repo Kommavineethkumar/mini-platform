@@ -82,3 +82,127 @@ it("rechecks only the sources picked when Ask the Agent is clicked before repain
     root.remove();
   }
 });
+
+it.each(["click", "receipt"] as const)("does not hand off earlier project search picks during composition (%s)", async (when) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const snap: Snapshot = { id: "s1", projectId: "p1", workspaceId: "ws1", title: "Fixture note", kind: "note", authorId: "u1", createdAt: 1, body: "Synthetic selected source" };
+  mocks.projectSearch.mockReset().mockResolvedValue(normSearch({ project, results: [{ id: snap.id, source: "note", title: snap.title, projectId: "p1" }] }, "p1"));
+  mocks.snapshot.mockReset();
+  mocks.openView.mockClear();
+  let release!: (value: Snapshot) => void;
+  const held = new Promise<Snapshot>(resolve => { release = resolve; });
+  mocks.snapshot.mockResolvedValue(snap);
+  if (when === "receipt") mocks.snapshot.mockReturnValueOnce(held);
+  const button = (label: string) => {
+    const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing ${label}`);
+    return b;
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(async () => button("Search").click());
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+    const pick = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!input || !pick) throw new Error("Missing project search controls");
+    await act(() => pick.click());
+    const ask = button("Ask the Agent with 1");
+    if (when === "receipt") {
+      await act(async () => ask.click());
+      await vi.waitFor(() => expect(mocks.snapshot).toHaveBeenCalledTimes(1));
+    }
+    await act(async () => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      if (when === "click") ask.click();
+      else release(snap);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(mocks.snapshot).toHaveBeenCalledTimes(when === "click" ? 0 : 1);
+    await act(() => { input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    await act(async () => button("Ask the Agent with 1").click());
+    await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledTimes(1));
+  } finally {
+    release(snap);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each([403, 404])("clears Portal project search titles after lost access (%s)", async (status) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const secret = "Old fixture result title";
+  const results = (title: string) => normSearch({ project, results: [{ id: "s1", source: "note", title, projectId: "p1", snippet: "Fixture excerpt" }] }, "p1");
+  mocks.projectSearch.mockReset().mockResolvedValueOnce(results(secret))
+    .mockRejectedValueOnce({ status }).mockResolvedValueOnce(results("Current fixture note"));
+  mocks.snapshot.mockReset();
+  mocks.openView.mockClear();
+  const button = (label: string) => {
+    const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing ${label}`);
+    return b;
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(async () => button("Search").click());
+    expect(root.textContent).toContain(secret);
+    const pick = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!pick) throw new Error("Missing the old result");
+    await act(() => pick.click());
+    await act(async () => button("Ask the Agent with 1").click());
+    await vi.waitFor(() => expect(root.textContent).not.toContain(secret));
+    expect(root.textContent).toContain("You no longer have access to this project.");
+    expect(root.textContent).not.toContain("Fixture excerpt");
+    expect(root.textContent).not.toContain("Nothing found");
+    expect(mocks.snapshot).not.toHaveBeenCalled();
+    expect(mocks.openView).not.toHaveBeenCalled();
+    await act(async () => button("Search").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Current fixture note"));
+    expect(mocks.projectSearch).toHaveBeenCalledTimes(3);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("discards a refused source from both the refreshed search and the Agent draft", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const deniedId = "refused-source-id";
+  const results = normSearch({ project, results: [
+    { id: "s1", source: "note", title: "Readable historical note", projectId: "p1", supersededBy: deniedId },
+    { id: deniedId, source: "note", title: "Refused fixture title", projectId: "p1", snippet: "Refused fixture snippet" },
+  ] }, "p1");
+  mocks.projectSearch.mockReset().mockResolvedValue(results);
+  mocks.snapshot.mockReset().mockImplementation(async (id: string): Promise<Snapshot> => {
+    if (id === deniedId) throw { status: 403 };
+    return { id, projectId: "p1", workspaceId: "ws1", title: "Readable historical note", kind: "note", authorId: "u1", createdAt: 1, body: "Readable fixture source" };
+  });
+  mocks.openView.mockClear();
+  const button = (label: string) => {
+    const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing ${label}`);
+    return b;
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(async () => button("Search").click());
+    const picks = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(picks).toHaveLength(2);
+    await act(() => { for (const pick of picks) pick.click(); });
+    await act(async () => button("Ask the Agent with 2").click());
+    await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledTimes(1));
+    expect(root.textContent).not.toContain("Refused fixture title");
+    expect(root.textContent).not.toContain("Refused fixture snippet");
+    expect(root.textContent).toContain("1 result was left out");
+    expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+    expect(mocks.openView.mock.calls[0]?.[0].params.attachments).toEqual([expect.objectContaining({ text: expect.stringContaining("Readable fixture source") })]);
+    const handoff = JSON.stringify(mocks.openView.mock.calls);
+    expect(handoff).not.toContain("Refused fixture title");
+    expect(handoff).not.toContain(deniedId);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

@@ -5,8 +5,13 @@ import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
 import { clampBotIdentity } from "./bot-limits";
 import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
+import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
+import type { IssueBook } from "./run-health-issues";
+import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
+import { workSteps } from "./work-step";
+import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
 import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, StartFreshRefusal, StartFreshResult } from "./types";
 
 const MEM_CHAT_KEY = MEM_KEY.chat;
@@ -238,12 +243,21 @@ export const K = {
   botMem: botMemoryKey,
   /** The wake-ups a bot set itself (`core/bot-wakes.ts`, Labs: Wake me later): deleted with the bot, whatever the lab says now. */
   botWakes: (convId: string) => `bot-wakes:${convId}`, // the same key as `botWakesKey` (core/bot-wakes.ts, which imports this module's graph)
+  /** A schedule's "check first" command, set in Bot Studio (`core/bot-precheck.ts`), and each check's last result. */
+  botPrecheck: (convId: string) => `bot-precheck:${convId}`, // the same key as `botPrecheckKey` (core/bot-precheck.ts, which imports this module)
+  botPrecheckLast: (convId: string) => `bot-precheck-last:${convId}`, // the same key as `botPrecheckLastKey`
   /** A bot's run ledger. */
   botRuns: (convId: string) => `bot-runs:${convId}`,
   lock: (id: string) => `conv-lock:${id}`,
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
+  /** Held from an `agent.ask.v1` taking the run id its caller chose until that ask is over (`ownerExtras` in the worker). */
+  askRun: (runId: string) => `ask-run:${runId}`,
   recipes: "recipes",
+  /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
+  worktreeTrust: "worktree-trust",
+  /** What the Agent counts to offer a skill for a task typed again and again (`HintStore`, `core/skillHints.ts`): hashes of words, never text. */
+  skillHints: "skillHints",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
   stop: (runId: string) => `stop:${runId}`,
   /** Pause or resume a run from another view (the Tasks view): `{cmd: "pause" | "resume", at}`; the owner polls it. */
@@ -466,7 +480,7 @@ export const unsupportedAtomic = (e: unknown) => {
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
-  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
   K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId),
 ];
 
@@ -518,8 +532,8 @@ function pastChatOf(c: Conversation, now: number): BotPastChat {
 const pastSummary = ({ items: _items, branches: _branches, checkpoints: _checkpoints, ...rest }: BotPastChat): BotPastChatSummary => rest;
 
 /** What a fresh start takes out of a bot's record: the transcript and everything that describes it. The bot itself stays. */
-const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "executionOwner", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints", "replayUndo"] as const satisfies readonly (keyof Conversation)[];
-const TERMINAL: ReadonlySet<RunStatus> = new Set(["done", "stopped", "error"]);
+const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "executionOwner", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints", "marks", "replayUndo", "replayStepUndo", "replayStepUndoEarlier", "fileNotes"] as const satisfies readonly (keyof Conversation)[];
+export const TERMINAL: ReadonlySet<RunStatus> = new Set(["done", "stopped", "error"]);
 /** How long an entry of `K.queued` speaks for a waiting run: its window writes it again well inside this, and one that
  * closed while waiting leaves an entry that every reader then passes over. */
 export const QUEUED_FRESH_MS = 20_000;
@@ -674,7 +688,7 @@ export function adoptListFields(held: Conversation, saved: Conversation): void {
 
 /** The fields of a run's index entry that matter to the Tasks view; the index is rewritten only when they change. */
 function indexSignature(r: Run): string {
-  return JSON.stringify([r.status, r.steps.filter((s) => s.kind === "tool").length, r.endedAt ?? 0, !!r.paused, !!r.takenOver, r.title]);
+  return JSON.stringify([r.status, workSteps(r), r.endedAt ?? 0, !!r.paused, !!r.takenOver, r.title]);
 }
 
 export function runSummary(r: Run): RunSummary {
@@ -685,7 +699,7 @@ export function runSummary(r: Run): RunSummary {
     status: r.status,
     startedAt: r.startedAt,
     endedAt: r.endedAt,
-    steps: r.steps.filter((s) => s.kind === "tool").length,
+    steps: workSteps(r),
     tokens: r.tokens,
     origin: r.origin,
     ...(r.paused ? { paused: true } : {}),
@@ -2089,6 +2103,38 @@ export class AgentStore {
     if ((await this.rawRuns()).some((r) => r.conversationId === id || runs.has(r.id))) {
       await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => r.conversationId !== id && !runs.has(r.id)));
     }
+    // The runs no longer count toward a skill offer. A task the person said "Not now" to stays dismissed.
+    // Advisory data: a failure here must never keep a deletion pending. A run id left behind is harmless (the draft skips missing runs).
+    await updateKv<HintStore>(this.kv, K.skillHints, (cur) => scrubRuns(cur, runs)).catch(() => undefined);
+    await this.removeRunHealth(runs, `bot:${id}`);
+  }
+
+  /**
+   * Run health keeps nothing of a deleted chat (every caller of `removeRuns` is a deletion): the runs' stamps, their ring
+   * rows, the Issues and alert state of the chat when it is a bot (`subject`), and the runs' ids in other Issues (the `chats` ones). With no
+   * `subject` (a filed chat of a bot that lives on) the bot's own Issues stay, and only the deleted runs' ids leave them.
+   * Last, and never fails the deletion: a malformed ring or book counts as empty, and storage that refuses the swaps keeps
+   * its ring and book (a row ages out; the stamps, the records that count, go anyway).
+   */
+  private async removeRunHealth(runs: Set<string>, subject?: string): Promise<void> {
+    for (const rid of runs) {
+      try { await this.kv.delete?.(runStampKey(rid)); } catch { /* the 30-day sweep takes it */ }
+    }
+    if (subject?.startsWith("bot:")) {
+      try { await this.kv.delete?.(alertBotKey(subject.slice(4))); } catch { /* a bot's alert state is a few numbers: left behind, never read again */ }
+    }
+    try {
+      await updateKvAtomic<Ring>(this.kv, RING_KEY, (cur) => {
+        const ring = ringOf(cur);
+        return ring.rows.some((r) => runs.has(r.runId)) ? ringWithoutRuns(ring, runs) : undefined;
+      });
+    } catch { /* left to age out */ }
+    try {
+      await updateKvAtomic<IssueBook>(this.kv, ISSUES_KEY, (cur) => {
+        const book = bookOf(cur);
+        return book.issues.some((i) => i.subject === subject || i.runIds.some((r) => runs.has(r))) ? bookWithoutRuns(book, runs, subject) : undefined;
+      });
+    } catch { /* left to age out */ }
   }
 
   private async removeQueued(id: string): Promise<void> {
@@ -2381,6 +2427,7 @@ export class AgentStore {
         }
         if ((await this.rawRuns()).some((r) => runs.has(r.id))) await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => !runs.has(r.id)));
         await this.unregisterRuns(id, runs);
+        await this.removeRunHealth(runs);
         await this.deleteKey(K.botPastChat(id, pastId));
       }
       await this.updateIndex<BotPastChatSummary>(K.botPast(id), (list) => list.filter((p) => p.id !== pastId));
@@ -2669,6 +2716,19 @@ export class AgentStore {
         // Best effort: a record left behind costs space, never correctness.
       }
     }
+  }
+
+  /** The setup scripts the person approved for worktree threads, by main checkout. */
+  async worktreeTrust(): Promise<WorktreeTrust> {
+    return readWorktreeTrust(await this.kv.get<unknown>(K.worktreeTrust));
+  }
+  /** Change the approved setup scripts. `change` gets the stored list; returning it unchanged writes nothing. */
+  async saveWorktreeTrust(change: (trust: WorktreeTrust) => WorktreeTrust): Promise<void> {
+    await this.serial(K.worktreeTrust, async () => {
+      const trust = await this.worktreeTrust();
+      const next = change(trust);
+      if (next !== trust) await this.kv.set(K.worktreeTrust, next);
+    });
   }
 
   async listRecipes(): Promise<Recipe[]> {

@@ -11,8 +11,10 @@
 .zoom-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-tight); }
 .zoom-busy { animation: zoom-breathe 1.4s ease-in-out infinite; }
 @keyframes zoom-breathe { 50% { opacity: .45; } }
-.zoom-link { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--link); cursor: pointer; }
-.zoom-link:hover { text-decoration: underline; }
+.zoom-link { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--link); cursor: pointer; text-decoration: underline transparent; transition: text-decoration-color var(--dur-fast) var(--ease); }
+.zoom-link:hover { text-decoration-color: currentColor; }
+/* Forced colours paint every decoration, so the link is underlined only under the pointer there, as before. */
+@media (forced-colors: active) { .zoom-link { text-decoration-line: none; } .zoom-link:hover { text-decoration-line: underline; } }
 .zoom-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm, 4px); }
 .zoom-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .zoom-control { display: inline-flex; }

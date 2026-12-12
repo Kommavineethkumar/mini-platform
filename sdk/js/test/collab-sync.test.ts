@@ -35,6 +35,100 @@ function deltaPortal() {
 }
 
 describe("sync", () => {
+  it("keeps delayed window echoes out of a replacement room", async () => {
+    const portal = fakePortal();
+    let roomGeneration = portal.roomGeneration = "original";
+    const host = () => fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const answer = await portal.request(method, path, body);
+        return { ...(answer as object), roomGeneration };
+      },
+    });
+    const writer = host(), reader = host();
+    const first = await createCollabRoom<Card>(writer.host, "board", { presenceMs: 0 });
+    await first.update("old", { title: "discarded" });
+    const echo = writer.postsOf("collab.local").find((m) => m.payload.payload.k === "ops")?.payload;
+    first.close();
+    expect(echo).toBeDefined();
+    portal.drop();
+    portal.head = 0;
+    roomGeneration = portal.roomGeneration = "replacement";
+    portal.set("new", { title: "current" });
+    const second = await createCollabRoom<Card>(reader.host, "board", { presenceMs: 0 });
+    try {
+      reader.local("board", TEAM_KEY, echo?.payload);
+      expect(second.get("old")).toBeUndefined();
+      await tick();
+      expect(second.get("new")?.value.title).toBe("current");
+    } finally { second.close(); }
+  });
+
+  it("keeps a late receipt and the edits queued behind it out of a replacement board", async () => {
+    const portal = fakePortal();
+    portal.set("card", { title: "original" });
+    let generation = portal.roomGeneration = "first";
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    portal.reject = (op) => op.roomGeneration !== generation ? { code: "room_replaced" } : null;
+    const h = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const roomGeneration = generation;
+        const result = await portal.request(method, path, body);
+        if (method === "POST" && roomGeneration === "first") await paused;
+        return { ...(result as object), roomGeneration };
+      },
+    });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      const first = room.update("one", { title: "saved before deletion" });
+      await vi.waitFor(() => expect(portal.entries.one).toBeDefined());
+      const second = room.update("two", { title: "waiting to send" });
+      const settled = Promise.allSettled([first, second]);
+      generation = "replacement";
+      portal.drop();
+      portal.head = 0;
+      portal.set("new", { title: "fresh" });
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { deleted: true, head: 0 } });
+      await vi.waitFor(() => expect(room.get("new")).toBeDefined());
+      release();
+      await settled;
+      expect(Object.keys(portal.entries)).toEqual(["new"]);
+      expect(room.get("one")).toBeUndefined();
+      expect(room.get("two")).toBeUndefined();
+      expect(room.unsent().some(w => w.id === "two")).toBe(true);
+    } finally { release(); room.close(); }
+  });
+
+  it("keeps an offline edit local when the board is replaced before reconnection", async () => {
+    const portal = fakePortal();
+    portal.set("card", { title: "original" });
+    let roomGeneration = portal.roomGeneration = "first";
+    const h = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const result = await portal.request(method, path, body);
+        return { ...(result as object), roomGeneration };
+      },
+    });
+    portal.reject = (op) => op.roomGeneration !== roomGeneration ? { code: "room_replaced" } : null;
+    const open = () => createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    let room = await open();
+    try {
+      portal.up = false;
+      await room.update("card", { title: "private draft" });
+      room.close();
+      roomGeneration = "replacement";
+      portal.drop();
+      portal.head = 0;
+      portal.set("card", { title: "new board" });
+      portal.up = true;
+      room = await open();
+      await vi.waitFor(() => expect(room.unsent()).toMatchObject([{ id: "card", value: { title: "private draft" }, code: "room_replaced" }]));
+      expect(portal.opsPosted()[0].roomGeneration).toBe("first");
+      expect(room.get("card")?.value.title).toBe("new board");
+      expect(portal.entries.card.value.title).toBe("new board");
+    } finally { room.close(); }
+  });
+
   it("#20 two rooms on a shared relay converge after interleaved ops from both", async () => {
     const relay = fakeCollabRelay();
     const a = await createCollabRoom<Card, string[]>(fakeCollabHost(teamScope("member")).host, "board", { driver: relay.driver, presenceMs: 0 });
@@ -328,7 +422,7 @@ describe("sync", () => {
     } finally { room.close(); for (const release of releases) release(); }
   });
 
-  it("uses a peer receipt that arrives before the writer receives its KV response", async () => {
+  it.each([false, true])("checks a peer receipt when the writer receives its KV response (deleted = %s)", async (deleted) => {
     const portal = fakePortal();
     portal.up = false;
     const kv = fakeKv("ws_1");
@@ -353,9 +447,21 @@ describe("sync", () => {
       portal.up = true;
       peer.hostEmit("portal.resync", { orgId: "org_1" });
       await vi.waitFor(() => expect(peer.postsOf("collab.local").some(({ payload }) => payload.payload.k === "queue-result")).toBe(true));
+      if (deleted) {
+        portal.drop();
+        portal.head = 0;
+        writer.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { deleted: true, head: 0 } });
+        await tick();
+      }
       release?.();
-      await expect(saved).resolves.toMatchObject({ seq: 1, value: { title: "fast receipt" } });
-      expect(a.get("entry")?.pending).toBeUndefined();
+      if (deleted) {
+        await expect(saved).rejects.toMatchObject({ collabCode: "collab_invalid" });
+        expect(a.get("entry")).toBeUndefined();
+        expect(a.unsent()).toHaveLength(1);
+      } else {
+        await expect(saved).resolves.toMatchObject({ seq: 1, value: { title: "fast receipt" } });
+        expect(a.get("entry")?.pending).toBeUndefined();
+      }
       expect(storedOps(kv)).toEqual([]);
     } finally { release?.(); a.close(); b.close(); await saved.catch(() => {}); }
   });
@@ -512,6 +618,40 @@ describe("sync", () => {
       h.setScope(scope);
       await vi.waitFor(() => expect(room.get("shared")?.value).toEqual({ title: "fresh" }));
       expect(room.status).toBe("live");
+    } finally { room.close(); }
+  });
+
+  it.each(["hello", "events.lagged", "reopen"])("detects a missed board replacement on %s without merging reused sequences", async (signal) => {
+    const { portal, request } = deltaPortal();
+    let roomGeneration = portal.roomGeneration = "first";
+    const h = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const answer = await request(method, path, body);
+        return method === "GET" ? { ...(answer as object), roomGeneration } : answer;
+      },
+    });
+    portal.set("old", { title: "removed" });
+    portal.set("card", { title: "before" });
+    const open = () => createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    let room = await open();
+    try {
+      await tick();
+      if (signal === "reopen") room.close();
+      portal.drop();
+      portal.head = 0;
+      roomGeneration = "second";
+      portal.set("new", { title: "added" });
+      portal.set("card", { title: "after" });
+      if (signal === "reopen") room = await open();
+      else h.hostEmit(signal);
+      await vi.waitFor(() => expect(room.get("card")?.value.title).toBe("after"));
+      expect(room.get("old")).toBeUndefined();
+      await tick();
+      room.close();
+      portal.up = false;
+      room = await open();
+      expect(room.get("old")).toBeUndefined();
+      expect(room.get("new")?.value.title).toBe("added");
     } finally { room.close(); }
   });
 
@@ -711,6 +851,63 @@ describe("sync", () => {
         expect(offline.get("edited")).toMatchObject({ value: { title: "restored timeline" }, seq: 2 });
       } finally { offline.close(); }
     } finally { room.close(); }
+  });
+
+  it("replaces a dropped board even when its replacement has the same head", async () => {
+    const { portal, request } = deltaPortal();
+    portal.set("old", { title: "discarded" });
+    portal.set("same", { title: "previous" });
+    const h = fakeCollabHost(teamScope("member"), { request });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      const changed: string[] = [];
+      room.subscribe("change", (e) => changed.push(...e.entries.map((entry) => entry.id)));
+      portal.drop();
+      portal.head = 0;
+      portal.set("new", { title: "replacement" });
+      portal.set("same", { title: "reused" });
+      const data = { deleted: true, head: 0 };
+      h.hostEmit("portal.collab.ops", { room: "other", scopeKey: TEAM_KEY, data });
+      await tick();
+      expect(portal.gets()).toBe(1);
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data });
+      await vi.waitFor(() => expect(room.get("new")?.value.title).toBe("replacement"));
+      expect(room.get("old")).toBeUndefined();
+      expect(changed).toContain("same");
+      expect(portal.opsPosted()).toEqual([]);
+      await tick();
+      portal.up = false;
+      const offline = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+      try {
+        expect(offline.get("old")).toBeUndefined();
+        expect(offline.get("same")?.value.title).toBe("reused");
+      } finally { offline.close(); }
+    } finally { room.close(); }
+  });
+
+  it("discards a refresh that was already being read when a board was deleted", async () => {
+    const portal = fakePortal();
+    portal.set("old", { title: "discarded" });
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const h = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const result = await portal.request(method, path, body);
+        if (method === "GET" && portal.gets() === 2) await paused;
+        return result;
+      },
+    });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      h.hostEmit("portal.resync", { orgId: "org_1" });
+      await vi.waitFor(() => expect(portal.gets()).toBe(2));
+      portal.drop();
+      portal.head = 0;
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { deleted: true, head: 0 } });
+      release();
+      await vi.waitFor(() => expect(room.get("old")).toBeUndefined());
+      expect(portal.gets()).toBe(3);
+    } finally { release(); room.close(); }
   });
 
   it("#22 resync triggers a full reload", async () => {

@@ -247,14 +247,15 @@ describe("with the switch on", () => {
     expect(root.querySelector("[role=status]")).toBeNull();
   });
 
-  it("only removed paragraphs: nothing to show in the page", async () => {
+  it("only removed paragraphs: nothing to mark, but Show in page steps to where it was removed", async () => {
     await visit(P("Alpha"), P("Bravo"), P("Echo"));
     t += DAY;
     await visit(P("Alpha"), P("Echo"));
     expect(chip()).not.toBeNull();
     expect(button("Show changes in the page")).toBeUndefined();
+    expect(button("Show where text was removed")).not.toBeUndefined();
     await openPanel();
-    expect(button("Show in page", panel()!)).toBeUndefined();
+    expect(button("Show in page", must(panel()))).not.toBeUndefined();
   });
 
   it("a load drops the marks; so does the address changing without a load, which also clears the page", async () => {

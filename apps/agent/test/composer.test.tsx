@@ -1,12 +1,38 @@
 // @vitest-environment happy-dom
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { Composer } from "../src/ui/parts";
 
 const root = document.createElement("div");
 document.body.append(root);
 afterEach(() => render(null, root));
+
+describe("composer focus", () => {
+  const props = () => {
+    const c = { followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null, loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, consumePrefill: () => {} };
+    const s = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "m" }], modelsLoaded: true, attachments: [], mode: "ask", thinking: "off" };
+    return { c: c as never, s: s as never };
+  };
+
+  it("takes focus when its window gets focus with nothing focused, so a first run can type at once", async () => {
+    await act(async () => { render(<Composer {...props()} />, root); });
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(document.activeElement).toBe(root.querySelector("textarea"));
+  });
+
+  it("leaves focus alone when something else in the view already has it", async () => {
+    const other = document.createElement("button");
+    document.body.append(other);
+    await act(async () => { render(<Composer {...props()} />, root); });
+    other.focus();
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+});
 
 describe("composer drafts", () => {
   it("appends a hand-off to the current draft and saves both", async () => {
@@ -131,12 +157,76 @@ describe("hero starters go through the composer's own submission", () => {
   const show = async ({ c, s }: { c: unknown; s: unknown }) => {
     await act(async () => { render(<Composer c={c as never} s={s as never} hero={{ tagline: "test", starters }} />, root); });
   };
-  const chip = (slug: string) => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.textContent === `/${slug}`)!;
+  const chip = (slug: string) => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.dataset.slug === slug)!;
   const type = async (value: string) => {
     const input = root.querySelector("textarea")!;
     await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   };
   const click = async (slug: string) => { await act(async () => { chip(slug).click(); await Promise.resolve(); }); };
+
+  it("keeps focus, selection and the first prompt when startup reveals the welcome screen", async () => {
+    const t = setup();
+    await act(async () => { render(<Composer c={t.c as never} s={t.s as never} />, root); });
+    const input = root.querySelector("textarea");
+    assert(input, "Missing startup textarea");
+    input.focus();
+    await type("hello from startup");
+    input.setSelectionRange(6, 10);
+    await show(t);
+    expect(root.querySelector("textarea") === input).toBe(true);
+    expect(document.activeElement === input).toBe(true);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([6, 10]);
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(t.sent.map(({ text }) => text)).toEqual(["hello from startup"]);
+  });
+
+  it("asks a new person \"What should Mini do?\" on the hero, the ordinary prompt off it, and the model notice before either", async () => {
+    const t = setup();
+    await show(t);
+    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("What should Mini do?");
+    await act(async () => { render(<Composer c={t.c as never} s={t.s as never} />, root); });
+    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Ask the agent to do something");
+    const bare = setup({ models: [] });
+    await show(bare);
+    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Add a model in Settings › Models to start");
+  });
+
+  it("keeps drafts editable and retries only the failed model check once", async () => {
+    const fixture = setup({ models:[], modelsError:"Internal fixture diagnostic" });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish=resolve; });
+    const retry = vi.fn(() => pending);
+    Object.assign(fixture.c,{ loadModels:retry });
+    try {
+      await show(fixture);
+      const box = root.querySelector("textarea");
+      assert(box, "Missing draft textarea");
+      expect(box.disabled).toBe(false);
+      expect(root.textContent).not.toContain("Internal fixture diagnostic");
+      await type("This draft stays here");
+      const check = [...root.querySelectorAll("button")].find(b=>b.textContent?.trim()==="Retry model check");
+      assert(check, "Missing model retry button");
+      await act(() => { check.click(); check.click(); });
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect(fixture.sent).toEqual([]);
+      expect(box.value).toBe("This draft stays here");
+      expect(root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(true);
+      await act(async () => { finish(); await pending; });
+      Object.assign(fixture.s,{ models:[{id:"m1",name:"M1"}], modelsError:undefined });
+      await show(fixture);
+      expect(box.value).toBe("This draft stays here");
+      expect(root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(false);
+      expect(fixture.sent).toEqual([]);
+    } finally { finish(); }
+  });
+
+  it("shows an unavailable selected provider without showing the replacement as chosen", async () => {
+    const fixture = setup({ model:"fixture-a::picked", models:[{ id:"alternate",provider:"fixture-b" }] });
+    await show(fixture);
+    const picker = root.querySelector(".pick-model .pick-label");
+    expect(picker?.textContent).toBe("fixture-a::picked · unavailable");
+    expect(picker?.textContent).not.toContain("alternate");
+  });
 
   it("opts Agent’s prompt field out of native autocorrection", async () => {
     await show(setup());
@@ -249,36 +339,81 @@ describe("hero starters go through the composer's own submission", () => {
   });
 
   it("puts a starter to finish in front of an unsent draft, not over it", async () => {
-    const t = setup();
+    const t = setup({ skills: [{ id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false }] });
     await show(t);
     await click("draft-reply");
     expect(root.querySelector("textarea")!.value).toBe("Draft a reply to ");
     // Another chip's untouched words are not a draft: the next chip replaces them.
-    await click("compact");
-    expect(root.querySelector("textarea")!.value).toBe("/compact ");
+    await click("recap");
+    expect(root.querySelector("textarea")!.value).toBe("/recap ");
     await type("the vendor about pricing");
-    await click("compact");
-    expect(root.querySelector("textarea")!.value).toBe("/compact the vendor about pricing");
-    expect(t.drafts.get(undefined)).toBe("/compact the vendor about pricing");
-    await click("compact");
-    expect(root.querySelector("textarea")!.value).toBe("/compact the vendor about pricing");
+    await click("recap");
+    expect(root.querySelector("textarea")!.value).toBe("/recap the vendor about pricing");
+    expect(t.drafts.get(undefined)).toBe("/recap the vendor about pricing");
+    await click("recap");
+    expect(root.querySelector("textarea")!.value).toBe("/recap the vendor about pricing");
     expect(t.c.send).not.toHaveBeenCalled();
   });
 });
 
 describe("an unsent message whose outcome is unknown", () => {
-  const show = async (rec: Record<string, unknown>) => {
+  const show = async (rec: Record<string, unknown>, catalog: Record<string, unknown> = {}) => {
     const c = {
       followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
       loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send: async () => true,
       discardRecovered: vi.fn(async () => {}), restoreRecovered: vi.fn(async () => {}),
     };
-    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec] };
+    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec], ...catalog };
     await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
     const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
     return { c, button };
   };
   const base = { id: "kept_1", kind: "sending", text: "Ship it", attachments: [], at: 1, dispatch: 5 };
+
+  it("does not confuse a same-name replacement or unreadable catalog with the original queued route", async () => {
+    const rec = { ...base, kind:"failed", dispatch:undefined, reviewedModelRoute:"first::same" };
+    const text = () => {
+      const messages = root.querySelector('[aria-label="Unsent messages"]');
+      assert(messages, "Missing unsent messages");
+      return messages.textContent;
+    };
+    await show(rec, { models: [{ id:"same", provider:"second" }], modelsLoaded:true });
+    expect(text()).toContain("Originally queued with first::same. That model is unavailable.");
+    await show(rec, { models: [{ id:"same", provider:"first" }], modelProviders:[{ id:"first", available:false }], modelsLoaded:true });
+    expect(text()).toContain("That model is unavailable.");
+    await show(rec, { models: [{ id:"same", provider:"first" }], modelsLoaded:true, modelsError:"fixture catalog failure" });
+    expect(text()).toContain("Model availability could not be checked.");
+    expect(text()).not.toContain("That model is unavailable.");
+    await show(rec);
+    expect(text()).toContain("Checking whether that model is available.");
+    await show(rec, { models: [{ id:"same", provider:"first" }], modelsLoaded:true });
+    expect(text()).toContain("Originally queued with first::same. That model is available.");
+    await show(base, { models: [{ id:"same", provider:"first" }], modelsLoaded:true });
+    expect(text()).not.toContain("Originally queued with");
+  });
+
+  it("chooses a replacement on the recovered draft without changing the ordinary model", async () => {
+    const review = { original:"first::old" };
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {},
+      setModel: vi.fn(), chooseRecoveredDraftModel: vi.fn(), send: vi.fn(),
+    };
+    const s = { session: { running: false, queue: [] }, skills: [], models: [{ id:"new", provider:"second", name:"Replacement" }],
+      model:"second::new", modelsLoaded:true, attachments: [], mode:"ask", thinking:"off", convs:[], recovered:[],
+      recoveredDraftModel: review };
+    await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
+    const pick = root.querySelector<HTMLButtonElement>('button[aria-label^="Model: first::old"]');
+    assert(pick, "Missing recovered model picker");
+    expect(pick.textContent).toContain("unavailable");
+    await act(() => pick.click());
+    const replacement = [...root.querySelectorAll("button")].find(b => b.textContent?.includes("Replacement"));
+    assert(replacement, "Missing replacement model");
+    await act(() => replacement.click());
+    expect(c.chooseRecoveredDraftModel).toHaveBeenCalledWith("second::new",review);
+    expect(c.setModel).not.toHaveBeenCalled();
+    expect(c.send).not.toHaveBeenCalled();
+  });
 
   it("left by a view that let it go: the person resolves it with a plain choice", async () => {
     const { c, button } = await show(base);

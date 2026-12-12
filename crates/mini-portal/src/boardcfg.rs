@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
 pub const TEAMBOARD_ID: &str = "dev.mini.teamboard";
-pub const TEAMBOARD_NAME: &str = "Team board";
+pub const TEAMBOARD_NAME: &str = "Board";
 pub const MAX_COLUMNS: usize = 8;
 pub const MAX_FIELDS: usize = 30;
 pub const MAX_OPTIONS: usize = 50;

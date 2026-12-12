@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
+import { tabs } from "./state";
 import type { WebviewEvent } from "./webview";
 
 const h = vi.hoisted(() => ({
@@ -79,6 +80,27 @@ describe("the pick script", () => {
     expect(run(pop.PICK_POLL_SCRIPT)).toBeNull(); // read once, then forgotten
   });
 
+  it("picks elements with a numeric ID via the supported positional path", () => {
+    document.body.innerHTML = `<main id="report"><p>summary</p><p id="2026">totals</p></main>`;
+    const target = document.getElementById("2026");
+    if (!target) throw new Error("no target");
+    under(target);
+    const selector = "#" + CSS.escape("2026");
+    expect(pop.validSelector(selector)).toBe(false);
+    // The test DOM doesn't resolve CSS hex escapes; real querySelectorAll supports them.
+    const query = document.querySelectorAll.bind(document);
+    const matching = query('p[id="2026"]');
+    const spy = vi.spyOn(document, "querySelectorAll").mockImplementation(s => s === selector ? matching : query(s));
+    let reply: ReturnType<typeof pop.parsePickReply>;
+    try {
+      run(pop.PICK_SCRIPT);
+      mouse("mousemove"); mouse("click");
+      reply = pop.parsePickReply(run(pop.PICK_POLL_SCRIPT));
+    } finally { spy.mockRestore(); }
+    expect(reply).toEqual({ state: "picked", selector: "#report > p:nth-of-type(2)" });
+    if (reply.state === "picked") expect(document.querySelector(reply.selector)).toBe(target);
+  });
+
   it("a unique id is the whole path; Up widens to the parent; the page never sees the click", () => {
     document.body.innerHTML = `<div id="card"><button>go</button></div>`;
     const button = document.querySelector("button");
@@ -106,6 +128,22 @@ describe("the pick script", () => {
     run(pop.PICK_SCRIPT);
     expect(run(pop.PICK_CANCEL_SCRIPT)).toBe(true);
     expect(run(pop.PICK_POLL_SCRIPT)).toBeNull();
+  });
+
+  const tipShown = () => document.documentElement.lastElementChild?.textContent;
+
+  it("shows the pop-out hint, with its separators", () => {
+    run(pop.PICK_SCRIPT);
+    expect(tipShown()).toBe("Click the part to pop out · ↑ wider · Esc to cancel");
+    key("Escape"); // take the picker's listeners down again
+  });
+
+  it("shows the hint it is given, as text", () => {
+    run(pop.pickScript(`X "quoted" <b>bold</b>`));
+    expect(tipShown()).toBe(`X "quoted" <b>bold</b>`);
+    expect(document.querySelector("b")).toBeNull();
+    key("Escape");
+    expect(pop.parsePickReply(run(pop.PICK_POLL_SCRIPT))).toEqual({ state: "cancelled" });
   });
 });
 
@@ -150,11 +188,62 @@ describe("popOutElement", () => {
     expect(h.opened).toEqual([]);
   });
 
+  it("opens no pop-out when the selected tab closes before the pick reply", async () => {
+    let reply!: (value: unknown) => void;
+    h.answer = (s) => s === pop.PICK_POLL_SCRIPT ? new Promise(resolve => { reply = resolve; }) : true;
+    const before = tabs.value;
+    const picked = pop.popOutElement("t1", { pollMs: 1 });
+    try {
+      await vi.waitFor(() => expect(reply).toBeTypeOf("function"));
+      tabs.value = { ...before, tabs: before.tabs.filter(t => t.id !== "t1") };
+      reply({ done: true, selector: "#chat" });
+      expect(await picked).toBe("cancelled");
+      expect(h.opened).toEqual([]);
+    } finally { tabs.value = before; }
+  });
+
   it("is unavailable for private tabs, non-web pages, unknown tabs and pages that cannot be scripted", async () => {
     for (const id of ["p1", "n1", "nope"]) expect(await pop.popOutElement(id, { pollMs: 1 })).toBe("unavailable");
     expect(h.evals).toEqual([]);
     h.answer = () => { throw new Error("unsupported_role"); };
     expect(await pop.popOutElement("t1", { pollMs: 1 })).toBe("unavailable");
+  });
+});
+
+describe("pickElement", () => {
+  it("answers the picked element's path and the tab's address, and opens nothing", async () => {
+    const replies: unknown[] = [{ done: false }, { done: true, selector: "#chat" }];
+    h.answer = (s) => (s === pop.PICK_POLL_SCRIPT ? replies.shift() : true);
+    expect(await pop.pickElement("t1", { pollMs: 1 })).toEqual({ state: "picked", selector: "#chat", url: "https://example.com/a" });
+    expect(h.evals[0]).toEqual({ tabId: "t1", script: pop.PICK_SCRIPT });
+    expect(h.opened).toEqual([]);
+  });
+
+  it("starts the picker with the hint it is given", async () => {
+    h.answer = (s) => (s === pop.PICK_POLL_SCRIPT ? { done: true, selector: null } : true);
+    expect(await pop.pickElement("t1", { pollMs: 1, tip: "Pick one" })).toEqual({ state: "cancelled" });
+    expect(h.evals[0]?.script).toBe(pop.pickScript("Pick one"));
+  });
+
+  it("is unavailable for private tabs, non-web pages and unknown tabs, and never asks a path the picker would not write", async () => {
+    for (const id of ["p1", "n1", "nope"]) expect(await pop.pickElement(id, { pollMs: 1 })).toEqual({ state: "unavailable" });
+    expect(h.evals).toEqual([]);
+    h.answer = (s) => (s === pop.PICK_POLL_SCRIPT ? { done: true, selector: `#a"]</script>` } : true);
+    expect(await pop.pickElement("t1", { pollMs: 1 })).toEqual({ state: "cancelled" });
+  });
+
+  it("only one pick runs at a time: popping out is unavailable while another pick is running", async () => {
+    let reply: unknown = { done: false };
+    h.answer = (s) => (s === pop.PICK_POLL_SCRIPT ? reply : true);
+    const first = pop.pickElement("t1", { pollMs: 1 });
+    await settle();
+    expect(await pop.popOutElement("t1", { pollMs: 1 })).toBe("unavailable");
+    expect(await pop.pickElement("t1", { pollMs: 1 })).toEqual({ state: "unavailable" });
+    reply = { done: true, selector: "#chat" };
+    expect((await first).state).toBe("picked");
+    expect(h.opened).toEqual([]);
+    reply = { done: true, selector: "#chat" };
+    expect(await pop.popOutElement("t1", { pollMs: 1 })).toBe("opened"); // free again once the first pick ended
   });
 });
 

@@ -19,6 +19,13 @@ export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
   if (!conv) return <EmptyPanel size="inline" icon={null} announce title="Open a chat to see its timeline." />;
   if (!events.length) return <EmptyPanel size="inline" icon={null} announce title="Nothing has happened in this chat yet." />;
   const waiting = waitingEvents(events);
+  const lastRun = conv.lastRunId ? s.runs[conv.lastRunId] : undefined;
+  const reviewId = lastRun?.steps.find((step) => step.status === "waiting" && step.request && step.virtual !== "ask")?.request;
+  const review = () => {
+    const current = c.state.conv;
+    if (reviewId && current?.id === conv.id && current.lastRunId === conv.lastRunId &&
+        c.waitingRequest()?.request === reviewId) c.reviewWaitingRequest();
+  };
   let day = "";
   const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   return (
@@ -28,7 +35,7 @@ export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
           <Icon name="shield" size={13} />
           <span>{waiting.length === 1 ? "1 step needs you" : `${waiting.length} steps need you`}</span>
           <span style={{ flex: 1 }} />
-          {waiting.some((e) => e.kind === "approval") && <Button size="sm" kind="primary" onClick={() => c.reviewWaitingRequest()}>Review</Button>}
+          {reviewId && waiting.some((e) => e.kind === "approval") && <Button size="sm" kind="primary" onClick={review}>Review</Button>}
         </div>
       )}
       <ol class="ag-timeline-list" aria-label="What happened in this chat">

@@ -1,4 +1,4 @@
-// Joint runs (Prompt 58): who pays for one job shared by two teams. Pure (unit-tested); the section only renders it.
+// Runs with partners (Prompt 58): who pays for one job shared by two teams. Pure (unit-tested); the section only renders it.
 // Money is whole micro-USD on the wire. A missing price or missing usage is a gap, never an invented number.
 import { MAX_MICROS, dollarsToMicros, formatUsd } from "./gateway";
 
@@ -21,7 +21,7 @@ export interface JointRun {
   statement?: JointStatement; decisionNote?: string | null;
   capacity?: { scope: string; limitMicros: number | null; usedMicros: number; availableMicros: number | null; wouldHold: number; fits: boolean };
   attempts: JointAttempt[];
-  events?: { kind: string; by: string }[];
+  events?: { kind: string; by: string; at?: number }[];
   settlementReview?: string;
   settlementReceipt?: { review: string; by: string };
 }
@@ -33,7 +33,7 @@ export const GAP_TEXT: Record<string, string> = {
 export const gapText = (g?: string | null) => (g ? GAP_TEXT[g] ?? "The cost is unknown." : "");
 
 export const STATE_LABEL: Record<string, string> = {
-  proposed: "Waiting for the sponsor", approved: "Approved", declined: "Declined", cancelled: "Cancelled", reconciled: "Reconciled",
+  proposed: "Waiting for the sponsor", approved: "Approved", declined: "Declined", cancelled: "Cancelled", reconciled: "Costs settled",
 };
 export const stateLabel = (s: string) => STATE_LABEL[s] ?? s;
 
@@ -46,6 +46,30 @@ export function actionsFor(r: Pick<JointRun, "state" | "roles" | "statement">): 
     cancel: open && (r.roles.requester || r.roles.sponsor),
     reconcile: (r.state === "approved" || (r.state === "cancelled" && !!r.statement?.reservedMicros)) && (r.roles.requester || r.roles.sponsor),
   };
+}
+
+/** One team's side of "both approve" (PTL-43): the team, its part in the run, where its agreement stands, and who said so. */
+export interface AgreementRow { team: string; part: "requests" | "pays"; status: string; tone: "ok" | "warn" | "danger" | "neutral"; by: string | null; at: number | null }
+
+/**
+ * Both teams' agreement on one run, from what the portal already records: the requesting team agrees by proposing, the
+ * paying team by approving (or declining). Who and when come from the run's events, which only the requesting and paying
+ * teams see; a producing team sees where each side stands without names.
+ */
+export function agreementRows(r: Pick<JointRun, "state" | "requestingWorkspace" | "sponsorWorkspace" | "events">, nameOf: (id: string) => string): AgreementRow[] {
+  const ev = (kind: string) => [...(r.events ?? [])].reverse().find((e) => e.kind === kind);
+  const who = (e?: { by: string; at?: number }) => ({ by: e?.by ? nameOf(e.by) : null, at: typeof e?.at === "number" ? e.at : null });
+  const requests: AgreementRow = { team: r.requestingWorkspace?.name ?? "The requesting team", part: "requests", status: "Proposed", tone: "ok", ...who(ev("proposed")) };
+  const approved = ev("approved");
+  const pays = (status: string, tone: AgreementRow["tone"], e?: { by: string; at?: number }): AgreementRow =>
+    ({ team: r.sponsorWorkspace?.name ?? "The paying team", part: "pays", status, tone, ...who(e) });
+  switch (r.state) {
+    case "proposed": return [requests, pays("Waiting to approve", "warn")];
+    case "approved": case "reconciled": return [requests, pays("Approved", "ok", approved)];
+    case "declined": return [requests, pays("Declined", "danger", ev("declined"))];
+    case "cancelled": return [requests, approved ? pays("Approved, then cancelled", "neutral", ev("cancelled")) : pays("Cancelled before approving", "neutral", ev("cancelled"))];
+    default: return [requests, pays(r.state, "neutral")];
+  }
 }
 
 /** One plain line for the sponsor before approving: what is held, from what, and whether it fits. */

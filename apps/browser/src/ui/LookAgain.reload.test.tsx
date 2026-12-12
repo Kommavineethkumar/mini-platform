@@ -99,7 +99,7 @@ it("with the switch off the control is Reload and only reloads", async () => {
   await visit(P("Alpha"), P("Bravo"));
   expect(reloadButton()?.getAttribute("aria-label")).toBe("Reload");
   afterReload = html(P("Alpha"), P("Charlie"));
-  await click(reloadButton()!);
+  await click(reloadButton() as HTMLButtonElement);
   expect(reload).toHaveBeenCalledTimes(1);
   expect(panel()).toBeNull();
   expect(status()).toBe("");
@@ -129,6 +129,41 @@ describe("with the switch on", () => {
     expect(reloadButton()?.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);
   });
 
+  it("does not reload a different page after the earlier reading was delayed", async () => {
+    await visit(P("Alpha"), P("Bravo"));
+    const snapshots = L.snapshots();
+    const baseline = await snapshots.read(URL_);
+    let complete!: (value: typeof baseline) => void;
+    const delayed = new Promise<typeof baseline>(resolve => { complete = resolve; });
+    const read = vi.spyOn(snapshots, "read").mockReturnValueOnce(delayed);
+    const reloadNow = vi.fn(async () => { throw new Error("unexpected reload"); });
+    try {
+      const done = R.reloadOrLookAgain("t1", reloadNow).catch(() => {});
+      expect(read).toHaveBeenCalled();
+      tabs.value = { ...tabs.value, tabs: [{ ...tab, url: "https://news.example/other" }], rev: 2 };
+      complete(baseline);
+      await done;
+      expect(reloadNow).not.toHaveBeenCalled();
+      expect(L.lookingAgain.value).toBeNull();
+    } finally { read.mockRestore(); }
+  });
+
+  it("a page whose response now says no-store: Look again says Mini forgot it, and the control goes back to Reload", async () => {
+    await visit(P("Alpha"), P("Bravo"));
+    expect(reloadButton()?.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);
+    afterReload = html(P("Alpha"), P("Charlie"));
+    const sealed = vi.fn(async () => ({ noStore: true, private: false }));
+    reload.mockImplementationOnce(async () => { pageHtml = afterReload; setTimeout(() => L.noteLoaded("t1", page, 0, sealed), 1); });
+    await click(reloadButton() as HTMLButtonElement);
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(status()).toContain("This page now asks not to be kept, so Mini forgot what it said before.");
+    expect(panel()).toBeNull();
+    expect(marks).toEqual([]);
+    expect(await L.snapshots().read(URL_)).toBeUndefined();
+    expect(reloadButton()?.getAttribute("aria-label")).toBe("Reload");
+  });
+
   it("Look again reloads, then opens the changes and marks them in the page, once", async () => {
     await visit(P("Alpha"), P("Bravo"), `Day return €22, ${filler}`);
     t += DAY * 2;
@@ -149,9 +184,21 @@ describe("with the switch on", () => {
     L.closeChanges();
     afterReload = html(P("Alpha"), P("Charlie"), `Day return €24, ${filler}`, P("Delta"));
     t += 60_000;
-    await click(reloadButton()!);
+    await click(reloadButton() as HTMLButtonElement);
     expect(panel()).toBeNull();
     expect(status()).toMatch(/^Nothing changed since /);
+  });
+
+  it("Look again on a page whose only change is a removal goes to where it was removed, sending the page no removed text", async () => {
+    await visit(P("Alpha"), P("Bravo"), P("Charlie"));
+    t += DAY * 2;
+    afterReload = html(P("Alpha"), P("Charlie"));
+    await click(reloadButton() as HTMLButtonElement);
+    expect(panel()).not.toBeNull();
+    expect(marks).toEqual([[]]);
+    expect(panel()?.querySelector(".la-before-gap")?.textContent).toContain("Removed here:");
+    // The only change has been seen by stepping to it.
+    expect(L.changeNotes.value.t1?.seen).toBe(true);
   });
 
   it("says 'Looking again…' while the page is read again", async () => {
@@ -171,7 +218,7 @@ describe("with the switch on", () => {
     await visit(P("Alpha"), P("Bravo"));
     t += 3_600_000;
     afterReload = html(P("Alpha"), P("Bravo"));
-    await click(reloadButton()!);
+    await click(reloadButton() as HTMLButtonElement);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(panel()).toBeNull();
     expect(status()).toMatch(/^Nothing changed since 10:00/);
@@ -182,7 +229,7 @@ describe("with the switch on", () => {
   it("a page that would not read again says it can't tell", async () => {
     await visit(P("Alpha"), P("Bravo"));
     afterReload = html("Too short now.");
-    await click(reloadButton()!);
+    await click(reloadButton() as HTMLButtonElement);
     expect(status()).toBe("Mini couldn’t read this page again, so it can’t say what changed.");
   });
 
@@ -201,7 +248,7 @@ describe("with the switch on", () => {
   it("a reload that fails says why and leaves nothing behind", async () => {
     await visit(P("Alpha"), P("Bravo"));
     reloadFails = true;
-    await click(reloadButton()!);
+    await click(reloadButton() as HTMLButtonElement);
     expect(errors).toHaveLength(1);
     expect(status()).toBe("");
     expect(L.lookingAgain.value).toBeNull();
@@ -257,7 +304,7 @@ describe("with the switch on", () => {
       pageHtml = html(P("Elsewhere"), P("Entirely"));
       setTimeout(() => L.noteLoaded("t1", page, 0), 1);
     });
-    await click(reloadButton()!);
+    await click(reloadButton() as HTMLButtonElement);
     expect(status()).toBe("");
     expect(panel()).toBeNull();
     expect(L.lookingAgain.value).toBeNull();

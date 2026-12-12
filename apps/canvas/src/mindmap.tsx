@@ -1,0 +1,256 @@
+// Mind maps in the app: the keys, the commands, outlines in and out, and what a dragged node does when dropped. What
+// each edit writes is mindOps.ts and which shapes are a map is mindTree.ts; this file only decides when to call them.
+// App.tsx calls `useMindMap` once and hands its own key, text and drag events over at one line each.
+//
+// Keys, with one mind map node selected and nothing being typed:
+//   Tab                 a child, and type into it
+//   Enter / Shift+Enter a sibling below / above, and type into it
+//   arrows              the node that way, as the map is drawn (instead of nudging: the layout places nodes)
+//   Alt+Up / Alt+Down   earlier / later among its siblings (instead of Alt+arrow quick-add, which Tab replaces here)
+//   Mod+.               fold the branch away, or bring it back
+//   F2, or a character  type into the node (a character replaces its text)
+//   Delete / Backspace  the node, its branch and their connectors, as one undo step
+// While typing in a node, Enter is done (Shift+Enter is a line break) and Tab is done and a child.
+
+import { useCallback, useEffect, useRef } from "preact/hooks";
+import { commands, needsEditable, type CommandContext } from "./commands";
+import { canvasTextMeasure } from "./exportImage";
+import { lossWords } from "./graphBoard";
+import { mermaidKind } from "./graph/mermaid";
+import { TEXT_SIZE, type Measure } from "./graph/measure";
+import {
+  addChildOps, addSiblingOps, arrowTarget, carried, detachOps, directionOps, dropTarget, foldOps, newMapOps, outlineOf, outlineOps,
+  removeNodeOps, reorderOps, reparentOps, textOps, type Arrow, type MindCtx, type MindEdit,
+} from "./mindOps";
+import { isMindNode, mindForest } from "./mindTree";
+import { frameAt, toLocal, type DocOp, type MindDir, type Rect, type ShapeId, type World } from "./model";
+import { copyText, isTyping } from "./navigation";
+import type { Pt, Viewport } from "./tools";
+
+export interface MindMapHost {
+  /** The board is loaded. */
+  ready: boolean;
+  readOnly: boolean;
+  selection: readonly ShapeId[];
+  layout: () => World & { rectOf: (id: ShapeId) => Rect | undefined };
+  stage: () => HTMLElement | null;
+  viewport: () => Viewport;
+  nextId: () => ShapeId;
+  /** Writes the ops as one undo step, or into the last one when `extend`. False when nothing was written. */
+  commit: (ops: DocOp[], extend?: boolean) => boolean;
+  /** Whether this many more shapes still fit on the board; says so when they do not. */
+  fits: (more: number) => boolean;
+  setSelection: (ids: ShapeId[]) => void;
+  /** Start typing into a shape; `text`, when given, replaces what it says. `fresh` folds the typing into the step that made it. */
+  edit: (id: ShapeId, opts?: { text?: string; fresh?: boolean }) => void;
+  /** The font the canvas draws text in, or null before it has been read. */
+  font: () => string | null;
+  say: (text: string, ok: boolean) => void;
+}
+
+/** What a key press on a selected node asks for. Pure, so the table of keys is tested without a board. */
+export type MindKey =
+  | { do: "child" } | { do: "sibling"; where: "after" | "before" } | { do: "go"; arrow: Arrow } | { do: "reorder"; by: -1 | 1 }
+  | { do: "fold" } | { do: "edit"; text?: string } | { do: "remove" };
+
+type Keys = Pick<KeyboardEvent, "key" | "altKey" | "shiftKey" | "ctrlKey" | "metaKey"> & { isComposing?: boolean };
+const ARROWS: Record<string, Arrow> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+
+export function mindKey(e: Keys): MindKey | null {
+  const mod = e.ctrlKey || e.metaKey, arrow = ARROWS[e.key];
+  if (e.isComposing) return null;
+  if (mod) return e.key === "." && !e.altKey && !e.shiftKey ? { do: "fold" } : null;
+  if (e.altKey) return !e.shiftKey && (arrow === "up" || arrow === "down") ? { do: "reorder", by: arrow === "up" ? -1 : 1 } : null;
+  if (e.key === "Enter") return { do: "sibling", where: e.shiftKey ? "before" : "after" };
+  if (e.shiftKey && (arrow || e.key === "Tab")) return null;
+  if (e.key === "Tab") return { do: "child" };
+  if (arrow) return { do: "go", arrow };
+  if (e.key === "F2") return { do: "edit" };
+  if (e.key === "Delete" || e.key === "Backspace") return { do: "remove" };
+  // A character starts the text over. Space stays the pan key.
+  if ([...e.key].length === 1 && e.key !== " ") return { do: "edit", text: e.key };
+  return null;
+}
+
+/**
+ * Whether text pasted straight onto the board is an outline to turn into a map: a Markdown list, every line after an
+ * optional title a bullet, a number or a heading. Indented plain text is not taken (it is as likely code, or a Mermaid
+ * diagram of a kind the board does not read): "Paste as mind map" in the command menu takes any outline.
+ */
+export function looksLikeOutline(text: string): boolean {
+  if (mermaidKind(text)) return false;
+  const lines = text.split(/\r?\n/).filter((l) => l.trim()), mark = /^\s*([-*+•]|\d+[.)]|#{1,6})\s+\S/;
+  return lines.length > 1 && lines.every((l, i) => mark.test(l) || (i === 0 && !/^\s/.test(l)));
+}
+
+export interface MindMap {
+  /** A key pressed on the canvas with nothing being typed. True when it was a mind map key and is spent. */
+  key: (e: KeyboardEvent) => boolean;
+  /** A key pressed while typing into `id`, whose field holds `text`. True when spent; `done` is the app's own "typing is over". */
+  editKey: (e: KeyboardEvent, id: ShapeId, text: string, done: (id: ShapeId, text: string) => void) => boolean;
+  /** The ops that put `text` in node `id` and make room for it; null when `id` is no node, so the app writes the text its own way. */
+  text: (id: ShapeId, text: string) => DocOp[] | null;
+  /** What a drag of these shapes carries: a node takes its branch along. */
+  carried: (ids: readonly ShapeId[]) => ShapeId[];
+  /** The node the dragged shapes would hang from if let go at `at` (canvas coordinates). */
+  over: (ids: readonly ShapeId[], at: Pt) => ShapeId | null;
+  /** The drag is over and its move is written: hang the node where it was dropped, as part of the same undo step. */
+  drop: (ids: readonly ShapeId[], at: Pt) => void;
+  /** A new map: its root mid-view, ready to type into. */
+  start: () => void;
+}
+
+export function useMindMap(host: MindMapHost): MindMap {
+  const live = useRef(host);
+  live.current = host;
+
+  const ctx = (): MindCtx => {
+    const h = live.current, world = h.layout(), font = h.font();
+    let measure: Measure | undefined;
+    if (font) { const m = canvasTextMeasure(font); measure = (text) => m.width(text, TEXT_SIZE); }
+    return { doc: world.doc, tree: world.tree, nextId: h.nextId, ...(measure ? { measure } : {}) };
+  };
+  /** The one selected shape when it is a mind map node. A board that is only read still walks its maps with the arrows. */
+  const node = (): ShapeId | null => {
+    const h = live.current, id = h.selection.length === 1 ? h.selection[0] : undefined;
+    return id && h.ready && isMindNode(h.layout().doc.get(id)) ? id : null;
+  };
+  /** Writes an edit; then selects and starts typing where it says. */
+  const run = (edit: MindEdit | null, extend = false): boolean => {
+    const h = live.current;
+    if (!edit || h.readOnly) return false;
+    const makes = edit.ops.filter((o) => o.op === "create").length;
+    if (makes && !h.fits(makes)) return false;
+    if (edit.ops.length && !h.commit(edit.ops, extend)) return false;
+    if (edit.select) h.setSelection([edit.select]);
+    if (edit.edit) h.edit(edit.edit, { fresh: true });
+    return true;
+  };
+  const midView = (): Pt => {
+    const h = live.current, stage = h.stage(), v = h.viewport();
+    return { x: v.x + (stage?.clientWidth ?? 0) / 2 / v.zoom, y: v.y + (stage?.clientHeight ?? 0) / 2 / v.zoom };
+  };
+  /** The one node among dragged shapes that the drag is about: null when several nodes that are not one branch are held. */
+  const dragged = (ids: readonly ShapeId[]): ShapeId | null => {
+    const forest = mindForest(live.current.layout().doc);
+    const tops = ids.filter((id) => { const n = forest.nodes.get(id); return n && !(n.parent && ids.includes(n.parent)); });
+    return tops.length === 1 && tops[0] ? tops[0] : null;
+  };
+
+  const start = useCallback(() => {
+    const h = live.current;
+    if (!h.ready || h.readOnly) return;
+    const world = h.layout(), at = midView(), parent = frameAt(world, at);
+    run(newMapOps(ctx(), parent, toLocal(world, parent, at)));
+  }, []);
+
+  const pasteOutline = useCallback((text: string, at: Pt): boolean => {
+    const h = live.current;
+    if (!h.ready || h.readOnly) return false;
+    const world = h.layout(), parent = frameAt(world, at), c = ctx();
+    const out = outlineOps(text, { doc: world.doc, tree: world.tree, parent, anchor: toLocal(world, parent, at), nextId: h.nextId, ...(c.measure ? { measure: c.measure } : {}) });
+    if (!out) { h.say("Nothing to paste as a mind map: the clipboard holds no lines of text.", false); return false; }
+    const { placed, left } = out;
+    if (!placed.ok) { h.say(placed.message, false); return false; }
+    if (!h.commit(placed.ops)) { h.say("The mind map could not be added to this board.", false); return false; }
+    h.setSelection(placed.top);
+    const lost = [left ? `${left} line${left === 1 ? "" : "s"} past what a mind map holds` : "", lossWords(placed.losses)].filter(Boolean).join("; ");
+    const count = placed.nodes.size;
+    h.say(`Added a mind map of ${count} node${count === 1 ? "" : "s"}.${lost ? ` Left out: ${lost}.` : ""}`, true);
+    return true;
+  }, []);
+
+  const copyOutline = useCallback(() => {
+    const h = live.current, id = h.selection.length === 1 ? h.selection[0] : undefined;
+    const text = id ? outlineOf(h.layout().doc, id) : null;
+    if (text === null) { h.say("Select one mind map node to copy its branch as an outline.", false); return; }
+    void copyText(text).then((ok) => live.current.say(ok ? "Copied the branch as an outline." : "Could not copy the outline here: the clipboard was refused.", ok));
+  }, []);
+
+  const turn = useCallback((dir: MindDir) => { const id = node(); if (id) run(directionOps(ctx(), id, dir)); }, []);
+
+  useEffect(() => {
+    const idle = (c: CommandContext) => !c.presenting;
+    const onNode = (c: CommandContext) => c.selection.length === 1 && isMindNode(c.doc.get(c.selection[0] as ShapeId));
+    const can = (c: CommandContext) => idle(c) && needsEditable(c);
+    const read = () => {
+      const fail = () => live.current.say("Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.", false);
+      if (!navigator.clipboard?.readText) { fail(); return; }
+      navigator.clipboard.readText().then((text) => { pasteOutline(text, midView()); }, fail);
+    };
+    const dirs: [MindDir, string][] = [["both", "both sides"], ["right", "to the right"], ["left", "to the left"], ["down", "downward"], ["up", "upward"]];
+    const undo = [
+      commands.register({ id: "mindmap.new", label: "New mind map", keywords: ["mind map", "tree", "brainstorm", "outline", "root"], enabled: can, run: start }),
+      commands.register({ id: "mindmap.paste", label: "Paste as mind map", keywords: ["outline", "bullets", "markdown", "clipboard", "import"], enabled: can, run: read }),
+      commands.register({ id: "mindmap.copy", label: "Copy as outline", keywords: ["mind map", "bullets", "markdown", "export", "text"], enabled: (c) => idle(c) && onNode(c), run: copyOutline }),
+      ...dirs.map(([dir, words]) => commands.register({
+        id: `mindmap.grow.${dir}`, label: `Mind map: grow ${words}`, keywords: ["direction", "layout", "orientation", "tree"],
+        enabled: (c) => can(c) && onNode(c), run: () => turn(dir),
+      })),
+    ];
+    return () => { for (const u of undo) u(); };
+  }, [start, pasteOutline, copyOutline, turn]);
+
+  // An outline pasted onto the board. The window's own event, as Mermaid's paste is; that one takes Mermaid text first.
+  useEffect(() => {
+    const pointer: { at: Pt | null } = { at: null };
+    const onMove = (e: PointerEvent) => { pointer.at = { x: e.clientX, y: e.clientY }; };
+    const onPaste = (e: ClipboardEvent) => {
+      const h = live.current, t = e.target as HTMLElement | null;
+      if (e.defaultPrevented || !h.ready || h.readOnly || isTyping(t) || t?.closest?.('[role="dialog"], [role="alertdialog"]')) return;
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      if (!looksLikeOutline(text)) return;
+      e.preventDefault();
+      const r = h.stage()?.getBoundingClientRect(), p = pointer.at, v = h.viewport();
+      const over = r && p && r.width > 0 && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
+      pasteOutline(text, over ? { x: v.x + (p.x - r.left) / v.zoom, y: v.y + (p.y - r.top) / v.zoom } : midView());
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("paste", onPaste);
+    return () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("paste", onPaste); };
+  }, [pasteOutline]);
+
+  return {
+    start,
+    key: (e) => {
+      const h = live.current, id = node();
+      // Delete takes every selected node's branch, so several selected nodes go as one step too.
+      const all = !id && h.ready && !h.readOnly && h.selection.length > 1 && h.selection.every((s) => isMindNode(h.layout().doc.get(s)));
+      const k = id || all ? mindKey(e) : null;
+      if (!k || (!id && k.do !== "remove")) return false;
+      // Read only: the arrows still walk the map, and every other key is left to do what it does on any shape.
+      if (h.readOnly && k.do !== "go") return false;
+      e.preventDefault();
+      const c = ctx();
+      if (k.do === "remove") run(removeNodeOps(c, h.selection));
+      else if (!id) return true;
+      else if (k.do === "child") run(addChildOps(c, id));
+      else if (k.do === "sibling") run(addSiblingOps(c, id, k.where));
+      else if (k.do === "reorder") run(reorderOps(c, id, k.by));
+      else if (k.do === "fold") run(foldOps(c, id));
+      else if (k.do === "edit") h.edit(id, k.text === undefined ? {} : { text: k.text });
+      else { const to = arrowTarget(c.doc, id, k.arrow); if (to) h.setSelection([to]); }
+      return true;
+    },
+    editKey: (e, id, text, done) => {
+      const h = live.current;
+      if (e.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || (e.key !== "Enter" && e.key !== "Tab")) return false;
+      if (!isMindNode(h.layout().doc.get(id))) return false;
+      e.preventDefault();
+      done(id, text);
+      h.setSelection([id]);
+      if (e.key === "Tab" && isMindNode(h.layout().doc.get(id))) run(addChildOps(ctx(), id));
+      return true;
+    },
+    text: (id, text) => textOps(ctx(), id, text)?.ops ?? null,
+    carried: (ids) => carried(live.current.layout().doc, ids),
+    over: (ids, at) => { const id = dragged(ids), h = live.current.layout(); return id ? dropTarget(h.doc, id, at, (i) => h.rectOf(i)) : null; },
+    drop: (ids, at) => {
+      const id = dragged(ids), h = live.current.layout();
+      if (!id) return;
+      const c = ctx(), target = dropTarget(h.doc, id, at, (i) => h.rectOf(i)), n = mindForest(h.doc).nodes.get(id);
+      // Onto a node: its child. Onto nothing: a branch becomes a map of its own there, and a root has simply moved.
+      run(target ? reparentOps(c, id, target, at) : n?.parent ? detachOps(c, id) : null, true);
+    },
+  };
+}

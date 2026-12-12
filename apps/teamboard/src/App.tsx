@@ -6,29 +6,39 @@ import { inOrganisation } from "./core";
 import type { Ctx } from "./core";
 import { Board } from "./Board";
 
-function lazyView<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+export function lazyView<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
   let cached: ComponentType<P> | null = null;
   let pending: Promise<ComponentType<P>> | null = null;
   return function LazyView(props: P) {
+    const [attempt, retry] = useState(0);
+    const [failed, setFailed] = useState(false);
     const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
     useEffect(() => {
       if (cached) { setComp(() => cached); return; }
       let live = true;
       pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
-      pending.then((c) => { if (live) setComp(() => c); }, () => {});
+      pending.then((c) => { if (live) setComp(() => c); }, () => { if (live) setFailed(true); });
       return () => { live = false; };
-    }, []);
-    return Comp ? <Comp {...props} /> : null;
+    }, [attempt]);
+    if (Comp) return <Comp {...props} />;
+    if (!failed) return null;
+    return <div class="tb mini-root center compact">
+      <p role="alert">Could not open this Team Board view.</p>
+      <Button onClick={() => { setFailed(false); retry(n => n + 1); }}>Retry</Button>
+    </div>;
   };
 }
 
 const MyTasks = lazyView(() => import("./MyTasks").then((m) => m.MyTasks));
 const Portfolio = lazyView(() => import("./Portfolio").then((m) => m.Portfolio));
+const Inbox = lazyView(() => import("./Inbox").then((m) => m.Inbox));
 
 export function App() {
   const [ctx, setCtx] = useState<Ctx>(mini.context as Ctx);
   useEffect(() => mini.on("context", (c) => setCtx(c as Ctx)), []);
   const key = `${ctx.account ?? ""}|${ctx.workspace}|${ctx.project ?? ""}`;
+  // the inbox is messages, which a personal workspace has too (with its own bots), so it never falls to the personal pointer
+  if (mini.view.id === "inbox") return <Inbox key={key} ctx={ctx} />;
   // a local workspace gets the personal board (kept on this device); "My tasks" lists organisation tasks, so it points there
   // portfolios belong to an organisation, so a local workspace gets the same pointer as "My tasks"
   if (mini.view.id === "portfolio") return inOrganisation(ctx) ? <Portfolio key={key} ctx={ctx} /> : <PersonalPointer />;

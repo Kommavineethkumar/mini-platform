@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+// ONB-18: the folder tree of a bookmarks file before anything is stored, and the import of only the folders left ticked.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+
+vi.mock("../shell", () => ({ occlude: vi.fn(() => () => {}) }));
+
+const { ImportPreviewDialog, importChoiceLine, importPreviewLine } = await import("./ImportPreview");
+const { LOOSE_KEY, flattenImportTree, importFolderTree, parseBookmarkHtml, selectImport } = await import("../core/bookmarkImport");
+
+const FILE = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
+  <DL><p>
+    <DT><A HREF="https://github.com/">GitHub</A>
+    <DT><H3>Work</H3>
+    <DL><p>
+      <DT><A HREF="https://linear.app/team">Linear</A>
+      <DT><H3>Deep</H3>
+      <DL><p>
+        <DT><A HREF="https://deep.example/a">Deep A</A>
+        <DT><A HREF="https://deep.example/b">Deep B</A>
+      </DL><p>
+    </DL><p>
+  </DL><p>
+  <DT><H3>Recipes</H3>
+  <DL><p>
+    <DT><A HREF="https://cooking.example/bread">Bread</A>
+    <DT><A HREF="javascript:void(0)">Bookmarklet</A>
+  </DL><p>
+  <DT><A HREF="https://loose.example/">Loose</A>
+</DL><p>`;
+const all = (existing: string[] = []) => parseBookmarkHtml(FILE, { existing, max: Number.POSITIVE_INFINITY });
+const SEP = "\u001f";
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
+
+describe("bookmark files with quoted delimiters", () => {
+  it("keeps the URL, title, folder and following link when quoted attributes contain >", () => {
+    const file = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+      <DL><p>
+        <DT><H3 DESCRIPTION="score > 5">Reports</H3>
+        <DL><p>
+          <DT><A HREF="https://example.test/?score=>5">Matching reports</A>
+          <DT><A INFO='score > 10' HREF="https://example.test/daily">Daily reports</A>
+        </DL><p>
+        <DT><A HREF=https://example.test/other>Other reports</A>
+      </DL><p>`;
+    const parsed = parseBookmarkHtml(file);
+    expect(parsed.items.map(({ title, url, folder }) => [title, url, folder])).toEqual([
+      ["Matching reports", "https://example.test/?score=%3E5", "Reports"],
+      ["Daily reports", "https://example.test/daily", "Reports"],
+      ["Other reports", "https://example.test/other", null],
+    ]);
+    expect(parsed.folders).toEqual(["Reports"]);
+    expect(parsed.skipped.unsafe).toBe(0);
+  });
+});
+
+describe("importFolderTree", () => {
+  it("is the file's folders in order, containers included, with new bookmarks counted here and below", () => {
+    const t = importFolderTree(all());
+    const rows = flattenImportTree(t.folders).map((r) => [r.name, r.depth, r.count, r.total]);
+    expect(rows).toEqual([["Bookmarks bar", 0, 1, 4], ["Work", 1, 1, 3], ["Deep", 2, 2, 2], ["Recipes", 0, 1, 1]]);
+    expect(t.loose).toBe(1);
+  });
+
+  it("counts only bookmarks not already stored, and drops folders left with none", () => {
+    const t = importFolderTree(all(["https://cooking.example/bread", "https://deep.example/a"]));
+    expect(flattenImportTree(t.folders).map((r) => [r.name, r.total])).toEqual([["Bookmarks bar", 3], ["Work", 2], ["Deep", 1]]);
+  });
+});
+
+describe("selectImport", () => {
+  it("leaves out an unticked folder with everything inside it, and rebuilds the folder list", () => {
+    const imp = all();
+    const r = selectImport(imp, new Set([`Bookmarks bar${SEP}Work`]));
+    expect(r.items.map((x) => x.title)).toEqual(["GitHub", "Bread", "Loose"]);
+    expect(r.folders).toEqual(["Recipes"]);
+  });
+
+  it("leaves out bookmarks in no folder when that row is unticked", () => {
+    expect(selectImport(all(), new Set([LOOSE_KEY])).items.map((x) => x.title)).not.toContain("Loose");
+  });
+
+  it("caps what is left, so unticking a big folder makes room for the rest", () => {
+    const imp = all();
+    const capped = selectImport(imp, new Set(), 3);
+    expect(capped.items.length).toBe(3);
+    expect(capped.skipped.overCap).toBe(3);
+    const room = selectImport(imp, new Set(["Bookmarks bar"]), 3);
+    expect(room.items.map((x) => x.title)).toEqual(["Bread", "Loose"]);
+    expect(room.skipped.overCap).toBe(0);
+  });
+});
+
+describe("the preview's words", () => {
+  it("says what is new, what is here already and what is left out", () => {
+    expect(importPreviewLine(all(["https://github.com"]))).toBe("5 new bookmarks · 1 already here · 1 not web addresses, left out");
+    expect(importChoiceLine(selectImport(all(), new Set()))).toBe("Imports 6 bookmarks");
+    expect(importChoiceLine(selectImport(all(), new Set(), 2))).toBe("Imports 2 bookmarks (the first 1,000; untick folders to choose which)");
+    expect(importChoiceLine(selectImport(all(), new Set(["Bookmarks bar", "Recipes", LOOSE_KEY])))).toBe("Nothing ticked");
+  });
+});
+
+describe("ImportPreviewDialog", () => {
+  let root: HTMLElement;
+  const onImport = vi.fn();
+  const onClose = vi.fn();
+  const dialog = () => root.querySelector<HTMLElement>('[role="dialog"]');
+  const box = (name: string) => must([...root.querySelectorAll<HTMLLabelElement>("label.mini-check")].find((l) => l.textContent?.startsWith(`${name} `))?.querySelector("input"), name);
+  const button = (text: string) => must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text), text);
+  const untick = async (name: string) => { await act(async () => { box(name).click(); }); };
+  beforeEach(async () => {
+    onImport.mockReset(); onClose.mockReset();
+    root = document.createElement("div"); document.body.appendChild(root);
+    await act(async () => { render(h(ImportPreviewDialog, { file: "bookmarks.html", imp: all(), onImport, onClose }), root); });
+  });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+
+  it("shows every folder ticked with its count, and the file's name", () => {
+    expect(dialog()?.getAttribute("aria-label")).toBe("Import from “bookmarks.html”");
+    const rows = [...root.querySelectorAll(".imp-tree label")].map((l) => l.textContent);
+    expect(rows).toEqual(["Bookmarks bar 4", "Work 3", "Deep 2", "Recipes 1", "Not in a folder 1"]);
+    expect([...root.querySelectorAll<HTMLInputElement>(".imp-tree input")].every((i) => i.checked)).toBe(true);
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Imports 6 bookmarks");
+  });
+
+  it("unticking a folder leaves out its subfolders too, and Import brings in only what is ticked", async () => {
+    await untick("Work");
+    expect(box("Deep").checked).toBe(false);
+    expect(box("Deep").disabled).toBe(true);
+    expect(root.querySelector(".imp-choice")?.textContent).toBe("Imports 3 bookmarks");
+    await act(async () => { button("Import").click(); });
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(["GitHub", "Bread", "Loose"]);
+  });
+
+  it("uses the exact included folders even when Import is pressed before the checkbox repaints", async () => {
+    await act(() => { box("Work").click(); button("Import").click(); });
+    expect(onImport).toHaveBeenCalledTimes(1);
+    expect(onImport.mock.calls[0]?.[0].items.map((x: { title: string }) => x.title)).toEqual(["GitHub", "Bread", "Loose"]);
+  });
+
+  it("Cancel retires the old Import action before repaint", async () => {
+    await act(() => { button("Cancel").click(); button("Import").click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onImport).not.toHaveBeenCalled();
+  });
+
+  it("Import is off with nothing ticked; Cancel and Escape import nothing", async () => {
+    for (const f of ["Bookmarks bar", "Recipes", "Not in a folder"]) await untick(f);
+    expect(button("Import").disabled).toBe(true);
+    await act(async () => { button("Cancel").click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await act(async () => { must(dialog(), "the dialog").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onImport).not.toHaveBeenCalled();
+  });
+});

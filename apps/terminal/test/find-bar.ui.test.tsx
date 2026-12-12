@@ -80,6 +80,27 @@ it("ignores input, match stepping and option clicks after closing the current Fi
 });
 
 
+it("steps according to the Terminal Find options just chosen", async () => {
+  const step = vi.fn();
+  const change = vi.fn();
+  function Fixture() {
+    const [state, setState] = useState<FindState>({ ...FIND_CLOSED, open: true, query: "[" });
+    return <FindBar state={state} focusTick={0} onStep={step} onClose={() => {}}
+      onChange={patch => { change(patch); setState(value => ({ ...value, ...patch })); }} />;
+  }
+  await act(() => render(<Fixture />, root));
+  const input = root.querySelector("input");
+  const regex = root.querySelector<HTMLButtonElement>('button[title="Regular expression"]');
+  if (!input || !regex) throw new Error("Missing Find input or regular expression toggle");
+  const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await act(() => { regex.click(); enter(); });
+  expect(step).not.toHaveBeenCalled();
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  await act(() => { regex.click(); enter(); });
+  expect(step).toHaveBeenCalledExactlyOnceWith(1);
+  expect(change.mock.calls).toEqual([[{ regex: true }], [{ regex: false }]]);
+});
+
 it("distinguishes an invalid Terminal regex from a valid search with no matches", async () => {
   const step = vi.fn();
   const display = (query: string) => act(() => render(<FindBar state={{ ...FIND_CLOSED, open: true, regex: true, query }}

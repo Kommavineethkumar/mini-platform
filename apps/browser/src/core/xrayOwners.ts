@@ -94,7 +94,7 @@ const OWNERS: Record<string, [string, Purpose]> = {
   "optimizely.com": ["Optimizely", "experiments"],
 };
 
-const PURPOSE_WORDS: Record<Purpose, string> = {
+export const PURPOSE_WORDS: Record<Purpose, string> = {
   ads: "ads", analytics: "analytics", tags: "a tag manager", social: "social", fonts: "fonts", files: "files and code",
   video: "video", recording: "session recording", errors: "error reports", chat: "support chat", payments: "payments",
   consent: "a cookie banner", comments: "comments", checks: "bot checks", marketing: "marketing", experiments: "experiments",

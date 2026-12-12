@@ -17,6 +17,7 @@ pub mod cap;
 pub mod clipboard;
 pub mod cookies;
 pub mod deeplink;
+pub mod desktop; // `host.desktop`: read and press in other programs, through a backend per platform
 pub mod drive;
 pub mod edge;
 mod engine_warmup;
@@ -36,6 +37,7 @@ pub mod mackeys;
 pub mod occlusion;
 pub mod ops;
 pub mod picker;
+pub mod quit_prompt;
 pub mod registry;
 pub mod scripts;
 pub mod shortcuts;
@@ -49,6 +51,8 @@ mod native;
 mod auto_mac;
 #[cfg(target_os = "macos")]
 mod auto_mac_ui;
+#[cfg(target_os = "macos")]
+mod desktop_mac;
 #[cfg(target_os = "macos")]
 mod lift;
 #[cfg(target_os = "macos")]

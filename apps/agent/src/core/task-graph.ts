@@ -536,7 +536,10 @@ export async function runGraph(host: GraphHost, graph: TaskGraph): Promise<TaskG
         permissionRules: host.options.permissionRules,
         rootConversationId: owner.rootConversationId ?? owner.conversationId,
       }, spec, `graph:${graph.id}:${n.id}`, {
+        onControl: (control) => life.own(() => control.cancel()),
         onStart: (r) => {
+          // A delayed admission may arrive after Stop and a successful retry of this same node.
+          if (life.signal.aborted) return;
           bind(r.id);
           n.runId = r.id;
           void save().catch(() => {}); // The owning chain still surfaces a failed progress write.
@@ -667,6 +670,16 @@ export function describeNode(graph: TaskGraph, n: GraphNode): string {
     case "rejected": return "Rejected by a person; the steps behind it will not run.";
     case "skipped": return `Will not run: ${names(deps.filter((d) => d.status === "rejected" || d.status === "skipped")) || "a review it depends on"} was rejected.`;
   }
+}
+
+/** The steps a waiting node still waits on (its dependencies that are not done or approved); empty for any other node. */
+export function waitsOn(graph: TaskGraph, n: GraphNode): GraphNode[] {
+  if (n.status !== "pending") return [];
+  const byId = new Map(graph.nodes.map((x) => [x.id, x]));
+  return n.dependsOn.flatMap((d) => {
+    const dep = byId.get(d);
+    return dep && !SETTLED.includes(dep.status) ? [dep] : [];
+  });
 }
 
 export interface GraphSummary {

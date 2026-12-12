@@ -765,6 +765,11 @@ describe("memory sheet (controller)", () => {
     const active = () => c.state.memory.items.filter((i) => i.status === "active").map((i) => i.text);
 
     await c.tidyMemory();
+    expect(c.state.memory.error).toMatch(/still checking available models/);
+    expect(sent).toHaveLength(0);
+
+    await c.loadModels();
+    await c.tidyMemory();
     expect(c.state.memory.error).toMatch(/Add a model/);
     expect(sent).toHaveLength(0);
 

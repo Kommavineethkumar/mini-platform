@@ -13,7 +13,8 @@ pub use mini_seal as seal;
 
 mod api;
 mod blob;
-pub mod app_update; // Mini's own update check: a notice and a link, never an install
+pub mod app_update; // Mini's own update check: a notice and a link
+pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready (the swap is the desktop's)
 pub mod apps;
 mod assets;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
@@ -40,6 +41,7 @@ pub mod hygiene;
 mod packet_presence;
 mod housekeeping; // request expiry, portal refresh, token purge: event-driven, no polling
 pub mod intents;
+pub mod links; // `mini://` links clicked outside Mini, held for the shell
 pub mod listing;
 pub mod logfile;
 mod logs_api;
@@ -68,6 +70,7 @@ pub mod portal;
 pub mod portal_gateway; // the org model gateway summary cached per org, lent to `ModelCap` through `org_policy`
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod protect;
+pub mod receipts;
 pub mod release;
 pub mod channels;
 pub mod relay;
@@ -80,6 +83,7 @@ pub mod card; // Trust: the approval card the host builds for a request (TRUST-S
 pub mod sidebar;
 pub mod skills;
 pub mod state;
+pub mod terminals_quit; // the quit prompt's host half: keep the running terminals or end them
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
 pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
@@ -88,6 +92,7 @@ pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speed
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
 pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
 pub mod usage; // AK10: local usage counters for widget suggestions
@@ -97,7 +102,7 @@ pub mod widgetrt;
 pub mod widgets;
 mod ws;
 
-pub use backends::{PtyApi, PtyAttachment, PtyFlow, PtyInput, VaultApi};
+pub use backends::{PtyApi, PtyAttachment, PtyAttachmentFrom, PtyFlow, PtyInput, PtyResume, VaultApi};
 #[cfg(feature = "caps")]
 pub use caps_adapters::default_capabilities;
 /// The capabilities crate, for callers that need its types (e.g. `mini_host::caps_crate::pty::PtyManager`).
@@ -151,6 +156,8 @@ pub struct HostBuilder {
     /// Tests only: the chat platforms the channels engine runs over, in place of the ones Mini ships.
     #[cfg(test)]
     pub(crate) channel_adapters: Option<Vec<Arc<dyn channels::adapter::ChannelAdapter>>>,
+    /// Keep the portal behind personal workspaces running with the host (default false; the `mini` binary turns it on).
+    pub personal_portal: bool,
 }
 
 impl HostBuilder {
@@ -185,10 +192,15 @@ impl HostBuilder {
             detect_agents: false,
             #[cfg(test)]
             channel_adapters: None,
+            personal_portal: false,
         }
     }
     pub fn detect_agents(mut self, yes: bool) -> Self {
         self.detect_agents = yes;
+        self
+    }
+    pub fn personal_portal(mut self, yes: bool) -> Self {
+        self.personal_portal = yes;
         self
     }
     pub fn port(mut self, port: u16) -> Self {
@@ -345,6 +357,7 @@ impl HostBuilder {
             protection,
             profile: self.profile_dir.clone(),
             local_portal: local_portal::LocalPortal::new(&self.profile_dir),
+            personal_portal: self.personal_portal.then(|| local_portal::LocalPortal::personal(&self.profile_dir)),
             relay,
             channels,
             model_discovery_targets: self.model_discovery_targets,
@@ -379,6 +392,7 @@ impl HostBuilder {
             org_cache: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
+            links: links::Inbox::default(),
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
             proactive: proactive::Hub::default(),
@@ -498,6 +512,14 @@ impl Host {
         if state.detect_agents {
             agent_autoreg::start(state.clone());
         }
+        // Shells a detached terminal host kept running through the last quit come back with their output.
+        #[cfg(unix)]
+        {
+            let back = mini_caps::pty::PtyManager::global().restore_detached(env::host_env(&state));
+            if back > 0 {
+                tracing::info!(count = back, "terminals taken back from the terminal host");
+            }
+        }
 
         let cors = CorsLayer::new()
             .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, parts: &axum::http::request::Parts| {
@@ -543,6 +565,7 @@ impl Host {
         let (stop_tx, mut stop_rx) = watch::channel(false);
         let app = app
             .merge(background::router(state.clone(), background.clone()))
+            .merge(links::router(state.clone(), background.clone()))
             .merge(delivery::router(state.clone(), delivery.clone()))
             // The events socket (`ws::events`) counts a client's stream as a remote reader of notifications.
             .layer(axum::Extension(delivery.clone()))
@@ -576,6 +599,8 @@ impl Host {
         channels::spawn(state.clone(), stop_rx.clone());
         // Housekeeping (housekeeping.rs): requests expire on time; portals refresh and expired tokens go every ~10 minutes.
         housekeeping::spawn(state.clone(), stop_rx.clone());
+        // The personal portal (local_portal.rs): started with the host when `personal_portal` is on, stopped with it.
+        local_portal::spawn(state.clone(), stop_rx.clone());
         // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job. The first
         // sweep is `spawn_migration`'s; the hourly check starts an hour later.
         spawn_migration(state.clone());

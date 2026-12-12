@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ORG_ROLES, PERMISSIONS, SECTIONS, can, canOpenSection, cellFor, isSectionId, mayTry, permissionGroups, sectionsFor } from "./perms";
+import { ORG_ROLES, PERMISSIONS, SECTIONS, can, canOpenSection, cellFor, isSectionId, mayTry, permissionGroups, roleChangeReview, sectionsFor } from "./perms";
 
 const ids = (role: string, op = false) => sectionsFor(role, op).map((s) => s.id);
 
@@ -99,7 +99,32 @@ describe("permission matrix", () => {
   });
   it("groups keep order", () => {
     const g = permissionGroups();
-    expect(g.map((x) => x.group)).toEqual(["People", "Workspaces", "Catalog", "Agent and policy", "Audit", "Collaboration"]);
+    expect(g.map((x) => x.group)).toEqual(["People", "Workspaces", "Catalog", "Agent and policy", "Activity", "Collaboration"]);
     expect(g.reduce((n, x) => n + x.items.length, 0)).toBe(PERMISSIONS.length);
+  });
+});
+
+describe("role change review (PTL-26)", () => {
+  it("names the person and the new role, and says what it lets them do", () => {
+    expect(roleChangeReview("Dana Okafor", "member", "approver")).toEqual({
+      title: "Make Dana Okafor an approver?",
+      body: "They will decide high-risk agent requests and review catalog items.",
+    });
+    expect(roleChangeReview("Kofi", "guest", "developer").title).toBe("Make Kofi a developer?");
+  });
+  it("says what is lost when the change takes something away", () => {
+    expect(roleChangeReview("Lena", "owner", "admin").body).toBe("They will manage members, workspaces, policies and the catalog. They stop being an owner straight away, and lose owner rights.");
+    expect(roleChangeReview("Ines", "admin", "member").body).toBe("They will use org apps and request new ones. They stop being an admin straight away.");
+    expect(roleChangeReview("Ines", "member", "admin").body).not.toContain("stop being");
+  });
+  it("gives a line for every role", () => {
+    for (const from of ORG_ROLES) for (const to of ORG_ROLES) {
+      const r = roleChangeReview("X", from, to);
+      expect(r.title).toMatch(/^Make X an? [a-z]+\?$/);
+      expect(r.body).toMatch(/^They will /);
+    }
+  });
+  it("keeps an unknown role readable", () => {
+    expect(roleChangeReview("X", "member", "auditor")).toEqual({ title: "Make X auditor?", body: "Their role becomes auditor." });
   });
 });

@@ -31,9 +31,9 @@ const notes = mini.typed<NotesActions>();
 export const api = {
   list: () => notes.call("notes.list.v1", {}).then((r) => r.notes),
   search: (query: string) => notes.call("notes.search.v1", { query, limit: 100 }).then((r) => r.notes),
-  create: (text: string, pinned = false, expectedWorkspace?: string) => notes.call("notes.create.v1", { text, pinned, expectedWorkspace }),
+  /** `forkOf`: Passing paper's Copy only, the note the new one is a copy of (Notes' own id; the worker keeps it only from Notes itself). */
+  create: (text: string, pinned = false, expectedWorkspace?: string, forkOf?: string) => notes.call("notes.create.v1", { text, pinned, expectedWorkspace, ...(forkOf ? { forkOf } : {}) }),
   update: (id: string, patch: { text?: string; pinned?: boolean }, expectedWorkspace?: string) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace }).then((r) => r.note),
-  /** Moves the note to Trash; `permanent` deletes it for good. */
 ```
 
 `mini.typed<NotesActions>()` gives typed `call` for the app's own actions. The type `NotesActions` lives in `core.ts` next to the logic, and the worker uses the same type with `defineWorker<NotesActions>`, so a renamed field is a compile error in both places.
@@ -75,7 +75,7 @@ The manifest describes every action for people and agents:
           },
           "kinFrom": {
             "type": "string",
-            "description": "Kin: the sending app's own sidebar entry the capture came from, such as a Browser tab, kept as a cites link only when another app sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
+            "description": "Kin: the Browser tab the capture came from, by its sidebar id, kept as a cites link only when Mini's Browser sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
           }
         },
         "required": [
@@ -133,12 +133,12 @@ Publishing the pinned notes is a courtesy to the person, so a failure is logged 
 ### 6. Autosave and being a good frame
 
 ```ts file=../apps/notes/src/App.tsx lines=80-85
+  { label: "To-do list", icon: "check", text: "# To-do\n\n- [ ] \n- [ ] \n- [ ] " },
+  { label: "Daily journal", icon: "edit", text: `# Journal · ${new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" })}\n\n` },
+] as const;
+
 /** The shell title band: the open note (the app name as its subtitle), or the app and its note count when nothing is open. */
 export function notesTitle(sel: Sel["kind"], draft: string, count: number | undefined): [title: string, subtitle: string | undefined] {
-  if (sel === "none") return [APP_NAME, count === undefined ? undefined : `${count} ${count === 1 ? "note" : "notes"}`];
-  return [sel === "new" && !draft.trim() ? "New note" : titleOf(draft), APP_NAME];
-}
-
 ```
 
 The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
@@ -146,13 +146,14 @@ The editor saves 700 ms after typing stops. When the view is hidden or the works
 The same component reacts to the workspace changing and to visibility:
 
 ```ts file=../apps/notes/src/App.tsx lines=93-94
-  return document.execCommand("copy") ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
 }
+function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
 ```
 
 ### 7. Errors in plain words
 
 ```ts file=../apps/notes/src/api.ts lines=14-30
+  remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
   restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
   trash: () => notes.call("notes.trash.list.v1", {}).then((r) => r.notes),
   revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
@@ -169,7 +170,6 @@ export function explain(e: unknown): string {
     case "capability_not_declared": return "Notes is not allowed to store data. Reinstall it, or allow storage in the app's settings.";
     case "request_denied": return "That change was not allowed.";
     case "request_expired": return "Nobody answered the approval request in time.";
-    case "network_error": return "Can't reach Mini right now. Is it still running?";
 ```
 
 The view maps host error codes to sentences. Nothing the person sees is a code.
@@ -177,6 +177,11 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
 ### 8. Being a good citizen of Mini
 
 ```json file=../apps/notes/manifest.json lines=231-283
+          }
+        },
+        "required": [
+          "note"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker",
@@ -225,11 +230,6 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
             "type": "boolean"
           },
           "undo": {
-            "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
-            "properties": {
-              "action": {
-                "type": "string"
 ```
 
 Three intents make Notes a target of "send to": a link, some text or "new note" from any other app lands in a note, with `map` shaping the incoming data into the action's input. The widget declaration makes a "Pinned notes" card on the Dashboard whose rows open the note. See [Integrating with Mini](integrating.md).

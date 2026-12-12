@@ -123,6 +123,7 @@ plutil -lint "$app/Contents/Info.plist" >/dev/null
 # The binary's own version must match the bundle, or an update check would disagree with About.
 if exe_version=$("$app/Contents/MacOS/mini" --version 2>/dev/null); then
   [ "$exe_version" = "mini $version" ] || die "binary says '$exe_version' but Cargo says $version"
+  check_pty_host "$app/Contents/MacOS/mini"
 fi
 
 # ---------------------------------------------------------------- 3. sign
@@ -197,7 +198,7 @@ if [ -n "$notarize" ]; then
   notarize_file "$stage/notarize-app.zip"
   xcrun stapler staple "$app"
   xcrun stapler validate "$app"
-  spctl --assess --type execute --verbose=2 "$app" || warn "spctl did not accept the app"
+  spctl --assess --type execute --verbose=2 "$app" || die "Gatekeeper (spctl --assess) rejected the notarized app"
 fi
 
 # ---------------------------------------------------------------- 5. zip of the (stapled) app

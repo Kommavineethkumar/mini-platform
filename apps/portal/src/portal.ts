@@ -6,7 +6,7 @@ import type { BundleStatus } from "./catalogbundle";
 // every failure is a PortalError with words for people (see host.ts).
 import { botLookOf, parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
-import type { IdpMapping, IdpPlan } from "./governance";
+import { normDelivery, type IdpMapping, type IdpPlan, type WebhookDelivery } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayCapacity, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normJob, normPools, type ComputeJob, type ComputePools } from "./compute";
 import { normRun, type JointRun } from "./jointRun";
@@ -1067,18 +1067,23 @@ export async function checkConnectedPilotPortal(accountId: string, org: string, 
   return capability === "canvasWorkshopPublicationV1" ? me.workshopPublication === 1 : me.researchPacketRevisions === true;
 }
 
-export async function reportPilotCheck(accountId: string, org: string, rolloutId: string, body: {
+export type PilotReportDetails = {
   workspaceId: string; expectedCheckRevision: number; ok: boolean; note?: string;
   portalObservation: { capability: string; status: "supported" | "unsupported"; portalVersion: string };
-}) {
+};
+
+export function matchesPilotReport(rollout: StagedRollout | undefined, org: string, rolloutId: string, body: PilotReportDetails) {
+  const saved = rollout?.pilots?.find(p => p.workspaceId === body.workspaceId)?.check;
+  return rollout?.id === rolloutId && rollout.orgId === org && saved?.revision === body.expectedCheckRevision + 1 &&
+    saved.ok === body.ok && (saved.note ?? "") === (body.note ?? "") &&
+    saved.portalObservation?.capability === body.portalObservation.capability &&
+    saved.portalObservation.status === body.portalObservation.status && saved.portalObservation.portalVersion === body.portalObservation.portalVersion;
+}
+
+export async function reportPilotCheck(accountId: string, org: string, rolloutId: string, body: PilotReportDetails) {
   if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Pilot checks.");
   const result = (await req<{ rollout: StagedRollout }>("POST", `/rollouts/${enc(rolloutId)}/checks`, body, accountId))?.rollout;
-  const saved = result?.pilots?.find(p => p.workspaceId === body.workspaceId)?.check;
-  if (result?.id !== rolloutId || result.orgId !== org || saved?.revision !== body.expectedCheckRevision + 1 || saved.ok !== body.ok
-    || (saved.note ?? "") !== (body.note ?? "") || saved.portalObservation?.capability !== body.portalObservation.capability
-    || saved.portalObservation.status !== body.portalObservation.status || saved.portalObservation.portalVersion !== body.portalObservation.portalVersion) {
-    throw new Error("Portal did not confirm this pilot report.");
-  }
+  if (!matchesPilotReport(result, org, rolloutId, body)) throw new Error("Portal did not confirm this pilot report.");
 }
 
 export type PromotionCheck = { rolloutId: string; expectedReview: string; toVersion: string };
@@ -1289,6 +1294,10 @@ export const policyImpactFor = (targetAccount: string) => impactApi((method, pat
 
 export async function agentRequests(o: string, status?: string): Promise<AgentRequest[]> {
   return asList<AgentRequest>(await req("GET", `/orgs/${enc(o)}/agent-requests${qs({ status })}`), "requests");
+}
+export async function readAgentRequest(targetAccount: string, id: string): Promise<(AgentRequest & { orgId?: string }) | undefined> {
+  const result = await req<{ request?: AgentRequest & { orgId?: string } }>("GET", `/agent-requests/${enc(id)}`, undefined, targetAccount);
+  return result?.request;
 }
 export const decideAgentRequest = (id: string, body: { decision: "allow" | "allow_task" | "deny"; note?: string }) => req("POST", `/agent-requests/${enc(id)}/decide`, body);
 
@@ -1557,8 +1566,15 @@ export const deleteWebhook = (o: string, id: string) => req("DELETE", `/orgs/${e
 export const testWebhook = (o: string, id: string) => req<any>("POST", `/orgs/${enc(o)}/webhooks/${enc(id)}/test`).then((r) => {
   const d = r?.delivery ?? r ?? {};
   const status = typeof d.status === "number" ? d.status : undefined;
-  return { ok: d.ok ?? (status !== undefined ? status >= 200 && status < 300 : true), status, error: typeof d.error === "string" ? d.error : undefined };
+  // A portal that queues the event for its delivery worker answers `queued` with a "pending" delivery: not yet arrived.
+  const queued = r?.queued === true || d.status === "pending";
+  return { ok: d.ok ?? (status !== undefined ? status >= 200 && status < 300 : true), queued, status, error: typeof d.error === "string" ? d.error : undefined };
 });
+/** The newest deliveries of one webhook (PTL-40), or `null` from a portal without the delivery log. */
+export const webhookDeliveries = async (o: string, id: string, limit = 20): Promise<WebhookDelivery[] | null> => {
+  const r = await orMissing(req("GET", `/orgs/${enc(o)}/webhooks/${enc(id)}/deliveries?limit=${limit}`));
+  return r === null ? null : asList<unknown>(r, "deliveries").map(normDelivery);
+};
 
 export function normReviewItem(r: any): AccessReviewItem {
   const u = r?.user ?? {};
@@ -1947,12 +1963,12 @@ export const jointRuns = async (accountId: string, o: string): Promise<JointRun[
   asList<JointRun>(await req("GET", jr(o), undefined, accountId), "jointRuns").map(normRun);
 
 async function jointRunWrite(accountId: string, path: string, body: unknown) {
-  if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Joint runs.");
+  if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Runs with partners.");
   return normRun((await req<{ jointRun: unknown }>("POST", path, body, accountId)).jointRun);
 }
 
 export async function jointRunReceipt(accountId: string, o: string, id: string) {
-  if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Joint runs.");
+  if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Runs with partners.");
   return normRun((await req<{ jointRun: unknown }>("GET", jr(o, `/${enc(id)}`), undefined, accountId)).jointRun);
 }
 

@@ -148,6 +148,109 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(root.querySelector(".rm-kin")).toBeNull();
   });
 
+  it("the mark on a row that opened 15 tabs counts them all: 15 related", () => {
+    sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))];
+    draw();
+    expect(rowOf("t1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("15 related");
+    expect(btnOf("t1").getAttribute("aria-label")).toContain("15 related");
+  });
+
+  it("a thread longer than what is listed says 12 of 15 related, and a line for the rest; a short one has no such line", async () => {
+    sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))];
+    draw();
+    press(btnOf("t1"), "k");
+    await Promise.resolve();
+    expect(politeText.value).toBe("Showing 12 of 15 related: 12 opened from it");
+    const panel = must(root.querySelector<HTMLElement>("section.rm-kin"), "kin panel");
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("12 of 15 related");
+    expect(panel.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("12 of 15 related");
+    expect(panel.querySelectorAll(".rm-kin-item")).toHaveLength(12);
+    expect(panel.querySelector(".rm-kin-more")?.textContent).toBe("And 3 more on this thread, not listed.");
+    press(btnOf("t1"), "K");
+    sidebarEntries.value = ROWS;
+    draw();
+    press(btnOf("t2"), "k");
+    expect(root.querySelector(".rm-kin")).not.toBeNull();
+    expect(root.querySelector(".rm-kin-more")).toBeNull();
+  });
+
+  it("Show all 15 lists the whole thread and lights its rows; Show fewer lists 12 again; the keyboard stays on the button", async () => {
+    sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))];
+    draw();
+    press(btnOf("t1"), "k");
+    const panel = must(root.querySelector<HTMLElement>("section.rm-kin"), "kin panel");
+    const all = must(panel.querySelector<HTMLButtonElement>("button.rm-kin-all"), "Show all");
+    expect([all.textContent, all.getAttribute("aria-label"), all.getAttribute("aria-expanded")]).toEqual(["Show all 15", "Show all 15 related on this thread", "false"]);
+    expect(rowOf("k0").classList.contains("dim")).toBe(true); // not listed, so not lit
+    expect(must(panel.querySelector(".rm-kin-stack"), "stack").textContent).toBe("Stack 13 tabs");
+    act(() => { all.focus(); all.click(); });
+    await Promise.resolve();
+    expect(document.activeElement).toBe(all);
+    expect([all.textContent, all.getAttribute("aria-expanded")]).toEqual(["Show fewer", "true"]);
+    const items = [...panel.querySelectorAll<HTMLButtonElement>(".rm-kin-item")];
+    expect(items).toHaveLength(15);
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("15 related");
+    expect(panel.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("15 related");
+    expect(panel.querySelector(".rm-kin-more")).toBeNull();
+    expect(politeText.value).toBe("Showing 15 related: 15 opened from it");
+    expect(rowOf("k0").classList.contains("dim")).toBe(false);
+    expect(rowOf("k0").querySelector(".rm-kin-rel")?.textContent).toBe("opened from it");
+    // A stack gathers at most 12 opened straight from the row (state/kinStack.ts), so the 15 listed still make 13 tabs.
+    expect(must(panel.querySelector(".rm-kin-stack"), "stack").textContent).toBe("Stack 13 tabs");
+    press(must(items[0], "first"), "End");
+    expect(document.activeElement).toBe(items[14]);
+    act(() => { all.focus(); all.click(); });
+    await Promise.resolve();
+    expect(document.activeElement).toBe(all);
+    expect([all.textContent, all.getAttribute("aria-expanded")]).toEqual(["Show all 15", "false"]);
+    expect(panel.querySelectorAll(".rm-kin-item")).toHaveLength(12);
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("12 of 15 related");
+    expect(panel.querySelector(".rm-kin-more")?.textContent).toBe("And 3 more on this thread, not listed.");
+    expect(politeText.value).toBe("Showing 12 of 15 related: 12 opened from it");
+    expect(rowOf("k0").classList.contains("dim")).toBe(true);
+    // A thread that lists everything has no Show all.
+    press(btnOf("t1"), "K");
+    sidebarEntries.value = ROWS;
+    draw();
+    press(btnOf("t2"), "k");
+    expect(root.querySelector(".rm-kin")).not.toBeNull();
+    expect(root.querySelector(".rm-kin-all")).toBeNull();
+  });
+
+  it("Stack N tabs gathers only the rows listed: before Show all, and after it", async () => {
+    // A row three steps from a wide fan of where it came from: the capped thread lists the 24 furthest back (where the thread
+    // started first) and none of the three steps next to the row, so nothing listed can go in a stack with it. Show all lists
+    // those too, and the stack gathers them.
+    const s = Array.from({ length: 27 }, (_, i) => tab(`s${i}`, { lastActiveAt: T - 90_000 - i }));
+    const r = Array.from({ length: 9 }, (_, i) => tab(`r${i}`, { from: [0, 1, 2].map((j) => ({ rel: "opened" as const, id: `s${i * 3 + j}` })), lastActiveAt: T - 80_000 - i }));
+    const q = Array.from({ length: 3 }, (_, i) => tab(`q${i}`, { from: [0, 1, 2].map((j) => ({ rel: "opened" as const, id: `r${i * 3 + j}` })), lastActiveAt: T - 70_000 - i }));
+    const chain = [
+      tab("p4", { from: q.map((x) => ({ rel: "opened" as const, id: x.id })), lastActiveAt: T - 60_000 }),
+      tab("p3", { from: [{ rel: "opened", id: "p4" }], lastActiveAt: T - 50_000 }),
+      tab("p2", { from: [{ rel: "opened", id: "p3" }], lastActiveAt: T - 40_000 }),
+      tab("p1", { from: [{ rel: "opened", id: "p2" }], lastActiveAt: T - 30_000 }),
+      tab("e", { title: "Credit flow", state: { active: true }, from: [{ rel: "opened", id: "p1" }], lastActiveAt: T - 1000 }),
+    ];
+    sidebarEntries.value = [...chain.reverse(), ...q, ...r, ...s];
+    draw();
+    press(btnOf("e"), "k");
+    const panel = must(root.querySelector<HTMLElement>("section.rm-kin"), "kin panel");
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("24 of 43 related");
+    expect(panel.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("24 of 43 related");
+    expect(panel.querySelector(".rm-kin-stack")).toBeNull(); // nothing listed can go with it
+    act(() => must(panel.querySelector<HTMLButtonElement>("button.rm-kin-all"), "Show all").click());
+    await Promise.resolve();
+    expect(panel.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("43 related");
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("Opened from Page p1");
+    const stack = must(panel.querySelector<HTMLButtonElement>(".rm-kin-stack"), "stack");
+    expect(stack.textContent).toBe("Stack 4 tabs");
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_e", ids: ["p3", "p2", "p1", "e"] });
+    act(() => stack.click());
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
+    const [anchor, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    expect([anchor.id, c, extra]).toEqual(["p3", "action", { action: "kin:stack", with: ["p2", "p1", "e"] }]);
+  });
+
   it("offers Open beside for an open Browser relative, which moves panes only on the press and offers Undo", () => {
     draw();
     press(btnOf("t2"), "k");
@@ -181,5 +284,40 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(cmd("rooms.kinHide").available()).toBe(true);
     act(() => must(ROOMS_COMMANDS["rooms.kinHide"], "rooms.kinHide")());
     expect(kinShown.value).toBeNull();
+  });
+
+  it("the palette's Stack from this thread is offered here too and sends the same ids-only message as the thread's button", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_t", ids: ["t1", "t2"] });
+    draw();
+    expect(kinShown.value).toBeNull();
+    const stack = cmd("rooms.kinStack");
+    expect(stack.available()).toBe(true);
+    expect(stack.title).toBe("Stack 2 tabs from this thread");
+    act(() => must(ROOMS_COMMANDS["rooms.kinStack"], "rooms.kinStack")());
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
+    const [e, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    expect([e.id, c, extra]).toEqual(["t1", "action", { action: "kin:stack", with: ["t2"] }]);
+    expect(JSON.stringify(extra)).not.toMatch(/Ring|Durable|http/);
+    expect(toasts.value.at(-1)).toMatchObject({ action: "Undo", icon: "layers" });
+  });
+
+  it("after Stack N tabs worked, the keyboard is on the thread's first relative, and stays when the stack is published", async () => {
+    // In the Tabs lens the thread stays where it is when its tabs are grouped, so nothing else would move the keyboard.
+    const frame = () => act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
+    await frame(); // an earlier test's Escape puts the keyboard back on its row a frame later
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_k", ids: ["t1", "t2", "t3"] });
+    draw();
+    press(btnOf("t3"), "k");
+    const btn = must(root.querySelector<HTMLButtonElement>(".rm-kin-stack"), "stack button");
+    act(() => { btn.focus(); btn.click(); });
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
+    await frame();
+    const first = must(root.querySelector(".rm-kin")?.querySelector<HTMLElement>(".rm-kin-item"), "first relative");
+    expect(document.activeElement).toBe(first);
+    const g = { id: "g_k", title: "Ring buffers" };
+    sidebarEntries.value = ROWS.map((r) => (r.id === "t9" ? r : { ...r, group: g }));
+    draw();
+    expect(root.querySelector(".rm-kin-stack")).toBeNull();
+    expect(document.activeElement).toBe(first);
   });
 });

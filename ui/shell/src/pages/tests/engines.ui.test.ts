@@ -130,8 +130,24 @@ describe("Settings › Browser engine", () => {
     await click(confirm);
     await settle();
     expect(sw).toHaveBeenCalledWith("dev.mini.engine.chromium", true);
-    expect(toast).toHaveBeenCalledWith("Moved 214 cookies · some sites may ask you to sign in again");
+    expect(toast).toHaveBeenCalledWith("Default engine is now Chromium. Open tabs keep their engine.");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // ENG-03: one line on the page names what moved and what was skipped, from the host's counts.
+    const line = root.querySelector('[data-testid="engine-switch-result"]');
+    expect(line?.getAttribute("role")).toBe("status");
+    expect(line?.textContent).toBe("Switched to Chromium. Moved 214 cookies; none skipped. Not moved: local storage.");
+  });
+
+  it("says the result also when no cookie moved, with the host's skipped count (ENG-03)", async () => {
+    mockApi([system(), chromium({ downloaded: true })]);
+    vi.spyOn(api, "switchEngine").mockResolvedValue({ cookies: { moved: 0, skipped: 12 }, notMoved: [], warnings: [] });
+    await act(() => { render(h(Engine, page()), root); });
+    await settle();
+    expect(root.querySelector('[data-testid="engine-switch-result"]')).toBeNull();
+    await click(button("Switch to Chromium"));
+    await click([...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === "Switch to Chromium"));
+    await settle();
+    expect(root.querySelector('[data-testid="engine-switch-result"]')?.textContent).toBe("Switched to Chromium. No cookies moved; 12 skipped.");
   });
 
   it("keeps the sheet open and says what went wrong when the switch fails", async () => {
@@ -320,6 +336,41 @@ describe("first-run step: How should Mini browse?", () => {
     await settle();
     expect(c.next).toHaveBeenCalled();
     expect(dl).not.toHaveBeenCalled();
+  });
+
+  it("uses the latest engine selection and runs one Continue action before repaint", async () => {
+    mockApi([system(), chromium()]);
+    const c = ctx();
+    const download = vi.spyOn(api,"downloadEngine").mockResolvedValue({});
+    await act(() => render(h(BrowserEngine,c),root));
+    await settle();
+    const choice = root.querySelector('[data-engine="dev.mini.engine.chromium"]') as HTMLButtonElement;
+    const go = button("Continue");
+    await act(() => { choice.click(); go.click(); go.click(); });
+    await settle();
+    expect(download).toHaveBeenCalledExactlyOnceWith("dev.mini.engine.chromium");
+    expect(c.next).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a prepared engine review on the pack that requested it", async () => {
+    const c = ctx();
+    vi.spyOn(api,"engines").mockResolvedValueOnce([system(),chromium({ installed:false })]).mockResolvedValue([system(),chromium({ downloaded:true })]);
+    vi.spyOn(api,"catalog").mockResolvedValue([{ packageId:"dev.mini.engine.chromium", version:"0.2.0", name:"Chromium", publisher:"Mini", source:"local" } as never]);
+    vi.spyOn(api,"install").mockResolvedValue({ status:"review", review:{ reviewId:"engine-review", app:{ id:"dev.mini.engine.chromium", name:"Chromium", version:"0.2.0", publisher:"Mini" }, scope:{ kind:"user" }, capabilities:[] } } as never);
+    const confirm = vi.spyOn(api,"confirmInstall").mockResolvedValue({ status:"installed" } as never);
+    const sw = vi.spyOn(api,"switchEngine").mockResolvedValue({ cookies:{ moved:0,skipped:0 },notMoved:[],warnings:[] });
+    const download = vi.spyOn(api,"downloadEngine").mockResolvedValue({});
+    await act(() => render(h(BrowserEngine,c),root));
+    await settle();
+    await click(root.querySelector('[data-engine="dev.mini.engine.chromium"]') ?? undefined);
+    await click(button("Download Chromium and continue"));
+    await settle();
+    await click(root.querySelector('[data-engine="system"]') ?? undefined);
+    await click([...document.querySelectorAll("button")].find(b=>b.textContent==="Install and allow"));
+    await settle();
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("engine-review",[]);
+    expect(sw).toHaveBeenCalledExactlyOnceWith("dev.mini.engine.chromium",false);
+    expect(download).not.toHaveBeenCalled();
   });
 
   it("picking Chromium starts the download and continues", async () => {

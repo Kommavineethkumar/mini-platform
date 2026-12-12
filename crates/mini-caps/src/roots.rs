@@ -20,6 +20,33 @@ fn outside() -> MiniError {
     MiniError::forbidden("that path is outside the folders this app may use")
 }
 
+/// The canonical path of a file that exists inside `folder`, by the rule every folder-confined action
+/// follows ([`Roots::resolve`]): `path` is relative to `folder` unless absolute, symlinks are resolved by the
+/// operating system, and where it lands must be inside the folder. For host code that reads a file an app
+/// named, outside a capability call (the Channels bridge sending a file a run wrote).
+///
+/// Stricter than an action in one way: a `..` anywhere in `path` is refused, wherever it would lead.
+pub fn file_within(folder: &Path, path: &str) -> MiniResult<PathBuf> {
+    if path.is_empty() || path.contains('\0') {
+        return Err(MiniError::invalid("`path` must be a non-empty path"));
+    }
+    let path = Path::new(path);
+    if path.components().any(|part| part == Component::ParentDir) {
+        return Err(outside());
+    }
+    let root = folder
+        .canonicalize()
+        .ok()
+        .filter(|root| root.is_dir())
+        .ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+    let full = if path.is_absolute() { path.to_path_buf() } else { root.join(path) };
+    let (file, exists) = Roots { roots: vec![root], write: false }.resolve(&full)?;
+    if !exists || !file.is_file() {
+        return Err(MiniError::not_found("there is no such file"));
+    }
+    Ok(file)
+}
+
 /// Expand `${workspace}`, `${home}` and `~` at the start of a path. `None` when the workspace has no folder.
 pub(crate) fn expand(s: &str, env: &dyn HostEnv, ctx: &Context) -> Option<PathBuf> {
     fn join(base: PathBuf, rest: &str) -> PathBuf {

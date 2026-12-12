@@ -7,8 +7,9 @@ import { act } from "preact/test-utils";
 const origins = vi.fn();
 const overlay = vi.fn();
 const stored = vi.fn();
-vi.mock("../webview", () => ({ wv: { origins, overlay, stored } }));
-const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], every: [] as [string, string, boolean][], calls: [] as [string, string, boolean][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
+const network = vi.fn();
+vi.mock("../webview", () => ({ wv: { origins, overlay, stored, network } }));
+const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], letThrough: [] as string[], letThroughOutside: [] as string[], lets: [] as [string, string, boolean][], every: [] as [string, string, boolean][], everySites: [] as [string, string[], boolean][], widens: [] as [string, string[], boolean][], calls: [] as [string, string, boolean][], noted: [] as [string, unknown][], onOther: [] as [string, string, string[], boolean, boolean][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
 vi.mock("../xrayCuts", async () => {
   const { signal } = await import("@preact/signals");
   return {
@@ -18,27 +19,60 @@ vi.mock("../xrayCuts", async () => {
     privatePaused: signal([]),
     everywhere: signal([]),
     privateEverywhere: signal([]),
+    letThrough: signal({}),
+    privateLetThrough: signal({}),
     cutUnsupported: signal(new Set()),
-    cutsForPage: () => ({ page: cutState.page, sites: cutState.sites, isPrivate: cutState.isPrivate, paused: cutState.paused, pausedOutside: cutState.pausedOutside, everywhere: cutState.everywhere, everywhereOutside: cutState.everywhereOutside, spared: cutState.spared }),
+    cutsForPage: () => ({ page: cutState.page, sites: cutState.sites, isPrivate: cutState.isPrivate, paused: cutState.paused, pausedOutside: cutState.pausedOutside, everywhere: cutState.everywhere, everywhereOutside: cutState.everywhereOutside, spared: cutState.spared, letThrough: cutState.letThrough, letThroughOutside: cutState.letThroughOutside }),
+    setLetThrough: (id: string, site: string, on: boolean) => { cutState.lets.push([id, site, on]); },
     setEverywhere: (id: string, site: string, on: boolean) => { cutState.every.push([id, site, on]); },
+    setEverywhereSites: (id: string, sites: string[], on: boolean) => { cutState.everySites.push([id, [...sites], on]); },
+    setEverywhereFromHere: (id: string, sites: string[], on: boolean) => { cutState.widens.push([id, [...sites], on]); },
     setPaused: (id: string, on: boolean) => { cutState.pauses.push([id, on]); },
     reloadPage: async (id: string) => { cutState.reloads.push(id); },
     setCut: (id: string, site: string, cut: boolean) => { cutState.calls.push([id, site, cut]); },
     setCuts: (id: string, sites: string[], cut: boolean) => { for (const site of sites) cutState.calls.push([id, site, cut]); },
+    blockedHostsFor: (now: { paused: boolean; sites: string[]; everywhere: string[] }) => (now.paused ? [] : [...new Set([...now.sites, ...now.everywhere])].sort()),
+    noteStopped: (id: string, r: unknown) => { cutState.noted.push([id, r]); },
+    setCutsOn: (page: string, sites: string[], cut: boolean, isPrivate: boolean) => { cutState.onOther.push(["cuts", page, [...sites], cut, isPrivate]); },
+    setLetThroughOn: (page: string, sites: string[], on: boolean, isPrivate: boolean) => { cutState.onOther.push(["let", page, [...sites], on, isPrivate]); },
+    liftEverywhere: (site: string, isPrivate: boolean) => { cutState.onOther.push(["lift", site, [], false, isPrivate]); return () => { cutState.onOther.push(["unlift", site, [], true, isPrivate]); }; },
   };
 });
-const { XraySection, XRAY_FIRST, cutNote, sparedNote } = await import("./XraySection");
+const copied = vi.hoisted(() => ({ texts: [] as string[], ok: true }));
+vi.mock("../clipboard", () => ({ copyText: async (t: string) => { copied.texts.push(t); return copied.ok; } }));
+const saved = vi.hoisted(() => ({ files: [] as [string, string][], ok: true }));
+vi.mock("../saveText", () => ({ saveText: (name: string, text: string) => { saved.files.push([name, text]); return saved.ok; } }));
+const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote, xrayThreadsOn } = await import("./XraySection");
+const { xrayKept } = await import("../xrayKeepState");
+const { watchKept } = await import("../xrayWatchKept");
+const { loadsBefore } = await import("../xrayBefore");
+const mocked = (await import("../xrayCuts")) as unknown as { cuts: { value: unknown }; everywhere: { value: unknown } };
 
 let root: HTMLElement;
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const show = async () => { await act(async () => { render(h(XraySection, { wvId: "wv_1" }), root); }); await settle(); };
 const rows = () => [...root.querySelectorAll(".xray-list li")].map((li) => li.textContent);
 const o = (origin: string, count: number, kinds = ["script"]) => ({ origin, count, failed: 0, kinds });
+/** The element, or a failure that says it wasn't there. */
+function found<T>(el: T | null | undefined): T { if (el == null) throw new Error("element not found"); return el; }
 
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); });
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); network.mockReset().mockRejectedValue({ code: "unsupported" }); watchKept.value = {}; });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("X-ray in site information", () => {
+  it("shows the page's scripts by layer, counted from the same moment as its other sites", async () => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 2)] });
+    network.mockResolvedValue({ next: 3, complete: true, entries: [
+      { seq: 1, url: "https://ads.old/x.js", type: "script", ts: 10, bytes: 10 },
+      { seq: 2, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 2048 },
+      { seq: 3, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 6144 },
+    ] });
+    await show();
+    expect(network).toHaveBeenCalledWith("wv_1", { limit: 500 });
+    expect([...root.querySelectorAll(".xray-layer")].map((li) => li.textContent)).toEqual(["This site · 1 script · 2 kB", "Ads · 1 script · 6 kBdoubleclick.net"]);
+    expect(root.textContent).not.toContain("ads.old");
+  });
+
   it("asks the host for this page's counts and lists other sites, most requests first, without the page's own", async () => {
     origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://cdn.news.test", 9, ["image"]), o("https://px.ads.test", 3, ["image"]), o("https://ads.test", 2)] });
     await show();
@@ -84,6 +118,49 @@ describe("X-ray in site information", () => {
     overlay.mockClear();
     await act(async () => { render(null, root); });
     expect(overlay).toHaveBeenCalledWith("wv_1", { xray: false });
+  });
+  it("keeps the outlines on in this tab after the panel closes, on a press, until unticked", async () => {
+    origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
+    xrayKept.value = new Set();
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); }); await settle();
+    const box = () => found(root.querySelector<HTMLInputElement>(".xray-keep input[type=checkbox]"));
+    const btn = () => found([...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page"));
+    expect(root.textContent).toContain("Keep on in this tab");
+    expect(box().checked).toBe(false);
+    expect(overlay, "nothing drawn until a press").not.toHaveBeenCalled();
+    await act(async () => { box().click(); }); await settle();
+    expect(overlay).toHaveBeenLastCalledWith("wv_1", { xray: true });
+    expect(xrayKept.value.has("t1")).toBe(true);
+    expect(btn().getAttribute("aria-pressed")).toBe("true");
+    overlay.mockClear();
+    await act(async () => { render(null, root); });
+    expect(overlay, "closing the panel leaves kept outlines").not.toHaveBeenCalled();
+    // Opened again: the box and the button say so, and unticking takes the outlines away.
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); }); await settle();
+    expect(box().checked).toBe(true);
+    expect(btn().getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { box().click(); }); await settle();
+    expect(overlay).toHaveBeenLastCalledWith("wv_1", { xray: false });
+    expect(xrayKept.value.has("t1")).toBe(false);
+    expect(btn().getAttribute("aria-pressed")).toBe("false");
+  });
+  it("stops keeping when Show on the page is pressed off, and keeps nothing when the page can't draw", async () => {
+    origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
+    xrayKept.value = new Set(["t1"]);
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); }); await settle();
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page")).click(); }); await settle();
+    expect(overlay).toHaveBeenLastCalledWith("wv_1", { xray: false });
+    expect(xrayKept.value.has("t1")).toBe(false);
+    overlay.mockRejectedValue({ code: "unsupported" });
+    await act(async () => { found(root.querySelector<HTMLInputElement>(".xray-keep input[type=checkbox]")).click(); }); await settle();
+    expect(xrayKept.value.has("t1")).toBe(false);
+    expect(root.textContent).toContain("can't show outlines");
+  });
+  it("offers no keep-on box in an Agent tab", async () => {
+    origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", agentTab: true }), root); }); await settle();
+    expect(root.textContent).toContain("Show on the page");
+    expect(root.querySelector(".xray-keep")).toBeNull();
   });
   it("says so when the page can't draw the outlines", async () => {
     origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
@@ -224,13 +301,13 @@ describe("X-ray in site information", () => {
     await act(async () => { inPart("Cut everywhere")[0].click(); });
     expect(cutState.every).toEqual([["wv_1", "px.test", true]]);
     expect(cutState.calls, "nothing else changes").toEqual([]);
-    await act(async () => { (part().querySelector(".xray-everywhere button") as HTMLButtonElement).click(); });
+    await act(async () => { ([...part().querySelectorAll<HTMLButtonElement>(".xray-everywhere button")].find((b) => b.textContent === "Uncut") as HTMLButtonElement).click(); });
     expect(cutState.every.at(-1)).toEqual(["wv_1", "doubleclick.net", false]);
 
     render(null, root);
     cutState.isPrivate = true; cutState.everywhereOutside = ["doubleclick.net"];
     await show();
-    expect(part().querySelector(".xray-everywhere button"), "a private tab can't lift a saved one").toBeNull();
+    expect([...part().querySelectorAll(".xray-everywhere button")].map((b) => b.textContent), "a private tab can't lift a saved one").toEqual(["Let through here"]);
     expect(part().querySelector(".xray-everywhere")?.textContent).toContain("Uncut from a regular tab");
     expect(inPart("Cut everywhere")[0].title).toBe("Cut px.test on every site in private tabs, until the Browser closes");
 
@@ -242,5 +319,535 @@ describe("X-ray in site information", () => {
     expect(sparedNote("youtube.com", ["doubleclick.net", "google-analytics.com"])).toBe("doubleclick.net and google-analytics.com aren't cut here: Google runs them and youtube.com.");
     expect(sparedNote("news.test", [])).toBe("");
     cutState.page = ""; cutState.spared = [];
+  });
+
+  it("lets a site cut on every site through on this site on a press, lists it with Cut here again, and keeps Reload", async () => {
+    cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = ["doubleclick.net", "px.test"]; cutState.letThrough = []; cutState.lets = []; cutState.every = []; cutState.calls = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [] });
+    await show();
+    const part = () => root.querySelector(".xray-cut") as HTMLElement;
+    const let_ = () => [...part().querySelectorAll<HTMLButtonElement>(".xray-everywhere button")].filter((b) => b.textContent === "Let through here");
+    expect(let_(), "each site cut on every site can be let through here").toHaveLength(2);
+    expect(let_()[1].title).toBe("Let pages of news.test load from px.test. It stays cut on every other site.");
+    await act(async () => { let_()[1].click(); });
+    expect(cutState.lets).toEqual([["wv_1", "px.test", true]]);
+    expect(cutState.every, "the every-site cut is untouched").toEqual([]);
+    expect(part().querySelector(".xray-let"), "nothing is listed until the state says so").toBeNull();
+
+    render(null, root);
+    cutState.everywhere = ["doubleclick.net"]; cutState.letThrough = ["px.test"];
+    await show();
+    const list = part().querySelector(".xray-let") as HTMLElement;
+    expect(list.getAttribute("aria-label")).toBe("Let through on news.test");
+    expect(part().textContent).toContain("Let through on news.test");
+    expect(part().textContent).toContain(letThroughNote("news.test"));
+    await act(async () => { ([...list.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Cut here again") as HTMLButtonElement).click(); });
+    expect(cutState.lets.at(-1)).toEqual(["wv_1", "px.test", false]);
+
+    render(null, root);
+    cutState.everywhere = []; cutState.isPrivate = true; cutState.letThroughOutside = ["px.test"];
+    await show();
+    expect(part().querySelector(".xray-let button"), "a private tab can't cut again what a regular tab let through").toBeNull();
+    expect(part().querySelector(".xray-let")?.textContent).toContain("Cut again from a regular tab");
+    const btns = [...part().querySelectorAll("button")].map((b) => b.textContent);
+    expect(btns, "nothing is cut here, so no pause, but Reload stays").toEqual(["Reload"]);
+    expect(letThroughNote("shop.test")).toBe("Pages of shop.test load from these sites, which stay cut on every other site. Reload to see this page with them.");
+    cutState.page = ""; cutState.letThrough = []; cutState.letThroughOutside = []; cutState.isPrivate = false;
+  });
+  it("cuts the trackers Mini knows on this site in one press, lists them on Which, and undoes exactly that press", async () => {
+    cutState.page = "news.test"; cutState.sites = ["criteo.com"]; cutState.everywhere = []; cutState.letThrough = []; cutState.calls = []; cutState.reloads = []; cutState.paused = false;
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://doubleclick.net", 9), o("https://hotjar.com", 3), o("https://criteo.com", 2), o("https://fonts.gstatic.com", 8), o("https://ads.test", 4)] });
+    await show();
+    const part = () => root.querySelector(".xray-trackers") as HTMLElement | null;
+    const btn = (label: string) => [...(part()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === label);
+    expect(part()?.textContent, "a site already cut here is left out").toContain("Mini knows 2 of these sites as ads or session recording.");
+    expect(cutState.calls, "nothing is cut before the press").toEqual([]);
+    await act(async () => { btn("Which")?.click(); });
+    expect([...(part() as HTMLElement).querySelectorAll("li")].map((li) => li.textContent)).toEqual(["doubleclick.net · Google, ads", "hotjar.com · Hotjar, session recording"]);
+    expect(btn("Cut these 2")?.title).toBe("Pages of news.test load nothing more from doubleclick.net and hotjar.com.");
+    await act(async () => { btn("Cut these 2")?.click(); });
+    expect(cutState.calls).toEqual([["wv_1", "doubleclick.net", true], ["wv_1", "hotjar.com", true]]);
+
+    // The state now says they are cut here, and the saved list changes, as setCuts does.
+    cutState.sites = ["criteo.com", "doubleclick.net", "hotjar.com"]; cutState.calls = [];
+    const { cuts } = await import("../xrayCuts");
+    await act(async () => { cuts.value = { "news.test": cutState.sites }; });
+    expect(part()?.textContent).toContain("Cut 2 sites on news.test. Reload to see this page without them.");
+    await act(async () => { btn("Reload")?.click(); });
+    expect(cutState.reloads).toEqual(["wv_1"]);
+    await act(async () => { btn("Undo")?.click(); });
+    expect(cutState.calls, "Undo lifts only what the press cut, not criteo.com").toEqual([["wv_1", "doubleclick.net", false], ["wv_1", "hotjar.com", false]]);
+    cutState.page = ""; cutState.sites = []; cutState.calls = []; cutState.reloads = [];
+  });
+
+  it("offers no tracker cut while this site's cuts are paused, on the page's own company, or with nothing known", async () => {
+    cutState.page = "news.test"; cutState.sites = ["px.test"]; cutState.paused = true;
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://doubleclick.net", 9)] });
+    await show();
+    expect(root.querySelector(".xray-trackers")).toBeNull();
+    render(null, root);
+    cutState.paused = false; cutState.page = "youtube.com"; cutState.sites = [];
+    origins.mockResolvedValue({ top: "https://www.youtube.com", other: 0, since: 1, complete: true, origins: [o("https://doubleclick.net", 9), o("https://ads.test", 2)] });
+    await show();
+    expect(root.querySelector(".xray-trackers"), "Google runs youtube.com").toBeNull();
+    cutState.page = "";
+  });
+  it("cuts the trackers Mini knows on every site in one press, and Undo lifts exactly those on every site", async () => {
+    cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = ["criteo.com"]; cutState.letThrough = []; cutState.calls = []; cutState.everySites = []; cutState.reloads = []; cutState.paused = false; cutState.isPrivate = false;
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://doubleclick.net", 9), o("https://hotjar.com", 3), o("https://criteo.com", 2), o("https://fonts.gstatic.com", 8)] });
+    await show();
+    const part = () => root.querySelector(".xray-trackers") as HTMLElement | null;
+    const btn = (label: string) => [...(part()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === label);
+    expect(part()?.textContent, "a site already cut on every site is left out").toContain("Mini knows 2 of these sites as ads or session recording.");
+    expect(part()?.textContent).toContain("From Mini's own list, on news.test or on every site.");
+    expect(btn("Cut everywhere")?.title).toBe("Pages of every site load nothing more from doubleclick.net and hotjar.com, except pages the same company runs.");
+    expect(cutState.everySites, "nothing is cut before the press").toEqual([]);
+    await act(async () => { btn("Cut everywhere")?.click(); });
+    expect(cutState.everySites).toEqual([["wv_1", ["doubleclick.net", "hotjar.com"], true]]);
+    expect(cutState.calls, "not cut on this site only").toEqual([]);
+
+    // The state now says they are cut on every site, as setEverywhereSites does; the person then lets hotjar.com through here.
+    cutState.everywhere = ["criteo.com", "doubleclick.net"]; cutState.letThrough = ["hotjar.com"]; cutState.everySites = [];
+    const { everywhere } = await import("../xrayCuts");
+    await act(async () => { everywhere.value = ["criteo.com", "doubleclick.net", "hotjar.com"]; });
+    expect(part()?.textContent).toContain("Cut 1 site on every site. Reload to see this page without it.");
+    expect(btn("Undo")?.title).toBe("Let every site load from it again");
+    await act(async () => { btn("Undo")?.click(); });
+    expect(cutState.everySites, "Undo lifts only what the press cut and still holds here, not criteo.com").toEqual([["wv_1", ["doubleclick.net"], false]]);
+    cutState.page = ""; cutState.everywhere = []; cutState.letThrough = []; cutState.everySites = []; cutState.reloads = [];
+  });
+
+  it("says a tracker cut on every site from a private tab holds in private tabs only", async () => {
+    cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.letThrough = []; cutState.everySites = []; cutState.paused = false; cutState.isPrivate = true;
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://hotjar.com", 3)] });
+    await show();
+    const btn = [...root.querySelectorAll<HTMLButtonElement>(".xray-trackers button")].find((b) => b.textContent === "Cut everywhere");
+    expect(btn?.title).toBe("Pages in private tabs load nothing more from hotjar.com, until the Browser closes, except pages the same company runs.");
+    await act(async () => { btn?.click(); });
+    cutState.everywhere = ["hotjar.com"];
+    const { privateEverywhere } = await import("../xrayCuts");
+    await act(async () => { privateEverywhere.value = ["hotjar.com"]; });
+    expect(root.querySelector(".xray-trackers")?.textContent).toContain("Cut 1 site on every site in private tabs.");
+    cutState.page = ""; cutState.everywhere = []; cutState.everySites = []; cutState.isPrivate = false;
+  });
+  it("says how many requests to the cut sites didn't go through on this page, per cut site, and nothing while paused", async () => {
+    cutState.page = "news.test"; cutState.sites = ["px.test"]; cutState.everywhere = ["doubleclick.net"]; cutState.paused = false; cutState.noted = []; cutState.calls = [];
+    const r = { top: "https://news.test", other: 0, since: 1, complete: true, origins: [{ origin: "https://ad.doubleclick.net", count: 6, failed: 6, kinds: ["script"] }, { origin: "https://px.test", count: 2, failed: 2, kinds: ["image"] }, { origin: "https://cdn.example", count: 5, failed: 1, kinds: ["image"] }] };
+    origins.mockResolvedValue(r);
+    await show();
+    const part = () => root.querySelector(".xray-cut") as HTMLElement;
+    expect(part().querySelector(".xray-stopped")?.textContent).toBe("8 requests to cut sites didn't go through on this page, 6 of them to sites Mini knows as trackers.");
+    expect([...part().querySelectorAll(".xray-stopped-n")].map((n) => [n.textContent, n.getAttribute("title")])).toEqual([["2", "2 requests to px.test didn't go through on this page"], ["6", "6 requests to doubleclick.net didn't go through on this page"]]);
+    expect(cutState.noted, "the same counts go to the address field's mark").toEqual([["wv_1", r]]);
+    expect(cutState.calls, "nothing is cut or lifted by reading").toEqual([]);
+
+    cutState.paused = true;
+    render(null, root);
+    await show();
+    expect(part().querySelector(".xray-stopped"), "paused: the page is told to block nothing").toBeNull();
+    expect(part().querySelector(".xray-stopped-n")).toBeNull();
+    cutState.page = ""; cutState.sites = []; cutState.everywhere = []; cutState.paused = false;
+  });
+
+  it("gives each other sites' layer a Cut on this site, through the same cut path, but not while cuts are paused", async () => {
+    cutState.page = "news.test"; cutState.sites = ["px.test"]; cutState.everywhere = []; cutState.letThrough = []; cutState.paused = false; cutState.calls = []; cutState.reloads = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 1)] });
+    network.mockResolvedValue({ next: 3, complete: true, entries: [
+      { seq: 1, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 2048 },
+      { seq: 2, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 6144 },
+      { seq: 3, url: "https://px.test/p.js", type: "script", ts: 80, bytes: 100 },
+    ] });
+    await show();
+    expect(cutState.calls).toEqual([]);
+    const ads = root.querySelector(".xray-layer-ads") as HTMLElement;
+    const cut = [...ads.querySelectorAll("button")].find((b) => b.textContent === "Cut") as HTMLButtonElement;
+    expect(root.querySelector(".xray-layer-unknown .xray-layer-cut")?.textContent).toBe("Cut on news.test");
+    await act(async () => { cut.click(); });
+    expect(cutState.calls).toEqual([["wv_1", "doubleclick.net", true]]);
+    cutState.paused = true;
+    render(null, root);
+    await show();
+    expect(root.querySelector(".xray-layer-ads")).not.toBeNull();
+    expect([...root.querySelectorAll(".xray-layer button")].map((b) => b.textContent)).not.toContain("Cut");
+    cutState.page = ""; cutState.sites = []; cutState.paused = false; cutState.calls = [];
+  });
+
+  it("draws the sites as threads on Threads, in place of the list, each with a Cut through the same path, none while paused", async () => {
+    cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.letThrough = []; cutState.paused = false; cutState.calls = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://stats.g.doubleclick.net", 4), o("https://px.ads.test", 2)] });
+    await show();
+    const toggle = [...root.querySelectorAll("button")].find((b) => b.textContent === "Threads") as HTMLButtonElement;
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(root.querySelector(".xray-threads")).toBeNull();
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector(".xray-list")).toBeNull();
+    expect(root.querySelector(".xray-threads")?.textContent).toContain("Threads to 1 company and 1 other site.");
+    expect(cutState.calls).toEqual([]);
+    const google = root.querySelector(".xray-thread") as HTMLElement;
+    await act(async () => { ([...google.querySelectorAll("button")].find((b) => b.textContent === "Cut") as HTMLButtonElement).click(); });
+    expect(cutState.calls).toEqual([["wv_1", "doubleclick.net", true]]);
+    cutState.paused = true; cutState.sites = ["doubleclick.net"];
+    render(null, root);
+    await show();
+    expect(root.querySelector(".xray-threads"), "the choice lasts while the Browser is open").not.toBeNull();
+    expect([...root.querySelectorAll(".xray-thread button")]).toHaveLength(0);
+    xrayThreadsOn.value = false;
+    cutState.page = ""; cutState.sites = []; cutState.paused = false; cutState.calls = [];
+  });
+
+  it("widens a thread's cut to every site through the every-site path on a second press, and never offers to lift one cut from a regular tab", async () => {
+    cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.everywhereOutside = []; cutState.letThrough = []; cutState.paused = false; cutState.calls = []; cutState.widens = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://stats.g.doubleclick.net", 4), o("https://px.ads.test", 2)] });
+    xrayThreadsOn.value = true;
+    await show();
+    const google = root.querySelector(".xray-thread") as HTMLElement;
+    await act(async () => { ([...google.querySelectorAll("button")].find((b) => b.textContent === "Cut") as HTMLButtonElement).click(); });
+    expect(cutState.calls).toEqual([["wv_1", "doubleclick.net", true]]);
+    expect(cutState.widens, "the first press cuts here only").toEqual([]);
+    cutState.sites = ["doubleclick.net"];
+    // The panel follows the cut lists' signals; a new list stands in for the cut the press made.
+    await act(async () => { mocked.cuts.value = { "news.test": ["doubleclick.net"] }; });
+    const widen = [...root.querySelectorAll(".xray-threads-done button")].find((b) => b.textContent === "Cut everywhere") as HTMLButtonElement;
+    await act(async () => { widen.click(); });
+    expect(cutState.widens).toEqual([["wv_1", ["doubleclick.net"], true]]);
+    // Cut on every site from a regular tab while this one is private: this tab can't lift it, so its Undo isn't offered.
+    cutState.sites = []; cutState.everywhere = ["doubleclick.net"]; cutState.everywhereOutside = ["doubleclick.net"]; cutState.isPrivate = true;
+    await act(async () => { mocked.everywhere.value = ["doubleclick.net"]; });
+    expect(root.querySelector(".xray-threads-done")).toBeNull();
+    xrayThreadsOn.value = false;
+    cutState.page = ""; cutState.everywhere = []; cutState.everywhereOutside = []; cutState.isPrivate = false; cutState.calls = []; cutState.widens = [];
+    mocked.cuts.value = {}; mocked.everywhere.value = [];
+  });
+
+  it("lists cuts kept for other sites from this page, and lifts one only on the person's press, with Undo", async () => {
+    cutState.page = "news.test"; cutState.onOther = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [] });
+    await act(async () => { mocked.cuts.value = { "news.test": ["ads.test"], "shop.test": ["px.test", "ads.test"] }; mocked.everywhere.value = ["doubleclick.net"]; });
+    await show();
+    const open = found([...root.querySelectorAll(".xray-allcuts button")].find((b) => b.textContent === "Cuts on other sites, 2")) as HTMLButtonElement;
+    expect(root.querySelector(".xray-allcuts-sites"), "closed until pressed").toBeNull();
+    await act(async () => { open.click(); });
+    expect([...root.querySelectorAll(".xray-allcuts-sites li")].map((li) => li.textContent)).toEqual(["shop.test · 2 sites cut: px.test and ads.testUncut all"]);
+    expect([...root.querySelectorAll(".xray-allcuts-everywhere li")].map((li) => li.textContent)).toEqual(["doubleclick.netUncut"]);
+    expect(cutState.onOther, "opening the list changes nothing").toEqual([]);
+    await act(async () => { (found([...root.querySelectorAll(".xray-allcuts-sites button")].find((b) => b.textContent === "Uncut all")) as HTMLButtonElement).click(); });
+    expect(cutState.onOther).toEqual([["cuts", "shop.test", ["px.test", "ads.test"], false, false]]);
+    expect(root.querySelector(".xray-allcuts-done")?.textContent).toContain("Uncut 2 sites on shop.test.");
+    await act(async () => { (found(root.querySelector(".xray-allcuts-done button")) as HTMLButtonElement).click(); });
+    expect(cutState.onOther[1]).toEqual(["cuts", "shop.test", ["px.test", "ads.test"], true, false]);
+    await act(async () => { (found([...root.querySelectorAll(".xray-allcuts-everywhere button")].find((b) => b.textContent === "Uncut")) as HTMLButtonElement).click(); });
+    expect(cutState.onOther[2]).toEqual(["lift", "doubleclick.net", [], false, false]);
+    cutState.page = ""; cutState.onOther = [];
+    mocked.cuts.value = {}; mocked.everywhere.value = [];
+  });
+
+  it("copies what the panel shows as a report, on the person's press only, with sites and counts but no address", async () => {
+    copied.texts.length = 0; copied.ok = true;
+    cutState.page = "news.test"; cutState.sites = ["doubleclick.net"];
+    origins.mockResolvedValue({ top: "https://news.test/story?id=7", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 2, ["script"]), o("https://cdn.other.test", 3, ["image"])] });
+    network.mockResolvedValue({ next: 2, complete: true, entries: [{ seq: 1, url: "https://news.test/app.js?u=me", type: "script", ts: 60, bytes: 2048 }] });
+    stored.mockResolvedValue({ top: "https://news.test", cookies: { count: 1, session: 0, longestDays: 10, otherDomains: 0, domains: [{ domain: "news.test", count: 1, session: 0, longestDays: 10, own: true }] }, local: null, session: null });
+    try {
+      await show();
+      expect(copied.texts).toEqual([]);
+      const btn = found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report"));
+      await act(async () => { btn.click(); });
+      await settle();
+      expect(copied.texts).toHaveLength(1);
+      const text = copied.texts[0];
+      expect(text).toMatch(/^X-ray of news\.test, /);
+      expect(text).toContain("- other.test: images, 3 requests");
+      expect(text).toContain("- This site: 1 script · 2 kB");
+      expect(text).toContain("Cut here: doubleclick.net (Google, ads)");
+      expect(text).toContain("- news.test (this site): 1 cookie, the longest lasts 10 days");
+      expect(text).not.toContain("id=7");
+      expect(text).not.toContain("u=me");
+      expect(root.textContent).toContain("Copied. The report has sites, counts and sizes only.");
+      copied.ok = false;
+      await act(async () => { btn.click(); });
+      await settle();
+      expect(root.textContent).toContain("Couldn't copy just now.");
+    } finally { cutState.page = ""; cutState.sites = []; }
+  });
+
+  it("saves the same report as a text file named for the site and time, on the person's press only", async () => {
+    copied.texts.length = 0; copied.ok = true; saved.files.length = 0; saved.ok = true;
+    cutState.page = "news.test"; cutState.sites = ["doubleclick.net"];
+    origins.mockResolvedValue({ top: "https://news.test/story?id=7", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 2, ["script"]), o("https://cdn.other.test", 3, ["image"])] });
+    try {
+      await show();
+      expect(saved.files, "opening the panel saves nothing").toEqual([]);
+      const btn = found([...root.querySelectorAll("button")].find((b) => b.textContent === "Save report"));
+      expect(btn.title).toContain("as a text file");
+      expect(btn.title).not.toContain("private");
+      await act(async () => { btn.click(); });
+      expect(saved.files).toHaveLength(1);
+      const [name, text] = saved.files[0];
+      expect(name).toMatch(/^x-ray-news\.test-\d{4}-\d{2}-\d{2}-\d{4}\.txt$/);
+      expect(text).toMatch(/^X-ray of news\.test, /);
+      expect(text).toContain("- other.test: images, 3 requests");
+      expect(text).toContain("Cut here: doubleclick.net (Google, ads)");
+      expect(text).not.toContain("id=7");
+      expect(copied.texts, "saving copies nothing").toEqual([]);
+      expect(root.textContent).toContain(`Saving as ${name}. It has sites, counts and sizes only.`);
+      await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+      await settle();
+      expect(copied.texts[0], "Copy report and Save report give the same text").toBe(text);
+      saved.ok = false;
+      await act(async () => { btn.click(); });
+      expect(root.textContent).toContain("Couldn't save just now.");
+    } finally { cutState.page = ""; cutState.sites = []; saved.ok = true; }
+  });
+
+  it("says in a private tab that a saved report outlasts the tab", async () => {
+    cutState.page = "news.test"; cutState.isPrivate = true;
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://cdn.other.test", 3, ["image"])] });
+    try {
+      await show();
+      const btn = found([...root.querySelectorAll("button")].find((b) => b.textContent === "Save report"));
+      expect(btn.title).toContain("The file stays on this computer after private tabs close");
+    } finally { cutState.page = ""; cutState.isPrivate = false; }
+  });
+
+  it("offers no report before the page's counts are read", async () => {
+    origins.mockRejectedValue({ code: "unsupported" });
+    await show();
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Copy report")).toBe(false);
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Save report")).toBe(false);
+  });
+});
+
+describe("X-ray Watch in site information", () => {
+  const watchBtn = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Watch");
+  const clearBtn = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Clear");
+  const tick = async (ms = 2000) => { await act(async () => { vi.advanceTimersByTime(ms); }); await settle(); };
+  const read = (since: number, list: ReturnType<typeof o>[]) => ({ top: "https://news.test", other: 0, since, complete: true, origins: list });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("reads nothing more until pressed, then marks new sites and busier ones, and stops on a second press", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3), o("https://cdn.test", 2)]));
+    await show();
+    await tick(10_000);
+    expect(origins).toHaveBeenCalledTimes(1);
+    expect(found(watchBtn()).getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { found(watchBtn()).click(); });
+    expect(found(watchBtn()).getAttribute("aria-pressed")).toBe("true");
+    expect(found(root.querySelector(".xray")).getAttribute("aria-live")).toBe("off");
+    expect(root.textContent).toContain("Watching: nothing new since you started.");
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 9), o("https://chat.test", 2), o("https://cdn.test", 2)]));
+    await tick();
+    expect(origins).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain("Watching: 1 new site and 8 more requests since you started.");
+    expect(rows()).toEqual(["ads.test · scripts+69", "cdn.test · scripts2", "chat.test · scriptsnew 0:022"]);
+    expect(found(root.querySelector("[role=status]")).textContent).toBe("New since you started watching: chat.test.");
+    expect(cutState.noted.at(-1)?.[0]).toBe("wv_1");
+    await act(async () => { found(watchBtn()).click(); });
+    expect(root.textContent).not.toContain("Watching:");
+    expect(found(root.querySelector(".xray-watched")).textContent, "what it saw stays once it stops").toBe("Watched for 2 seconds: 1 new site and 8 more requests.");
+    expect(rows(), "the marks stay with it").toEqual(["ads.test · scripts+69", "cdn.test · scripts2", "chat.test · scriptsnew 0:022"]);
+    expect(found(root.querySelector(".xray")).getAttribute("aria-live")).toBe("polite");
+    await tick(10_000);
+    expect(origins).toHaveBeenCalledTimes(2);
+    await act(async () => { found(clearBtn()).click(); });
+    expect(root.querySelector(".xray-watched")).toBeNull();
+    expect(root.querySelector(".xray-grew")).toBeNull();
+    expect(root.querySelector(".xray-new")).toBeNull();
+    expect(watchKept.value).toEqual({});
+    expect(origins, "Clear reads nothing").toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps what a watch saw when site information closes, shows it again for the same page, and drops it on a new load", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); });
+    await settle();
+    await act(async () => { found(watchBtn()).click(); });
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 4), o("https://chat.test", 1)]));
+    await tick(4000);
+    await act(async () => { render(null, root); });
+    expect(Object.keys(watchKept.value)).toEqual(["t1"]);
+    expect(found(watchKept.value.t1).wvId).toBe("wv_1");
+    const calls = origins.mock.calls.length;
+    await tick(10_000);
+    expect(origins.mock.calls.length, "nothing reads after it closes").toBe(calls);
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); });
+    await settle();
+    expect(found(root.querySelector(".xray-watched")).textContent).toBe("Watched for 4 seconds: 1 new site and 2 more requests.");
+    expect(found(watchBtn()).getAttribute("aria-pressed"), "kept, not watching").toBe("false");
+    expect([...root.querySelectorAll(".xray-list .xray-new")].map((el) => el.textContent)).toEqual(["new 0:02"]);
+    await act(async () => { render(null, root); });
+    origins.mockResolvedValue(read(9, [o("https://ads.test", 1)]));
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); });
+    await settle();
+    expect(root.querySelector(".xray-watched"), "a new page load drops it").toBeNull();
+    expect(watchKept.value).toEqual({});
+  });
+
+  it("keeps what it saw after ten minutes or a failed read, keeps nothing before the first read, and a new watch starts clean", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    await act(async () => { found(watchBtn()).click(); });
+    expect(root.querySelector(".xray-watched"), "stopped before any read").toBeNull();
+    expect(watchKept.value).toEqual({});
+    await act(async () => { found(watchBtn()).click(); });
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 5)]));
+    await tick();
+    await tick(10 * 60_000);
+    expect(root.textContent).toContain("Stopped watching after 10 minutes.");
+    expect(found(root.querySelector(".xray-watched")).textContent).toBe("Watched for 10 minutes: 2 more requests.");
+    await act(async () => { found(watchBtn()).click(); });
+    expect(root.querySelector(".xray-watched"), "Watch again starts clean").toBeNull();
+    expect(watchKept.value).toEqual({});
+    expect(root.textContent).toContain("Watching: nothing new since you started.");
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 5), o("https://chat.test", 1)]));
+    await tick();
+    origins.mockRejectedValue(new Error("gone"));
+    await tick();
+    expect(root.textContent).toContain("Couldn't keep counting just now, so watching stopped.");
+    expect(found(root.querySelector(".xray-watched")).textContent).toBe("Watched for 4 seconds: 1 new site and 1 more request.");
+  });
+
+  it("stops reading when site information closes", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    await tick();
+    expect(origins).toHaveBeenCalledTimes(2);
+    await act(async () => { render(null, root); });
+    await tick(10_000);
+    expect(origins).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the comparison over when the page loads again", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    origins.mockResolvedValue(read(9, [o("https://other.test", 1)]));
+    await tick();
+    expect(root.textContent).toContain("This page loaded again, so the counts started over from here.");
+    expect(root.textContent).toContain("Watching: nothing new since you started.");
+    origins.mockResolvedValue(read(9, [o("https://other.test", 4)]));
+    await tick();
+    expect(root.textContent).toContain("Watching: 3 more requests since you started.");
+  });
+
+  it("stops and says so when a read fails or after ten minutes", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    origins.mockRejectedValue(new Error("gone"));
+    await tick();
+    expect(root.textContent).toContain("Couldn't keep counting just now, so watching stopped.");
+    expect(found(watchBtn()).getAttribute("aria-pressed")).toBe("false");
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await act(async () => { found(watchBtn()).click(); });
+    expect(root.textContent).not.toContain("Couldn't keep counting");
+    await tick(10 * 60_000);
+    expect(root.textContent).toContain("Stopped watching after 10 minutes.");
+    const calls = origins.mock.calls.length;
+    await tick(10_000);
+    expect(origins.mock.calls.length).toBe(calls);
+  });
+
+  it("isn't offered when the engine can't count", async () => {
+    origins.mockRejectedValue({ code: "unsupported" });
+    await show();
+    expect(watchBtn()).toBeUndefined();
+  });
+
+  it("says when each new site turned up, on its row and its thread, starts over on a new load, and puts it in Copy report", async () => {
+    copied.texts = [];
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    await tick(4000);
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3), o("https://chat.test", 1)]));
+    await tick();
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 5), o("https://chat.test", 2), o("https://late.test", 1)]));
+    await tick(4000);
+    const fresh = [...root.querySelectorAll(".xray-list .xray-new")];
+    expect(fresh.map((el) => el.textContent)).toEqual(["new 0:06", "new 0:08"]);
+    expect(fresh[0].getAttribute("title")).toBe("First reached about 6 seconds after you started watching");
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    const text = found(copied.texts.at(-1));
+    expect(text).toContain("Watching, for 10 seconds\n2 new sites and 5 more requests while watching.\nNew sites, in the order they turned up:\n- chat.test: about 6 seconds in, 2 requests\n- late.test: about 8 seconds in, 1 request\nMore requests to sites it had already reached:\n- ads.test: 2 more\n");
+    xrayThreadsOn.value = true;
+    try {
+      await tick(0);
+      expect([...root.querySelectorAll(".xray-thread .xray-new")].map((el) => el.textContent)).toEqual(["new 0:06", "new 0:08"]);
+      expect(root.querySelectorAll('path[data-watch="new"]')).toHaveLength(2);
+    } finally { xrayThreadsOn.value = false; }
+    origins.mockResolvedValue(read(9, [o("https://ads.test", 1)]));
+    await tick();
+    origins.mockResolvedValue(read(9, [o("https://ads.test", 1), o("https://chat.test", 1)]));
+    await tick();
+    expect([...root.querySelectorAll(".xray-list .xray-new")].map((el) => el.textContent), "timed from the new load").toEqual(["new 0:02"]);
+    await act(async () => { found(watchBtn()).click(); });
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    const after = found(copied.texts.at(-1));
+    expect(after, "once it stops, the report says what it saw").not.toContain("Watching,");
+    expect(after).toContain("Watched, for 2 seconds since the page loaded again, then stopped\n1 new site and 1 more request while watching.\nNew sites, in the order they turned up:\n- chat.test: about 2 seconds in, 1 request\n");
+    await act(async () => { found(clearBtn()).click(); });
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    expect(found(copied.texts.at(-1)), "nothing of it after Clear").not.toContain("Watched");
+  });
+});
+
+describe("X-ray, what your cut changed", () => {
+  const KB = 1024;
+  const open = async (props: Record<string, unknown>) => { await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", address: "https://news.test/a#top", ...props }), root); }); await settle(); };
+  const reopen = async (props: Record<string, unknown> = {}) => { await act(async () => { render(null, root); }); await open(props); };
+  const first = () => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 1)] });
+    network.mockResolvedValue({ next: 2, complete: true, entries: [
+      { seq: 1, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 60 * KB },
+      { seq: 2, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 300 * KB },
+    ] });
+  };
+  const second = (since: number) => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since, complete: true, origins: [{ origin: "https://securepubads.g.doubleclick.net", count: 1, failed: 1, kinds: ["script"] }] });
+    network.mockResolvedValue({ next: 4, complete: true, entries: [
+      { seq: 3, url: "https://news.test/app.js", type: "script", ts: since + 10, bytes: 60 * KB },
+      { seq: 4, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: since + 20, failed: true },
+    ] });
+  };
+  beforeEach(() => { loadsBefore.value = {}; copied.texts = []; cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.paused = false; });
+  afterEach(() => { cutState.page = ""; cutState.sites = []; });
+
+  it("compares the page's next load with the one before the cut, and the report says the same", async () => {
+    first();
+    await open({});
+    expect(root.querySelector(".xray-saved"), "nothing to compare on the first load").toBeNull();
+    cutState.sites = ["doubleclick.net"];
+    second(200);
+    await reopen();
+    const box = found(root.querySelector(".xray-saved"));
+    expect(box.textContent).toContain("What your cut changed");
+    expect(found(box.querySelector(".xray-saved-line")).textContent).toBe("doubleclick.net sent 1 request, 300 kB on the load before your cut. This time it sent nothing. That's 300 kB less from them.");
+    expect(found(box.querySelector(".xray-saved-whole")).textContent).toBe("Whole page: 2 requests, 360 kB before; 1 request, 60 kB now.");
+    expect(box.textContent).not.toContain("t.js");
+    expect(box.textContent).not.toContain("/a");
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    expect(found(copied.texts.at(-1))).toContain("What your cut changed\ndoubleclick.net sent 1 request, 300 kB on the load before your cut.");
+  });
+
+  it("compares nothing for a read taken while the page was loading, another page, or with no new cut", async () => {
+    first();
+    await open({});
+    cutState.sites = ["doubleclick.net"];
+    second(200);
+    await reopen({ loading: true });
+    expect(root.querySelector(".xray-saved"), "still loading").toBeNull();
+    await reopen({ address: "https://news.test/b" });
+    expect(root.querySelector(".xray-saved"), "another page").toBeNull();
+    second(300);
+    await reopen({ address: "https://news.test/b" });
+    expect(root.querySelector(".xray-saved"), "same cuts as the load before").toBeNull();
   });
 });

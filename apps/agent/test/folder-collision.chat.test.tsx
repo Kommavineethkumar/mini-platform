@@ -1,0 +1,201 @@
+// @vitest-environment happy-dom
+// The folder-collision note inside the real Chat: it shows only when the host offers git (a worktree thread needs it),
+// and only while another chat is running in this chat's folder. Also the thread pane's own behaviour in the real Chat:
+// it stays pinned to the bottom while the reply grows, and the turn rail leaves when the pane is too narrow for it.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Chat } from "../src/ui/Chat";
+import { Controller } from "../src/ui/controller";
+import { TURN_RAIL_PANE_MIN } from "../src/ui/TurnRail";
+import type { UiState } from "../src/ui/uiState";
+
+function stub(withGit: boolean) {
+  const data = new Map<string, unknown>();
+  return {
+    context: { workspace: "test" }, settings: {}, on: () => () => {},
+    ...(withGit ? { git: {} } : {}),
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      return { actions: [] };
+    },
+    capStream: async function* () { yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await act(() => render(null, root));
+  root.remove();
+  for (const c of controllers.splice(0)) c.dispose();
+});
+
+/** Two chats in one folder, the second open, and the first running. */
+async function twoChats(withGit: boolean) {
+  const c = new Controller(stub(withGit) as never, init);
+  controllers.push(c);
+  await c.load();
+  await act(async () => { await c.createBot("Relay", "Escalations"); });
+  await act(async () => { await c.createBot("Scout", "Researcher"); });
+  const [scout, relay] = [c.state.conv?.id ?? "", c.state.convs.find((x) => x.title === "Relay")?.id ?? ""];
+  await act(async () => { await c.open(scout); });
+  const open = c.state.conv;
+  await act(async () => {
+    c.set({
+      convs: c.state.convs.map((x) => ({ ...x, projectWorkspace: "w1" })),
+      ...(open ? { conv: { ...open, projectWorkspace: "w1" } } : {}),
+      sessions: { [relay]: { running: true } } as unknown as UiState["sessions"],
+    });
+  });
+  await act(() => render(<Chat c={c} />, root));
+  return c;
+}
+
+describe("The folder note in the chat", () => {
+  it("names the running chat in the same folder when git is available", async () => {
+    await twoChats(true);
+    expect(root.querySelector("[data-folder-collision]")?.textContent).toContain("Relay");
+  });
+
+  it("is left out when the host offers no git, whatever else is running", async () => {
+    await twoChats(false);
+    expect(root.querySelector("[data-folder-collision]")).toBeNull();
+  });
+
+  it("opens the worktree dialog from its button", async () => {
+    await twoChats(true);
+    expect(root.querySelector("[role=dialog]")).toBeNull();
+    const button = root.querySelector<HTMLButtonElement>("[data-folder-collision] button");
+    await act(async () => { button?.click(); });
+    await vi.waitFor(() => expect(document.body.querySelector("[role=dialog], dialog")).not.toBeNull());
+  });
+
+  it("moves this chat into a worktree from its second button", async () => {
+    const c = await twoChats(true);
+    const move = vi.spyOn(c, "moveToWorktree").mockResolvedValue(true);
+    const button = [...root.querySelectorAll<HTMLButtonElement>("[data-folder-collision] button")].find((b) => b.textContent === "Move to a worktree");
+    expect(button).toBeDefined();
+    await act(async () => { button?.click(); });
+    expect(move).toHaveBeenCalledOnce();
+  });
+
+  it("warns, and offers no move, while the chat has never been saved", async () => {
+    const c = await twoChats(true);
+    const move = vi.spyOn(c, "moveToWorktree").mockResolvedValue(true);
+    await act(async () => { c.set({ convs: c.state.convs.filter((x) => x.id !== c.state.conv?.id) }); });
+    const button = [...root.querySelectorAll<HTMLButtonElement>("[data-folder-collision] button")].find((b) => b.textContent === "Move to a worktree");
+    expect(button?.disabled).toBe(true);
+    expect(root.querySelector("[data-folder-unsaved]")?.textContent).toContain("Send a message first");
+    await act(async () => { button?.click(); });
+    expect(move).not.toHaveBeenCalled();
+  });
+});
+
+/** A chat with two messages of yours, open in the real Chat. */
+async function threadChat() {
+  const c = new Controller(stub(false) as never, init);
+  controllers.push(c);
+  await c.load();
+  await act(async () => { await c.createBot("Scout", "Researcher"); });
+  const open = c.state.conv;
+  await act(async () => {
+    if (open) c.set({ conv: { ...open, items: [{ kind: "user", id: "u1", text: "First", at: 1 }, { kind: "user", id: "u2", text: "Second", at: 2 }] } });
+  });
+  await act(() => render(<Chat c={c} />, root));
+  return root.querySelector<HTMLElement>(".ag-scroll") as HTMLElement;
+}
+
+/** Gives the scroller a height that tests can grow, and a scroll position that remembers what was set. */
+function measured(scroller: HTMLElement, height: { v: number }) {
+  let top = 0;
+  Object.defineProperty(scroller, "scrollTop", { get: () => top, set: (v: number) => { top = v; }, configurable: true });
+  Object.defineProperty(scroller, "scrollHeight", { get: () => height.v, configurable: true });
+  Object.defineProperty(scroller, "clientHeight", { get: () => 300, configurable: true });
+}
+
+const grow = async (scroller: HTMLElement, text: string) => {
+  await act(async () => {
+    const p = document.createElement("p");
+    p.textContent = text;
+    scroller.append(p);
+    await Promise.resolve();
+  });
+};
+
+describe("The thread pane in the chat", () => {
+  it("follows the reply as it grows between notifications while pinned", async () => {
+    const scroller = await threadChat();
+    const height = { v: 600 };
+    measured(scroller, height);
+    height.v = 900;
+    await grow(scroller, "more of the reply");
+    expect(scroller.scrollTop).toBe(900);
+  });
+
+  it("still follows the reply after visiting another page and coming back", async () => {
+    await threadChat();
+    const tasks = () => root.querySelector<HTMLButtonElement>('button[aria-label="Tasks"]');
+    expect(tasks()).not.toBeNull();
+    await act(async () => { tasks()?.click(); });
+    await vi.waitFor(() => expect(root.querySelector("[data-mini-region=thread]")).toBeNull());
+    await act(async () => { tasks()?.click(); });
+    const scroller = root.querySelector<HTMLElement>("[data-mini-region=thread]") as HTMLElement;
+    expect(scroller).not.toBeNull();
+    const height = { v: 600 };
+    measured(scroller, height);
+    height.v = 900;
+    await grow(scroller, "more of the reply");
+    expect(scroller.scrollTop).toBe(900);
+  });
+
+  it("lets go once the person has scrolled up", async () => {
+    const scroller = await threadChat();
+    const height = { v: 2000 };
+    measured(scroller, height);
+    scroller.scrollTop = 100;
+    await act(async () => { scroller.dispatchEvent(new Event("scroll")); });
+    height.v = 2400;
+    await grow(scroller, "more of the reply");
+    expect(scroller.scrollTop).toBe(100);
+  });
+
+  it("hides the turn rail in a pane narrower than the rail needs, and shows it once there is room", async () => {
+    let measure: () => void = () => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { measure = cb; } observe() {} disconnect() {} });
+    const scroller = await threadChat();
+    expect(root.querySelector(".ag-turnrail")).not.toBeNull();
+    const height = { v: 520 };
+    Object.defineProperty(scroller, "clientHeight", { get: () => height.v, configurable: true });
+    const width = { v: 800 };
+    Object.defineProperty(scroller, "clientWidth", { get: () => width.v, configurable: true });
+    await act(async () => { measure(); });
+    expect(root.querySelector(".ag-turnrail")).toBeNull();
+    width.v = TURN_RAIL_PANE_MIN;
+    await act(async () => { measure(); });
+    expect(root.querySelector(".ag-turnrail")).not.toBeNull();
+    expect(root.querySelector(".ag-turnrail")?.parentElement).toBe(scroller.parentElement);
+    expect(scroller.parentElement?.classList.contains("ag-thread-pane")).toBe(true);
+    height.v = 90;
+    await act(async () => { measure(); });
+    expect(root.querySelector(".ag-turnrail")).toBeNull();
+    height.v = 520;
+    await act(async () => { measure(); });
+    expect(root.querySelector(".ag-turnrail")).not.toBeNull();
+  });
+});

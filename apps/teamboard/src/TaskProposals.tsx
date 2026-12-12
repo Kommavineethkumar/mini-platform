@@ -16,6 +16,8 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
 }) {
   const startedIn = useRef(scope()).current;
   const alive = useRef(false);
+  const canWrite = useRef(writable);
+  canWrite.current = writable;
   const lock = useRef(false);
   const [items, setItems] = useState<ProposalMeta[]>([]);
   const [{ left, right }, paintPair] = useState({ left: "", right: "" });
@@ -90,7 +92,7 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
   const { resolved, openConflicts } = resolve(choices);
   const canApply = (choice: ProposalApproval["choices"]) => {
     const result = resolve(choice);
-    return writable && supportsReceipts !== undefined && !pending && !openCurrent && !!preview &&
+    return canWrite.current && supportsReceipts !== undefined && !pending && !openCurrent && !!preview &&
       result.openConflicts === 0 && fields.some(key => result.resolved[key] !== undefined);
   };
   const latest = async () => {
@@ -147,7 +149,19 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
       if (current()) setPending(held);
       throw new Error(held ? "Another view is checking a merge for this task." : "Mini could not save a private merge check. Nothing was sent.");
     }
-    if (!current()) { await receiptStore.clear(record); return; }
+    if (!current() || !canWrite.current) {
+      const cleared = await receiptStore.clear(record);
+      if (current()) {
+        reset();
+        if (!cleared) {
+          const held = await receiptStore.read();
+          if (!current()) return;
+          setPending(held);
+        }
+        setNotice("Editing access changed before the merge was sent. Nothing was applied.");
+      }
+      return;
+    }
     setPending(record); setAbsent(false);
     let result: Awaited<ReturnType<typeof tools.apply>>;
     try {
@@ -181,7 +195,12 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     reset(); setError(undefined); setNotice(undefined);
     setPair({ ...currentPair.current, [n]: value });
   };
-  return <Dialog title="Compare task proposals" width={640} onClose={() => { if (!lock.current) onClose(); }}
+  const close = () => {
+    if (!alive.current || lock.current) return;
+    alive.current = false;
+    onClose();
+  };
+  return <Dialog title="Compare task proposals" width={640} onClose={close}
     sub="Pick two proposals from different people, then review exactly what will be saved."
     footer={<>
       <Button disabled={busy || !!pending || openCurrent} onClick={() => void reload()}>Refresh proposals</Button>

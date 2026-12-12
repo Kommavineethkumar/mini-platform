@@ -22,10 +22,12 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   onPick(target: ResultTarget): void;
   onClose(): void;
 }) {
-  const [q, setQ] = useState(initial);
+  const [criteria, paintCriteria] = useState({ q: initial, caseSensitive: false });
+  const currentCriteria = useRef(criteria);
+  const { q, caseSensitive } = criteria;
   const [composition, setComposition] = useState<string | null>(null);
   const composing = useRef(false);
-  const [caseSensitive, setCase] = useState(false);
+  const deferredSearch = useRef(false);
   const [answer, setAnswer] = useState<{ seq: number; result: SearchResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -35,15 +37,34 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const picked = useRef(false);
+  const retired = useRef(false);
   const seq = useRef(0);
+  const renderedSeq = seq.current;
   const res = composition === null && answer?.seq === seq.current ? answer.result : null;
   const invalidate = () => { seq.current++; setErr(null); };
-  const changeQuery = (next: string) => { if (next !== q) { invalidate(); setQ(next); } };
+  const changeCriteria = (change: Partial<typeof criteria>) => {
+    invalidate();
+    currentCriteria.current = { ...currentCriteria.current, ...change };
+    paintCriteria(currentCriteria.current);
+  };
+  const changeQuery = (next: string) => { if (next !== currentCriteria.current.q) changeCriteria({ q: next }); };
   const pick = (target: ResultTarget) => {
-    if (picked.current || composing.current || answer?.seq !== seq.current) return;
-    picked.current = true;
+    if (retired.current || composing.current || answer?.seq !== seq.current) return;
+    retired.current = true;
     onPick(target);
+  };
+
+  const retry = () => {
+    if (!err || retired.current || composing.current || seq.current !== renderedSeq) return;
+    changeCriteria({});
+    input.current?.focus({ preventScroll: true });
+  };
+
+  const dismiss = () => {
+    if (retired.current) return;
+    retired.current = true;
+    seq.current++;
+    onClose();
   };
 
   useEffect(() => { input.current?.focus(); input.current?.select(); return () => { seq.current++; }; }, []);
@@ -55,12 +76,14 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
     if (query.length < MIN_QUERY) { setAnswer(null); setBusy(false); setErr(null); return; }
     setBusy(true);
     const id = setTimeout(() => {
+      if (retired.current || seq.current !== mine) return;
+      if (composing.current) { deferredSearch.current = true; return; }
       run(query, { caseSensitive }, () => seq.current !== mine)
         .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, result: r }); setI(0); setErr(null); setBusy(false); })
         .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
     }, 250);
     return () => clearTimeout(id);
-  }, [q, caseSensitive]);
+  }, [criteria]);
 
   const targets = useMemo(() => (res ? flatten(res.groups) : []), [res]);
   const indexOf = (index: number) => targets.length ? Math.max(0, Math.min(index, targets.length - 1)) : -1;
@@ -69,9 +92,9 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, res]);
 
   const key = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
+    if (retired.current || e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
     const index = indexOf(selection.current);
-    if (e.key === "Escape") { e.preventDefault(); onClose(); }
+    if (e.key === "Escape") { e.preventDefault(); if (!e.repeat) dismiss(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); if (index >= 0) setI(indexOf(index + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); if (index >= 0) setI(indexOf(index - 1)); }
     else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (e.repeat) return; const t = targets[index]; if (t) pick(t); }
@@ -82,23 +105,30 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
     : err ? err
     : busy && !res ? "Searching…"
     : !res ? ""
-    : !res.groups.length ? `No results for “${q.trim()}”.`
-    : `${plural(res.total, "matching line", "matching lines")} in ${plural(res.groups.length, "file", "files")}${res.truncated ? " (not everything was searched: narrow the search to see more)" : ""}`;
+    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for “${q.trim()}”.`)
+    : `${plural(res.total, "matching line", "matching lines")} in ${plural(res.groups.length, "file", "files")}${res.truncated ? " (some files or matches couldn’t be included)" : ""}`;
 
   let row = 0;
   return (
     <>
-      <div class="qo-scrim" onClick={onClose} />
+      <div class="qo-scrim" onClick={dismiss} />
       <div class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
         <div class="qo-in">
           {busy ? <Spinner /> : <Icon name="search" size={14} />}
           <input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Find in files" placeholder="Find text in the workspace folder" value={composition ?? q} spellcheck={false} autocomplete="off"
             onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
-            onCompositionEnd={(e) => { composing.current = false; setComposition(null); changeQuery(e.currentTarget.value); }}
+            onCompositionEnd={(e) => {
+              const next = e.currentTarget.value;
+              const deferred = deferredSearch.current;
+              composing.current = false; deferredSearch.current = false; setComposition(null);
+              if (next !== currentCriteria.current.q) changeQuery(next);
+              else if (deferred) changeCriteria({});
+            }}
             onInput={(e) => { const next = e.currentTarget.value; if (composing.current) setComposition(next); else changeQuery(next); }} />
-          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" onClick={() => { invalidate(); setCase((c) => !c); }}>Aa</Button>
+          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" disabled={composition !== null} onClick={() => { if (!composing.current) changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive }); }}>Aa</Button>
         </div>
         <div class={`fif-status${err && !short ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
+        {err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Results">
           {!short && res?.groups.map((g) => {
             const name = basename(g.path), dir = dirname(g.path);

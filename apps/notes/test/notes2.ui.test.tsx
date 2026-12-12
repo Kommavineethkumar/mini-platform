@@ -19,11 +19,11 @@ const apiMocks = vi.hoisted(() => ({
   revisions: vi.fn(async () => [] as any[]),
   restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), toast: vi.fn(), did: vi.fn(() => true), params: { noteId: "n_1" } as Record<string, unknown> }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), toast: vi.fn(), did: vi.fn(() => true), context: { workspace: "local:ws_1" }, params: { noteId: "n_1" } as Record<string, unknown> }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
-    context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
+    context: sdk.context, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
     on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: sdk.toast, openView: vi.fn() },
     actions: { did: sdk.did },
@@ -37,7 +37,7 @@ if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {}
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => {
-  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = { noteId: "n_1" };
+  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = { noteId: "n_1" }; sdk.context.workspace = "local:ws_1";
   apiMocks.list.mockResolvedValue([PLAN, ROAD]); apiMocks.trash.mockResolvedValue([]);
 });
 afterEach(() => render(null, host));
@@ -136,6 +136,61 @@ describe("tags and backlinks", () => {
     expect(sdk.did).not.toHaveBeenCalled();
   });
 
+  it("does not add a delayed linked note to a recipe in the next workspace", async () => {
+    const created = { id: "n_old", note: { ...PLAN, id: "n_old", title: "Missing Note", text: "Missing Note\n\n" } };
+    let finish!: (value: typeof created) => void;
+    apiMocks.create.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await mount();
+    const createLinked = async () => {
+      await click(tab("Preview"));
+      await click(host.querySelector(".md-wiki.missing") ?? undefined);
+      await click(buttons(/^Create note$/)[0]);
+    };
+    await createLinked();
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("Missing Note\n\n", false, "local:ws_1");
+    sdk.context.workspace = "local:ws_2";
+    await act(async () => { sdk.listeners.get("context")?.(sdk.context); });
+    await tick();
+    await act(async () => { finish(created); });
+    expect(sdk.did).not.toHaveBeenCalled();
+    expect(host.querySelector(".bar .grow")?.textContent).not.toBe("Missing Note");
+
+    await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: { noteId: "n_1" } }); });
+    await tick();
+    await createLinked();
+    expect(apiMocks.create).toHaveBeenLastCalledWith("Missing Note\n\n", false, "local:ws_2");
+    expect(sdk.did).toHaveBeenCalledExactlyOnceWith("notes.create.v1", { text: "Missing Note\n\n" });
+  });
+
+  it("does not show a delayed linked note failure in the next workspace", async () => {
+    let refuse!: (error: Error) => void;
+    apiMocks.create.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    await mount();
+    const createLinked = async () => {
+      await click(tab("Preview"));
+      await click(host.querySelector(".md-wiki.missing") ?? undefined);
+      await click(buttons(/^Create note$/)[0]);
+    };
+    await createLinked();
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("Missing Note\n\n", false, "local:ws_1");
+
+    sdk.context.workspace = "local:ws_2";
+    await act(async () => { sdk.listeners.get("context")?.(sdk.context); });
+    await tick();
+    await act(async () => { refuse(new Error("Old workspace creation failed")); });
+    await tick();
+    expect(host.textContent).not.toContain("Old workspace creation failed");
+    expect(sdk.did).not.toHaveBeenCalled();
+
+    await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: { noteId: "n_1" } }); });
+    await tick();
+    apiMocks.create.mockRejectedValueOnce(new Error("Current workspace creation failed"));
+    await createLinked();
+    expect(apiMocks.create).toHaveBeenLastCalledWith("Missing Note\n\n", false, "local:ws_2");
+    expect(host.textContent).toContain("Current workspace creation failed");
+    expect(sdk.did).not.toHaveBeenCalled();
+  });
+
   it("does not create a linked note after Cancel retires its review", async () => {
     await mount();
     await click(tab("Preview"));
@@ -217,6 +272,27 @@ describe("Trash", () => {
     await click(buttons(/^Delete note$/)[0]);
     await click(buttons(/^Delete$/)[0]);
     expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith(action === "cancel" ? "n_1" : "n_2", "local:ws_1");
+  });
+
+  it("does not start a Notes delete after navigation while the draft is saving", async () => {
+    let finish!: (note: Awaited<ReturnType<typeof apiMocks.update>>) => void;
+    apiMocks.update.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await mount();
+    const input = host.querySelector("textarea");
+    if (!input) throw new Error("Missing Notes editor");
+    await act(() => { input.value = `${PLAN_TEXT}\nNew words`; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(buttons(/^Delete note$/)[0]);
+    await act(() => { buttons(/^Delete$/)[0]?.click(); });
+    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenCalledTimes(1));
+    const road = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap");
+    await click(road);
+    await act(async () => { finish({ ...PLAN, text: input.value }); });
+    await vi.waitFor(() => expect(host.querySelector(".bar .grow")?.textContent).toBe("Roadmap"));
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+    expect([...host.querySelectorAll(".item .title")].map(t => t.textContent)).toEqual(["Plan", "Roadmap"]);
+    await click(buttons(/^Delete note$/)[0]);
+    await click(buttons(/^Delete$/)[0]);
+    expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith("n_2", "local:ws_1");
   });
 
   it("delete moves the note to Trash and the toast's Undo restores it", async () => {
@@ -507,4 +583,22 @@ describe("Trash", () => {
     expect(apiMocks.remove).toHaveBeenCalledWith("n_8", "local:ws_1", true, GONE.trashedAt);
     expect(sdk.toast).toHaveBeenLastCalledWith("1 reviewed note deleted permanently");
   });
+});
+
+it("lets a keyboard user read past the first 240 characters before choosing a conflict version", async () => {
+  const { ConflictBanner } = await import("../src/ConflictBanner");
+  const fixture = document.createElement("div");
+  document.body.append(fixture);
+  const text = `${"Text before the decision.\n".repeat(20)}Important edit at the end.`;
+  const onChoose = vi.fn();
+  try {
+    await act(async () => render(<ConflictBanner conflict={{ id: "n1", sentence: "Versions conflict", theirs: text, deleted: false }} onChoose={onChoose} />, fixture));
+    const quote = fixture.querySelector<HTMLElement>('.conflict-theirs');
+    expect(quote?.textContent).toBe("Their version: " + text);
+    expect(quote?.tabIndex).toBe(0);
+    expect(onChoose).not.toHaveBeenCalled();
+  } finally {
+    render(null, fixture);
+    fixture.remove();
+  }
 });

@@ -209,6 +209,16 @@ describe("host events in the shell store", () => {
     expect(s.rulesTick.value).toBe(t0 + 1);
   });
 
+  it("a toast with tone error is drawn with the failure icon, and one without is not", async () => {
+    const s = await import("./store");
+    s.toasts.value = [];
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Couldn't sync", action: "Retry", tone: "error" }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Synced" }));
+    const by = (text: string) => s.toasts.value.find((t) => t.text === text);
+    expect(by("Couldn't sync")).toMatchObject({ icon: "warn", action: "Retry" });
+    expect(by("Synced")?.icon).not.toBe("warn");
+  });
+
   it("an install.review nobody here started is offered after a moment, and answered when the app is installed", async () => {
     const s = await import("./store");
     const review = (id: string) => ({ review: { id, appId: "dev.cli.tool", name: "CLI Tool", version: "1.2.0", capabilities: [] } });

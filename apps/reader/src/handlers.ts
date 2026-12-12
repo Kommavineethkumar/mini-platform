@@ -26,12 +26,30 @@ export interface Ui {
 
 const intOr = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : fallback);
 
+/** A page number the agent named, refused with the page count when the PDF has no such page, so a citation or a jump is
+ *  never quietly moved to a different page. */
+function pageIn(page: number, total: number): number {
+  if (!Number.isInteger(page) || page < 1 || page > total) throw new Error(`This PDF has ${total} page${total === 1 ? "" : "s"}; page ${page} is not one of them. Give a page from 1 to ${total}.`);
+  return page;
+}
+
 export function makeHandlers(session: SessionLike, ui: Ui) {
+  const requireDocument = (generation: number) => {
+    const s = session.state;
+    if (s.generation !== generation) throw new Error("The open PDF changed while Reader was working. Reopen the intended PDF and try again.");
+    return s;
+  };
   /** The document an action is about: the one named by `path` (opened first if need be) or the open one. */
   async function target(path: unknown, page?: number): Promise<DocState> {
     if (typeof path === "string" && path.trim()) {
       const wanted = requirePdfPath(path);
-      if (session.state.path !== wanted || session.state.status === "error" || session.state.status === "idle") await session.openPath(wanted, page);
+      if (session.state.path !== wanted || session.state.status === "error" || session.state.status === "idle") {
+        const opening = session.openPath(wanted, page);
+        // openPath starts its new generation synchronously before reading bytes.
+        const generation = session.state.generation;
+        await opening;
+        requireDocument(generation);
+      }
     }
     const s = session.state;
     if (s.status === "password") throw new Error("This PDF is password protected. Ask the person to open it in the Reader and enter the password.");
@@ -39,40 +57,50 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
     if (s.status !== "ready") throw new Error("No PDF is open. Pass a workspace-relative `path` to a .pdf file.");
     return s;
   }
+  async function modelIn(s: DocState) {
+    requireDocument(s.generation);
+    const model = await session.ensureModel();
+    requireDocument(s.generation);
+    return model;
+  }
   async function modelFor(path: unknown) {
     const s = await target(path);
-    const model = await session.ensureModel();
+    const model = await modelIn(s);
     if (!model) throw new Error(`${s.name} has no selectable text; it looks like a scanned image, and the Reader does not run OCR. Ask the person to view it, or use a text-based copy.`);
     return { s, model };
   }
   /** Read at answer time, not before waiting for the text: the title is only known once the first headings are (a stale copy
    *  would hand the agent the file name). `pageCount`, not `pages`: `reader.text.v1` returns its own `pages` array of page texts. */
-  const meta = (_early?: DocState) => { const s = session.state; return { path: s.path || null, title: s.title, name: s.name, pageCount: s.pages }; };
+  const meta = (early: DocState) => { const s = requireDocument(early.generation); return { path: s.path || null, title: s.title, name: s.name, pageCount: s.pages }; };
 
   return {
     async "reader.open.v1"(input: { path?: string; page?: number }) {
-      const s = await target(input?.path, intOr(input?.page, 1));
-      if (input?.page) session.goto(intOr(input.page, 1));
-      const model = await session.ensureModel();
+      const s = await target(input?.path, 1);
+      requireDocument(s.generation);
+      if (input?.page !== undefined) session.goto(pageIn(input.page, s.pages));
+      const model = await modelIn(s);
       return { ...meta(s), page: session.state.page, author: s.author || null, hasText: !!model, textChars: model?.textLength ?? 0, minutes: model ? readingMinutes(model.textLength) : null, outlineEntries: session.state.outline.length };
     },
 
     async "reader.info.v1"(input: { path?: string }) {
       const s = await target(input?.path);
-      const model = await session.ensureModel();
+      const model = await modelIn(s);
       return { ...meta(s), author: s.author || null, page: s.page, view: ui.view(), mode: ui.mode(), hasText: !!model, textChars: model?.textLength ?? 0, minutes: model ? readingMinutes(model.textLength) : null, chapter: chapterAt(session.state.outline, s.page)?.title ?? null, textlessReason: model ? null : s.textless ? "scanned-or-image-only" : "still-reading" };
     },
 
     async "reader.outline.v1"(input: { path?: string }) {
       const s = await target(input?.path);
-      await session.ensureModel();
+      await modelIn(s);
       const outline = session.state.outline.length ? session.state.outline : buildOutline(session.state.model);
       return { ...meta(s), source: outline[0]?.source ?? "none", entries: outline };
     },
 
     async "reader.text.v1"(input: { path?: string; fromPage?: number; toPage?: number; maxChars?: number }) {
       const { s, model } = await modelFor(input?.path);
-      const slice = textSlice(model, intOr(input?.fromPage, 1), intOr(input?.toPage, model.pages.length), intOr(input?.maxChars, 20_000));
+      const from = input?.fromPage === undefined ? 1 : pageIn(input.fromPage, model.pages.length);
+      const to = input?.toPage === undefined ? model.pages.length : pageIn(input.toPage, model.pages.length);
+      if (to < from) throw new Error(`\`toPage\` (${to}) comes before \`fromPage\` (${from}). Give a range that runs forward.`);
+      const slice = textSlice(model, from, to, intOr(input?.maxChars, 20_000));
       return { ...meta(s), ...slice };
     },
 
@@ -84,6 +112,7 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
 
     async "reader.selection.v1"(input: { path?: string }) {
       const { s, model } = await modelFor(input?.path);
+      requireDocument(s.generation);
       const page = model.pages[s.page - 1];
       const selected = ui.selectionText().trim().slice(0, 4000);
       return { ...meta(s), page: s.page, label: page?.label ?? String(s.page), chapter: chapterAt(session.state.outline, s.page)?.title ?? null, view: ui.view(), selection: selected || null, pageText: (page?.text ?? "").slice(0, 12_000) };
@@ -92,19 +121,21 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
     async "reader.cite.v1"(input: { path?: string; page: number; quote?: string }) {
       const { s, model } = await modelFor(input?.path);
       if (typeof input?.page !== "number") throw new Error("`page` is required.");
-      return { ...meta(s), ...citation(s.title, model, input.page, input.quote), open: s.path ? { app: "dev.mini.reader", view: "main", params: { path: s.path, page: Math.min(Math.max(1, Math.floor(input.page)), s.pages) } } : null };
+      const page = pageIn(input.page, model.pages.length);
+      return { ...meta(s), ...citation(s.title, model, page, input.quote), open: s.path ? { app: "dev.mini.reader", view: "main", params: { path: s.path, page } } : null };
     },
 
     async "reader.goto.v1"(input: { path?: string; page?: number; blockId?: string }) {
       const s = await target(input?.path);
-      let page = intOr(input?.page, 0);
+      let page = input?.page === undefined ? 0 : pageIn(input.page, s.pages);
       if (typeof input?.blockId === "string" && input.blockId) {
-        const model = await session.ensureModel();
+        const model = await modelIn(s);
         const block = model?.blocks.find((b) => b.id === input.blockId);
         if (!block) throw new Error("That passage id is not in this PDF. Use an id from reader.search.v1.");
         page = block.page;
       }
       if (!page) throw new Error("Give a `page` or a `blockId`.");
+      requireDocument(s.generation);
       session.goto(page);
       if (input?.blockId) ui.gotoBlock(input.blockId);
       return { ...meta(s), page: session.state.page };

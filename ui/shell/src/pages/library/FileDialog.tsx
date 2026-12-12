@@ -1,9 +1,11 @@
 // Install from file: the host reads the path, so the field takes a path on this computer. A .minipkg can also be
-// dropped on the dialog (PL-14); see drop.ts for where the path comes from.
+// dropped on the dialog (PL-14); see drop.ts for where the path comes from. A drop that carries the file says its name and size
+// (LIB-05). There is no "Choose file…": neither the SDK nor the host has a file picker that returns a path, and the engine's own
+// file input gives a name without one.
 import { useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon } from "@mini/kit";
 import { validatePackagePath } from "./paths";
-import { readDrop, sniffPackage } from "./drop";
+import { baseName, packageLine, readDrop, sniffPackage } from "./drop";
 import { current } from "../../state/environments";
 
 export function FileDialog(props: { onClose: () => void; onInstall: (path: string) => void }) {
@@ -11,6 +13,8 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
   const [err, setErr] = useState<string | undefined>();
   const [over, setOver] = useState(false);
   const [note, setNote] = useState("");
+  /** What the last drop carried: the package's name and size, shown under the drop area while the path is the dropped one. */
+  const [picked, setPicked] = useState<{ path: string; line: string } | undefined>();
   const go = (p = path) => {
     const e = validatePackagePath(p);
     if (e) return setErr(e);
@@ -30,11 +34,13 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
     setOver(false);
     setErr(undefined);
     const got = readDrop(e.dataTransfer);
+    setPicked(undefined);
     if (got.kind === "path") {
       setPath(got.path);
       const bad = validatePackagePath(got.path);
       if (bad) { setErr(bad); setNote(""); return; }
-      setNote(`Ready to install ${got.path.split(/[\\/]/).pop()}.`);
+      setPicked({ path: got.path, line: packageLine(got.path, got.file) });
+      setNote(`Ready to install ${baseName(got.path)}.`);
       return;
     }
     if (got.kind === "file") {
@@ -61,7 +67,8 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
           <Icon name="download" size={18} />
           <span>{over ? "Drop to use this package" : "Drop a .minipkg here"}</span>
         </div>
-        <Field label="Package path" value={path} onInput={(v) => { setPath(v); setErr(undefined); setNote(""); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono autoFocus onEnter={() => go()}
+        {picked && picked.path === path && <div class="pkg-picked" data-testid="pkg-picked"><Icon name="file" size={14} /><span class="num">{picked.line}</span></div>}
+        <Field label="Package path" value={path} onInput={(v) => { setPath(v); setErr(undefined); setNote(""); setPicked(undefined); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono autoFocus onEnter={() => go()}
           error={err} hint={remote ? `Path on ${current.value.name}` : "The host reads this file from disk. Type its path or drop the file above."} />
         <span class="sr-only" role="status" aria-live="polite">{note}</span>
         {note && !err && <div class="hint" aria-hidden="true">{note}</div>}

@@ -2,15 +2,17 @@
 // Kin in the Rooms sidebar (Rooms.tsx, ROOMS-SPEC.md 3.8): the kin mark, "Show kin" in the row menu and on K, the thread
 // listed under the row, and nothing at all while the Kin lab is off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseToolbarState } from "@mini/types/toolbar";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
 import { labKin, resetLabsForTest } from "../../state/labs";
-import { __resetRoomsForTests, kinShown, roomsState, saveAsRoom } from "../../state/roomsStore";
+import { __resetRoomsForTests, kinAllFor, kinShown, roomsState, saveAsRoom, toggleKin } from "../../state/roomsStore";
 import { folded, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, winW } from "../../state/store";
+import { toolbarStates } from "../../state/toolbar";
 import { sidebarCommand } from "./commands";
 import { RoomsList } from "./Rooms";
 import { EntryMenu, type MenuAt } from "./rows";
@@ -204,6 +206,143 @@ describe("Kin in Rooms, lab on", () => {
     expect(root.querySelector(".rm-kin-list")!.hasAttribute("data-long")).toBe(false);
   });
 
+  it("the mark on a row that opened 15 tabs counts them all: 15 related", () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    expect(rowOf("t1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("15 related");
+    expect(btnOf("t1").getAttribute("aria-label")).toContain("15 related");
+  });
+
+  it("a thread longer than what is listed says so: 12 of 15 related, and a line for the rest that is not an item", async () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    btnOf("t1").focus();
+    press(btnOf("t1"), "k");
+    await Promise.resolve();
+    expect(politeText.value).toBe("Showing 12 of 15 related: 12 opened from it");
+    const panel = root.querySelector<HTMLElement>("section.rm-kin");
+    expect(panel?.querySelector(".rm-kin-head .t")?.textContent).toBe("12 of 15 related");
+    expect(panel?.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("12 of 15 related");
+    const items = [...(panel?.querySelectorAll<HTMLButtonElement>(".rm-kin-item") ?? [])];
+    expect(items).toHaveLength(12);
+    const more = panel?.querySelector<HTMLElement>(".rm-kin-more");
+    expect(more?.textContent).toBe("And 3 more on this thread, not listed.");
+    expect(more?.tagName).toBe("P");
+    expect(more?.hasAttribute("tabindex")).toBe(false);
+    // The keys move over the listed relatives only: End goes to the last of them, not to the line.
+    const first = items[0];
+    if (!first) throw new Error("no items");
+    press(first, "End");
+    expect(document.activeElement).toBe(items[11]);
+    press(first, "Home");
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("says 1 more in the singular", () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 13 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    press(btnOf("t1"), "k");
+    expect(root.querySelector(".rm-kin-more")?.textContent).toBe("And 1 more on this thread, not listed.");
+    expect(root.querySelector(".rm-kin-head .t")?.textContent).toBe("12 of 13 related");
+  });
+
+  it("a thread that lists every relative has no line for the rest", () => {
+    draw();
+    press(btnOf("t1"), "k");
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(2);
+    expect(root.querySelector(".rm-kin-head .t")?.textContent).toBe("2 related");
+    expect(root.querySelector(".rm-kin-more")).toBeNull();
+  });
+
+  it("Show all 15 lists the rest of a long thread, and Show fewer lists 12 again; the button keeps the keyboard", async () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    btnOf("t1").focus();
+    press(btnOf("t1"), "k");
+    const panel = root.querySelector<HTMLElement>("section.rm-kin");
+    const all = panel?.querySelector<HTMLButtonElement>("button.rm-kin-all");
+    if (!panel || !all) throw new Error("no Show all");
+    expect(all.textContent).toBe("Show all 15");
+    expect(all.getAttribute("aria-label")).toBe("Show all 15 related on this thread");
+    expect(all.getAttribute("aria-expanded")).toBe("false");
+    expect(all.type).toBe("button");
+    expect(all.classList.contains("rm-kin-item")).toBe(false); // reached by Tab, not by the arrow keys
+    expect(all.hasAttribute("tabindex")).toBe(false);
+    // Pressed: the whole thread is listed, the head and the list say so, the line goes, and the keyboard stays on the button.
+    act(() => { all.focus(); all.click(); });
+    await Promise.resolve();
+    expect(kinAllFor.value).toBe("browser\u001ft1");
+    expect(panel.querySelector("button.rm-kin-all")).toBe(all);
+    expect(document.activeElement).toBe(all);
+    expect(all.textContent).toBe("Show fewer");
+    expect(all.getAttribute("aria-expanded")).toBe("true");
+    expect(all.getAttribute("aria-label")).toContain("Show fewer");
+    const items = [...panel.querySelectorAll<HTMLButtonElement>(".rm-kin-item")];
+    expect(items).toHaveLength(15);
+    expect(items.at(-1)?.getAttribute("aria-label")).toBe("Queue 0, opened from it");
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("15 related");
+    expect(panel.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("15 related");
+    expect(panel.querySelector(".rm-kin-more")).toBeNull();
+    expect(politeText.value).toBe("Showing 15 related: 15 opened from it");
+    // The keys move over every listed relative, and only those: End reaches the 15th, never the button.
+    const first = items[0];
+    if (!first) throw new Error("no items");
+    press(first, "End");
+    expect(document.activeElement).toBe(items[14]);
+    press(first, "Home");
+    expect(document.activeElement).toBe(first);
+    // Show fewer: 12 again, with the line, and the keyboard still on the button.
+    act(() => { all.focus(); all.click(); });
+    await Promise.resolve();
+    expect(kinAllFor.value).toBeNull();
+    expect(panel.querySelector("button.rm-kin-all")).toBe(all);
+    expect(document.activeElement).toBe(all);
+    expect(all.textContent).toBe("Show all 15");
+    expect(all.getAttribute("aria-expanded")).toBe("false");
+    expect(panel.querySelectorAll(".rm-kin-item")).toHaveLength(12);
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("12 of 15 related");
+    expect(panel.querySelector(".rm-kin-more")?.textContent).toBe("And 3 more on this thread, not listed.");
+    expect(politeText.value).toBe("Showing 12 of 15 related: 12 opened from it");
+    // Nothing is stored.
+    expect(JSON.stringify({ ...localStorage })).not.toMatch(/kinAll|Show all/);
+  });
+
+  it("Show all is let go when kin is hidden or another row's kin is shown", () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    const showAll = () => act(() => root.querySelector<HTMLButtonElement>("button.rm-kin-all")?.click());
+    press(btnOf("t1"), "k");
+    showAll();
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(15);
+    press(btnOf("t1"), "K"); // hidden
+    expect(kinAllFor.value).toBeNull();
+    press(btnOf("t1"), "k"); // shown again: the capped thread
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(12);
+    expect(root.querySelector("button.rm-kin-all")?.getAttribute("aria-expanded")).toBe("false");
+    showAll();
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(15);
+    act(() => { toggleKin("browser\u001fk3"); }); // another row's kin
+    expect(kinShown.value).toBe("browser\u001fk3");
+    expect(kinAllFor.value).toBeNull();
+    press(btnOf("t1"), "k");
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(12);
+    showAll();
+    labKin.value = false;
+    expect(kinAllFor.value).toBeNull();
+  });
+
+  it("a thread that lists everything has no Show all", () => {
+    draw();
+    press(btnOf("t2"), "k");
+    expect(root.querySelector(".rm-kin")).not.toBeNull();
+    expect(root.querySelector(".rm-kin-all")).toBeNull();
+  });
+
   it("a closed opener stays in the thread, and a private one is never named", () => {
     sidebarEntries.value = [tab("t2", { from: [{ rel: "opened", id: "gone" }] }), tab("p", { private: true, title: "Private tab" }), tab("t4", { from: [{ rel: "opened", id: "p" }] })];
     draw();
@@ -286,6 +425,58 @@ describe("Kin in Rooms: a page saved to Notes", () => {
   // apps/notes `sourceLinks`: a pinned note saved from a Browser tab cites that tab, naming the Browser.
   const saved: SbEntry = { appId: "notes", id: "n1", kind: "item", title: "Ring buffer notes", lastActiveAt: 9, from: [{ rel: "cites", id: "t1", appId: "browser" }] };
 
+  const horizontalToolbar = () => {
+    const b = parseToolbarState({ v: 1, tabStrip: "always" });
+    if (!b) throw new Error("Invalid horizontal tab toolbar fixture");
+    return { b };
+  };
+
+  it("counts only sidebar relatives in Show all while the source tab is horizontal", () => {
+    apps.value = [app("browser", "Browser"), app("notes", "Notes")];
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    const replies = Array.from({ length: 13 }, (_, i): SbEntry => ({
+      ...saved, id: `reply${i}`, title: `Note ${i}`, from: [{ rel: "cites", id: saved.id }],
+    }));
+    sidebarEntries.value = [tab("t1"), saved, ...replies];
+    folded.value = new Set(["open:rooms:hall"]);
+    const previous = toolbarStates.value;
+    try {
+      toolbarStates.value = horizontalToolbar();
+      draw();
+      act(() => { toggleKin("notes\u001fn1"); });
+      const all = root.querySelector<HTMLButtonElement>(".rm-kin-all");
+      expect(all?.textContent).toBe("Show all 13");
+      act(() => { all?.click(); });
+      expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(13);
+      expect(root.querySelector(".rm-kin-head .t")?.textContent).toBe("13 related");
+    } finally {
+      act(() => { toolbarStates.value = previous; });
+    }
+  });
+
+  it("hides horizontal tabs without treating the note's open source as closed", () => {
+    apps.value = [app("browser", "Browser"), app("notes", "Notes")];
+    sidebarEntries.value = [...THREAD, saved];
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    saveAsRoom({ name: "Research" });
+    draw();
+    act(() => { kinShown.value = "notes\u001fn1"; });
+    expect(root.querySelector(".rm-kin-item")?.textContent).toContain("Ring buffers");
+    const previous = toolbarStates.value;
+    try {
+      act(() => { toolbarStates.value = horizontalToolbar(); });
+      expect(rowOf("t1")).toBeNull();
+      expect(rowIn("notes", "n1")).toBeTruthy();
+      expect(root.querySelector(".rm-kin")).toBeNull();
+      expect(rowIn("notes", "n1").querySelector(".rm-kin-mark")).toBeNull();
+    } finally {
+      act(() => { toolbarStates.value = previous; });
+    }
+    expect(rowOf("t1")).toBeTruthy();
+    expect(root.querySelector(".rm-kin-item")?.textContent).toContain("Ring buffers");
+    expect(sidebarCommand).not.toHaveBeenCalled();
+  });
+
   it("marks the tab as cited in the note, and pulling its thread lights the note with how it is related; nothing moves", () => {
     apps.value = [app("browser", "Browser"), app("notes", "Notes")];
     sidebarEntries.value = [...THREAD, saved];
@@ -304,11 +495,17 @@ describe("Kin in Rooms: a page saved to Notes", () => {
     expect(sidebarCommand).not.toHaveBeenCalled();
   });
 
-  it("with the lab off the tab carries no mark", () => {
+  it("with the lab off the tab carries no mark, and neither does the note", () => {
     labKin.value = false;
     apps.value = [app("browser", "Browser"), app("notes", "Notes")];
     sidebarEntries.value = [...THREAD, saved];
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    focusedId.value = "b";
+    saveAsRoom({ name: "Research" });
     draw();
     expect(rowOf("t1").querySelector(".rm-kin-mark")).toBeNull();
+    expect(rowIn("notes", "n1")).not.toBeNull();
+    expect(rowIn("notes", "n1").querySelector(".rm-kin-mark")).toBeNull();
+    expect(JSON.stringify(roomsState.value)).not.toContain("\"from\"");
   });
 });

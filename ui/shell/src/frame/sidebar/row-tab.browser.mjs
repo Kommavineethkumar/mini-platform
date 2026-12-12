@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 const css = await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css'].map((p) => readFile(new URL(`../../../../../${p}`, import.meta.url), 'utf8')));
-const row = (n) => `<div class="sb-item" data-entry="tab:${n}"><button class="sb-r" aria-label="Open ${n}"><span class="t">${n}</span><span class="sb-right"></span></button>
+const row = (n) => `<div class="sb-item" data-kind="tab" data-entry="tab:${n}"><button class="sb-r" aria-label="Open ${n}"><span class="sb-fw" style="width:16px;height:16px"></span><span class="t">${n}</span><span class="sb-right"></span></button>
   <span class="sb-hov"><button class="sb-x" aria-label="Snooze ${n}">z</button><button class="sb-x" aria-label="Close ${n}">x</button></span></div>`;
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 try {
@@ -26,5 +26,32 @@ try {
   const rest = await page.evaluate(() => { const x = document.querySelector('.sb-hov .sb-x'); return { opacity: getComputedStyle(x.parentElement).opacity, hit: document.elementFromPoint(x.getBoundingClientRect().x + 4, x.getBoundingClientRect().y + 4)?.closest('button')?.className }; });
   assert.equal(rest.opacity, '0', 'not drawn at rest');
   assert.notEqual(rest.hit, 'sb-x', 'a hidden Snooze takes no press');
+  // Session rows use the same keyboard actions but keep the badge's space reserved.
+  const first = page.locator('.sb-item').first();
+  await first.evaluate(row => { row.dataset.kind = 'session'; });
+  const styles = () => first.evaluate(row => {
+    const actions = getComputedStyle(row.querySelector('.sb-hov'));
+    return [actions.opacity, actions.pointerEvents, getComputedStyle(row.querySelector('.sb-right')).visibility];
+  });
+  await page.focus('#before');
+  await page.keyboard.press('Tab');
+  assert.deepEqual(await styles(), ['1', 'auto', 'hidden']);
+  await page.keyboard.press('Tab');
+  assert.deepEqual(await styles(), ['1', 'auto', 'hidden']);
+  await page.focus('#after');
+  assert.deepEqual(await styles(), ['0', 'none', 'visible']);
+  await first.hover();
+  assert.deepEqual(await styles(), ['1', 'auto', 'hidden']);
+  await page.mouse.move(380, 390);
+  await first.evaluate(row => { row.dataset.kind = 'tab'; });
+  const positions = (selected) => page.evaluate((index) => {
+    const rows = [...document.querySelectorAll('.sb-item')];
+    rows.forEach((row, i) => { row.classList.toggle('sel', i === index); });
+    return rows.map(row => ['.sb-fw', '.t'].map(selector => row.querySelector(selector).getBoundingClientRect().left));
+  }, selected);
+  const initial = await positions(-1);
+  for (const selected of [0, 1, 2, 0]) {
+    assert.deepEqual(await positions(selected), initial, 'switching tabs keeps favicon and title aligned');
+  }
   console.log('ok   sidebar row: Tab and Shift+Tab stop on the same controls');
 } finally { await browser.close().catch(() => {}); }

@@ -65,6 +65,7 @@ export async function markAsBefore(tab: BeforeTab, origin: string, perms: readon
   // The engine's own answer first, where it has one: the control actually pressed, from trusted presses. When it answered and
   // found no control (nothing pressed, or a frame), there is nothing to mark: the guess is only for an engine with no answer.
   let at: { x: number; y: number; w: number; h: number } | undefined;
+  let name: string | undefined;
   if (how.engine) {
     try {
       const raw = await how.engine({ origin, pressedWithin: ASK_ANCHOR_FRESH_MS, draw: false });
@@ -72,13 +73,14 @@ export async function markAsBefore(tab: BeforeTab, origin: string, perms: readon
         const a = readAnchor(raw);
         if (a?.kind !== "element") return false;
         at = a.box;
+        name = a.name;
       }
     } catch { /* an engine without the op: the page-script guess */ }
   }
   if (!askWhereOn.peek()) return false;
   const id = beforeMarkId(requestId);
   let raw: unknown;
-  try { raw = await how.run(beforeMarkScript({ requestId, origin, perms: shown, decision, ...(at ? { at } : {}) })); } catch { return false; }
+  try { raw = await how.run(beforeMarkScript({ requestId, origin, perms: shown, decision, ...(at ? { at, ...(name ? { name } : {}) } : {}) })); } catch { return false; }
   if (!beforeMarkDrawn(raw)) return false;
   // One mark per permission set on a tab: a press asking again replaces the earlier one, and a tab keeps only the newest few.
   const key = shown.join("+");

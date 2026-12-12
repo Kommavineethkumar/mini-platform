@@ -5,7 +5,7 @@
 // ("Nothing changed since 09:41."). It only ever starts from the person's own press; with the switch off, or on a page with
 // nothing kept, the control is plain Reload and does what Reload always did. Option-click (Alt) on the control only reloads.
 import { CHURN_VISITS, mayKeep, normalisePageUrl } from "./core/lookAgain";
-import { markablePassages } from "./core/lookAgainMarks";
+import { hasStops } from "./core/lookAgainGaps";
 import { baselineSince } from "./core/lookAgainPlace";
 import { changeNotes, hasKeptReading, lookAgainOn, lookingAgain, neverHosts, nextRead, openChanges, snapshots, type LookingAgain, type ReadResult } from "./lookAgain";
 import { showMarks } from "./lookAgainMarks";
@@ -31,6 +31,9 @@ export async function lookAgain(tabId: string, reload: (tabId: string) => Promis
   const url = tab ? normalisePageUrl(tab.url) : null;
   if (!tab || !url || !hasKeptReading(tab)) return false;
   const before = await snapshots().read(url, tab.profile).catch(() => undefined);
+  const current = tabOf(tabId);
+  // This press was for the original page. Treat it as handled so the caller cannot fall back to reloading a replacement.
+  if (!current || current.private || current.agent || current.profile !== tab.profile || normalisePageUrl(current.url) !== url) return true;
   const since = before ? (before.pending && before.prev ? before.prev.seen : before.latest.seen) : Date.now();
   const s = ++seq;
   lookingAgain.value = { tabId, url, since, state: "reading", seq: s };
@@ -45,12 +48,13 @@ export async function lookAgain(tabId: string, reload: (tabId: string) => Promis
 async function showWhatChanged(s: number, tabId: string, url: string, since: number, profile: string | undefined, r: ReadResult): Promise<void> {
   if (!stillOurs(s, tabId, url) || r.url !== url) { if (lookingAgain.peek()?.seq === s) lookingAgain.value = null; return; }
   const done = (state: LookingAgain["state"]) => { lookingAgain.value = { tabId, url, since, state, seq: s }; };
-  if (!r.kept) { done("unread"); return; }
+  // A page whose own response now says no copy may be kept had what Mini kept of it forgotten as it loaded (src/lookAgain.ts): say so.
+  if (!r.kept) { done(r.sealed ? "sealed" : "unread"); return; }
   const note = changeNotes.peek()[tabId];
   if (note && note.url === url) {
     lookingAgain.value = null;
     openChanges(tabId);
-    if (markablePassages(note.entries, 1).length) void showMarks(tabId);
+    if (hasStops(note.entries, note.gaps)) void showMarks(tabId);
     return;
   }
   const after = await snapshots().read(url, profile).catch(() => undefined);

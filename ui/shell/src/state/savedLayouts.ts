@@ -543,6 +543,33 @@ export function saveCurrentLayout(o: { name?: string; includeApps?: boolean; rec
   return s;
 }
 
+// ACC-14: "Save this workspace as a recipe" asks for a name first (frame/RecipeSaveDialog.tsx).
+/** True while the recipe's name dialog is open. */
+export const recipeSaveOpen = signal(false);
+/** The name a recipe of what is open now would get by itself (its apps, "Agent + Notes"), what the name dialog starts with. */
+export const suggestRecipeName = () => suggestName(layout.value, maxPanes.value, appTitle, true, savedLayouts.value.map((s) => s.name));
+/**
+ * Why a new recipe cannot be called `name`, in plain words, or null when it can: it needs one, and not one another saved
+ * layout already has (letter case aside), since two rows of the same name in the palette cannot be told apart.
+ */
+export function recipeNameProblem(list: readonly SavedLayout[], name: string): string | null {
+  const n = cleanName(name);
+  if (!n) return "A recipe needs a name. Type one, or press Escape to cancel.";
+  const other = list.find((s) => s.name.toLowerCase() === n.toLowerCase());
+  return other ? `Another saved layout is already called “${other.name}”. Pick a different name.` : null;
+}
+/** Ask for the name of a recipe of the workspace in front. False, with nothing opened, when no app is open to save. */
+export function openRecipeSave(): boolean {
+  if (!layout.value.items.length) { toast("Open an app in this workspace first, then save it as a recipe.", { icon: "warn" }); return false; }
+  recipeSaveOpen.value = true;
+  return true;
+}
+/** Save the workspace in front as a recipe called `name`, after the dialog has checked it (`recipeNameProblem`). */
+export function saveRecipeNamed(name: string): SavedLayout | null {
+  if (!layout.value.items.length || recipeNameProblem(savedLayouts.value, name)) return null;
+  return saveCurrentLayout({ name, recipe: true });
+}
+
 /** A recipe launch that has been planned and confirmed by the person. */
 export interface RecipeLaunch { ok: boolean; workspace?: string; plan: RecipePlan }
 

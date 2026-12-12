@@ -1,18 +1,18 @@
 // Enterprise governance on the Organisation page: single sign-on (OIDC) and signed SIEM audit webhooks. Both are newer
 // portal routes; an older portal answers 404 and the section says so instead of offering controls that cannot work.
-import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Toggle, ago } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog, Field, IconButton, KV, Pill, Section, Select, SettingRow, Table, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource, ErrorState } from "../kitx";
 import { useSession } from "../session";
-import { SSO_ROLES, ssoBody, ssoDirty, ssoDraft, ssoErrors, webhookUrlError, type SsoDraft } from "../governance";
+import { SSO_ROLES, deliveryEvent, deliveryResult, ssoBody, ssoDirty, ssoDraft, ssoErrors, testWebhookWords, webhookUrlError, type SsoDraft } from "../governance";
 import { ROLE_LABEL, type OrgRole } from "../perms";
-import { bare } from "../util";
+import { bare, fmtTime } from "../util";
 import type { Webhook } from "../types";
 
 // ---------------------------------------------------------------- single sign-on (OIDC)
 
-export function SsoSection({ editable }: { editable: boolean }) {
+export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?: (inUse: boolean) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const res = useResource(() => api.sso(org), [org]);
@@ -21,6 +21,9 @@ export function SsoSection({ editable }: { editable: boolean }) {
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
   useEffect(() => { setD(ssoDraft(cfg)); setShow(false); }, [cfg]);
+  // The Organisation page keeps this under Advanced, and opens that fold by itself once single sign-on is set up.
+  const inUse = !!cfg && (cfg.enabled || !!cfg.issuer);
+  useEffect(() => { onInUse?.(inUse); }, [inUse]);
   const set = <K extends keyof SsoDraft>(k: K, v: SsoDraft[K]) => setD((x) => ({ ...x, [k]: v }));
   const errors = ssoErrors(d, !!cfg?.clientSecretSet);
   const dirty = ssoDirty(d, cfg);
@@ -32,18 +35,18 @@ export function SsoSection({ editable }: { editable: boolean }) {
     await run({ done: d.enabled ? "Single sign-on is on" : "Single sign-on saved" }, async () => res.set(await api.putSso(org, ssoBody(d))));
   });
 
-  if (res.data === undefined && !res.error) return <Section title="Single sign-on (OIDC)"><LoadingRows rows={2} /></Section>;
+  if (res.data === undefined && !res.error) return <Section title="Sign in with your company account" sub="Single sign-on (OIDC)"><LoadingRows rows={2} /></Section>;
   if (res.data === null) {
     return (
-      <Section title="Single sign-on (OIDC)" right={<Pill>Not available</Pill>}>
+      <Section title="Sign in with your company account" sub="Single sign-on (OIDC)" right={<Pill>Not available</Pill>}>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal signs people in with an email address and password. Single sign-on arrives with a newer portal version; ask your operator to update it.</div>
       </Section>
     );
   }
-  if (res.error) return <Section title="Single sign-on (OIDC)"><ErrorState error={res.error} onRetry={res.reload} /></Section>;
+  if (res.error) return <Section title="Sign in with your company account" sub="Single sign-on (OIDC)"><ErrorState error={res.error} onRetry={res.reload} /></Section>;
 
   return (
-    <Section title="Single sign-on (OIDC)" right={status}>
+    <Section title="Sign in with your company account" sub="Single sign-on (OIDC)" right={status}>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>People sign in with your identity provider, such as Okta, Entra ID or Google Workspace.</div>
       {!editable && <Note icon="lock">Only owners and admins can change single sign-on.</Note>}
       {cfg?.redirectUri && (
@@ -76,21 +79,34 @@ export function SsoSection({ editable }: { editable: boolean }) {
 
 // ---------------------------------------------------------------- SIEM audit webhooks
 
-export function WebhooksSection({ editable }: { editable: boolean }) {
+export function WebhooksSection({ editable, onInUse }: { editable: boolean; onInUse?: (inUse: boolean) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const res = useResource(() => api.webhooks(org), [org]);
   const [adding, setAdding] = useState(false);
+  const inUse = !!res.data && res.data.length > 0;
+  useEffect(() => { onInUse?.(inUse); }, [inUse]);
   const [secret, setSecret] = useState<{ url: string; secret: string } | null>(null);
-  const [testing, setTesting] = useState<string | null>(null);
+  const testInFlight = useRef(new Set<string>());
+  const [testing, setTesting] = useState<ReadonlySet<string>>(new Set());
+  // The webhook whose delivery log is open, and a counter that makes it read again after a test event.
+  const [log, setLog] = useState<string | null>(null);
+  const [logGen, setLogGen] = useState(0);
 
   const test = async (w: Webhook) => {
-    setTesting(w.id);
+    if (testInFlight.current.has(w.id)) return;
+    testInFlight.current.add(w.id);
+    setTesting(new Set(testInFlight.current));
     try {
-      const r = await api.testWebhook(org, w.id);
-      toast(r.ok ? `Test event delivered${r.status ? ` (${r.status})` : ""}` : `The receiver did not accept the test event${r.status ? ` (${r.status})` : ""}${r.error ? `: ${r.error}` : "."}`, r.ok ? "ok" : "error");
+      const words = testWebhookWords(await api.testWebhook(org, w.id));
+      toast(words.text, words.tone);
+      setLog(w.id);
+      setLogGen((n) => n + 1);
       await res.reload();
-    } catch (e) { toast((e as Error).message, "error"); } finally { setTesting(null); }
+    } catch (e) { toast((e as Error).message, "error"); } finally {
+      testInFlight.current.delete(w.id);
+      setTesting(new Set(testInFlight.current));
+    }
   };
   const remove = async (w: Webhook) => {
     if (!(await confirmDialog({ title: "Stop sending audit events here?", body: `${w.url} stops receiving events straight away. Events already sent are not affected.`, confirmLabel: "Remove webhook" }))) return;
@@ -99,16 +115,16 @@ export function WebhooksSection({ editable }: { editable: boolean }) {
 
   if (res.data === null) {
     return (
-      <Section title="SIEM audit webhooks" right={<Pill>Not available</Pill>}>
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal version cannot stream the audit log. Export CSV from the Audit log, or ask your operator to update the portal.</div>
+      <Section title="Send activity to a security tool" sub="SIEM audit webhooks" right={<Pill>Not available</Pill>}>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal version cannot send activity as it happens. Download it from Activity instead, or ask the person who runs the server to update the portal.</div>
       </Section>
     );
   }
   return (
-    <Section title="SIEM audit webhooks" right={editable && res.data ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every audit event is sent as signed JSON (HMAC-SHA256) to your SIEM, with retries. Secret values are never included.</div>
+    <Section title="Send activity to a security tool" sub="SIEM audit webhooks" right={editable && res.data ? <Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add webhook</Button> : undefined}>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Every entry in Activity is sent to your security tool as it happens, signed (JSON with HMAC-SHA256) and retried if it fails. Secret values are never included.</div>
       <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
-        empty={<EmptyState icon="send" title="No webhooks" sub="Add your SIEM's collector address to stream the audit log." action={editable ? <Button kind="primary" onClick={() => setAdding(true)}>Add webhook</Button> : undefined} />}>
+        empty={<EmptyState icon="send" title="No webhooks" sub="Add your security tool's address to send it the activity log." action={editable ? <Button kind="primary" onClick={() => setAdding(true)}>Add webhook</Button> : undefined} />}>
         {(list) => (
           <ul class="portal-list" aria-label="Audit webhooks">
             {(list ?? []).map((w) => (
@@ -122,10 +138,12 @@ export function WebhooksSection({ editable }: { editable: boolean }) {
                 {w.failing && <Pill kind="danger" dot>Failing</Pill>}
                 {editable && (
                   <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
-                    <Button size="sm" disabled={testing === w.id} onClick={() => void test(w)}>{testing === w.id ? "Sending…" : "Send test event"}</Button>
+                    <Button size="sm" kind="ghost" expanded={log === w.id} onClick={() => setLog(log === w.id ? null : w.id)}>{log === w.id ? "Hide delivery log" : "Delivery log"}</Button>
+                    <Button size="sm" disabled={testing.has(w.id)} onClick={() => void test(w)}>{testing.has(w.id) ? "Sending…" : "Send test event"}</Button>
                     <IconButton icon="trash" label={`Remove webhook ${w.url}`} onClick={() => void remove(w)} />
                   </span>
                 )}
+                {editable && log === w.id && <DeliveryLog org={org} webhook={w} gen={logGen} />}
               </li>
             ))}
           </ul>
@@ -139,6 +157,28 @@ export function WebhooksSection({ editable }: { editable: boolean }) {
         </Dialog>
       )}
     </Section>
+  );
+}
+
+/** The newest deliveries of one webhook (PTL-40): when, which event, and what came of it. Reads the portal's own log. */
+export function DeliveryLog({ org, webhook, gen }: { org: string; webhook: Webhook; gen: number }) {
+  const res = useResource(() => api.webhookDeliveries(org, webhook.id), [org, webhook.id, gen]);
+  if (res.data === null) {
+    return <div class="muted" style={{ flexBasis: "100%", fontSize: "var(--fs-sm)" }}>This portal version keeps no delivery log. Last sent is the latest it reports.</div>;
+  }
+  return (
+    <div style={{ flexBasis: "100%", minWidth: 0 }}>
+      <Async res={res} rows={2} isEmpty={(d) => !d || d.length === 0}
+        empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing sent to this webhook yet. Send a test event to check it.</div>}>
+        {(list) => (
+          <Table label={`Deliveries to ${webhook.url}`} compact rows={list ?? []} columns={[
+            { key: "when", title: "When", width: 130, render: (d) => fmtTime(d.deliveredAt ?? d.createdAt) },
+            { key: "event", title: "Event", render: (d) => <span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{deliveryEvent(d.event)}</span> },
+            { key: "result", title: "Result", render: (d) => { const r = deliveryResult(d); return <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0 }}><Pill kind={r.tone}>{r.label}</Pill>{r.detail && <span class="muted ell" style={{ fontSize: "var(--fs-meta)" }} title={r.detail}>{r.detail}</span>}</span>; } },
+          ]} />
+        )}
+      </Async>
+    </div>
   );
 }
 

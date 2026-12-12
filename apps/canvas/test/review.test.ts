@@ -1,7 +1,7 @@
 // Review round (Labs): Inspect edits, the frame a pinned comment belongs to, and where comment markers sit.
 import { describe, expect, it } from "vitest";
 import { newThread, validNote, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
-import { buildTree, type Doc, type Shape, type ShapeId } from "../src/model";
+import { buildTree, type Doc, type BoxShape as Shape, type ShapeId } from "../src/model";
 import {
   LABS_REVIEW_ROUND, fieldValue, frameOf, numberPatch, patchOps, pinOf, pinTally, reviewRoundOn, shapeName, shared, textPatch,
   threadsAt, toRadians,
@@ -107,5 +107,17 @@ describe("comments pinned to a shape", () => {
     expect(Object.fromEntries(t)).toEqual({ [T]: { open: 1, total: 1 }, [F]: { open: 1, total: 2 } });
     expect(threadsAt([onText, onFrame, gone, orphan], T, exists).map((v) => v.id)).toEqual([onText.id]);
     expect(threadsAt([onText, onFrame, gone, orphan], F, exists).map((v) => v.id)).toEqual([onFrame.id, gone.id]);
+  });
+
+  it("keeps a pinned comment visible when a teammate moves its shape and removes the original frame", () => {
+    const moved = view("t:eeeeeeeeeeee", newThread(F, ME, "Check this layout", 5, T), { orphan: true });
+    const frameOnly = view("t:ffffffffffff", newThread(F, ME, "Original frame note", 6), { orphan: true });
+    const pinnedDeleted = view("t:gggggggggggg", newThread(F, ME, "Removed with frame", 7, R), { orphan: true });
+    const exists = (id: ShapeId) => id === T || id === INNER;
+    const views = [moved, frameOnly, pinnedDeleted];
+
+    expect(Object.fromEntries(pinTally(views, exists))).toEqual({ [T]: { open: 1, total: 1 } });
+    expect(threadsAt(views, T, exists)).toEqual([moved]);
+    expect(threadsAt(views, F, exists)).toEqual([]);
   });
 });

@@ -4,7 +4,7 @@
 // this work was reviewed under, the version that applied then, and whether it still applies.
 // The portal enforces every rule (who may suggest, approve or decline, which evidence a reader may open); the
 // panel only hides buttons the reader cannot use.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
@@ -39,11 +39,24 @@ function VersionBody({ v }: { v: DecisionVersion }) {
 }
 
 /** The record of a task labelled "Decision". */
-export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[] }) {
+type RecordProps = { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[] };
+
+export function DecisionRecordPanel(p: RecordProps) {
+  return <DecisionRecordView key={JSON.stringify([p.task.workspaceId, p.task.projectId, p.task.id, p.meId])} {...p} />;
+}
+
+function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
   const [rec, setRec] = useState<DecisionRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  type Read = { status: "loading" | "ready" } | { status: "failed"; message: string };
+  const [read, paintRead] = useState<Read>({ status: "loading" });
+  const currentRead = useRef<Read>(read);
+  const readFlight = useRef(false);
+  const setRead = (value: Read) => { currentRead.current = value; paintRead(value); };
   const [draft, renderDraft] = useState<DecisionVersionIn | null>(null);
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const latest = useRef<DecisionVersionIn | null>(null);
   const acting = useRef(false);
   const setDraft = (next: DecisionVersionIn | null) => { latest.current = next; renderDraft(next); };
@@ -51,21 +64,41 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
     if (!acting.current && latest.current) setDraft(update(latest.current));
   };
 
-  const load = () => api.decision(task.id).then((r) => { setRec(r); setError(null); }).catch((e) => setError(explain(e)));
-  useEffect(() => { setRec(null); setDraft(null); void load(); }, [task.id]);
+  const load = async () => {
+    if (!live.current || readFlight.current) return;
+    readFlight.current = true;
+    setRead({ status: "loading" });
+    try {
+      const value = await api.decision(task.id);
+      if (live.current) { setRec(value); setRead({ status: "ready" }); }
+    } catch (e) {
+      if (live.current) setRead({ status: "failed", message: explain(e) });
+    } finally { readFlight.current = false; }
+  };
+  useEffect(() => { void load(); }, []);
 
   const act = async (fn: () => Promise<unknown>, after?: () => void) => {
-    if (acting.current) return;
+    if (!live.current || acting.current || currentRead.current.status !== "ready") return;
     acting.current = true;
     setBusy(true);
+    setError(null);
     try {
-      try { await fn(); after?.(); }
-      catch (e) { await load(); setError(explain(e)); return; }
-      await load();
-    } finally { acting.current = false; setBusy(false); }
+      try { await fn(); if (live.current) after?.(); }
+      catch (e) {
+        if (live.current) await load();
+        if (live.current) setError(explain(e));
+        return;
+      }
+      if (live.current) await load();
+    } finally { acting.current = false; if (live.current) setBusy(false); }
   };
 
-  if (!rec) return <section class="dr" aria-label="Decision record"><div class="cap">Decision record</div>{error ? <ErrorNote error={error} /> : <span class="muted">Loading…</span>}</section>;
+  const readStatus = read.status === "failed" ? <>
+    <ErrorNote error={read.message} />
+    <Button size="sm" disabled={busy} onClick={() => { if (!acting.current && currentRead.current.status === "failed") void load(); }}>Retry decision record</Button>
+  </> : read.status === "loading" ? <span class="muted" role="status">Checking decision record…</span> : null;
+  if (!rec) return <section class="dr" aria-label="Decision record"><div class="cap">Decision record</div>{readStatus}</section>;
+  const unavailable = read.status !== "ready";
 
   const cur = rec.current;
   const evidenceChoices = tasks.filter((t) => t.id !== task.id);
@@ -77,6 +110,7 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
   return (
     <section class="dr" aria-label="Decision record">
       <div class="cap">Decision record</div>
+      {unavailable && <div><span class="muted">Last confirmed decision record. </span>{readStatus}</div>}
       {cur
         ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">Applies now · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate} has passed. Revisit this decision.</span>}</div>
         : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No version has been approved yet." />}
@@ -91,8 +125,8 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
                 {!v.current && <VersionBody v={v} />}
                 {v.status === "suggested" && v.canDecide && (
                   <div class="t-labels">
-                    {!v.stale && <Button size="sm" kind="primary" icon="check" disabled={busy} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
-                    <Button size="sm" disabled={busy} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
+                    {!v.stale && <Button size="sm" kind="primary" icon="check" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
+                    <Button size="sm" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
                   </div>
                 )}
               </li>
@@ -112,7 +146,7 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
         </div>
       )}
 
-      {rec.canSuggest && !draft && <Button size="sm" icon="edit" disabled={busy} onClick={() => { if (!acting.current) setDraft(draftFrom(cur, meId)); }}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
+      {rec.canSuggest && !draft && <Button size="sm" icon="edit" disabled={busy || unavailable} onClick={() => { if (!acting.current && currentRead.current.status === "ready") setDraft(draftFrom(cur, meId)); }}>{cur ? "Suggest a change" : "Suggest the decision"}</Button>}
       {draft && (
         <form class="dr-form" onSubmit={(e) => {
           e.preventDefault();
@@ -137,7 +171,7 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
             </fieldset>
           )}
           <div class="t-labels">
-            <Button size="sm" kind="primary" type="submit" disabled={busy || !draft.outcome.trim()}>Suggest</Button>
+            <Button size="sm" kind="primary" type="submit" disabled={busy || unavailable || !draft.outcome.trim()}>Suggest</Button>
             <Button size="sm" disabled={busy} onClick={() => { if (!acting.current) setDraft(null); }}>Cancel</Button>
           </div>
         </form>
@@ -148,29 +182,59 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
 }
 
 /** On ordinary work: the decisions it was reviewed under, and a way to record a review under a board decision. */
-export function WorkDecisionsPanel({ task, api, tasks, canEdit }: { task: Task; api: BoardApi; tasks: Task[]; canEdit: boolean }) {
+type WorkDecisionProps = { task: Task; api: BoardApi; tasks: Task[]; canEdit: boolean };
+
+export function WorkDecisionsPanel(p: WorkDecisionProps) {
+  return <WorkDecisionsView key={JSON.stringify([p.task.workspaceId, p.task.projectId, p.task.id, p.canEdit])} {...p} />;
+}
+
+function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   const [items, setItems] = useState<WorkDecision[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A failed background load is secondary to the sheet, so it is a quiet status line rather than an alert;
   // only a failed action the person took (recording a review) is announced with ErrorNote.
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [pick, setPick] = useState("");
+  const [pick, renderPick] = useState("");
+  const selected = useRef("");
+  const setPick = (id: string) => { selected.current = id; renderPick(id); };
   const [busy, setBusy] = useState(false);
+  const active = useRef(false);
+  const live = useRef(true);
+  const readFlight = useRef(false);
+  const verifiedRead = useRef(false);
+  const [reading, setReading] = useState(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
 
-  const load = () => Promise.resolve().then(() => api.taskDecisions(task.id))
-    .then((d) => { setItems(d); setLoadError(null); })
-    .catch((e) => setLoadError(explain(e)));
-  useEffect(() => { setItems(null); setError(null); void load(); }, [task.id]);
+  const load = async () => {
+    if (!live.current || readFlight.current) return;
+    readFlight.current = true;
+    verifiedRead.current = false;
+    setReading(true);
+    try {
+      const d = await api.taskDecisions(task.id);
+      if (live.current) { verifiedRead.current = true; setItems(d); setLoadError(null); }
+    } catch (e) { if (live.current) setLoadError(explain(e)); }
+    finally { readFlight.current = false; if (live.current) setReading(false); }
+  };
+  useEffect(() => { void load(); }, []);
 
   const decisions = tasks.filter((t) => t.id !== task.id && isDecision(t));
   if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !error && !loadError) return null;
 
   const record = async () => {
-    if (!pick) return;
+    const exact = selected.current;
+    if (!live.current || !canEdit || active.current || !verifiedRead.current || !decisions.some((d) => d.id === exact)) return;
+    active.current = true;
     setBusy(true);
-    try { await api.recordDecisionReview(pick, "task", task.id); setPick(""); setError(null); }
-    catch (e) { setError(explain(e)); }
-    finally { setBusy(false); await load(); }
+    try {
+      await api.recordDecisionReview(exact, "task", task.id);
+      if (live.current) { setPick(""); setError(null); }
+    } catch (e) { if (live.current) setError(explain(e)); }
+    finally {
+      if (live.current) await load();
+      active.current = false;
+      if (live.current) setBusy(false);
+    }
   };
 
   return (
@@ -196,14 +260,17 @@ export function WorkDecisionsPanel({ task, api, tasks, canEdit }: { task: Task; 
       )}
       {canEdit && decisions.length > 0 && (
         <div class="t-labels">
-          <select class="inp" aria-label="Decision this work was reviewed under" value={pick} onChange={(e) => setPick((e.target as HTMLSelectElement).value)}>
+          <select class="inp" aria-label="Decision this work was reviewed under" value={pick} disabled={busy} onChange={(e) => { if (!active.current) setPick(e.currentTarget.value); }}>
             <option value="">Reviewed under a decision…</option>
             {decisions.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
           </select>
-          <Button size="sm" disabled={busy || !pick} onClick={() => void record()}>Record review</Button>
+          <Button size="sm" disabled={busy || reading || !!loadError || !pick} onClick={() => void record()}>Record review</Button>
         </div>
       )}
-      {loadError && <div class="muted" role="status">Decisions could not be loaded: {loadError}</div>}
+      {loadError && <>
+        <div class="muted" role="status">Decisions could not be loaded: {loadError}{items?.length ? " Showing the last confirmed reviews." : ""}</div>
+        <Button size="sm" disabled={busy || reading} onClick={() => { if (!active.current && !verifiedRead.current) void load(); }}>Retry review history</Button>
+      </>}
       <ErrorNote error={error} />
     </section>
   );

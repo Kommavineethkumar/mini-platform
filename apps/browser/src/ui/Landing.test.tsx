@@ -7,6 +7,11 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { DEFAULT_SETTINGS } from "../core/types";
 
+const must = <T,>(value: T | null | undefined): T => {
+  if (value == null) throw new Error("Expected the element to be on the page.");
+  return value;
+};
+
 const storage = new Map<string, unknown>();
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, viewInstance: () => "pane", viewId: () => "main", viewParams: () => ({}),
@@ -86,7 +91,7 @@ describe("Downloads land", () => {
     await finish("a", "setup.dmg");
     expect(btn("Open setup.dmg in Reader")).toBeUndefined();
     await act(async () => { btn("Copy the location of setup.dmg")!.click(); });
-    expect(copyText).toHaveBeenCalledWith("/Users/me/Downloads/setup.dmg");
+    expect(copyText).toHaveBeenCalledWith("/Users/me/Downloads/setup.dmg", expect.any(Function));
     expect(mini.intents.send).not.toHaveBeenCalled();
   });
 
@@ -110,6 +115,19 @@ describe("Downloads land", () => {
     await act(() => { card.dispatchEvent(end); });
     expect(cards()).toHaveLength(0);
     expect(L.shelf.value.map((d) => d.name)).toEqual(["crossings 2026.csv"]);
+  });
+
+  it("cancels a drag from a retained card after clearing its download", async () => {
+    on(true); await show();
+    await finish("a", "cleared.csv");
+    const card = must(cards()[0]);
+    const data = new Map<string, string>();
+    const dt = { effectAllowed: "", setData: (k: string, v: string) => data.set(k, v) };
+    const start = new Event("ondragstart" in card ? "dragstart" : "DragStart", { bubbles: true, cancelable: true });
+    Object.defineProperty(start, "dataTransfer", { value: dt });
+    await act(() => { live.clearDownloads(); card.dispatchEvent(start); });
+    expect(start.defaultPrevented).toBe(true);
+    expect(data.size).toBe(0);
   });
 
   it("a card without a saved path cannot be dragged", async () => {

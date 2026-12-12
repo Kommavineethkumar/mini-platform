@@ -1,8 +1,10 @@
 // Day layout (direction 06): today on a time spine with a red Now line; earlier hours folded into one row; snoozed
 // entries under "Later" (Tonight / Tomorrow / Mon 9:00).
 import { buildDay, keyOf, type SbEntry } from "../../state/sidebarModel";
-import { entries, folded, now, toggleFold } from "../../state/sidebar";
+import { closedRows, sidebarLayoutEntries as entries, folded, now, toggleFold } from "../../state/sidebar";
+import { closedToday } from "../../state/sidebarHistory";
 import { EntryIcon, EntryRow, Moon, type MenuAt } from "./rows";
+import { ClosedToday } from "./ClosedTabs";
 
 export function DayHeader() {
   const d = buildDay([], now.value);
@@ -18,22 +20,31 @@ const row = (e: SbEntry, onMenu: (m: MenuAt) => void, dim?: boolean, sibs = "day
 
 export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const d = buildDay(entries.value, now.value);
+  // TAB-33: today's closed tabs fold in with the earlier hours, after them; a click reopens one.
+  const closed = closedToday(closedRows.value, now.value);
+  const fold = d.folded ?? (closed.length ? { label: "Earlier today", time: "", entries: [] as SbEntry[] } : null);
   const foldOpen = !folded.value.has("day:folded");
-  const empty = !d.folded && !d.slots.length && !d.current.length;
+  const empty = !fold && !d.slots.length && !d.current.length;
+  const n = fold ? fold.entries.length : 0;
+  const noun = fold?.entries.every((e) => e.kind === "tab") ? (n === 1 ? "tab" : "tabs") : (n === 1 ? "item" : "items");
+  const shut = closed.length ? `${closed.length} closed` : "";
+  const count = [n ? `${n} ${noun}` : "", shut].filter(Boolean).join(", ");
+  const said = [n ? `${n} items` : "", shut].filter(Boolean).join(", ");
   return (
     <>
-      {d.folded && (
+      {fold && (
         <div class="sb-slot">
-          <div class="tm">{d.folded.time}</div>
+          <div class="tm">{fold.time}</div>
           <div class="bd">
             <div class="sb-item">
-              <button type="button" class="sb-r" aria-expanded={foldOpen} onClick={() => toggleFold("day:folded")} aria-label={`${d.folded.label}, ${d.folded.entries.length} items`}>
-                <span class="sb-fstack">{d.folded.entries.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-                <span class="t" style={{ color: "var(--sb-label2)" }}>{d.folded.label}</span>
-                <span class="sb-right"><span class="sb-meta num">{d.folded.entries.length} {d.folded.entries.every((e) => e.kind === "tab") ? (d.folded.entries.length === 1 ? "tab" : "tabs") : (d.folded.entries.length === 1 ? "item" : "items")}</span></span>
+              <button type="button" class="sb-r" aria-expanded={foldOpen} onClick={() => toggleFold("day:folded")} aria-label={`${fold.label}, ${said}`}>
+                <span class="sb-fstack">{[...fold.entries, ...closed].slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
+                <span class="t" style={{ color: "var(--sb-label2)" }}>{fold.label}</span>
+                <span class="sb-right"><span class="sb-meta num">{count}</span></span>
               </button>
             </div>
-            {foldOpen && d.folded.entries.map((e) => row(e, onMenu, true, "day:folded"))}
+            {foldOpen && fold.entries.map((e) => row(e, onMenu, true, "day:folded"))}
+            {foldOpen && <ClosedToday list={closed} />}
           </div>
         </div>
       )}

@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabId } from "../../state/labs";
 import { apps, boot } from "../../state/store";
-import { Labs, labRowId } from "./Labs";
+import { Labs, labGroups, labRowId } from "./Labs";
 
 let root: HTMLElement;
 let core: Record<string, unknown>;
@@ -43,6 +43,23 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = []; boot.value = { state: "loading" }; resetLabsForTest(); vi.restoreAllMocks(); });
 
 describe("Settings › Labs", () => {
+  it("lists the labs that are on for everyone first, then the experiments, each lab once", async () => {
+    await mount();
+    const groups = [...root.querySelectorAll<HTMLElement>(".set-group")];
+    expect(groups.map((g) => g.querySelector(".set-group-head .t")?.textContent)).toEqual(["Part of Mini now", "Experiments"]);
+    expect(groups.map((g) => g.dataset.setting)).toEqual(["labs", "labs-experiments"]);
+    const shippedGroup = must(groups[0], "the shipped labs group");
+    expect(shippedGroup.querySelector(".set-group-head .s")?.textContent).toBe("These are on for everyone. You can turn any of them off.");
+    const ids = (g: HTMLElement) => [...g.querySelectorAll<HTMLElement>('[data-setting^="lab-"]')].map((r) => r.dataset.setting);
+    const { shipped, experiments } = labGroups();
+    expect(shipped.map((l) => l.id)).toEqual(LABS.filter((l) => l.defaultOn).map((l) => l.id));
+    expect(shipped.length + experiments.length).toBe(LABS.length);
+    expect(ids(shippedGroup)).toEqual(shipped.map((l) => labRowId(l.id)));
+    expect(ids(must(groups[1], "the experiments group"))).toEqual(experiments.map((l) => labRowId(l.id)));
+    // A lab in the first group is still a switch that turns off.
+    expect(toggle(must(shipped[0], "a shipped lab").id).disabled).toBe(false);
+  });
+
   it("gives every lab a row with its name, where it lives, a named switch and its sentence one press away", async () => {
     await mount();
     expect(root.querySelectorAll('[data-setting^="lab-"]')).toHaveLength(LABS.length);

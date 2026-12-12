@@ -3,11 +3,13 @@
 // (state/toolbar.ts); every press goes back to the app as a `toolbar.*` command. The pill opens a floating address field with
 // suggestions; the shell holds occlusion while it is open, so it drops over native pages like any other shell overlay.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { createPortal } from "preact/compat";
 import type { RefObject } from "preact";
-import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
-import { PILL_ICON_ONLY, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
-import { addressRequest, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
+import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
+import { PILL_ICON_ONLY, TAB_SEARCH_PREFIX, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
+import { addressPalette, setAddressPalette, addressRequest, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
+import { BROWSER_APP_ID } from "../state/startPage";
 import { occlude } from "../state/occlusion";
 import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
@@ -33,8 +35,9 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
       const left = h.querySelector<HTMLElement>(".bb-left");
       const right = h.querySelector<HTMLElement>(".tb-right");
       const mine = h.querySelector<HTMLElement>(".bb-right");
-      // 28 px each side of the island: the band keeps some of its own drag space (the window moves by it).
-      const half = hr.width / 2 - islW / 2 - 28;
+      // 55 px each side of the island (the right side also keeps 10 px below): at least 120 px of the band stay free to drag the window by
+      // (docs/design/browser-chrome-in-topbar.md, "Window stays draggable"), whatever else the top bar carries.
+      const half = hr.width / 2 - islW / 2 - 55;
       const leftOff = left ? left.getBoundingClientRect().left - hr.left : 120;
       const rightOther = right ? right.getBoundingClientRect().width - (mine ? mine.getBoundingClientRect().width : 0) : 220;
       const next = { left: Math.floor(half - leftOff), right: Math.floor(half - rightOther - 10) };
@@ -190,6 +193,7 @@ function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }
   const label = blank ? "Search or type an address" : s.text || s.url;
   const lens = lensOf(s);
   const showLock = !blank && s.security !== "none" && !s.private;
+  const indicator = <Icon name={secIcon(s)} size={13} />;
   return (
     <>
       <div class={part === "all" ? "bb-left nodrag" : `bb-left bb-${part} nodrag`} role="group" aria-label={part === "address" ? "Address" : "Navigation"} aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
@@ -200,14 +204,14 @@ function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }
             {fit?.reload !== false && <ReloadButton view={view} />}
           </>
         )}
-        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${lens ? ` lens lens-${lens.kind}` : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
+        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${lens ? ` lens lens-${lens.kind}` : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill" aria-busy={s.loading}>
           {showLock
             ? <button type="button" class={`bb-lock sec-${s.security}`} aria-label={s.security === "secure" ? "Connection is secure. Site information" : s.security === "insecure" ? "Connection is not secure. Site information" : "Site information"} title="Site information" onClick={(e) => press(view, "site", e.currentTarget as Element)}>
-                <Icon name={secIcon(s)} size={13} />
+                {indicator}
               </button>
             : null}
           <button type="button" class="bb-text" aria-label={`Address: ${label}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={s.url || undefined} onClick={() => setOpen(true)}>
-            {!showLock && <span class="bb-ic" aria-hidden="true"><Icon name={secIcon(s)} size={13} /></span>}
+            {!showLock && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
             {!iconOnly && s.private && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
             {!iconOnly && s.agent && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
@@ -241,19 +245,23 @@ function ReloadButton({ view }: { view: BandView }) {
   );
 }
 
-const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe" };
+const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent" };
 
-/** The field grows out of the pill: it starts at the pill's left edge and runs right, over the island, up to the page items. */
-function addressGeometry(pill: HTMLElement | null): { left: number; width: number } | null {
-  const hdr = pill?.closest<HTMLElement>(".topband");
-  if (!pill || !hdr) return null;
-  const hr = hdr.getBoundingClientRect(), pr = pill.getBoundingClientRect();
-  if (!hr.width) return null;
-  const items = hdr.querySelector<HTMLElement>(".bb-right");
-  const maxRight = (items ? items.getBoundingClientRect().left : hr.right) - 8;
-  const left = pr.left - hr.left;
-  const width = Math.min(560, maxRight - pr.left);
-  return width >= 320 ? { left, width } : null;
+/** What the footer says Enter does with the row it would take: ask Mini on the Browser's "Ask Mini" row (BRW-02), open at the change, or go. */
+export const enterWord = (r: ToolbarSuggestion | undefined) => r?.kind === "ask" ? "ask Mini" : r?.note ? "open at the change" : "go";
+
+/** Center the palette over the active pane, or anchor the inline editor to its pill. */
+function addressGeometry(pill: HTMLElement | null, pane?: HTMLElement | null) {
+  if (pane) {
+    const { left, width, top, height } = pane.getBoundingClientRect();
+    if (width < 352) return;
+    const size = Math.min(640, width - 32, innerWidth - 32);
+    return { pane: { left, width, top, height }, field: { left: Math.max(16 + size / 2, Math.min(left + width / 2, innerWidth - 16 - size / 2)), width: size } };
+  }
+  if (!pill) return;
+  const r = pill.getBoundingClientRect();
+  const width = Math.min(innerWidth - 24, Math.max(320, r.width));
+  return { field: { top: Math.max(4, r.top + (r.height - 36) / 2), left: Math.max(12, Math.min(r.left, innerWidth - width - 12)), width } };
 }
 
 function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; pill: RefObject<HTMLElement>; selectRequest: number; onClose: (focusPage: boolean) => void }) {
@@ -274,7 +282,20 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
   const closed = useRef(false);
   const moved = useRef(false);
   const seq = useRef(0);
-  const [geo] = useState(() => addressGeometry(pill.current));
+  const centered = addressPalette.value;
+  const [geo, setGeo] = useState<ReturnType<typeof addressGeometry>>();
+  useLayoutEffect(() => {
+    const anchor = centered ? document.getElementById(`pane-${view.itemId}`) : pill.current;
+    const update = () => setGeo(centered ? addressGeometry(null, anchor) : addressGeometry(anchor));
+    update();
+    if (!anchor) return;
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    observer?.observe(anchor);
+    const band = anchor.closest(".topband, .frame-field, .panes");
+    if (band) observer?.observe(band);
+    window.addEventListener("resize", update);
+    return () => { observer?.disconnect(); window.removeEventListener("resize", update); };
+  }, [centered, view.itemId]);
   const close = (focusPage: boolean) => {
     if (closed.current) return;
     closed.current = true;
@@ -297,13 +318,19 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
     input.current?.focus(); input.current?.select();
   }, [selectRequest]);
   useEffect(() => {
-    if (composingText || !edited || !text.trim()) { seq.current++; setRows([]); return; }
+    if (composingText) { seq.current++; setRows([]); return; }
+    const query = edited ? text : "";
     const n = ++seq.current;
     const t = setTimeout(async () => {
       if (closed.current || composing.current || n !== seq.current) return;
-      const out = await toolbarCall(view.itemId, "toolbar.suggest", { text });
-      if (!closed.current && n === seq.current) { suggestedFor.current = text; setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
-    }, 50);
+      const out = await toolbarCall(view.itemId, "toolbar.suggest", { text: query, ...(s.tabId !== undefined ? { tabId: s.tabId } : {}) });
+      if (!closed.current && n === seq.current) {
+        suggestedFor.current = text;
+        setRows(parseSuggestions(out));
+        setSel(query.trim() ? 0 : -1);
+        moved.current = false;
+      }
+    }, query ? 50 : 0);
     return () => clearTimeout(t);
   }, [text, edited, composingText]);
   useLayoutEffect(() => {
@@ -322,8 +349,12 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
     };
   }, []);
 
+  const canSearchTabs = view.appId === BROWSER_APP_ID && !!s.tabStrip && !s.agent;
+  const searchingTabs = canSearchTabs && edited && TAB_SEARCH_PREFIX.test(text);
+  const noMatches = searchingTabs && suggestedFor.current === text && !rows.length;
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
     if (closed.current || composing.current || (row && suggestedFor.current !== currentText.current)) return;
+    if (noMatches) return;
     const text = currentText.current;
     close(false);
     void toolbarCall(view.itemId, "toolbar.commit", {
@@ -332,12 +363,19 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
   };
   const onKey = (e: KeyboardEvent, fromSuggestions = false) => {
     if (closed.current || composing.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    // A repeated New Tab in a blank palette should leave the draft and caret intact. Mod+L still selects all.
+    if (blank && !s.private && !s.agent && edited && currentText.current && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const active = suggestedFor.current === currentText.current ? rows : [];
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!active.length) return;
       e.preventDefault(); moved.current = true;
-      setSel((selection.current + (e.key === "ArrowDown" ? 1 : active.length - 1)) % active.length);
-    } else if (e.key === "Tab" && active.length && !e.shiftKey) {
+      const from = selection.current < 0 && e.key === "ArrowUp" ? 0 : selection.current;
+      setSel((from + (e.key === "ArrowDown" ? 1 : -1) + active.length) % active.length);
+    } else if (e.key === "Tab" && active.length && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
       const c = (active[selection.current] ?? active[0])?.complete;
       if (c) { e.preventDefault(); change(c); }
     } else if (e.key === "Enter") {
@@ -346,19 +384,21 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
     } else if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
-      if (active.length) {
+      if (active.length && edited && text.trim()) {
         if (fromSuggestions) input.current?.focus();
-        seq.current++; suggestedFor.current = undefined; setRows([]); setEdited(false);
+        seq.current++; suggestedFor.current = undefined; setRows([]); moved.current = false;
       } else close(true);
     }
   };
-  return (
-    <div ref={box} class={`bb-addr nodrag${geo ? "" : " centered"}`} style={geo ? { left: geo.left, width: geo.width } : undefined} data-testid="band-address"
+  const panel = (
+    <>
+    {centered && s.url === "mini://newtab" && geo?.pane && <div class="bb-start-cover" data-strip={horizontalTabApps.value.has(view.appId) || undefined} aria-hidden="true" style={geo.pane} />}
+    <div ref={box} class={`bb-addr nodrag${centered ? " centered" : ""}`} style={geo?.field} data-testid="band-address"
       onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
       <div class={`bb-field${s.private ? " private" : ""}${s.agent ? " agent" : ""}`}>
         <span class="bb-ic" aria-hidden="true"><Icon name={s.private ? "eyeoff" : "search"} size={14} /></span>
         <input ref={input} type="text" role="combobox" aria-label="Address and search" aria-expanded={rows.length > 0} aria-controls="bb-list" aria-autocomplete="list"
-          aria-activedescendant={rows.length ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
+          aria-activedescendant={rows.length && sel >= 0 ? `bb-sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off"
           placeholder={s.private ? "Private tab: search or type an address" : "Search or type an address"} value={text}
           onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
           onCompositionStart={() => {
@@ -374,7 +414,14 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
             setComposingText(false);
             if (e.currentTarget.value !== currentText.current) change(e.currentTarget.value);
           }} />
+        {canSearchTabs && s.tabs > 1 && <button type="button" class="bb-tab-scope" aria-pressed={searchingTabs} onMouseDown={e => e.preventDefault()}
+          onClick={() => {
+            if (composing.current) return;
+            input.current?.focus();
+            change(searchingTabs ? text.replace(TAB_SEARCH_PREFIX, "") : `@tabs ${edited ? text : ""}`);
+          }}>Search tabs</button>}
       </div>
+      {noMatches && <div role="status" class="bb-sug muted">No matching tabs</div>}
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}
           onKeyDown={(e) => { if (e.key === "Escape") onKey(e, true); }}>
@@ -384,39 +431,46 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
-          <div class="bb-foot"><span>⇥ complete</span><span>↵ {(moved.current ? rows[sel] : rows.find((r) => r.enter))?.note ? "open at the change" : "go"}</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
+          {searchingTabs ? <div class="bb-foot"><span>↑ ↓ select</span><span>↵ switch tab</span></div> : <div class="bb-foot"><span>⇥ complete</span><span>↵ {enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>}
         </div>
       )}
     </div>
+    </>
   );
+  const shell = pill.current?.closest(".shell");
+  return shell ? createPortal(panel, shell) : panel;
 }
 
 // ---------------------------------------------------------------- the right: page items, tabs, more
 
 function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
-  const tip = it.shortcut ? `${it.title} (${formatShortcut(it.shortcut)})` : it.title;
+  const { anchor, tip } = useTooltip({ label: it.title, shortcut: it.shortcut, disabled: it.disabled });
+  if (!it.shortcut) delete anchor["aria-describedby"];
   return (
     <span class="bb-it">
-      <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}${it.hollow ? " hollow" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} title={tip} disabled={it.disabled} data-item={it.id}
+      <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}${it.hollow ? " hollow" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} {...anchor} disabled={it.disabled} data-item={it.id}
         onClick={(e) => press(view, it.id, e.currentTarget as Element)}>
         <Icon name={it.icon} size={it.text ? 12 : 15} />
         {it.text && <span class="num">{it.text}</span>}
       </button>
+      {tip}
       {it.dot && <span class={`bb-dot${it.dot === "busy" ? " busy" : ""}`} aria-hidden="true" />}
     </span>
   );
 }
 
 function TabChip({ view }: { view: BandView }) {
+  const { anchor, tip } = useTooltip({ label: "Tabs" });
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const rows = entries.value.filter((e) => e.appId === view.appId && e.kind === "tab");
   const n = view.state.tabs || rows.length;
   return (
     <span class="bb-it">
-      <button type="button" class="ib bb-btn chip" aria-label={`${n} tab${n === 1 ? "" : "s"}. Show tabs`} title="Tabs" aria-haspopup="menu" aria-expanded={!!at} data-testid="band-tabs"
+      <button type="button" class="ib bb-btn chip" aria-label={`${n} tab${n === 1 ? "" : "s"}. Show tabs`} {...anchor} aria-haspopup="menu" aria-expanded={!!at} data-testid="band-tabs"
         onClick={(e) => { if (at) { setAt(null); return; } const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right - 300, y: r.bottom + 6 }); }}>
         <Icon name="layers" size={13} /><span class="num">{n}</span>
       </button>
+      {tip}
       {at && (
         <Popover x={at.x} y={at.y} width={300} label="Tabs" onClose={() => setAt(null)}>
           <div class="bb-tabs">
@@ -456,6 +510,8 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   const s = view.state;
   const placed = placedFor(view);
   const more = useRef<HTMLButtonElement>(null);
+  const { anchor, tip } = useTooltip({ label: "More" });
+  delete anchor["aria-describedby"];
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [customize, setCustomize] = useState(false);
   const [viewMenu, setViewMenu] = useState<{ x: number; y: number } | null>(null);
@@ -471,10 +527,11 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
       <div class="bb-right nodrag" role="toolbar" aria-label="Page" data-testid="band-items" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
         {shown.map((it) => <ItemButton key={it.id} view={view} it={it} />)}
         {view.tabChip && <TabChip view={view} />}
-        <button ref={more} type="button" class="ib bb-btn" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={!!at} data-testid="band-more"
+        <button {...anchor} ref={(el) => { more.current = el; anchor.ref(el); }} type="button" class="ib bb-btn" aria-label="More" aria-haspopup="menu" aria-expanded={!!at} data-testid="band-more"
           onClick={(e) => { if (at) { close(); return; } const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right - 260, y: r.bottom + 6 }); }}>
           <Icon name="more" size={15} />
         </button>
+        {tip}
       </div>
       {at && (
         <Popover x={at.x} y={at.y} width={260} label="More" onClose={close}>
@@ -529,6 +586,7 @@ function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; on
           </li>
         ))}
       </ul>
+      <div class="bb-cust-opt"><Checkbox checked={addressPalette.value} label="Open addresses in a centered command palette" sub="Turn off to edit addresses in the toolbar." onChange={(on) => void setAddressPalette(on)} /></div>
       <div class="bb-cust-opt"><Checkbox checked={multipane.value} label="Keep the address bar here while several panes are open" sub="It follows the focused Browser. Turn off to give each Browser pane its own bar." onChange={(on) => void setMultipane(on)} /></div>
     </Dialog>
   );

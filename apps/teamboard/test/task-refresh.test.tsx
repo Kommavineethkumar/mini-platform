@@ -56,6 +56,42 @@ async function burst() {
 beforeEach(() => { vi.useFakeTimers(); sdk.setVisible(true); });
 afterEach(() => { render(null, root); vi.useRealTimers(); sdk.handlers.clear(); sdk.active.clear(); vi.clearAllMocks(); });
 
+it("posts the latest held bot report text from the personal Task Sheet", async () => {
+  const held: Task = { ...task, work: { state: "waiting_owner", wait: "result" } };
+  const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] },
+    { account: "acct", org: "org_1", workspace: "w1" });
+  const onPostReport = vi.fn();
+  const onDeclineWork = vi.fn();
+  const reviewed = { text: "Earlier bot report", botTitle: "Scout", at: 1 };
+  await act(async () => {
+    render(<TaskSheet task={held} data={{ ...data(true), tasks: [held] }} meId="p" api={api} today="2026-12-03" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}}
+      heldReport={async () => reviewed} onPostReport={onPostReport} onDeclineWork={onDeclineWork} />, root);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  const textarea = root.querySelector<HTMLTextAreaElement>("#ts-held");
+  const post = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post report");
+  if (!textarea || !post) throw new Error("Missing held report controls");
+  await act(() => {
+    textarea.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    textarea.value = "確認";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    post.click();
+  });
+  expect(onPostReport).not.toHaveBeenCalled();
+  await act(() => {
+    textarea.value = "確認しました。";
+    textarea.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    post.click();
+  });
+  expect(onPostReport).toHaveBeenCalledExactlyOnceWith(held, "確認しました。", reviewed);
+  const decline = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Turn down");
+  if (!decline) throw new Error("Missing reviewed report action");
+  await act(() => { decline.click(); });
+  expect(onDeclineWork).toHaveBeenCalledExactlyOnceWith(held, reviewed);
+});
+
 describe("onTaskChanges", () => {
   it("is one refetch for a burst, for this org's tasks scope only", async () => {
     const refresh = vi.fn();
@@ -140,10 +176,14 @@ describe("task sheet comments", () => {
       return { members: [] };
     });
     const named = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
-    await act(() => { named("Reply").click(); });
     const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
-    await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await act(() => { input.value = "Earlier draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => {
+      named("Reply").click();
+      input.value = sent.body;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: sent.body, via: undefined, parentId: original.id }]]);
     expect(named("Reply").disabled).toBe(true);
     expect(named("Cancel reply").disabled).toBe(true);
@@ -306,6 +346,67 @@ describe("task sheet comments", () => {
 });
 
 describe("board mentions", () => {
+  it("keeps a confirmed mention read when an older inbox refresh arrives after it", async () => {
+    const item = { id: "m1", kind: "task", taskId: "t1", body: "Please review", actor: { id: "p", name: "Priya" } };
+    let delayed!: (value: unknown) => void;
+    sdk.mini.portal.request.mockResolvedValueOnce({ notifications: [item] })
+      .mockImplementationOnce(() => new Promise(resolve => { delayed = resolve; }))
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({ notifications: [{ ...item, readAt: 20 }] });
+    const onOpen = vi.fn();
+    await act(() => render(<BoardMentions account="acct" org="org_1" onOpen={onOpen} />, root));
+    const details = root.querySelector("details") as HTMLDetailsElement;
+    await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Unread");
+
+    await burst();
+    expect(delayed).toBeTypeOf("function");
+    await act(() => (root.querySelector("button") as HTMLButtonElement).click());
+    expect(onOpen).toHaveBeenCalledWith("t1");
+    expect(sdk.mini.portal.request.mock.calls.map(c => c[1])).toEqual(["GET", "GET", "POST", "GET"]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Please review");
+    expect(root.textContent).not.toContain("Unread");
+
+    await act(() => delayed({ notifications: [item] }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain("Please review");
+    expect(root.textContent).not.toContain("Unread");
+  });
+
+  it("sends one read receipt for rapid repeated opens and none if the mention is already read", async () => {
+    const item = { id: "m1", kind: "task", taskId: "t1", body: "Please review", actor: { id: "p", name: "Priya" } };
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => { finish = resolve; });
+    let marked = false;
+    sdk.mini.portal.request.mockImplementation(async (_account, method) => {
+      if (method === "POST") { await gate; marked = true; return {}; }
+      return { notifications: [{ ...item, ...(marked ? { readAt: 20 } : {}) }] };
+    });
+    const onOpen = vi.fn();
+    await act(() => render(<BoardMentions account="acct" org="org_1" onOpen={onOpen} />, root));
+    const details = root.querySelector("details") as HTMLDetailsElement;
+    await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const mentionButton = () => {
+      const button = root.querySelector("button");
+      if (!button) throw new Error("Missing mention button");
+      return button;
+    };
+    const trigger = mentionButton();
+    const posts = () => sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST");
+    try {
+      await act(() => { trigger.click(); trigger.click(); });
+      expect(posts()).toEqual([["acct", "POST", "orgs/org_1/notifications/m1/read", {}]]);
+      await act(async () => { finish(); await gate; await vi.advanceTimersByTimeAsync(0); });
+      expect(root.textContent).not.toContain("Unread");
+      await act(() => mentionButton().click());
+      expect(posts()).toHaveLength(1);
+      expect(onOpen).toHaveBeenLastCalledWith("t1");
+    } finally { finish(); }
+  });
+
   it("refetches the inbox once for a burst of 20 events while it is open", async () => {
     sdk.mini.portal.request.mockResolvedValue({ notifications: [] });
     const reads = () => sdk.mini.portal.request.mock.calls.filter((c) => c[1] === "GET").length;

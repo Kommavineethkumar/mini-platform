@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { BUILTIN } from "../src/core";
-import { api } from "../src/ui/api";
+import { api, type RoutineRow } from "../src/ui/api";
 import { App } from "../src/ui/App";
 import { Sidebar } from "../src/ui/Sidebar";
 import { RoutineSheet } from "../src/ui/RoutineSheet";
@@ -16,12 +16,13 @@ const chatSelect = (root: ParentNode) => {
 };
 
 const refresh = vi.hoisted(() => vi.fn(async () => {}));
+const fixture = vi.hoisted(() => ({ routines: [] as RoutineRow[] }));
 vi.mock("../src/ui/parts", async (load) => {
   const actual = await load<typeof import("../src/ui/parts")>();
-  return { ...actual, useData: () => ({ recipes: BUILTIN, routines: [], actions: [], installed: new Set(), error: null, routineError: null, refresh }) };
+  return { ...actual, useData: () => ({ recipes: BUILTIN, routines: fixture.routines, actions: [], installed: new Set(), error: null, routineError: null, refresh }) };
 });
 
-afterEach(() => { vi.restoreAllMocks(); refresh.mockClear(); });
+afterEach(() => { vi.restoreAllMocks(); refresh.mockClear(); fixture.routines = []; });
 
 /** Render the App as the shell opens it with `params`; returns the `view.params` command handler it registered. */
 async function open(params: Record<string, unknown>) {
@@ -161,6 +162,7 @@ it("starts a recipe only once when Run is clicked twice before repaint", async (
 });
 
 it("keeps each sidebar recipe busy until its own run finishes", async () => {
+  vi.spyOn(mini, "context", "get").mockReturnValue({ account: "fixture", workspace: "fixture/work" } as never);
   const oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
   Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
   const pending = new Map<string, () => void>();
@@ -209,6 +211,36 @@ it("lets the user retry a failed recipe without retrying it automatically", asyn
   }
 });
 
+
+it("starts each routine at most once while its row is waiting for a result", async () => {
+  fixture.routines = ["first", "second"].map<RoutineRow>(id => ({ id, recipeId: "summarise-page", label: id, inputs: {}, schedule: { kind: "hours", every: 1 },
+    tzOffsetMinutes: 0, enabled: true, catchUp: false, createdAt: 1, updatedAt: 1, history: [], allow: [], notify: "none" }));
+  let finish!: () => void;
+  const pending = new Promise<Awaited<ReturnType<typeof api.runNow>>>(resolve => { finish = () => resolve({ started: true }); });
+  const run = vi.spyOn(api, "runNow").mockReturnValueOnce(pending).mockResolvedValue({ started: true });
+  const v = await open({ tab: "routines" });
+  const row = (i: number) => v.root.querySelectorAll(".rc-row").item(i);
+  const button = (i: number) => {
+    const runNow = [...row(i).querySelectorAll("button")].find(b => b.textContent === "Run now");
+    if (!runNow) throw new Error(`Missing Run now button in routine row ${i}`);
+    return runNow;
+  };
+  try {
+    const first = button(0), second = button(1);
+    await act(() => { first.click(); first.click(); second.click(); });
+    expect(run.mock.calls).toEqual([["first"], ["second"]]);
+    await vi.waitFor(() => expect(button(1).disabled).toBe(false));
+    const stillRunning = [...row(0).querySelectorAll("button")].find(b => b.textContent === "Running…");
+    expect(stillRunning?.disabled).toBe(true);
+    await act(async () => { finish(); await pending; });
+    await vi.waitFor(() => expect(button(0).disabled).toBe(false));
+    await act(() => button(0).click());
+    expect(run.mock.calls).toEqual([["first"], ["second"], ["first"]]);
+  } finally {
+    finish();
+    await v.close();
+  }
+});
 
 it("claims one routine save before a same-turn Run now click", async () => {
   let reject!: (cause: Error) => void;
@@ -332,6 +364,42 @@ it("retires all old routine controls as soon as the sheet closes", async () => {
     await act(async () => { button("Save").click(); });
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: routine.id, label: routine.label }));
     expect(root.querySelector('[role="alert"]')?.textContent).toBe(refused.message);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each(["name", "input"] as const)("waits for composed routine %s before Save or Run now", async field => {
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Synthetic save reply"));
+  const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("No real routine"));
+  const root = document.body.appendChild(document.createElement("div"));
+  const recipe = { ...BUILTIN[0], inputs: [{ name: "title", label: "Title", type: "text" as const, required: true }] };
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
+  try {
+    await act(() => render(<RoutineSheet recipe={recipe} presetInputs={{ title: "Original" }}
+      actions={[]} installed={new Set()} onClose={() => {}} onSaved={() => {}} />, root));
+    const label = [...root.querySelectorAll("label")].find(l => l.textContent === (field === "name" ? "Name" : "Title"));
+    const input = root.querySelector<HTMLInputElement>(`input[id="${label?.htmlFor}"]`);
+    if (!input) throw new Error("Missing routine text field");
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "ka";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      button("Run now").click(); button("Save").click();
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(fire).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = "確認";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      expect(save).not.toHaveBeenCalled();
+      button("Save").click(); button("Run now").click();
+    });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(field === "name" ? { label: "確認" } : { inputs: { title: "確認" } }));
+    expect(fire).not.toHaveBeenCalled();
   } finally {
     await act(() => render(null, root));
     root.remove();

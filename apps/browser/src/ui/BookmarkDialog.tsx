@@ -1,6 +1,7 @@
 // BRW-16: ⌘D (or the star) on a page that is not saved yet asks for a name and a folder before anything is saved.
-// Enter saves, Escape cancels; the toast says where the bookmark went.
-import { useRef, useState } from "preact/hooks";
+// Enter saves, Escape cancels; the toast says where the bookmark went. On a page that is already bookmarked the same sheet
+// edits it (its name and folder filled in) and offers Remove. The name opens selected, so typing replaces it.
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Select } from "@mini/kit";
 import type { BookmarkFolder } from "../core/types";
 import { useOcclusion } from "../tabActions";
@@ -16,17 +17,25 @@ export function bookmarkedToast(title: string, folderName: string | null): strin
   return folderName ? `Bookmarked “${name}” in ${folderName}` : `Bookmarked “${name}”`;
 }
 
-export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | "folder-missing">; onClose: () => void }) {
+export function BookmarkDialog(props: {
+  title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | "folder-missing">; onClose: () => void;
+  /** Editing a saved bookmark: its folder now, and Remove. */
+  editing?: { folder: string | null; onRemove: () => void | Promise<void> };
+}) {
   useOcclusion(true, "bookmark");
+  const startFolder = props.editing?.folder ?? NO_FOLDER;
   const [name, setName] = useState(props.title);
-  const draft = useRef({ name: props.title, folder: NO_FOLDER });
-  const [folder, setFolder] = useState<string>(NO_FOLDER);
+  const draft = useRef({ name: props.title, folder: startFolder });
+  const [folder, setFolder] = useState<string>(startFolder);
+  const nameBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const el = nameBox.current?.querySelector("input"); if (el) { el.focus(); el.select(); } }, []);
   const folderMissing = folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder);
   const saving = useRef(false);
   const composing = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const retired = useRef(false);
+  useLayoutEffect(() => () => { retired.current = true; }, []);
   const close = () => {
     if (retired.current || saving.current || composing.current) return;
     retired.current = true;
@@ -41,19 +50,33 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
     const title = name.trim() || props.title;
     try {
       const result = await props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
-      if (result === "folder-missing") setError("That bookmark folder no longer exists. Choose a current folder.");
+      if (!retired.current && result === "folder-missing") setError("That bookmark folder no longer exists. Choose a current folder.");
     } catch {
-      setError("Could not confirm this bookmark. Check Bookmarks before trying again.");
+      if (!retired.current) setError("Could not confirm this bookmark. Check Bookmarks before trying again.");
     } finally {
       saving.current = false;
-      setBusy(false);
+      if (!retired.current) setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (retired.current || saving.current || !props.editing) return;
+    saving.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await props.editing.onRemove();
+    } catch {
+      if (!retired.current) setError("Could not remove this bookmark. Check Bookmarks before trying again.");
+    } finally {
+      saving.current = false;
+      if (!retired.current) setBusy(false);
     }
   };
   return (
-    <Dialog title="Add bookmark" width={360} onClose={close}
-      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
-      <div onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
-        <Field label="Name" value={name} onInput={(next) => { draft.current.name = next; setName(next); }} onEnter={save} disabled={busy} autoFocus />
+    <Dialog title={props.editing ? "Edit bookmark" : "Add bookmark"} width={360} onClose={close}
+      footer={<>{props.editing && <Button kind="danger" onClick={remove} disabled={busy}>Remove</Button>}<span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
+      <div ref={nameBox} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
+        <Field label="Name" value={name} onInput={(next) => { draft.current.name = next; setName(next); }} onEnter={save} disabled={busy} />
       </div>
       <Select label="Folder" value={folder} onChange={(next) => { draft.current.folder = next; setFolder(next); setError(""); }} disabled={busy}
         options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />

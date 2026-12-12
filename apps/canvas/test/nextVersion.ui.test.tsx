@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { NextVersion, type NextVersionProps } from "../src/ReviewPanel";
-import type { Compare } from "../src/nextVersion";
-import type { ShapeId } from "../src/model";
+import type { Brief, Compare } from "../src/nextVersion";
+import { useNextVersion } from "../src/useVersions";
+import type { Doc, ShapeId } from "../src/model";
 
 const F = "c1:1" as ShapeId, V2 = "c1:5" as ShapeId;
 const compare: Compare = {
@@ -96,4 +97,127 @@ describe("NextVersion", () => {
     expect(button(el, "Draft next version")!.disabled).toBe(true);
     expect(el.textContent).toContain("already drafting");
   });
+});
+
+it("asks the agent once on a rapid double-click and allows a deliberate retry after refusal", async () => {
+  let finish!: (answer: unknown) => void;
+  const call = vi.fn((_action: string, _input: unknown) => new Promise<unknown>(resolve => { finish = resolve; }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  function Harness() {
+    const next = useNextVersion(call);
+    return <NextVersion frame={F} label="Sign up" open={2} chain={[]} draft={next.draft} busyElsewhere={false}
+      blocked={null} compare={null} answers={[]} placing={false} onDraft={() => next.start(brief, () => doc)}
+      onPlace={() => {}} onDiscard={next.discard} onShow={() => {}} />;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  await act(() => { render(<Harness />, el); });
+  const draft = button(el, "Draft next version");
+  if (!draft) throw new Error("Missing canvas draft button");
+  await act(() => { draft.click(); draft.click(); });
+  expect(call).toHaveBeenCalledExactlyOnceWith("agent.ask.v1", {
+    prompt: brief.prompt, mode: "read", interactionMode: "plan", maxSteps: 1,
+  });
+  await act(async () => { finish({ status: "refused" }); });
+  await vi.waitFor(() => expect(el.querySelector('[role="alert"]')?.textContent).toContain("refused"));
+  const retry = button(el, "Try again");
+  if (!retry) throw new Error("Missing canvas draft retry");
+  await act(() => { retry.click(); retry.click(); });
+  expect(call).toHaveBeenCalledTimes(2);
+  await act(async () => { finish({ text: '{"summary":"Ready","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await vi.waitFor(() => expect(el.textContent).toContain("Only you can see this draft"));
+});
+
+it("places one frame and one receipt when the same reviewed draft is submitted twice", async () => {
+  const call = vi.fn(async () => ({ text: '{"summary":"Ready","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  let finish!: () => void;
+  const receipt = vi.fn();
+  const write = vi.fn(async () => {
+    await new Promise<void>(resolve => { finish = resolve; });
+    receipt();
+    return { frame: V2, receipts: 1 };
+  });
+  function Harness() {
+    const next = useNextVersion(call);
+    const review = next.draft;
+    return <NextVersion frame={F} label="Sign up" open={2} chain={[]} draft={review} busyElsewhere={false}
+      blocked={null} compare={null} answers={[]} placing={next.placing} onDraft={() => next.start(brief, () => doc)}
+      onPlace={() => { if (review) void next.place(review, write); }} onDiscard={next.discard} onShow={() => {}} />;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  await act(() => { render(<Harness />, el); });
+  await act(async () => { button(el, "Draft next version")?.click(); });
+  await vi.waitFor(() => expect(button(el, "Place beside Sign up")).toBeTruthy());
+  const place = button(el, "Place beside Sign up");
+  expect(place).toBeTruthy();
+  if (!place) return;
+  await act(() => { place.click(); place.click(); });
+  expect(write).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(); });
+  expect(receipt).toHaveBeenCalledTimes(1);
+  await act(() => { place.click(); });
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(button(el, "Place beside Sign up")).toBeUndefined();
+});
+
+it("does not show a delayed Agent draft from another board even when the frame ID matches", async () => {
+  const oldBoard = {}, newBoard = {};
+  const finish: ((answer: unknown) => void)[] = [];
+  const call = vi.fn(() => new Promise<unknown>(resolve => { finish.push(resolve); }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  function Harness({ board }: { board: object }) {
+    const next = useNextVersion(call, board);
+    return <NextVersion frame={F} label="Sign up" open={2} chain={[]} draft={next.draft} busyElsewhere={false}
+      blocked={null} compare={null} answers={[]} placing={next.placing} onDraft={() => next.start(brief, () => doc)}
+      onPlace={() => {}} onDiscard={next.discard} onShow={() => {}} />;
+  }
+  const el = document.createElement("div"); host = el; document.body.append(el);
+  await act(() => { render(<Harness board={oldBoard} />, el); });
+  await act(() => { button(el, "Draft next version")?.click(); });
+  await act(() => { render(<Harness board={newBoard} />, el); });
+  expect(button(el, "Draft next version")?.disabled).toBe(false);
+  await act(async () => { finish[0]?.({ text: '{"summary":"Old board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  expect(el.textContent).not.toContain("Old board answer");
+  expect(button(el, "Place beside Sign up")).toBeUndefined();
+  await act(() => { button(el, "Draft next version")?.click(); });
+  expect(call).toHaveBeenCalledTimes(2);
+  await act(async () => { finish[1]?.({ text: '{"summary":"New board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await vi.waitFor(() => expect(el.textContent).toContain("New board answer"));
+  await act(() => { render(<Harness board={oldBoard} />, el); });
+  expect(el.textContent).not.toContain("New board answer");
+  expect(button(el, "Place beside Sign up")).toBeUndefined();
+});
+
+it("ignores a stale next-version confirmation after its Canvas pane has unmounted", async () => {
+  const call = vi.fn(async () => ({ text: '{"summary":"Ready","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  const write = vi.fn(async () => ({ frame: V2, receipts: 1 }));
+  let place: (() => void) | undefined;
+  function Harness() {
+    const next = useNextVersion(call);
+    const review = next.draft;
+    place = review?.status === "ready" ? () => { void next.place(review, write); } : undefined;
+    return <button type="button" onClick={() => next.start(brief, () => doc)}>Draft</button>;
+  }
+
+  const el = document.createElement("div"); host = el; document.body.append(el);
+  await act(() => { render(<Harness />, el); });
+  await act(async () => { button(el, "Draft")?.click(); });
+  await vi.waitFor(() => expect(place).toBeDefined());
+  const confirm = place;
+  await act(() => { render(null, el); });
+  await act(async () => { confirm?.(); });
+  expect(write).not.toHaveBeenCalled();
 });

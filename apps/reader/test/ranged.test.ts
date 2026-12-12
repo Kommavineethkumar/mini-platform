@@ -37,6 +37,23 @@ describe("makeRangeSource (slice-aligned, cached, de-duplicated)", () => {
     expect(src.reads).toBe(1);
   });
 
+  it("shares a slow overlapping read even when other slices fill the cache", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const read = vi.fn(async (offset: number, length: number) => {
+      if (offset === 1024) await held;
+      return data.slice(offset, offset + length);
+    });
+    const src = makeRangeSource(data.length, data.slice(0, 1024), read, 1024, 2);
+    const first = src.read(1024, 1060);
+    await Promise.all([src.read(2048, 2050), src.read(3072, 3080)]);
+    const overlap = src.read(1030, 1040);
+    release();
+    expect(await first).toEqual(data.slice(1024, 1060));
+    expect(await overlap).toEqual(data.slice(1030, 1040));
+    expect(read.mock.calls.filter(([offset]) => offset === 1024)).toEqual([[1024, 1024]]);
+  });
+
   it("evicts the least recently used slice beyond the cache size", async () => {
     const { src, read } = make(1024, 2);
     await src.read(1024, 1025); await src.read(2048, 2049); await src.read(3072, 3073); // slice 0 (probe) and 1 fall out

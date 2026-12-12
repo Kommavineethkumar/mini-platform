@@ -62,7 +62,7 @@ describe("the Notebook tab", () => {
     expect(root.querySelector(".nb")).toBeNull();
   });
 
-  it("drops the Notebook tab and shows Remembered when the lab goes off while the sheet is open", async () => {
+  it("drops the Notebook tab and shows Items when the lab goes off while the sheet is open", async () => {
     const settings: Record<string, unknown> = { labsNotebook: true };
     await show(make(settings).ui);
     expect(tab("Notebook")?.getAttribute("aria-selected")).toBe("true");
@@ -121,6 +121,26 @@ describe("the Notebook tab", () => {
     expect(c.editMemory).toHaveBeenCalledWith("m_you", "I prefer very short answers");
   });
 
+  it("prevents typing a second edit while saving and restores editing on failure", async () => {
+    const { c, ui } = make({ labsNotebook: true });
+    let finish!: (saved: boolean) => void;
+    c.editMemory.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    await show(ui);
+    await click(button("Edit: I prefer short answers"));
+    const input = root.querySelector<HTMLInputElement>(".nb-line input");
+    if (!input) throw new Error("Expected an editable notebook line");
+    await act(() => {
+      input.value = "I prefer concise answers";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("Save", root));
+    expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("m_you", "I prefer concise answers");
+    expect(input.disabled).toBe(true);
+    await act(async () => { finish(false); });
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe("I prefer concise answers");
+  });
+
   it("lights up the lines the last answer used", async () => {
     await show(make({ labsNotebook: true }, ["m_inf"]).ui);
     const toggle = button("Show what the last answer used")!;
@@ -139,9 +159,9 @@ describe("the Notebook tab", () => {
     expect(lastAnswerUsed(undefined, {})).toBeUndefined();
   });
 
-  it("marks a struck line on the Remembered tab too", async () => {
+  it("marks a struck line on the Items tab too", async () => {
     await show(make({ labsNotebook: true }).ui);
-    await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Remembered")));
+    await click([...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.startsWith("Items")));
     expect(root.textContent).toContain("Struck out: not used");
   });
 });

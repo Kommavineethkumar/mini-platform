@@ -64,3 +64,13 @@ export function fakeKv(workspace) {
 /** Answer a captured request with `{ status, body }` as JSON. */
 export const fulfillJson = (route, { status, body }) =>
   route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify(body) });
+
+/**
+ * `host.fs` watch and unwatch: the editor follows the folders of its open files through live watches. This fake host
+ * never sends a change event. Returns the reply, or null when `op` is neither.
+ */
+export function fakeFsWatch(op) {
+  if (op === "watch") return { status: 200, body: { watchId: "w1" } };
+  if (op === "unwatch") return { status: 200, body: {} };
+  return null;
+}

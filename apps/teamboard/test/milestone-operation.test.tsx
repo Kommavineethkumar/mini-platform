@@ -4,7 +4,12 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { MilestoneManager } from "../src/Milestones";
 import { boardApi, type BoardApi } from "../src/portal";
-import type { Milestone } from "../src/core";
+import type { Milestone, Task } from "../src/core";
+
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: { context: { workspace: "fixture" }, ui: {}, call: async () => ({}) } }));
 
@@ -78,6 +83,265 @@ it("saves the current milestone fields together even before repaint", async () =
     await vi.waitFor(() => expect(root.textContent).toContain("Fixture refused the save"));
     expect(title.value).toBe("Last title");
   } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("waits for composed milestone text and saves only the finished draft", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id:"one", title:"Release", dueDate:null, status:"open" };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async () => milestone);
+  const api = { ...boardApi({ request:vi.fn() }, { account:"acct", workspace:"work", project:"proj" }), updateMilestone:save };
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save");
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+      onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+    const notes = root.querySelector<HTMLTextAreaElement>("#ms-desc");
+    if (!notes) throw new Error("Missing milestone description");
+    await act(() => { notes.value = "Earlier draft"; notes.dispatchEvent(new Event("input", { bubbles:true })); });
+    await act(() => {
+      notes.dispatchEvent(new Event("compositionstart", { bubbles:true }));
+      notes.value = "途中";
+      notes.dispatchEvent(new Event("input", { bubbles:true }));
+      button()?.click();
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(button()?.disabled).toBe(true);
+    await act(() => {
+      notes.value = "完成した説明";
+      notes.dispatchEvent(new Event("compositionend", { bubbles:true }));
+    });
+    await act(async () => { button()?.click(); button()?.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { description:"完成した説明" });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("does not resend unchanged milestone fields over a teammate's newer edits", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const original: Milestone = { id: "one", title: "Initial title", description: "Initial notes", dueDate: "2040-04-05", status: "open" };
+  let saved = { ...original };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => { saved = { ...saved, ...patch }; return saved; });
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const show = () => act(() => render(<MilestoneManager milestones={[saved]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+    onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+  try {
+    await show();
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"), "the title field");
+    await act(() => { title.value = "My title"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    saved = { ...saved, description: "Teammate’s notes", dueDate: "2040-04-12", status: "closed" };
+    await show();
+    const submit = must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"), "the Save button");
+    await act(async () => { submit.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "My title" });
+    expect(saved).toMatchObject({ title: "My title", description: "Teammate’s notes", dueDate: "2040-04-12", status: "closed" });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps the milestone draft when a teammate already changed the same field", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let latest: Milestone = { id: "one", title: "Original title", description: "Original notes", dueDate: null, status: "open" };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async (_id, patch) => { latest = { ...latest, ...patch }; return latest; });
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+    onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+  const edit = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value; field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const submit = () => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"), "the Save button").click();
+  try {
+    await show();
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"), "the title field");
+    const notes = must(root.querySelector<HTMLTextAreaElement>("#ms-desc"), "the notes field");
+    await act(() => { edit(title, "My draft"); edit(notes, "My new notes"); });
+    latest = { ...latest, title: "Teammate’s title" };
+    await show();
+    await act(async () => { submit(); });
+    expect(save).not.toHaveBeenCalled();
+    expect(title.value).toBe("My draft");
+    expect(notes.value).toBe("My new notes");
+    expect(root.textContent).toContain("Milestone changed since you opened it: title.");
+    await act(() => { edit(title, "Original title"); submit(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { description: "My new notes" });
+    expect(latest.title).toBe("Teammate’s title");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("requires a fresh delete review after a teammate changes the milestone", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let latest: Milestone = { id: "one", title: "Original milestone", description: "Original notes", dueDate: null, status: "open" };
+  const remove = vi.fn<BoardApi["deleteMilestone"]>(async () => {});
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), deleteMilestone: remove };
+  const show = () => act(() => render(<MilestoneManager milestones={[latest]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+    onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+  const dialog = () => must(root.querySelector('[aria-label="Delete this milestone?"]'), "the delete dialog");
+  const removeButton = (where: ParentNode) => must([...where.querySelectorAll("button")].find(b => b.textContent?.trim() === "Delete"), "the Delete button");
+  try {
+    await show();
+    await act(() => removeButton(must(root.querySelector(".mini-sheet"), "the sheet")).click());
+    expect(dialog().textContent).toContain("Original milestone");
+    latest = { ...latest, title: "Teammate’s milestone" };
+    await show();
+    await act(() => removeButton(dialog()).click());
+    expect(remove).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("Milestone changed. Review it again before deleting.");
+    await act(() => removeButton(must(root.querySelector(".mini-sheet"), "the sheet")).click());
+    expect(dialog().textContent).toContain("Teammate’s milestone");
+    await act(async () => { removeButton(dialog()).click(); });
+    expect(remove).toHaveBeenCalledExactlyOnceWith("one");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("does not save a milestone from a retained control after Back", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Milestone one", dueDate: null, status: "open" };
+  const save = vi.fn<BoardApi["updateMilestone"]>(async () => milestone);
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
+  const edit = (value: string) => {
+    const input = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api}
+      canWrite focus="one" onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+    await act(() => edit("Earlier draft"));
+    const old = button("Save");
+    await act(() => { button("Back").click(); old.click(); });
+    expect(save).not.toHaveBeenCalled();
+
+    await act(() => must(root.querySelector<HTMLButtonElement>(".ms-row")).click());
+    await act(() => edit("Fresh draft"));
+    await act(() => button("Save").click());
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Fresh draft" });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("does not close a newer milestone editor when an older save finishes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const first: Milestone = { id: "one", title: "First milestone", dueDate: null, status: "open" };
+  const second: Milestone = { ...first, id: "two", title: "Second milestone" };
+  let resolve!: (value: Milestone) => void;
+  const pending = new Promise<Milestone>(finish => { resolve = finish; });
+  const save = vi.fn<BoardApi["updateMilestone"]>(async () => second).mockReturnValueOnce(pending);
+  const changed = vi.fn();
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const button = (label: string) => must([...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
+  const input = () => root.querySelector<HTMLInputElement>("#ms-title");
+  const edit = (value: string) => { const field = must(input()); field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  const show = (milestones: Milestone[]) => act(() => render(<MilestoneManager milestones={milestones} tasks={[]} doneColumn={undefined}
+    api={api} canWrite focus="one" onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+  try {
+    await show([first, second]);
+    await act(() => edit("Submitted earlier"));
+    await act(() => button("Save").click());
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Submitted earlier" });
+
+    await show([second]);
+    await act(() => must(root.querySelector<HTMLButtonElement>(".ms-row")).click());
+    await act(() => edit("New unsent title"));
+    await act(async () => { resolve(first); await pending; });
+    await vi.waitFor(() => expect(input()?.value).toBe("New unsent title"));
+    expect(changed).not.toHaveBeenCalled();
+
+    await act(async () => button("Save").click());
+    expect(save).toHaveBeenLastCalledWith("two", { title: "New unsent title" });
+    expect(changed).toHaveBeenCalledTimes(1);
+  } finally {
+    resolve(first);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps a milestone open while saving even if its linked task is clicked before repaint", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Release", dueDate: null, status: "open" };
+  const task: Task = {
+    id: "t1", boardId: "b1", workspaceId: "w1", projectId: "p1", title: "Linked checklist", notes: "",
+    column: "todo", order: 0, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
+    createdBy: { id: "u1", name: "Teammate" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, milestoneId: milestone.id,
+  };
+  let refuse!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { refuse = reject; });
+  const save = vi.fn<BoardApi["updateMilestone"]>(() => held);
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const opened = vi.fn();
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[task]} doneColumn={undefined}
+      api={api} canWrite focus="one" onClose={() => {}} onChanged={() => {}} onOpenTask={opened} />, root));
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    await act(() => { title.value = "Revised release"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    const link = must(root.querySelector<HTMLButtonElement>(".ms-task"));
+    const saveButton = must([...root.querySelectorAll("button")].find(b => b.textContent === "Save"));
+    await act(() => { saveButton.click(); link.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Revised release" });
+    expect(opened).not.toHaveBeenCalled();
+    expect(link.disabled).toBe(true);
+    await act(async () => { refuse(new Error("Save refused")); await held.catch(() => {}); });
+    expect(title.value).toBe("Revised release");
+    expect(root.textContent).toContain("Save refused");
+    expect(link.disabled).toBe(false);
+    await act(() => { link.click(); link.click(); });
+    expect(opened).toHaveBeenCalledExactlyOnceWith(task);
+  } finally {
+    refuse(new Error("Fixture released"));
+    await held.catch(() => {});
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("does not accept unsavable edits while a milestone save is in flight", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Release", description: "Planning", dueDate: "2040-04-05", status: "open" };
+  let reject!: (error: Error) => void;
+  const pending = new Promise<never>((_, fail) => { reject = fail; });
+  void pending.catch(() => {});
+  const save = vi.fn<BoardApi["updateMilestone"]>()
+    .mockReturnValueOnce(pending).mockResolvedValueOnce(milestone);
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const changed = vi.fn();
+  const button = (label: string) => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label), label);
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[]} doneColumn={undefined} api={api} canWrite focus="one"
+      onClose={() => {}} onChanged={changed} onOpenTask={() => {}} />, root));
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    const notes = must(root.querySelector<HTMLTextAreaElement>("#ms-desc"));
+    const status = must(root.querySelector<HTMLSelectElement>("#ms-status"));
+    await act(() => { title.value = "Submitted draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { button("Save").click(); button("Clear").click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Submitted draft" });
+    expect(title.readOnly).toBe(true);
+    expect(notes.readOnly).toBe(true);
+    expect(status.disabled).toBe(true);
+    expect(button("Clear").disabled).toBe(true);
+    await act(async () => { reject(new Error("Fixture refused the save")); await pending.catch(() => {}); });
+    expect(title.value).toBe("Submitted draft");
+    expect(title.readOnly).toBe(false);
+    expect(notes.readOnly).toBe(false);
+    expect(status.disabled).toBe(false);
+    expect(button("Clear").disabled).toBe(false);
+    await act(async () => { button("Save").click(); });
+    expect(save.mock.calls).toEqual([["one", { title: "Submitted draft" }], ["one", { title: "Submitted draft" }]]);
+    expect(changed).toHaveBeenCalledTimes(1);
+  } finally {
+    reject(new Error("Fixture released"));
     await act(() => render(null, root));
     root.remove();
   }

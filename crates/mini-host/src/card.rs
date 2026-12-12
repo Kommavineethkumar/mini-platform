@@ -77,6 +77,54 @@ pub fn stain_note(s: &Stain, to_self: bool) -> String {
     format!("Has text from {} that would be sent to {}{also}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
 }
 
+/// The longest site a Stain hint names (`STAIN_HINT_SITE_MAX` in the shell's trustModel.ts).
+pub const STAIN_HINT_SITE_MAX: usize = 32;
+
+/// A site cut to `max` characters from the left, so "…pay.example" still ends in the site's own name.
+fn short_site(site: &str, max: usize) -> String {
+    let n = site.chars().count();
+    if n <= max {
+        return site.to_string();
+    }
+    let keep = max.saturating_sub(1).max(1);
+    format!("…{}", site.chars().skip(n - keep).collect::<String>())
+}
+
+/// Labs Stain outside the approval card: the short line a surface that lists or announces a waiting request shows before its
+/// card is opened (the phone, a native notification): "Carries a value from shop.example", "Carries 3 values from
+/// shop.example and 1 more site". Only for a stain that lists the values the host matched (`values`); it names the site a
+/// value came from, never a value. Worded as `stainHint` in the shell's trustModel.ts. Display only: it changes no offer.
+pub fn stain_hint(s: &Stain, site_max: usize) -> Option<String> {
+    let values = s.values.as_deref().filter(|v| !v.is_empty())?;
+    let mut sites: Vec<&str> = Vec::new();
+    for v in values {
+        for f in &v.from {
+            if !sites.contains(&f.as_str()) {
+                sites.push(f);
+            }
+        }
+    }
+    let first = sites.first()?;
+    let n = values.len() + s.more.map_or(0, |m| m as usize);
+    let what = if n == 1 { "a value".to_string() } else { format!("{n} values") };
+    let others = sites.len() - 1;
+    let tail = match others {
+        0 => String::new(),
+        1 => " and 1 more site".to_string(),
+        k => format!(" and {k} more sites"),
+    };
+    Some(format!("Carries {what} from {}{tail}", short_site(first, site_max)))
+}
+
+/// [`stain_hint`] for a stored request's `detail`, only while Labs Stain is on (`stain_origins::lab_on`). A stain of another
+/// shape, or none, gives none.
+pub fn request_stain_hint(state: &HostState, detail: &Value) -> Option<String> {
+    let stain = detail.get("stain").filter(|v| !v.is_null())?;
+    let stain = Stain::parse_stored(stain).ok()?;
+    stain.values.as_ref().filter(|v| !v.is_empty())?;
+    crate::stain_origins::lab_on(state).then(|| stain_hint(&stain, STAIN_HINT_SITE_MAX)).flatten()
+}
+
 fn is_tok(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '-'
 }
@@ -1499,5 +1547,43 @@ mod tests {
         assert_eq!(v["agentId"]["text"], "Signs in to tickets with its own agent ID (agent/dev.mini.agent)");
         assert!(serde_json::to_value(&plain).unwrap().get("agentId").is_none(), "skipped when absent");
         assert_eq!(of(&{ let mut r = r.clone(); r.detail["card"] = v; r }).unwrap().agent_id, id, "the stored card reads back");
+    }
+
+    /// A host-found stain with `values` (Labs Stain), as the host stores it.
+    fn found(values: Value, more: Option<u32>) -> Stain {
+        let mut v = json!({ "from": ["shop.example"], "to": "mail.example", "foundBy": "host", "values": values });
+        if let Some(m) = more {
+            v["more"] = json!(m);
+        }
+        Stain::parse_stored(&v).unwrap()
+    }
+    const RAW: &str = "refunds@claims.example";
+    fn val(from: &[&str]) -> Value {
+        json!({ "kind": "address", "value": RAW, "at": "to", "from": from })
+    }
+
+    #[test]
+    fn a_stain_hint_names_the_site_never_the_value() {
+        let one = found(json!([val(&["shop.example"])]), None);
+        assert_eq!(stain_hint(&one, STAIN_HINT_SITE_MAX).as_deref(), Some("Carries a value from shop.example"));
+        assert!(!stain_hint(&one, STAIN_HINT_SITE_MAX).unwrap().contains(RAW));
+        let many = found(json!([val(&["shop.example"]), val(&["shop.example", "pay.example"])]), Some(3));
+        assert_eq!(stain_hint(&many, STAIN_HINT_SITE_MAX).as_deref(), Some("Carries 5 values from shop.example and 1 more site"));
+        let three = found(json!([val(&["a.example"]), val(&["b.example"]), val(&["c.example"])]), None);
+        assert_eq!(stain_hint(&three, STAIN_HINT_SITE_MAX).as_deref(), Some("Carries 3 values from a.example and 2 more sites"));
+        // An agent-declared stain lists no values: no hint.
+        let declared = Stain::parse(&json!({ "from": ["shop.example"] })).unwrap();
+        assert_eq!(stain_hint(&declared, STAIN_HINT_SITE_MAX), None);
+    }
+
+    #[test]
+    fn a_long_site_in_a_stain_hint_keeps_its_own_end() {
+        let long = format!("{}.claims-desk.example", "x".repeat(60));
+        let s = found(json!([val(&[long.as_str()])]), None);
+        let hint = stain_hint(&s, STAIN_HINT_SITE_MAX).unwrap();
+        let site = hint.strip_prefix("Carries a value from ").unwrap();
+        assert_eq!(site.chars().count(), STAIN_HINT_SITE_MAX);
+        assert!(site.starts_with('…') && site.ends_with("claims-desk.example"), "{site}");
+        assert_eq!(stain_hint(&s, 12).as_deref(), Some("Carries a value from …esk.example"), "the same words as the shell's stainHint");
     }
 }

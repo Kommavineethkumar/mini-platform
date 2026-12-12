@@ -166,7 +166,7 @@ describe("capStream", () => {
         },
       });
       try {
-        const stream = mini.capStream("model", "complete", {}, { signal: abort.signal });
+        const stream = mini.model.complete({ messages: [] }, { signal: abort.signal })[Symbol.asyncIterator]();
         expect(await stream.next()).toMatchObject({ value: { text: "first" }, done: false });
         expect(forwarded).toBe(abort.signal);
         const pending = stream.next();
@@ -179,6 +179,23 @@ describe("capStream", () => {
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("rejects with the signal's own reason when it was aborted with one, not with a network error", async () => {
+    // `fetch` rejects with `signal.reason`: an `AbortError` only when `abort()` was called without a reason.
+    const { mini, shell } = await readyMini(undefined, {
+      fetch: (_url, init) => (init?.signal?.aborted ? Promise.reject(init.signal.reason) : new Promise<Response>(() => {})),
+    });
+    try {
+      for (const reason of [new Error("left the board"), new DOMException("too slow", "TimeoutError")]) {
+        const abort = new AbortController();
+        abort.abort(reason);
+        const stream = mini.model.complete({ messages: [] }, { signal: abort.signal })[Symbol.asyncIterator]();
+        await expect(stream.next()).rejects.toBe(reason);
+      }
+    } finally {
+      shell.close();
     }
   });
 
@@ -218,6 +235,13 @@ describe("capStream", () => {
 });
 
 describe("pty", () => {
+  it("keep and setKeep call host.pty", async () => {
+    const { mini, calls } = await readyMini(() => ({ json: { mode: "ask", available: true, forcedByEnvironment: false } }));
+    expect(await mini.pty.keep()).toMatchObject({ mode: "ask" });
+    await mini.pty.setKeep("on");
+    expect(calls.map((c) => [c.url.split("/cap/")[1], c.body])).toEqual([["host.pty/keep", {}], ["host.pty/setKeep", { mode: "on" }]]);
+  });
+
   it("spawn/list/kill/resize call host.pty and connect opens the token websocket", async () => {
     FakeWS.instances.length = 0;
     const { mini, calls } = await readyMini((c) => c.url.endsWith("/spawn") ? { json: { id: "pty_1", pid: 42 } } : c.url.endsWith("/list") ? { json: { sessions: [{ id: "pty_1" }] } } : { json: {} }, { WebSocket: FakeWS as any });

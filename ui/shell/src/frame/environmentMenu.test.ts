@@ -25,8 +25,11 @@ vi.mock("../state/environments", async () => {
   const current = computed(() => currentEnv.value);
   const currentLink = computed(() => (environments.value as EnvironmentView[]).find((e) => e.id === currentEnv.value.id)?.link ?? { state: "connected" });
   const labels: Record<string, string> = { connected: "connected", connecting: "connecting…", offline: "offline", revoked: "pair again", mismatch: "update needed", "port-in-use": "port in use" };
+  const currentView = computed(() => (environments.value as EnvironmentView[]).find((e) => e.id === currentEnv.value.id && e.kind === "remote"));
+  // Stands in for the real note (unit-tested in pages/relay/relayFlows.test.ts): the badge shows whatever it returns.
+  const lastConnectedNote = (l: { state: string }, at: number | null | undefined) => (l.state !== "connected" && l.state !== "connecting" && typeof at === "number" ? `Last connected at ${at}.` : undefined);
   return {
-    environments, current, currentLink, environmentsAvailable: available,
+    environments, current, currentLink, currentView, lastConnectedNote, environmentsAvailable: available,
     __currentEnv: currentEnv,
     linkLabel: (l: { state: string }) => labels[l.state],
     switchEnvironment: state.switchEnvironment,
@@ -145,6 +148,26 @@ describe("EnvironmentList", () => {
     expect(state.addEnvironment).not.toHaveBeenCalled();
   });
 
+  test("Cancel retires the old Add request before the form redraws", async () => {
+    state.addEnvironment.mockResolvedValue(remote("env_9", "Office"));
+    mountList();
+    await click(byText("+ Add environment…", root));
+    await type(field("Name"), "Old choice");
+    await type(field("Pairing link"), "mini://pair/old-fixture");
+    const old = must(root.querySelector('form[aria-label="Add environment"]'), "Add form");
+    const cancel = must(byText("Cancel", root), "Cancel button");
+    await act(async () => {
+      cancel.click();
+      old.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(state.addEnvironment).not.toHaveBeenCalled();
+    await click(byText("+ Add environment…", root));
+    await type(field("Name"), "New choice");
+    await type(field("Pairing link"), "mini://pair/new-fixture");
+    await click(byText("Add", root));
+    expect(state.addEnvironment).toHaveBeenCalledExactlyOnceWith("mini://pair/new-fixture", "New choice");
+  });
+
   test("Add shows the server's message on failure", async () => {
     state.addEnvironment.mockRejectedValue(Object.assign(new Error("That link has expired."), { code: "link_expired" }));
     mountList();
@@ -216,6 +239,22 @@ describe("EnvironmentList", () => {
 });
 
 describe("EnvironmentBadge", () => {
+  test("while the link is down, the badge says when the other computer was last reached (SYN-10)", () => {
+    mock.environments.value = [LOCAL, { ...remote("env_1", "Studio", { state: "offline" }), lastConnectedAt: 1234 }];
+    mock.__currentEnv.value = { id: "env_1", name: "Studio", kind: "remote" };
+    mount(h(EnvironmentBadge, { rail: false }));
+    expect(root.querySelector('[data-testid="environment-last-connected"]')?.textContent).toBe("Last connected at 1234.");
+    act(() => { render(null, root); });
+    mount(h(EnvironmentBadge, { rail: true }));
+    // The rail has no room for it: it rides in the tooltip.
+    expect(root.querySelector('[data-testid="environment-last-connected"]')).toBeNull();
+    expect(root.querySelector<HTMLElement>(".sb-env")?.title).toContain("Last connected at 1234.");
+    act(() => { render(null, root); });
+    mock.environments.value = [LOCAL, { ...remote("env_1", "Studio", { state: "connected" }), lastConnectedAt: 1234 }];
+    mount(h(EnvironmentBadge, { rail: false }));
+    expect(root.querySelector('[data-testid="environment-last-connected"]')).toBeNull();
+  });
+
   test("the badge renders nothing for local", () => {
     mount(h(EnvironmentBadge, { rail: false }));
     expect(root.innerHTML).toBe("");

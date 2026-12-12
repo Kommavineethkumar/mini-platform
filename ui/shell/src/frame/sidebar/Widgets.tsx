@@ -13,7 +13,7 @@ import {
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
-import { buttonAllowed, instanceKey, statusLine, type SidebarWidget } from "../../state/widgetsModel";
+import { buttonAllowed, instanceKey, pausedByAppOff, statusLine, type SidebarWidget } from "../../state/widgetsModel";
 import { RedactedView, WidgetView } from "../WidgetView";
 
 const HOLDER = "sidebar";
@@ -57,7 +57,8 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   const line = statusLine(st, widgetNow.value, app?.manifest.name);
   const drawn = f?.level === "glance" ? f.glance : null;
   const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
-  const subtitle = data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
+  const paused = pausedByAppOff(st);
+  const subtitle = paused ? "Paused" : data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
   const click = () => {
     if (def?.detail) openWidgetTarget({ app: w.app, view: def.detail.view, params: def.detail.params });
@@ -84,7 +85,9 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
         <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
       </header>
       {expanded && <div class="sw-body" aria-live="off">
-        {st?.status === "off" || !st ? (
+        {paused ? (
+          <div class="wv wv-empty" data-widget-paused>{title} is paused while {app?.manifest.name ?? "its app"} is off.</div>
+        ) : st?.status === "off" || !st ? (
           <div class="wv wv-empty">{st ? "" : "Loading"}</div>
         ) : f?.level === "hidden" ? (
           <div class="wv wv-empty">Hidden while Mini is locked or presenting.</div>
@@ -130,7 +133,10 @@ export const WIDGET_DRAG_TYPE = "application/x-mini-widget";
 export const draggingWidget: { current: GalleryWidget | null } = { current: null };
 
 export function SidebarWidgets() {
-  const list = sidebarWidgets.value;
+  // The list is one setting for the whole device, so it can name apps of another workspace (S-06). Those are kept
+  // in the setting and come back with their workspace; here they are neither drawn nor asked for.
+  const stored = sidebarWidgets.value;
+  const list = stored.filter((w) => appById.value.has(w.app));
   const sig = list.map((w) => instanceKey(w.app, w.widget, w.input)).join("|");
   const [drop, setDrop] = useState<"" | "ok" | "no" | "full">("");
   // Tell the host which widgets are on screen; leaving clears the list, so nothing refreshes for a sidebar that is not shown.
@@ -151,11 +157,11 @@ export function SidebarWidgets() {
   };
   return (
     <div class="sb-widgets" role="region" aria-label="Widgets" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
-      {list.length > 0 && <div class="sw-head"><span class="t">Widgets</span><button type="button" class="sb-ib" aria-label="Add a widget" title="Add a widget" onClick={() => openCore("widgets")}><Icon name="plus" size={14} /></button></div>}
+      {list.length > 0 && <div class="sw-head"><span class="t">Widgets</span></div>}
       {list.length > 0 && <div class="sw-list">{list.map((w, i) => <Card key={w.id} w={w} index={i} count={list.length} />)}</div>}
       {drop && <div class="sw-drop" role="status">{drop === "ok" ? "Drop to add it to the sidebar" : drop === "full" ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : "Not available in the sidebar"}</div>}
       <button type="button" class="sw-add" onClick={() => openCore("widgets")} disabled={false} title={full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined}>
-        <Icon name="plus" size={13} /><span class="t">{full ? `Widgets (${list.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget"}</span>
+        <Icon name="plus" size={13} /><span class="t">{full ? `Widgets (${stored.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget"}</span>
       </button>
     </div>
   );

@@ -86,6 +86,8 @@ export function availableActions(r: api.Rollout): api.RolloutAction[] {
 
 function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: api.Rollout; canManage: boolean; canReport: boolean; reload: () => Promise<void> }) {
   const [note, setNote] = useState("");
+  const latestNote = useRef("");
+  const editNote = (next: string) => { latestNote.current = next; setNote(next); };
   const [busy, wrap] = useBusy();
   const active = r.stage === "pilot" || r.stage === "paused";
   const inFlight = useRef(false);
@@ -95,12 +97,14 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
     try { await wrap(work); } finally { inFlight.current = false; }
   };
   const act = (action: api.RolloutAction) => perform(async () => {
+    const note = latestNote.current.trim();
     const body = action === "rollback" ? `The portal will request a return to ${r.fromVersion}; installed app data is kept. Host automation may not yet apply this.` : action === "stop" ? "The new version will be held back; existing installations are not removed." : action === "promote" ? "The new version will be offered across the organisation." : action === "pause" ? "The new version will also be held back from pilots; existing installations remain." : "The new version will be offered to pilots again.";
     if (!await confirmDialog({ title: `${labels[action]}?`, body, confirmLabel: labels[action], danger: action === "stop" || action === "rollback" })) return;
-    if (await run({ done: "Rollout updated" }, () => api.changeRolloutStage(r.id, action, note.trim() || undefined), reload)) setNote("");
+    if (await run({ done: "Rollout updated" }, () => api.changeRolloutStage(r.id, action, note || undefined), reload)) editNote("");
   });
   const report = (workspaceId: string, ok: boolean) => perform(async () => {
-    if (await run({ done: "Pilot report saved" }, () => api.reportRolloutCheck(r.id, { workspaceId, ok, ...(note.trim() ? { note: note.trim() } : {}) }), reload)) setNote("");
+    const note = latestNote.current.trim();
+    if (await run({ done: "Pilot report saved" }, () => api.reportRolloutCheck(r.id, { workspaceId, ok, ...(note ? { note } : {}) }), reload)) editNote("");
   });
   return <Section title={`${r.subject.id} · ${r.toVersion}`}>
     <Pill kind={r.stage === "broad" ? "ok" : r.stage === "paused" ? "warn" : "neutral"}>{r.stage === "rolledBack" ? "Rolled back" : r.stage}</Pill>
@@ -111,7 +115,7 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
       {p.check && <> · {ago(p.check.at)} by {p.check.by}{p.check.note ? ` · ${p.check.note}` : ""}</>}
       {active && canReport && <div><Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, true)}>Report pass</Button>{" "}<Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, false)}>Report failure</Button></div>}
     </div>)}
-    {(active && canReport || canManage && availableActions(r).length > 0) && <TextArea label="Note for next report or action (optional)" value={note} onInput={setNote} />}
+    {(active && canReport || canManage && availableActions(r).length > 0) && <TextArea label="Note for next report or action (optional)" value={note} disabled={busy} onInput={next => { if (!inFlight.current) editNote(next); }} />}
     {canManage && <div>{availableActions(r).map((a) => <Button key={a} disabled={busy} onClick={() => act(a)}>{labels[a]}</Button>)}</div>}
     <details><summary>Stage history</summary>{r.history.map((h, i) => <div key={i}>{h.stage} · {ago(h.at)} by {h.by}{h.note ? ` · ${h.note}` : ""}</div>)}</details>
   </Section>;

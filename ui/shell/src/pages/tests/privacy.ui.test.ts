@@ -109,7 +109,11 @@ describe("Settings: Privacy and data", () => {
     expect(text()).toContain("Key check 8F2A-61C0");
     expect(button("Make a new recovery key")).toBeDefined();
     expect(button("Add passphrase")).toBeDefined();
-    expect(text()).toContain("External agents (MCP)");
+    expect(text()).toContain("Other AI assistants");
+    // Simple first: the release gates wait under "More privacy options", closed until opened or searched for.
+    const more = [...root.querySelectorAll<HTMLDetailsElement>("details.set-disc")].find((d) => d.textContent?.includes("Other AI assistants"));
+    expect(more?.open).toBe(false);
+    expect(more?.querySelector("summary")?.textContent).toContain("More privacy options");
     expect(text()).toContain("Your organization limits this.");
     expect(text()).toContain("Now: 7 days");
     expect(text()).toContain("Chats, agent runs and recipes");

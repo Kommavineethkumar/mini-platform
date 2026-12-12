@@ -24,12 +24,14 @@ import { App, preloadWindow } from "./App";
 import { previewPackId } from "./state/packPreview";
 import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams, viewsCameBack } from "./state/store";
 import { receiveScreenShared } from "./state/glanceSafeStore";
-import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
+import { isDesktop, parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
 import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
 import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
+import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
+import { startHostLinks } from "./state/hostLinksBoot";
 import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import {
@@ -125,9 +127,21 @@ function bootShell() {
 
   // The on-screen keyboard's inset and the visible height (--kb, --vvh) for the kit's overlays, before the first paint.
   installViewport();
+  // The kit's tooltip instead of the OS title for icon-only controls; over a native page in the desktop window, the OS title (state/tooltipSetup.ts).
+  installTooltips(isDesktop());
 
   // The Look's Auto rules (docs/design/quick-style/DESIGN.md): main window only, once the core settings are read.
   startAutoLookWhenReady();
+
+  // A `mini://` link clicked outside Mini (state/hostLinks.ts): main window only, once loaded and unlocked.
+  startHostLinks();
+
+  // Look again (Labs): another window's word that browsing data was deleted reaches this window's Browser frames
+  // (state/historyCleared.ts). Its own chunk, once the window is quiet; it acts only while Look again is on.
+  whenIdle(() => { void import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}); });
+  // What it can touch (Labs): another window's word that an app's access changed reaches this window's views of that app
+  // (frame/touchToldWindows.ts). Its own chunk, once the window is quiet; it tells only while the switch is on.
+  whenIdle(() => { void import("./frame/touchToldWindows").then((m) => { m.startToldRelay(); }, () => {}); });
 
   // This window's own code (the frame for a main or runtime window, one small chunk for an auxiliary one) and the host
   // bootstrap both start now, before Preact mounts <App />: the downloads and the HTTP calls overlap the first render.

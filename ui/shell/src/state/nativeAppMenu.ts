@@ -9,6 +9,8 @@ import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
 import { notifyView } from "../frame/appCommand";
 
 const MAX_APP_ACTIONS = 8;
+// crates/mini-desktop/src/ipc.rs parse_app_menu_items rejects the entire menu above this limit, including separators.
+const MAX_MENU_ITEMS = 32;
 
 /**
  * The installed apps' actions as `GET /actions` lists them (each enabled app's, in manifest order), read from the slim
@@ -29,8 +31,10 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.focusAddress", label: "Open Location…", shortcut: "l" },
   { id: "browser.find", label: "Find in Page…", shortcut: "f" },
   { id: "browser.reload", label: "Reload Page", shortcut: "r" },
-  { id: "browser.reader", label: "Toggle Reader", shortcut: "Option+r" },
+  { id: "browser.reader", label: "Toggle Reader", shortcut: "Shift+r" },
   { id: "browser.bookmark", label: "Bookmark Page", shortcut: "d" },
+  { id: "browser.history", label: "Show History", shortcut: "y" },
+  { id: "browser.downloads", label: "Show Downloads", shortcut: "Shift+j" },
   { separator: true },
   { id: "browser.back", label: "Back", shortcut: "[" },
   { id: "browser.forward", label: "Forward", shortcut: "]" },
@@ -61,20 +65,19 @@ export function buildNativeAppMenu(
       ],
     };
   }
-  const appActions = actions.filter((a) => a.appId === f.appId).slice(0, MAX_APP_ACTIONS);
-  const items: NativeAppMenuItem[] = [];
-  if (f.appId === "dev.mini.browser") {
-    items.push(...BROWSER_MENU_ITEMS, { separator: true });
-  }
-  for (const a of appActions) {
-    items.push({ id: `action:${a.id}`, label: a.title });
-  }
-  if (items.length) items.push({ separator: true });
-  items.push(
+  const items: NativeAppMenuItem[] = f.appId === "dev.mini.browser" ? [...BROWSER_MENU_ITEMS] : [];
+  const viewItems = [
     { id: "view.detach", label: "Move to New Window" },
     { id: "view.reload", label: "Reload View" },
     { id: "view.close", label: "Close View" },
-  );
+  ];
+  const separators = items.length ? 2 : 1;
+  const room = MAX_MENU_ITEMS - items.length - viewItems.length - separators;
+  const appActions = actions.filter((a) => a.appId === f.appId).slice(0, Math.max(0, Math.min(MAX_APP_ACTIONS, room)));
+  if (items.length && appActions.length) items.push({ separator: true });
+  for (const a of appActions) items.push({ id: `action:${a.id}`, label: a.title });
+  if (items.length) items.push({ separator: true });
+  items.push(...viewItems);
   return { title: app.manifest.name || "App", items };
 }
 

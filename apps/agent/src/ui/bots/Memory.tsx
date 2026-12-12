@@ -1,6 +1,7 @@
 // A bot's working memory (`bot-mem:<id>`), key by key: see what it keeps, correct it, add to it, remove from it.
 import { Button, Chip, IconButton, Select } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
+import { botMemorySlots } from "../../core/bot-state";
 import type { BotMemoryDoc, BotMemoryEntry, Conversation } from "../../core/types";
 import type { Controller } from "../controller";
 import { Confirm } from "./Confirm";
@@ -10,6 +11,21 @@ import { deleteBotMemory, errText, parseMemoryValue, readBotMemory, setBotMemory
 type Kind = NonNullable<BotMemoryEntry["kind"]> | "";
 const KINDS: { value: Kind; label: string }[] = [{ value: "", label: "Plain value" }, { value: "cursor", label: "Cursor" }, { value: "seen", label: "Seen list" }, { value: "summary", label: "Summary" }, { value: "note", label: "Note" }];
 const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2) ?? String(v));
+/**
+ * Customs (labs), round sixty-three: a key can keep one value per Room and one shared value. Each is its own row; `slot`
+ * names it by its Room ("" shared), and is left out for a key with one value, so that key reads and changes as before.
+ */
+interface MemRow { key: string; entry: BotMemoryEntry; slot?: string; label: string }
+function memRows(doc: BotMemoryDoc | undefined): MemRow[] {
+  const rows: MemRow[] = [];
+  for (const [k, e] of Object.entries(doc?.keys ?? {}).sort((a, b) => a[0].localeCompare(b[0]))) {
+    const slots = botMemorySlots(e);
+    if (slots.length < 2) { rows.push({ key: k, entry: slots[0] ?? e, label: k }); continue; }
+    for (const s of slots) rows.push({ key: k, entry: s, slot: s.room ?? "", label: `${k} (${s.room ? `kept in ${s.roomName ?? "one room"}` : "shared"})` });
+  }
+  return rows;
+}
+const rowId = (r: Pick<MemRow, "key" | "slot">) => (r.slot === undefined ? r.key : `${r.key}\u0000${r.slot}`);
 const when = (ms: number) => (ms > 0 ? new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
 
 export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: Controller; conv: Conversation; running: boolean; rev?: number; onChanged?: () => void }) {
@@ -22,7 +38,7 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | undefined>();
   const [retry, setRetry] = useState(0);
-  const [asking, setAsking] = useState<string | undefined>();
+  const [asking, setAsking] = useState<{ botId: string; key: string; entry: string; slot?: string; roomName?: string }>();
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   useEffect(() => {
     let on = true;
@@ -50,7 +66,8 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
     if (!value.trim()) { setNote({ ok: false, text: "Enter a value." }); return; }
     void act(() => setBotMemory(c, conv.id, k, parseMemoryValue(value), kind || undefined), `Saved “${k}”.`, () => { setKey(""); setValue(""); setKind(""); });
   };
-  const entries = Object.entries(doc?.keys ?? {}).sort((a, b) => a[0].localeCompare(b[0]));
+  const entries = Object.keys(doc?.keys ?? {});
+  const rows = memRows(doc);
   const seen = Object.entries(doc?.seen ?? {});
   const lock = busy || running;
   const why = running ? "Wait for the current run to finish" : undefined;
@@ -62,20 +79,24 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
       <div class="bs-card-title">Working memory{entries.length ? <span class="muted">{entries.length} key{entries.length === 1 ? "" : "s"}</span> : null}</div>
       {failed !== undefined ? <LoadFailed what={`what ${conv.title} keeps`} reason={failed} onRetry={() => setRetry((n) => n + 1)} /> : !doc ? <div class="muted" role="status">Loading…</div> : entries.length ? (
         <ul class="bsx-mem-list">
-          {entries.map(([k, e]) => (
-            <li class="bsx-mem-row" key={k} data-key={k}>
+          {rows.map(({ key: k, entry: e, slot, label }) => (
+            <li class="bsx-mem-row" key={rowId({ key: k, slot })} data-key={k}>
               <div class="bsx-mem-head">
                 <code class="bsx-mem-key">{k}</code>
                 {e.kind && <Chip>{KINDS.find((x) => x.value === e.kind)?.label ?? e.kind}</Chip>}
+                {/* Customs (labs), round sixty-one: written in a Room, so runs elsewhere never read it. An edit keeps it there. */}
+                {e.room && <Chip>{e.roomName ? `Kept in ${e.roomName}` : "Kept in one room"}</Chip>}
+                {/* Round sixty-three: beside a Room's value of the same key, the one every Room reads. */}
+                {slot === "" && <Chip>Shared</Chip>}
                 <span class="muted bsx-mem-when">{when(e.updatedAt)}</span>
-                <IconButton icon="edit" label={named(`Edit memory key: ${k}`)} disabled={lock} onClick={() => { setEditing(k); setDraft(show(e.value)); setNote(undefined); }} />
-                <IconButton icon="trash" label={named(`Delete memory key: ${k}`)} disabled={lock} onClick={() => setAsking(k)} />
+                <IconButton icon="edit" label={named(`Edit memory key: ${label}`)} disabled={lock} onClick={() => { setEditing(rowId({ key: k, slot })); setDraft(show(e.value)); setNote(undefined); }} />
+                <IconButton icon="trash" label={named(`Delete memory key: ${label}`)} disabled={lock} onClick={() => setAsking({ botId: conv.id, key: k, entry: JSON.stringify(e), ...(slot !== undefined ? { slot, ...(e.roomName ? { roomName: e.roomName } : {}) } : {}) })} />
               </div>
-              {editing === k ? (
+              {editing === rowId({ key: k, slot }) ? (
                 <div class="bsx-mem-edit">
-                  <textarea class="inp bs-payload" rows={3} spellcheck={false} aria-label={`Value of ${k}`} value={draft} onInput={(ev) => setDraft(ev.currentTarget.value)} />
+                  <textarea class="inp bs-payload" rows={3} spellcheck={false} aria-label={`Value of ${label}`} value={draft} onInput={(ev) => setDraft(ev.currentTarget.value)} />
                   <div class="bs-row">
-                    <Button size="sm" kind="primary" disabled={lock || !draft.trim()} onClick={() => void act(() => setBotMemory(c, conv.id, k, parseMemoryValue(draft)), `Saved “${k}”.`, () => setEditing(undefined))}>Save value</Button>
+                    <Button size="sm" kind="primary" disabled={lock || !draft.trim()} onClick={() => void act(() => setBotMemory(c, conv.id, k, parseMemoryValue(draft), undefined, slot), `Saved “${k}”.`, () => setEditing(undefined))}>Save value</Button>
                     <Button size="sm" kind="ghost" onClick={() => setEditing(undefined)}>Cancel edit</Button>
                   </div>
                 </div>
@@ -97,14 +118,22 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
       </fieldset>
       {asking !== undefined && (
         <Confirm
-          title={`Delete the key "${asking}"?`}
-          body={`${conv.title} will forget it. This cannot be undone.`}
+          title={`Delete the key "${asking.key}"?`}
+          body={asking.slot === undefined ? `${conv.title} will forget it. This cannot be undone.` : `Only the value ${asking.slot ? `kept in ${asking.roomName ?? "one room"}` : "every room shares"} goes; the key's other values stay. This cannot be undone.`}
           confirmLabel="Delete key"
           onCancel={() => setAsking(undefined)}
           onConfirm={async () => {
-            const k = asking;
+            const k = asking.key;
             setAsking(undefined);
-            await act(() => deleteBotMemory(c, conv.id, k), `Deleted “${k}”.`, () => { if (editing === k) setEditing(undefined); });
+            const shown = asking.slot === undefined ? doc?.keys[k] : botMemorySlots(doc?.keys[k]).find((x) => (x.room ?? "") === asking.slot);
+            if (lock || failed !== undefined || asking.botId !== conv.id || JSON.stringify(shown) !== asking.entry) {
+              setNote({ ok: false, text: "This memory key changed or is no longer available. Review it before deleting." });
+              return;
+            }
+            await act(() => (asking.slot === undefined ? deleteBotMemory(c, conv.id, k, asking.entry) : deleteBotMemory(c, conv.id, k, asking.entry, asking.slot)).catch((error: unknown) => {
+              setRetry((n) => n + 1);
+              throw error;
+            }), `Deleted “${k}”.`, () => { if (editing === rowId({ key: k, slot: asking.slot })) setEditing(undefined); });
           }}
         />
       )}

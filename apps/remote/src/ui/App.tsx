@@ -2,12 +2,13 @@
 // (Touch Bar strip, Control Deck, or the phone remote) from the slot and the room it has.
 import { render, type ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { mini as sdkMini, type Mini } from "@mini/sdk";
+import { mini as sdkMini, type Mini, type MiniPoint } from "@mini/sdk";
 import { createLinkSource, createMiniSource, defaultLinkEnv, isLinkPage, resolveBootstrap, type LinkEnv, type LinkOptions, type LinkSource, type MiniApi, type MiniSourceOptions, type RemoteSource } from "../client";
 import { layoutFor, resolveTarget, type Layout } from "../model";
 import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
+import { watchPointParts } from "../pointParts";
 import { linkStore, miniStore, useRemote, type PrefStore } from "./state";
 import { TouchBar } from "./TouchBar";
 
@@ -182,5 +183,7 @@ export async function mount(el: HTMLElement, deps: MountDeps = {}): Promise<Remo
   else if (initialLayout === "mobile") await Mobile.preload().catch(() => {});
   const source = createMiniSource(m, deps.miniOptions);
   render(<RemoteApp source={source} store={miniStore(m)} mini={m} slot={m.view.slot} settings={m.settings} />, el);
+  // Name the Touch Bar's and the deck's parts for pointing, once they are drawn; a phone's pairing page has no shell to point from.
+  watchPointParts((m as { point?: MiniPoint }).point);
   return source;
 }

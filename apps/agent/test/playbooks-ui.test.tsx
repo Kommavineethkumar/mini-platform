@@ -116,6 +116,31 @@ async function click(r: Element, text: string) {
   await flush();
 }
 
+it("does not start a checked playbook after an input changes in the same turn", async () => {
+  const { kv, rev } = await seeded();
+  const { c, started } = host({ role: "member", kv });
+  const index = { id: rev.id, projectId: rev.projectId, latest: rev.revision, title: rev.title, updatedAt: 1 };
+  const r = await mount(<PlaybookRunForm c={c} index={index} />);
+  await fillBrief(r, "First brief", TEAM_BRIEF_A);
+  await fillBrief(r, "Second brief", TEAM_BRIEF_B);
+  await click(r, "Check");
+  const staleStart = button(r, "Start run");
+  const first = [...r.querySelectorAll("fieldset")].find(f => f.querySelector("legend")?.textContent?.includes("First brief"));
+  const input = first?.querySelector("textarea");
+  if (!staleStart || !input) throw new Error("Missing checked playbook form");
+  await act(async () => {
+    input.value = "Use the latest scope and ask before preparing a build.";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    staleStart.click();
+  });
+  expect(started).toEqual([]);
+  await click(r, "Check");
+  await click(r, "Start run");
+  expect(started).toHaveLength(1);
+  expect(started[0]?.prompt).toContain("Use the latest scope");
+  expect(started[0]?.prompt).not.toContain(TEAM_BRIEF_A.body);
+});
+
 // Opt-in adapter for the disposable Portal. It never runs unless the loopback fixture supplies synthetic tokens.
 const fixture = <T = unknown,>(method: string, path: string, token: string, body?: unknown, base = process.env.MINI_P83_PORTAL_BASE): Promise<T> => new Promise((resolve, reject) => {
   const url = new URL(`/portal/v1/${path}`, base);
@@ -1063,6 +1088,28 @@ describe("P83 recipient Portal library", () => {
     expect(r.textContent).not.toContain("This Portal did not confirm search.");
   });
 
+  it("searches for the latest shared playbook title before repaint", async () => {
+    const base = `projects/${PROJECT}/playbooks`;
+    const request = vi.fn(async (_account: string, _method: string, path: string) => ({
+      playbooks: [], hasMore: false, query: new URLSearchParams(path.split("?")[1]).get("q") ?? "",
+    }));
+    const { c, started } = host({ role: "member", kv: new MemoryKv(),
+      portal: { projectId: PROJECT, author: "member_teammate", request } });
+    const r = await mount(<PlaybooksPage c={c} />);
+    const form = need(r.querySelector<HTMLFormElement>('form[aria-label="Search shared playbooks"]'), "search form");
+    const input = need(form.querySelector("input"), "search input");
+    const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => type("obsolete"));
+    await act(() => { type("  Team QA  "); submit(); });
+    await vi.waitFor(() => expect(request).toHaveBeenLastCalledWith("a", "GET", `${base}?q=Team+QA`));
+    expect(request.mock.calls.some(call => String(call[2]).includes("obsolete"))).toBe(false);
+    const clear = need(button(r, "Clear search"), "clear search");
+    await act(() => { clear.click(); submit(); });
+    await vi.waitFor(() => expect(request).toHaveBeenLastCalledWith("a", "GET", base));
+    expect(started).toEqual([]);
+  });
+
   it.skipIf(!process.env.MINI_P83_PORTAL_BASE)("P86 real search opens an older revision from a different teammate's Portal account", async () => {
     const projectId = process.env.MINI_P83_PROJECT ?? "";
     const old = await createMethod(projectId, "Old migration playbook");
@@ -1320,6 +1367,29 @@ describe("Prompt 42 screens: a teammate runs the playbook", () => {
     await flush();
     expect(list).toHaveBeenCalledTimes(2);
     expect(r.textContent).toContain("Compare two project briefs");
+  });
+
+  it("keeps a failed local Playbooks read distinct from a confirmed empty library", async () => {
+    const { kv } = await seeded();
+    const { c, started } = host({ role: "member", kv });
+    const entries = await c.playbooks.list();
+    let release!: () => void;
+    const held = new Promise<typeof entries>(resolve => { release = () => resolve(entries); });
+    const list = vi.spyOn(c.playbooks, "list").mockRejectedValueOnce(new Error("Fixture storage unavailable")).mockReturnValueOnce(held);
+    const r = await mount(<PlaybooksPage c={c} />);
+    expect(r.textContent).toContain("Fixture storage unavailable");
+    expect(r.textContent).not.toContain("No playbooks yet");
+    const retry = button(r, "Retry playbooks");
+    if (!retry) throw new Error("Missing local Playbooks retry");
+    await act(() => { retry.click(); retry.click(); });
+    await flush();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(r.textContent).not.toContain("No playbooks yet");
+    expect(r.textContent).not.toContain("Fixture storage unavailable");
+    await act(async () => { release(); });
+    await flush();
+    expect(r.textContent).toContain(entries[0]?.title);
+    expect(started).toHaveLength(0);
   });
 
   it("offers a retry when the playbook actions fail to load", async () => {

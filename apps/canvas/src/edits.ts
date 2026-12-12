@@ -6,6 +6,7 @@ type Direction = "undo" | "redo";
 export interface IncompleteEdit { confirmed: number; missing: ShapeId[] }
 interface Board {
   doc(): Doc;
+  roomFor(before: Doc, after: Doc): boolean;
   current(): boolean;
   changed(undo: number, redo: number): void;
   failed(error: unknown): void;
@@ -79,6 +80,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
 
   function start(ops: DocOp[], extend: boolean, dir?: Direction): boolean {
     const before = board.doc(), t = transact(before, ops);
+    if (!t.applied.length || !board.roomFor(before, t.doc)) return false;
     let writes: CanvasWrite[];
     try {
       writes = roomOps(before, t.doc, t.applied.map((op) => op.id), room);

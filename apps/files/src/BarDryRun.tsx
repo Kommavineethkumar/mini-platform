@@ -6,7 +6,7 @@
 // row moved, the bar closed, or the action is about to run).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { filesDryRun, MAX_BOOKMARKS, type DryAsk, type DryChange, type FilesDryContext, type FilesDryRun } from "./barPreview";
+import { dryUndo, filesDryRun, MAX_BOOKMARKS, type DryAsk, type DryChange, type FilesDryContext, type FilesDryRun } from "./barPreview";
 
 /** The part of `mini.bar` Files uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
 export interface BarLike { onPreview?: (h: (req: DryAsk) => { label?: string; end: () => void } | null) => () => void }
@@ -70,7 +70,9 @@ function detail(run: FilesDryRun): string {
       if (run.state === "taken") return "Nothing would be created.";
       return `${run.lines ? `It would hold ${count(run.lines, "line", "lines")}.` : "It would be empty."}${run.state === "unseen" ? " That folder isn't on screen, so Files checks the name only when it runs." : ""}`;
     case "write": {
-      const keep = run.checkpoint ? " The file as it is now is kept as a checkpoint first." : run.state === "new" ? "" : " No checkpoint would be kept first.";
+      const keep = run.checkpoint
+        ? run.state === "unseen" ? " If the file already exists, its current contents are kept as a checkpoint first." : " The file as it is now is kept as a checkpoint first."
+        : run.state === "new" ? "" : " No checkpoint would be kept first.";
       const lead = run.state === "change" && run.change ? changeSentence(run.change)
         : run.state === "same" ? "Nothing in it would change."
           : run.state === "large" ? "It is too long to compare here."
@@ -78,9 +80,11 @@ function detail(run: FilesDryRun): string {
               : `It isn't open here, so Files can't show what changes. It would hold ${count(run.lines, "line", "lines")}.`;
       return `${lead}${keep}${run.dirty ? ` ${unsaved}` : ""}`;
     }
-    case "restore":
+    case "restore": {
       if (!run.path) return "Open Checkpoints to see what it would put back. Nothing has changed.";
-      return `${run.change ? `${changeSentence(run.change)} As compared when you opened it in Checkpoints.` : "Open it in Checkpoints to see which lines change."} The file as it is now is kept as a checkpoint first.${run.dirty ? ` ${unsaved}` : ""}`;
+      const keep = run.knownFile ? "The file as it is now is kept as a checkpoint first." : "If the file still exists, its current contents are kept as a checkpoint first.";
+      return `${run.change ? `${changeSentence(run.change)} As compared when you opened it in Checkpoints.` : "Open it in Checkpoints to see which lines change."} ${keep}${run.dirty ? ` ${unsaved}` : ""}`;
+    }
     case "checkpoint": return run.state === "folder" ? "Files keeps checkpoints of files only." : `Named “${run.name}”. If the file hasn't changed since its last checkpoint, that one is kept instead.`;
     case "bookmark":
       if (run.state === "full") return "Remove one first to keep this one.";
@@ -104,6 +108,7 @@ export function BarDryRunView({ run }: { run: FilesDryRun }) {
         </div>
       )}
       <div class="bar-dry-sub">{detail(run)}</div>
+      {dryUndo(run) && <div class="bar-dry-sub bar-dry-undo">{dryUndo(run)}</div>}
     </div>
   );
 }

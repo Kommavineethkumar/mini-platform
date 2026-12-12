@@ -52,3 +52,55 @@ it("saves the finished organisation template once and keeps it on refusal", asyn
   expect(saveTemplate).toHaveBeenLastCalledWith("Design review", "Use after peer review", source);
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it("never creates a template from a dismissed draft", async () => {
+  const saveTemplate = vi.fn().mockResolvedValue({});
+  const onClose = vi.fn();
+  document.body.append(root);
+  await act(() => render(<SaveTemplateDialog api={{ saveTemplate } as never}
+    board={{ workspaceId: "fixture-ws", projectId: "fixture-p" } as never} onClose={onClose} />, root));
+  const name = need(document.querySelector<HTMLInputElement>("#tpl-name"), "name");
+  const button = (label: string) => need([...document.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => {
+    name.value = "Canceled template";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    const oldSave = button("Save template");
+    button("Cancel").click();
+    oldSave.click();
+    name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  });
+  expect(saveTemplate).not.toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it.each(["name", "desc"] as const)("waits for completed composition in the template %s before saving", async field => {
+  const saveTemplate = vi.fn().mockResolvedValue({});
+  document.body.append(root);
+  await act(() => render(<SaveTemplateDialog api={{ saveTemplate } as never}
+    board={{ workspaceId: "fixture-ws", projectId: "fixture-p" } as never} onClose={vi.fn()} />, root));
+  const name = need(root.querySelector<HTMLInputElement>("#tpl-name"), "name");
+  const desc = need(root.querySelector<HTMLInputElement>("#tpl-desc"), "description");
+  const save = () => need([...root.querySelectorAll("button")].find(b => b.textContent === "Save template"), "Save template");
+  const type = (el: HTMLInputElement, value: string) => {
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => { type(name, "Initial name"); type(desc, "Initial description"); });
+  const input = field === "name" ? name : desc;
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    type(input, "途中");
+    save().click();
+  });
+  expect(saveTemplate).not.toHaveBeenCalled();
+  expect(save().disabled).toBe(true);
+  await act(() => {
+    input.value = "設計レビュー";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await act(() => save().click());
+  expect(saveTemplate).toHaveBeenCalledExactlyOnceWith(field === "name" ? "設計レビュー" : "Initial name",
+    field === "desc" ? "設計レビュー" : "Initial description", { workspaceId: "fixture-ws", projectId: "fixture-p" });
+});

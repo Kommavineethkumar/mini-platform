@@ -1,20 +1,25 @@
 import { BG_NAMES, BG_SPECS } from "./bg-tasks";
 import { MAX_GRAPH_NODES } from "./task-graph";
+import { THRESHOLDS } from "./run-health";
+import { REPORT_KINDS } from "./run-health-reports";
 import { surfaceToolSpec } from "./surface";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
 // Everything a sub-agent or an answer leads to still goes through the dispatcher, so mode, rules and approvals are the host's.
-import { deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "./bot-state";
+import { deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, readableSlot, setBotMemoryEntry } from "./bot-state";
+import { botMemCustomsNote, botMemoryFor, walledKey, walledKeyAnswer, type BotMemWall } from "./customs-botmem";
+import type { RoomTag } from "./memory/rooms";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
-import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, SHOW_UI_TOOL } from "./virtual-names";
+import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, SHOW_UI_TOOL, REPORT_ISSUE, BOARD_TOOLS } from "./virtual-names";
 export * from "./virtual-names";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
   ...WAKE_TOOLS, SHOW_UI_TOOL,
+  ...BOARD_TOOLS,
 ]);
 /**
  * The loop's own tools a run that mail started may use without its owner: reads, its own checklist, questions to the owner,
@@ -23,7 +28,8 @@ export const VIRTUAL_TOOLS = new Set([
  */
 export const MAIL_RUN_FREE_TOOLS = new Set([
   ...READ_ONLY_VIRTUAL, "task_output", "task_wait", "agent_status", "agent_wait",
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL, REPORT_ISSUE,
+  ...BOARD_TOOLS,
 ]);
 /** How many bot-to-bot hand-offs one task may chain. */
 export const MAX_HANDOFF_DEPTH = 3;
@@ -49,6 +55,8 @@ export interface VirtualSpecOptions {
   background?: boolean;
   activate?: boolean;
   escalate?: boolean;
+  /** Offer `report_issue` (the run-health self-report). */
+  report?: boolean;
   bot?: boolean;
   executingPlan?: boolean;
   /** Plan mode: offer `submit_plan`. */
@@ -128,7 +136,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   if (o.goal) {
     specs.push(
       { name: GOAL_GET, description: "Read the persistent thread goal, criteria, evidence and limits.", inputSchema: { type: "object", properties: {} } },
-      { name: GOAL_UPDATE, description: "Refine the objective or criteria, mark a criterion met, or mark the goal blocked with a reason. Add criteria without ids; update or remove them by id. To mark a criterion met, set action to the name of the tool you ran whose result shows it (it must have run successfully in this run). Set answer: true only on a criterion that a written reply alone can show, and give evidence.", inputSchema: { type: "object", properties: {
+      { name: GOAL_UPDATE, description: "Update a goal or block it with a reason. Add criteria without ids. Update or remove existing criteria by id. For each met criterion include evidence summarizing the observed result and action naming the exact successful tool used in this run. Only when the written reply itself is the deliverable may answer=true replace action.", inputSchema: { type: "object", properties: {
         objective: { type: "string" },
         criteria: { type: "array", maxItems: 30, items: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, met: { type: "boolean" }, action: { type: "string" }, answer: { type: "boolean" }, evidence: { type: "string" }, remove: { type: "boolean" } } } },
         status: { type: "string", enum: ["blocked"] }, blockedReason: { type: "string" },
@@ -348,13 +356,13 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   if (o.handoff) {
     specs.push({
       name: HANDOFF_TOOL,
-      description: "Hand a task to one of the person's bots and get its answer. The bot works with its own instructions and never with more permission than you have. Give it the context it needs: it does not see this conversation.",
+      description: "Hand a task to one of the person's bots and get its answer. The bot works with its own instructions and never with more permission than you have. It cannot see this chat. Share only the details needed for the task and respect the person's sharing limits in both fields.",
       inputSchema: {
         type: "object",
         properties: {
           botId: { type: "string", minLength: 1 },
           task: { type: "string", minLength: 1, maxLength: 8000 },
-          contextSummary: { type: "string", maxLength: 4000, description: "What the bot needs to know from this conversation." },
+          contextSummary: { type: "string", maxLength: 4000, description: "Optional background required to complete the task. Omit if the task is self-contained or the person limited what to share." },
         },
         required: ["botId", "task"],
       },
@@ -396,6 +404,20 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   }
   if (o.escalate) {
     specs.push({ name: ESCALATE_MODEL, description: "Switch subsequent model steps from the triage model to the primary model when the task needs more capability.", inputSchema: { type: "object", properties: { reason: { type: "string", minLength: 1, maxLength: 500 } }, required: ["reason"] } });
+  }
+  if (o.report) {
+    specs.push({
+      name: REPORT_ISSUE,
+      description: "Tell the person, once, that something about this run is wrong with the setup, not with the task: a tool is broken, you lack context you need, the instructions are unclear, or you are blocked. Not for errors you can work around. At most 3 per run; it never stops the run.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: [...REPORT_KINDS] },
+          note: { type: "string", minLength: 1, maxLength: THRESHOLDS.reportNoteChars, description: "One or two plain sentences. No secrets." },
+        },
+        required: ["kind", "note"],
+      },
+    });
   }
   if (o.bot) {
     const kinds = ["cursor", "seen", "summary", "note"];
@@ -759,6 +781,8 @@ export interface BotMemoryToolResult {
   content: string;
   isError?: boolean;
   changed?: boolean;
+  /** Customs (labs), round sixty-one: what stayed at the border in this call, per other Room. Counts only. */
+  walled?: BotMemWall[];
 }
 
 const KINDS: NonNullable<BotMemoryEntry["kind"]>[] = ["cursor", "seen", "summary", "note"];
@@ -772,42 +796,58 @@ const failure = (e: unknown) => (e && typeof e === "object" && "message" in e ? 
  * Run one of the bot working-memory tools against `store` (the real one, or an in-memory copy for dry runs and the
  * Test Bench). Undefined for a name that is not one of them.
  */
-export async function execBotMemoryTool(name: string, input: unknown, store: KvStore, conversationId: string, now: number): Promise<BotMemoryToolResult | undefined> {
+export async function execBotMemoryTool(name: string, input: unknown, store: KvStore, conversationId: string, now: number, room?: RoomTag): Promise<BotMemoryToolResult | undefined> {
   if (!BOT_MEMORY_TOOLS.has(name)) return undefined;
   const i = isRecord(input) ? input : {};
+  // Customs (labs), round sixty-one: a run in a Room or the hallway reads only the keys written there or shared
+  // (core/customs-botmem.ts). Writes take the run's Room. With no Room (the lab off), everything as before.
+  const here = room?.id;
   try {
     if (name === BOT_STATE_GET) {
       const key = typeof i.key === "string" ? i.key.trim() : "";
       if (!key) return { content: "key is required.", isError: true };
       const doc = await readBotMemoryDoc(store, conversationId, now);
-      const entry = doc.keys[key];
+      const wall = walledKey(doc, key, here);
+      if (wall) return { content: walledKeyAnswer(key, wall), walled: [wall] };
+      const entry = Object.hasOwn(doc.keys, key) ? readableSlot(doc.keys[key], here) : undefined;
       if (!entry) return { content: `No key ${key} in this bot's memory.` };
       return { content: JSON.stringify({ key, value: entry.value, ...(entry.kind ? { kind: entry.kind } : {}), updatedAt: entry.updatedAt, ...(entry.ttlMs ? { ttlMs: entry.ttlMs } : {}) }) };
     }
     if (name === BOT_STATE_LIST) {
-      const doc = await readBotMemoryDoc(store, conversationId, now);
+      const seenDoc = botMemoryFor(await readBotMemoryDoc(store, conversationId, now), here);
+      const doc = seenDoc.doc;
       const keys = Object.entries(doc.keys).slice(0, 100).map(([key, e]) => ({ key, ...(e.kind ? { kind: e.kind } : {}), preview: preview(e.value), updatedAt: e.updatedAt }));
       const seen = Object.fromEntries(Object.entries(doc.seen ?? {}).map(([k, v]) => [k, v.length]));
-      return { content: JSON.stringify({ keys, ...(Object.keys(seen).length ? { seen } : {}) }) };
+      const customs = botMemCustomsNote(seenDoc.walled, here);
+      return { content: JSON.stringify({ keys, ...(Object.keys(seen).length ? { seen } : {}), ...(customs ? { customs } : {}) }), ...(seenDoc.walled.length ? { walled: seenDoc.walled } : {}) };
     }
     if (name === BOT_STATE_SET) {
       // `{state: {...}}` (and the older `{patch: {...}}`) patch several keys at once; `{key, value}` sets one.
       const patch = isRecord(i.state) ? i.state : isRecord(i.patch) ? i.patch : undefined;
       if (patch) {
-        await patchBotMemoryObject(store, conversationId, patch, now);
+        await patchBotMemoryObject(store, conversationId, patch, now, room);
         return { content: `Saved ${Object.keys(patch).length} key${Object.keys(patch).length === 1 ? "" : "s"} to this bot's memory.`, changed: true };
       }
       const key = typeof i.key === "string" ? i.key.trim() : "";
       if (!key || !("value" in i)) return { content: "Give {key, value} (or {state: {...}} for several keys).", isError: true };
       const kind = KINDS.includes(i.kind as NonNullable<BotMemoryEntry["kind"]>) ? (i.kind as BotMemoryEntry["kind"]) : undefined;
       const ttlMs = typeof i.ttlMs === "number" && Number.isFinite(i.ttlMs) && i.ttlMs > 0 ? Math.floor(i.ttlMs) : undefined;
-      await setBotMemoryEntry(store, conversationId, key, i.value, { kind, ttlMs, now });
+      if (i.value === null && room) {
+        const wall = walledKey(await readBotMemoryDoc(store, conversationId, now), key, here);
+        if (wall) return { content: walledKeyAnswer(key, wall), walled: [wall] };
+      }
+      await setBotMemoryEntry(store, conversationId, key, i.value, { kind, ttlMs, now, ...(room ? { room } : {}) });
       return { content: i.value === null ? `Removed ${key}.` : `Saved ${key}.`, changed: true };
     }
     if (name === BOT_STATE_DELETE) {
       const key = typeof i.key === "string" ? i.key.trim() : "";
       if (!key) return { content: "key is required.", isError: true };
-      const removed = await deleteBotMemoryEntry(store, conversationId, key, now);
+      // Round sixty-three: a run in a Room or the hallway deletes only the value it reads; one kept in another Room stays.
+      if (room) {
+        const wall = walledKey(await readBotMemoryDoc(store, conversationId, now), key, here);
+        if (wall) return { content: walledKeyAnswer(key, wall), walled: [wall] };
+      }
+      const removed = await deleteBotMemoryEntry(store, conversationId, key, now, undefined, room ? { room } : {});
       return { content: removed ? `Removed ${key}.` : `No key ${key} in this bot's memory.`, changed: removed };
     }
     // bot_seen

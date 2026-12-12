@@ -94,9 +94,28 @@ export function accountStatus(status: string): { label: string; kind: "ok" | "wa
   switch (status) {
     case "connected":
     case "online": return { label: status === "online" ? "Online" : "Connected", kind: "ok" };
-    case "pending_approval": return { label: "Waiting for approval", kind: "warn", hint: "An administrator of this organisation has to approve this Mac before you see its workspaces, policy and apps. You are signed in; this page updates when they do." };
+    case "pending_approval": return { label: "Waiting for approval", kind: "warn", hint: "An administrator of this organisation has to approve this computer before you see its workspaces, policy and apps. You are signed in; this page updates when they do." };
     case "signed_out": return { label: "Signed out", kind: "warn", hint: "Sign in again to keep using this organisation's workspaces." };
     case "offline": return { label: "Offline", kind: "warn" };
     default: return { label: status ? status[0]!.toUpperCase() + status.slice(1).replace(/_/g, " ") : "Unknown", kind: "warn" };
   }
 }
+
+// ---------------------------------------------------------------- the demo organisation (FLOWS.md SET-42)
+// `mini portal --seed-demo` builds the Acme demo org (crates/mini-portal/src/seed.rs) and prints its one-time passwords in the
+// terminal. Mini never starts it or reads those passwords: Settings › Accounts shows the command and opens the usual sign-in
+// with the demo address and admin filled in. The demo listens on 7421 so it does not collide with a local portal on 7420.
+
+/** Where the demo portal listens: the port in `DEMO_COMMAND`. */
+export const DEMO_PORTAL_URL = "http://127.0.0.1:7421";
+/** The demo's operator account (`admin@` + `DEMO_DOMAIN` in seed.rs). */
+export const DEMO_ADMIN_EMAIL = "admin@acme.test";
+/** Its own data folder, so the demo never mixes with a real portal's data. */
+export const DEMO_COMMAND = "mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo";
+
+/** The sign-in form, filled in for the demo admin. The password is the one the terminal printed; it is never filled in. */
+export const demoConnectInitial = (): Partial<ConnectForm> => ({ mode: "signin", portal: DEMO_PORTAL_URL, email: DEMO_ADMIN_EMAIL, password: "" });
+
+/** True when one of the accounts is already signed in to the demo portal (same origin, whatever was typed). */
+export const connectedToDemo = (accounts: readonly { portalUrl: string }[]): boolean =>
+  accounts.some((a) => normalisePortalUrl(a.portalUrl) === DEMO_PORTAL_URL);

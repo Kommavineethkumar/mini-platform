@@ -5,6 +5,7 @@ import { Chip, Icon, ListRow } from "@mini/kit";
 import type { GlanceAct, GlanceLine, GlanceModel, GlanceRequest } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
 import { CLICK_GUARD_MS, UNDO_GLYPH } from "../../state/trustModel";
+import { StainHint } from "../common/StainHint";
 
 /**
  * The click-through guard (TRUST-SPEC 5.10, safety rule 11): a button that grants stays disabled for 500 ms after its row
@@ -23,7 +24,11 @@ export function useGrantGuard(key: string): boolean {
 /** What identifies a request row's content for the guard. */
 export const requestKey = (r: GlanceRequest): string =>
   [r.id, r.summary, r.risk, r.inPlace ? 1 : 0, r.line ? [r.line.what, r.line.where, r.line.cost, r.line.undo, r.line.undoState,
-    r.line.agent ? [r.line.agent.short, r.line.agent.text, r.line.agent.outside ? 1 : 0].join("/") : ""].join("|") : ""].join("\u0000");
+    r.line.agent ? [r.line.agent.short, r.line.agent.text, r.line.agent.outside ? 1 : 0].join("/") : ""].join("|") : "", r.stain ?? ""].join("\u0000");
+
+/** What a request row's buttons are named for a screen reader: the app and the summary, then its Stain hint (Labs) if any. */
+export const requestLabel = (r: GlanceRequest): string =>
+  (r.hidden ? "a request" : `${r.appName}, ${r.summary}${r.stain ? `. ${r.stain}` : ""}`);
 
 /**
  * The Line form's two lines (TRUST-SPEC 5.11): "What → Where", then "Cost · Undo glyph and word". The glyph is never alone:
@@ -87,12 +92,13 @@ function Progress({ value }: { value: number | null | undefined }) {
  */
 function RequestRow({ r, busy, failed, run }: { r: GlanceRequest; busy: boolean; failed?: string; run: (key: string, act: GlanceAct) => void }) {
   const armed = useGrantGuard(requestKey(r));
-  const label = r.hidden ? "a request" : `${r.appName}, ${r.summary}`;
+  const label = requestLabel(r);
   return (
     <div class="mb-req" data-risk={r.risk} data-line={r.line ? "" : undefined}>
       <div class="mb-req-text">
         {!r.hidden && <span class="app">{r.appName}</span>}
         {r.line && !r.hidden ? <LineText line={r.line} cls="mb-req" /> : <span class="sum">{r.summary}</span>}
+        {r.stain && !r.hidden && <StainHint text={r.stain} class="mb-req-stain" />}
       </div>
       <div class="mb-req-acts">
         {r.inPlace ? (

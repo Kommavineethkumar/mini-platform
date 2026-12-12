@@ -4,8 +4,9 @@
 // nothing is sent, run or changed in a chat. The spots are kept in the Agent's own storage on this device.
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
-  emptyPlaces, keepPinned, loadChatPlaces, resolveChatSpot, saveChatPlaces, scrollTopFor, spotFromView, spotOf, SPOT_GONE_NOTE,
-  withSpot, withoutSpot, type ChatPlaces, type ChatSpot, type PlacesKv, type RowBox, type SpotFound,
+  addMorePlace, clearGiven, emptyPlaces, forgetMorePlace, giveUp, keepPinned, loadChatPlaces, moreOf, morePlaceRows, resolveChatSpot,
+  restoreMorePlace, saveChatPlaces, scrollTopFor, spotFromView, spotOf, SPOT_GONE_NOTE, undoGiveUp, withoutFirstSpot, withSpot,
+  withoutSpot, type ChatPlaces, type ChatSpot, type ItemRef, type PlacesKv, type RowBox, type SpotFound,
 } from "../core/place";
 import type { Controller } from "./controller";
 
@@ -107,8 +108,74 @@ const pinnedIds = (c: Pick<Controller, "state">, also?: string): Set<string> =>
 export async function pinChat(c: Ctl, id: string, on: boolean): Promise<void> {
   const spot = on ? spotHere(id) : null;
   await c.pin(id, on);
-  await placesFor(c).change((p) => (spot ? withSpot(p, id, spot) : withoutSpot(p, id)), on ? pinnedIds(c, id) : undefined).catch(() => undefined);
+  // Unpinning gives the place up, with its spots, kept a minute so Mini's Undo can pin it back (`undoUnpin`). Pinning by hand
+  // starts afresh, so that Undo no longer applies.
+  await placesFor(c).change((p) => (on ? (spot ? withSpot(clearGiven(withoutSpot(p, id), id), id, spot) : clearGiven(withoutSpot(p, id), id)) : giveUp(p, id, Date.now())), on ? pinnedIds(c, id) : undefined).catch(() => undefined);
 }
+
+/** Refuse a press with `conflict`, in words for the person (Mini shows them); nothing kept changes. */
+const refuse = (message: string): never => { throw Object.assign(new Error(message), { code: "conflict" }); };
+
+/**
+ * Undo on Mini's toast after Unpin: pin the chat back with the spot and the more places it had, within a minute, if it was not
+ * pinned again by hand and is not archived. Answers the chat's title.
+ */
+export async function undoUnpin(c: Ctl, id: string): Promise<string> {
+  const conv = c.state.convs.find((x) => x.id === id);
+  if (!conv || conv.archived || conv.pinned) refuse("That place can't be brought back now.");
+  const st = placesFor(c);
+  await st.load();
+  const back = undoGiveUp(st.places, id, Date.now());
+  if (!back) refuse("That place can't be brought back now.");
+  await c.pin(id, true);
+  await st.change(() => back as ChatPlaces, pinnedIds(c, id));
+  return conv?.title || "this chat";
+}
+
+let placeSeq = 0;
+const newPlaceId = () => `${Date.now().toString(36)}${(++placeSeq).toString(36)}`.slice(-12);
+
+/**
+ * "Keep another place in this chat": keep where the person is reading in the open, pinned chat as another place, once its first
+ * spot is kept. Answers the new place's id and name. Throws with words for the person otherwise.
+ */
+export async function keepMore(c: Ctl, id: string): Promise<{ placeId: string; name: string }> {
+  const conv = c.state.convs.find((x) => x.id === id);
+  if (!conv?.pinned) refuse("Pin this chat first: a pin is a place.");
+  if (thread?.convId !== id) refuse("Open this chat first, then keep another place in it.");
+  const spot = thread?.here();
+  if (!spot) return refuse("Couldn't keep a place in this chat. Try again.");
+  const placeId = newPlaceId();
+  const st = placesFor(c);
+  await st.load();
+  const r = addMorePlace(st.places, id, placeId, spot);
+  if ("why" in r) return refuse(r.why);
+  const next = await st.change(() => r.places, pinnedIds(c, id));
+  const items = c.state.conv?.id === id ? itemRefs(c.state.conv.items) : null;
+  const name = morePlaceRows(conv?.title ?? "", items, moreOf(next, id)).find((m) => m.id === placeId)?.name ?? conv?.title ?? "this chat";
+  return { placeId, name };
+}
+
+/** Forget one more place (Places' remove button, or "Forget the moved place"); kept a minute for Mini's Undo. */
+export async function forgetMore(c: Ctl, id: string, placeId: string): Promise<void> {
+  const st = placesFor(c);
+  await st.load();
+  const next = forgetMorePlace(st.places, id, placeId, Date.now());
+  if (!next) refuse("This place is no longer kept in this chat.");
+  await st.change(() => next as ChatPlaces);
+}
+
+/** Undo on Mini's toast after a more place was forgotten: only that one, within a minute, while there is room. */
+export async function restoreMore(c: Ctl, id: string, placeId: string): Promise<void> {
+  const st = placesFor(c);
+  await st.load();
+  const next = restoreMorePlace(st.places, id, placeId, Date.now());
+  if (!next || !c.state.convs.find((x) => x.id === id)?.pinned) refuse("That place can't be brought back now.");
+  await st.change(() => next as ChatPlaces, pinnedIds(c));
+}
+
+/** A thread's items as the place names read them: ids and kinds only, never their text. */
+export const itemRefs = (items: readonly { id: string; kind?: string }[]): ItemRef[] => items.map((i) => ({ id: i.id, kind: i.kind ?? "" }));
 
 /** "Remember this spot": keep where the person is in the open, pinned chat. Throws with words for the person otherwise. */
 export async function keepSpot(c: Ctl, id: string): Promise<ChatSpot> {
@@ -121,17 +188,18 @@ export async function keepSpot(c: Ctl, id: string): Promise<ChatSpot> {
   return spot;
 }
 
-/** "Forget the moved spot": drop the spot, keep the pin. */
-export const forgetSpot = (c: Ctl, id: string) => placesFor(c).change((p) => withoutSpot(p, id)).then(() => undefined);
+/** "Forget the moved spot": drop the first spot, keep the pin and the chat's other places. */
+export const forgetSpot = (c: Ctl, id: string) => placesFor(c).change((p) => withoutFirstSpot(p, id)).then(() => undefined);
 
 /**
  * "Back to where you were": open the chat if need be and put the view at the kept message. When the message is gone the chat
  * is shown at its end with a plain note. Only the view moves.
  */
-export async function goBack(c: Ctl, id: string): Promise<{ done: boolean; found?: SpotFound | "none" }> {
+export async function goBack(c: Ctl, id: string, placeId?: string): Promise<{ done: boolean; found?: SpotFound | "none" }> {
   const st = placesFor(c);
   await st.load();
-  const spot = spotOf(st.places, id);
+  // Another place in the chat (`place:<id>`) is gone back to the same way, by its own spot.
+  const spot = placeId ? moreOf(st.places, id).find((m) => m.id === placeId)?.spot : spotOf(st.places, id);
   if (c.state.conv?.id !== id && !(await c.open(id))) return { done: false };
   if (!spot) return { done: true, found: "none" };
   const h = await threadFor(id);
@@ -231,4 +299,51 @@ export function useThreadPlace(o: ThreadPlaceInput): string | null {
   }, [kick, o.tick, o.start, o.convId, o.itemIds, o.active]);
 
   return note && note.conv === o.convId ? note.text : null;
+}
+
+// ---------------------------------------------------------------- Living seams: back to the message a passage came from
+
+/** Said when the chat a passage was copied from can't be opened here any more. */
+export const SEAM_CHAT_GONE = "The chat this came from is no longer here.";
+/** Said when the message a passage was copied from is no longer in its chat (rewound, edited away or on another branch). */
+export const SEAM_ITEM_GONE = "The message this came from is no longer in this chat.";
+
+const SEAM_TOKEN = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * The chat and message a seam's "Go to where it came from" names (`seams.ts` `chatSeamPlace`: `{ conversationId, seamItem,
+ * seam: true }`), or null when these view params are not that. Never throws.
+ */
+export function seamItemOf(params: unknown): { convId: string; item: string } | null {
+  if (!params || typeof params !== "object") return null;
+  const p = params as { conversationId?: unknown; seamItem?: unknown; seam?: unknown };
+  if (p.seam !== true || typeof p.conversationId !== "string" || typeof p.seamItem !== "string") return null;
+  return SEAM_TOKEN.test(p.conversationId) && SEAM_TOKEN.test(p.seamItem) ? { convId: p.conversationId, item: p.seamItem } : null;
+}
+
+/** Light the message briefly, as the turn rail does (`ag-flash`; an outline instead under reduced motion). */
+function flashItem(item: string): void {
+  const row = document.querySelector<HTMLElement>(`.ag-thread > [data-item="${CSS.escape(item)}"]`);
+  const target = (row?.firstElementChild as HTMLElement | null) ?? row;
+  if (!target) return;
+  target.classList.add("ag-flash");
+  setTimeout(() => target.classList.remove("ag-flash"), 1200);
+}
+
+/**
+ * Bring `item` of chat `convId` into view in this pane: open the chat if another is on screen, show the thread, mount back to
+ * the message in a long chat, put it at the top and light it. Answers `kept`, `closed` (the chat can't be opened),
+ * `gone` (the message is no longer in it) or null (the person moved on, or the thread never showed). Only the view moves.
+ */
+export async function showSeamItem(c: Pick<Controller, "open" | "state">, convId: string, item: string): Promise<"kept" | "closed" | "gone" | null> {
+  if (c.state.conv?.id !== convId && !(await c.open(convId))) return "closed";
+  const conv = c.state.conv;
+  if (conv?.id !== convId) return null;
+  if (!conv.items.some((i) => i.id === item)) return "gone";
+  const h = await threadFor(convId);
+  if (!h) return null;
+  const found = await h.show({ v: 1, item, frac: 0, px: 0, at: Date.now() });
+  if (found !== "kept") return found === "gone" ? "gone" : null;
+  flashItem(item);
+  return "kept";
 }

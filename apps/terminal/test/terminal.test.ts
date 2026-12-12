@@ -14,6 +14,17 @@ describe("session helpers", () => {
     expect(shortCwd("/Users/v/mini", "/Users/v")).toBe("~/mini");
     expect(shortCwd("/opt/x", "/Users/v")).toBe("/opt/x");
   });
+  it("names the foreground program over the shell's title, but not over a name the person gave", () => {
+    const fg = { name: "vim", cwd: "/w" };
+    expect(titleFor({ id: "p1", oscTitle: "me@host: ~/w", foreground: fg })).toBe("vim");
+    expect(titleFor({ id: "p1", oscTitle: "me@host: ~/w", foreground: null })).toBe("me@host: ~/w");
+    expect(titleFor({ id: "p1", customName: "api", foreground: fg })).toBe("api");
+    expect(titleFor({ id: "p1", shell: "/bin/zsh", cwd: "/w", foreground: { name: "  " } })).toBe("zsh · w");
+    const v = toView({ id: "p1", status: "running", pid: 7, foreground: fg });
+    expect(v).toMatchObject({ title: "vim", fg: "vim" });
+    expect(subline(v, false)).toBe("Running vim · pid 7");
+    expect(toView({ id: "p1", status: "running" }).fg).toBeUndefined();
+  });
   it("understands running/exited states", () => {
     expect(toView({ id: "a", status: "running" }).ended).toBe(false);
     expect(toView({ id: "a", status: "exited", exitCode: 3 })).toMatchObject({ ended: true, exitCode: 3 });
@@ -84,5 +95,7 @@ describe("Explain this error (ask.agent intent)", () => {
     expect(i.data.prompt).toContain("zsh · mini");
     expect(i.data.attachments).toEqual([{ kind: "terminal", title: "zsh · mini", text: "error: boom" }]);
     expect(explainIntent("x".repeat(50_000), "t").data.attachments[0]!.text).toHaveLength(40_000);
+    expect(explainIntent("e", "t", "/p", 2).data.prompt).toContain("The last command exited with code 2.");
+    expect(explainIntent("e", "t", "/p").data.prompt).not.toContain("exited with code");
   });
 });

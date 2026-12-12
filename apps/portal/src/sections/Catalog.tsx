@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
@@ -9,7 +9,7 @@ import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
 import { CapabilitiesCard, ScanCard } from "./ListingFacts";
-import { templatePreview } from "../templatepreview";
+import { templatePreview, templateSummary } from "../templatepreview";
 import { templateCreationJournal } from "../templateCreationJournal";
 import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
 import type { Listing, Template, TemplateItem } from "../types";
@@ -26,8 +26,8 @@ export function Catalog() {
   const pending = useResource(() => api.pendingListings(org), [org]);
   const refresh = async () => { await pending.reload(); await s.refreshBadges(); };
   const tabs: { value: Tab; label: any }[] = [
-    ...(s.isAdmin ? [{ value: "listings" as Tab, label: "Listings" }] : []),
-    { value: "review", label: <>Review queue{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: "var(--sp-15)", color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
+    ...(s.isAdmin ? [{ value: "listings" as Tab, label: "All apps" }] : []),
+    { value: "review", label: <>Waiting for review{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: "var(--sp-15)", color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
     ...(s.isAdmin ? [{ value: "templates" as Tab, label: "Templates" }] : []),
     ...(s.isAdmin || s.role === "approver" ? [{ value: "rollouts" as Tab, label: "Staged rollouts" }] : []),
   ];
@@ -36,7 +36,8 @@ export function Catalog() {
   return (
     <Page>
       <PageHead title="Catalog" sub="What members can find, get, or must have." right={mayTry(s.role, "publish") ? <Button kind="primary" icon="upload" onClick={() => setPublishing(true)}>Publish…</Button> : undefined} />
-      <Tabs value={active} onChange={setTab} items={tabs} />
+      {/* Apps' page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
+      <div class="portal-subtabs"><Segmented label="Catalog views" value={active} onChange={setTab} items={tabs} /></div>
       {active === "listings" && <Listings onOpen={setOpen} />}
       {active === "review" && (
         <Async res={pending} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="check" title="Nothing to review" sub="Requests for project, workspace and organisation listings you can decide arrive here." />}>
@@ -72,7 +73,6 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("");
-  const res = useResource(() => api.orgListings(org, status), [org, status]);
   const bundle = useResource(() => api.catalogBundle(), [org]);
   const last = s.isOperator ? importSummary(bundle.data?.lastImport ?? null) : null;
   const imported = Object.keys(bundle.data?.origins ?? {}).length;
@@ -81,10 +81,17 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
       {last && <Note icon={last.ok ? "check" : "warn"}>Private catalog bundle: {last.text}</Note>}
       {!last && imported > 0 && <Note>{plural(imported, "app version")} in this catalog came from a signed bundle.</Note>}
       <Segmented label="Status" value={status} onChange={setStatus} items={STATUSES.map((v) => ({ value: v, label: v ? v.charAt(0).toUpperCase() + v.slice(1) : "All" }))} />
-      <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
-        {(rows) => <ListingTable rows={rows} onOpen={onOpen} bundle={bundle.data} />}
-      </Async>
+      <ListingResults key={JSON.stringify([org, status])} org={org} status={status} onOpen={onOpen} bundle={bundle.data} />
     </>
+  );
+}
+
+function ListingResults({ org, status, onOpen, bundle }: { org: string; status: string; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
+  const res = useResource(() => api.orgListings(org, status), [org, status]);
+  return (
+    <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
+      {(rows) => <ListingTable rows={rows} onOpen={onOpen} bundle={bundle} />}
+    </Async>
   );
 }
 
@@ -94,10 +101,17 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
 function useCatalogMutation(account: string, refresh: () => unknown) {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef<AbortController>();
-  useLayoutEffect(() => () => { inFlight.current?.abort(); }, []);
+  const retired = useRef(false);
+  const retire = () => {
+    if (retired.current) return false;
+    retired.current = true;
+    inFlight.current?.abort();
+    return true;
+  };
+  useLayoutEffect(() => { retired.current = false; return () => { retire(); }; }, []);
   const mutate = async (done: string | undefined, apply: () => Promise<unknown>, review?: Parameters<typeof confirmDialog>[0],
     after?: () => void, onError?: (error: PortalError) => void) => {
-    if (inFlight.current || api.getAccount() !== account) return;
+    if (retired.current || inFlight.current || api.getAccount() !== account) return;
     const scope = new AbortController();
     inFlight.current = scope;
     setBusy(true);
@@ -123,7 +137,7 @@ function useCatalogMutation(account: string, refresh: () => unknown) {
       if (!scope.signal.aborted) setBusy(false);
     }
   };
-  return { busy, mutate, editingLocked: () => !!inFlight.current };
+  return { busy, mutate, retire, editingLocked: () => !!inFlight.current };
 }
 
 type ReviewSheetProps = { listing: Listing; onClose: () => void; onDecided: () => unknown };
@@ -139,18 +153,29 @@ export function ReviewSheet(props: ReviewSheetProps) {
 function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheetProps & { account: string }) {
   const s = useSession();
   const [availability, setAvailability] = useState<"available" | "required">(listing.availability);
+  const currentAvailability = useRef(availability);
   const [note, setNote] = useState("");
-  const { busy, mutate } = useCatalogMutation(account, onDecided);
+  const currentNote = useRef(note);
+  const composingNote = useRef(false);
+  const [unfinishedNote, setUnfinishedNote] = useState(false);
+  const composeNote = (next: boolean) => { composingNote.current = next; setUnfinishedNote(next); };
+  const changeNote = (text: string) => { currentNote.current = text; setNote(text); };
+  const chooseAvailability = (value: string) => {
+    if (value === "available" || value === "required") { currentAvailability.current = value; setAvailability(value); }
+  };
+  const { busy, mutate, retire } = useCatalogMutation(account, onDecided);
   const pending = listing.status === "pending";
   const name = listing.name ?? listing.packageId;
   const canRequire = listing.scopeKind === "org" || listing.scopeKind === "workspace";
   const scopeName = scopeLabel(s, listing.scopeKind, listing.scopeId);
 
   const decide = (decision: "approve" | "reject" | "block") => {
+    if (composingNote.current) return;
     const label = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "blocked";
-    return mutate(`${name} ${label}`, () => api.decideListing(listing.id, {
-      decision, note: note.trim() || undefined, availability: decision === "approve" && canRequire ? availability : undefined,
-    }), decision === "block" ? {
+    const reviewed = {
+      decision, note: currentNote.current.trim() || undefined, availability: decision === "approve" && canRequire ? currentAvailability.current : undefined,
+    };
+    return mutate(`${name} ${label}`, () => api.decideListing(listing.id, reviewed), decision === "block" ? {
       title: `Block ${name} ${listing.version}?`,
       body: "A blocked version is blocked everywhere it is listed in this portal, and cannot be installed until someone approves it again.",
       confirmLabel: "Block",
@@ -166,8 +191,8 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
   };
 
   return (
-    <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={onClose}
-      footer={pending ? <><Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button><Button disabled={busy} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
+    <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={() => { if (retire()) onClose(); }}
+      footer={pending ? <><Button kind="danger" disabled={busy || unfinishedNote} onClick={() => decide("block")}>Block</Button><Button disabled={busy || unfinishedNote} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy || unfinishedNote} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
         : listing.status === "approved" ? <Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button> : undefined}>
       {listing.versionBlockedAt ? <Note icon="lock" tone="err">
         <div>Version {listing.version} is blocked on this whole portal since {fmtDate(listing.versionBlockedAt)}. Nobody can install or update to it.{s.isOperator ? "" : " Only the portal operator can unblock it."}</div>
@@ -186,9 +211,14 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       <ScanCard listing={listing} />
       <CapabilitiesCard listing={listing} />
 
-      {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
-      {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required" : "available"}.</div>}
-      {pending && <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={setNote} placeholder="Why you decided this" />}
+      {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={chooseAvailability} />}
+      {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
+      {pending && <div onCompositionStart={() => composeNote(true)} onCompositionEnd={e => {
+        if (e.target instanceof HTMLTextAreaElement) changeNote(e.target.value);
+        composeNote(false);
+      }}>
+        <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={changeNote} placeholder="Why you decided this" />
+      </div>}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Rejected" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
     </Sheet>
   );
@@ -350,8 +380,16 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
 }) {
   const [existing, setReviewed] = useState(incoming);
   const [cleanItems, setCleanItems] = useState<TemplateItem[]>(incoming?.items ?? []);
-  const [items, setItems] = useState<TemplateItem[]>(incoming?.items ?? []);
-  const [add, setAdd] = useState("");
+  const [items, paintItems] = useState<TemplateItem[]>(incoming?.items ?? []);
+  const activeItems = useRef(items);
+  const draftVersion = useRef(0);
+  const reviewedDraft = draftVersion.current;
+  const setItems = (next: TemplateItem[]) => { activeItems.current = next; draftVersion.current++; paintItems(next); };
+  const [add, paintAdd] = useState("");
+  const chosenApp = useRef(add);
+  const chooseApp = (id: string) => { chosenApp.current = id; paintAdd(id); };
+  const currentCatalog = useRef(catalog);
+  currentCatalog.current = catalog;
   const { busy, mutate, editingLocked } = useCatalogMutation(account, onSaved);
   const journal = () => templateCreationJournal(mini.kv, { account, actor, org, hostWorkspace, target });
   const supportsSavedCheck = !!(account && actor && hostWorkspace);
@@ -398,7 +436,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
     setReviewed(incoming);
     setCleanItems(incoming?.items ?? []);
     setItems(incoming?.items ?? []);
-    setAdd("");
+    chooseApp("");
   }, [incoming, changed, conflict, dirty, busy, creationBlocks]);
   const exact = (apply: () => Promise<unknown>) => () => {
     if (latestChanged.current) throw new Error("This template changed. Review the current Portal template first.");
@@ -491,8 +529,8 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
       {items.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
         <Table rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b></span> },
-          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
-          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(items.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
+          { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
+          { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} />
       )}
       {items.length > 0 && (
@@ -505,8 +543,12 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
         </Section>
       )}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
-        <Select label="Add an app" width={260} value={add} disabled={busy || creationBlocks || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editLocked()) setAdd(value); }} />
-        <Button disabled={busy || creationBlocks || !add} onClick={() => { if (editLocked()) return; setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
+        <Select label="Add an app" width={260} value={add} disabled={busy || creationBlocks || !addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={(value) => { if (!editLocked()) chooseApp(value); }} />
+        <Button disabled={busy || creationBlocks || !add} onClick={() => {
+          const id = chosenApp.current;
+          if (editLocked() || !id || !currentCatalog.current.some(app => app.id === id) || activeItems.current.some(item => item.packageId === id)) return;
+          setItems([...activeItems.current, { packageId: id, required: false }]); chooseApp("");
+        }}>Add</Button>
         <span style={{ flex: 1 }} />
         {existing && <Button kind="danger" disabled={busy || creationBlocks || needsReview || revision === undefined} onClick={() => {
           if (creationBlocks || needsReview || revision === undefined) return;
@@ -515,10 +557,10 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           }, () => setCleanItems(items), onWriteError);
         }}>Delete</Button>}
         <Button kind="primary" disabled={busy || creationBlocks || needsReview || !dirty || (existing ? revision === undefined : creation.kind !== "empty")} onClick={() => {
-          if (creationBlocks || needsReview) return;
+          if (creationBlocks || needsReview || draftVersion.current !== reviewedDraft) return;
           if (!existing) return create();
           if (revision === undefined) return;
-          return mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}`,
+          return mutate(`Template saved for ${targetName.replace(/ \(everyone\)$/, "")}. ${templateSummary(items, nameOf)}`,
             exact(() => api.putReviewedTemplate(account, existing.id, revision, body)),
             undefined, () => setCleanItems(items), onWriteError);
         }}>Save template</Button>

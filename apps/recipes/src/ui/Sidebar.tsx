@@ -1,8 +1,8 @@
-// Sidebar panel: routines with their next run, and one-click recipes. Anything that needs inputs opens the main view.
+// Sidebar panel: routines with their next run, and one-click recipes. Recipes that need inputs or confirmation open the main view.
 import { Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useRef, useState } from "preact/hooks";
-import { type Recipe, appInfo, deviceTzOffset, formatWhen } from "../core";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { type Recipe, appInfo, askSteps, deviceTzOffset, formatWhen } from "../core";
 import { api, explain, handOff } from "./api";
 import { useData } from "./parts";
 import { useSidebarRows } from "./sidebarRows";
@@ -12,21 +12,30 @@ const openMain = (params: Record<string, unknown>) => mini.ui.openView({ view: "
 export function Sidebar() {
   const d = useData();
   const running = useRef(new Set<string>());
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const tz = deviceTzOffset();
   // A recipe's row in Mini's sidebar opens it in the main view, where its inputs and Run are.
   useSidebarRows((recipeId) => { Promise.resolve(openMain({ recipeId })).catch(() => undefined); });
 
   const run = async (r: Recipe) => {
-    if (running.current.has(r.id)) return;
-    if (r.inputs.some((i) => i.required && !i.default) || r.apps.some((a) => d.installed.size > 0 && !d.installed.has(a))) { openMain({ recipeId: r.id }); return; }
+    if (!active.current || running.current.has(r.id)) return;
+    if (askSteps(r).length || r.inputs.some((i) => i.required && !i.default) || r.apps.some((a) => d.installed.size > 0 && !d.installed.has(a))) { openMain({ recipeId: r.id }); return; }
+    const { account, workspace } = mini.context;
+    const isCurrent = () => active.current && mini.context.account === account && mini.context.workspace === workspace;
     running.current.add(r.id);
     setBusy(new Set(running.current));
     try {
       const out = await api.run(r.id, {});
+      if (!isCurrent()) return;
       if (out.handoff) handOff(out);
       mini.ui.toast(`${r.title}: ${out.summary}`);
-    } catch (e) { mini.ui.toastError(explain(e)); } finally { running.current.delete(r.id); setBusy(new Set(running.current)); }
+    } catch (e) { if (isCurrent()) mini.ui.toastError(explain(e)); }
+    finally { running.current.delete(r.id); if (active.current) setBusy(new Set(running.current)); }
   };
 
   return (

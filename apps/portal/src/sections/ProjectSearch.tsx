@@ -34,6 +34,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const [busy, setBusy] = useState(false);
   const resultRevision = useRef<number>();
   const pending = useRef(false);
+  const composingQuery = useRef(false);
   const query = useRef({ text: "", revision: 0 });
   const setQuery = (text: string) => {
     const previous = query.current;
@@ -43,7 +44,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     if (changed) { setData(null); choosePicks([]); setDropped([]); setError(null); setOpen(null); }
   };
   const once = async (fn: () => Promise<void>) => {
-    if (!active.current || pending.current) return;
+    if (!active.current || pending.current || composingQuery.current) return;
     pending.current = true;
     setBusy(true);
     try { await fn(); } finally { pending.current = false; if (active.current) setBusy(false); }
@@ -57,9 +58,9 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
 
   const deps = (query: string) => ({ search: () => api.projectSearch(projectId, query), snapshot: api.snapshot, task: api.task });
 
-  const current = (revision: number) => active.current && query.current.revision === revision;
+  const current = (revision: number) => active.current && !composingQuery.current && query.current.revision === revision;
 
-  const search = () => once(async () => {
+  const search = () => composingQuery.current ? undefined : once(async () => {
     const { text, revision } = query.current;
     setError(null); setDropped([]);
     try {
@@ -76,14 +77,24 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   });
 
   /** Recheck the given results; show anything dropped and refresh the list from the fresh search. */
-  const checked = async (rs: SearchResult[]): Promise<Checked[] | null> => {
+  const checked = async (rs: SearchResult[]): Promise<{ ok: Checked[]; view: SearchData } | null> => {
     const { text, revision } = query.current;
     try {
       const r = await recheck(rs, projectId, deps(cleanQuery(text)));
       if (!current(revision)) return null;
+      if (!r.fresh) {
+        setData(null); choosePicks([]); setOpen(null); setDropped([]);
+        setError("You no longer have access to this project.");
+        return null;
+      }
+      const omitted = new Set(r.dropped.map(({ result }) => result.id));
+      const safeLink = (result: SearchResult) => result.supersededBy && omitted.has(result.supersededBy)
+        ? { ...result, supersededBy: null } : result;
+      const results = r.fresh.results.filter(result => !omitted.has(result.id)).map(safeLink);
+      const view = { ...r.fresh, results, total: r.fresh.total - (r.fresh.results.length - results.length) };
       setDropped(r.dropped);
-      if (r.fresh) { setData(r.fresh); choosePicks(prunePicks(currentPicks.current, r.fresh.results)); } else { setData(null); choosePicks([]); }
-      return r.ok;
+      setData(view); choosePicks(prunePicks(currentPicks.current, results));
+      return { ok: r.ok.map(source => ({ ...source, result: safeLink(source.result) })), view };
     } catch (e: any) {
       if (current(revision)) toast(e?.message ?? String(e), "error");
       return null;
@@ -91,19 +102,22 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   };
 
   const openOne = (r: SearchResult) => once(async () => {
-    if (!data?.results.includes(r) || query.current.revision !== resultRevision.current) return;
-    const ok = await checked([r]);
-    if (active.current && ok?.length) setOpen(ok[0]);
+    const revision = query.current.revision;
+    if (!data?.results.includes(r) || revision !== resultRevision.current) return;
+    const result = await checked([r]);
+    if (current(revision) && result?.ok.length) setOpen(result.ok[0]);
   });
 
   const toAgent = () => once(async () => {
-    if (!data || query.current.revision !== resultRevision.current) return;
+    const revision = query.current.revision;
+    if (!data || revision !== resultRevision.current) return;
     const rs = data.results.filter((r) => currentPicks.current.includes(r.id));
     if (!rs.length) return;
-    const ok = await checked(rs);
-    if (!active.current || !ok) return;
+    const result = await checked(rs);
+    if (!current(revision) || !result) return;
+    const { ok, view } = result;
     if (!ok.length) { toast("None of the picked results can be shared any more.", "error"); return; }
-    const h = agentHandoff(ok, data.project, data.results);
+    const h = agentHandoff(ok, view.project, view.results);
     try {
       await mini.ui.openView({ app: AGENT_APP, view: "main", slot: "full-page", params: h });
       if (active.current) toast(ok.length < rs.length ? `Opened the Agent with ${ok.length} of ${rs.length} picked sources.` : "Opened the Agent. Review the prompt before sending.");
@@ -117,7 +131,10 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
         <div style={{ flex: 1 }}>
-          <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQuery} onEnter={() => void search()} autoFocus />
+          <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQuery}
+            onCompositionStart={() => { composingQuery.current = true; }}
+            onCompositionEnd={text => { setQuery(text); composingQuery.current = false; }}
+            onEnter={() => void search()} autoFocus />
         </div>
         <Button kind="primary" disabled={busy} onClick={() => void search()}>Search</Button>
       </div>
@@ -125,11 +142,12 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
 
       {dropped.length > 0 && (
         <div role="status" class="hint" style={{ color: "var(--warn-ink, var(--muted))", fontSize: 12.5 }}>
-          {dropped.length === 1 ? "1 result was left out" : `${dropped.length} results were left out`}: {dropped.map((d) => `"${d.result.title}" (${d.reason})`).join("; ")}
+          {dropped.length === 1 ? "1 result was left out" : `${dropped.length} results were left out`}: {[...new Set(dropped.map(d => d.reason))].join(" ")}
         </div>
       )}
       {error ? <EmptyState icon="lock" title="Search not available" sub={error} />
         : !data ? null
+        : results.length === 0 && dropped.length ? <EmptyState icon="search" title="No results could be verified" />
         : results.length === 0 ? <EmptyState icon="search" title="Nothing found" sub={data.query ? `No shared task, note or packet in ${data.project.name || projectName} matches "${data.query}".` : "Nothing is shared in this project yet."} />
         : (
           <>

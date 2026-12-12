@@ -4,24 +4,32 @@ import { clearPlan, labelOf, newProfile, planLink, profileField, readProfiles, s
 import { KV } from "./core/types";
 import type { OpenedBy } from "./core/kinOpened";
 import { mini } from "./mini";
+import { snapshots } from "./lookAgain";
 import { closePage, ensurePage } from "./pages";
 import { clearHistory, dispatch, hostHistory, tabs, uid } from "./state";
 import { wv } from "./webview";
 import { heldTabs, newTabIdentity, profiles, projectsSupported } from "./profileState";
 
+let latestProfileRead = 0;
+
 export async function loadProfiles() {
+  const read = ++latestProfileRead;
+  const { account, workspace, project } = mini.context ?? {};
   const [rawProfiles, stored] = await Promise.all([
-    mini.kv.get(KV.profiles).catch(() => undefined),
-    mini.kv.get<string>(KV.newTabProfile).catch(() => undefined),
+    mini.kv.get(KV.profiles, workspace).catch(() => undefined),
+    mini.kv.get<string>(KV.newTabProfile, workspace).catch(() => undefined),
   ]);
+  const live = mini.context;
+  if (read !== latestProfileRead || live?.account !== account || live?.workspace !== workspace || live?.project !== project) return false;
   try { profiles.value = readProfiles(rawProfiles); } catch { profiles.value = []; }
   const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
   newTabIdentity.value = key && profiles.value.some((p) => p.key === key) ? { kind: "project", key } : PERSONAL;
+  return true;
 }
 
 /** Another Browser view changed the list: read it again, and open the tabs that were waiting for a profile that is now here. */
 export async function refreshProfiles() {
-  await loadProfiles();
+  if (!(await loadProfiles())) return;
   for (const id of Object.keys(heldTabs.value)) {
     const t = tabs.value.tabs.find((x) => x.id === id);
     if (t) void ensurePage(t).catch(() => {});
@@ -84,7 +92,7 @@ export const planFor = (req: LinkRequest): LinkPlan => planLink(req, profiles.va
 
 /**
  * Clear one project profile: its tabs close, the engines delete its cookies, site storage, cache and remembered permissions,
- * and its history goes (here and on the host). With `remove`, the profile itself is forgotten too. Personal is never touched.
+ * and its history goes (here and on the host), with the page text Look again kept in it. With `remove`, the profile itself is forgotten too. Personal is never touched.
  */
 export async function clearProfile(key: string, opts: { remove?: boolean } = {}): Promise<{ closed: number; engines: string[] }> {
   const plan = clearPlan(key, tabs.value.tabs);
@@ -97,6 +105,8 @@ export async function clearProfile(key: string, opts: { remove?: boolean } = {})
   }
   const r = await wv.clearStore(plan.store);
   await clearHistory((h) => h.profile === plan.store);
+  // Look again: the text kept of this profile's pages goes with its history.
+  await snapshots().forgetProfile(plan.store).catch(() => 0);
   try { await mini.request("DELETE", `/api/v1/history?profile=${encodeURIComponent(plan.store)}`); } catch { /* an older host */ }
   hostHistory.value = hostHistory.value.filter((h) => h.profile !== plan.store);
   if (opts.remove) {

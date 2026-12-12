@@ -2,7 +2,7 @@
 // checked, where the version goes, and how the board remembers the lineage.
 import { describe, expect, it, vi } from "vitest";
 import { newReply, newThread, type ThreadId, type ThreadView } from "../src/feedback";
-import { buildTree, transact, type Doc, type DocOp, type Shape, type ShapeId } from "../src/model";
+import { buildTree, transact, type Doc, type DocOp, type BoxShape as Shape, type ShapeId } from "../src/model";
 import {
   byFrame, compareProposal, compareVersion, isMiniReceipt, jsonIn, lineage, miniAuthor, newVersion, parseProposal, pieces,
   placeBeside, receiptText, roundComments, roundOf, validVersion, versionBrief, versionLabel, versionOps, type Version,
@@ -149,6 +149,25 @@ describe("placing a version", () => {
     expect(feedback.update).toHaveBeenCalledWith("r:aaaaaaaa", expect.objectContaining({ thread: "t:aaaaaaaa", text: "Done in “Sign up · v2”: Green now", author: miniAuthor(ME) }));
   });
 
+  it("does not count queued Canvas version history or comment receipts as confirmed", async () => {
+    const commit = vi.fn(() => true);
+    const versions = { readOnly: false, update: vi.fn(async () => ({ pending: true })) };
+    const feedback = { readOnly: false, update: vi.fn(async () => ({ pending: true })) };
+    let n = 0;
+    const r = await placeVersion({
+      doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => `c2:${++n}` as ShapeId,
+      commit, versions: versions as never, feedback: feedback as never,
+      rand: () => "v:aaaaaaaa", replyId: () => "r:aaaaaaaa",
+    });
+    expect(r).toEqual({
+      frame: "c2:1", receipts: 0,
+      problem: "The version is on this board. Waiting for confirmation: its place in version history and 1 comment receipt.",
+    });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(versions.update).toHaveBeenCalledTimes(1);
+    expect(feedback.update).toHaveBeenCalledTimes(1);
+  });
+
   it("says what could not be saved, and places nothing on a view-only or full canvas", async () => {
     const base = { doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => "c2:1" as ShapeId, versions: null, feedback: null };
     expect(await placeVersion({ ...base, commit: () => false })).toHaveProperty("problem");
@@ -186,6 +205,16 @@ describe("the lineage", () => {
     expect(roundOf(made, F)).toBe(1);
     const loop = byFrame([{ value: v("c1:2", "c1:3", 1) }, { value: v("c1:3", "c1:2", 2) }]);
     expect(lineage(loop, "c1:2" as ShapeId).length).toBeLessThanOrEqual(2);
+  });
+
+  it("shows the same lineage to teammates who receive simultaneous forks in different orders", () => {
+    const root = "c1:1", left = "asha:1", right = "ben:1";
+    const first = { value: v(left, root, 2) }, second = { value: v(right, root, 2) };
+    const child = { value: v("asha:2", left, 3) };
+
+    expect(lineage(byFrame([first, second, child]), root)).toEqual([root, left, "asha:2"]);
+    expect(lineage(byFrame([second, first, child]), root)).toEqual([root, left, "asha:2"]);
+    expect(lineage(byFrame([first, second, child]), right)).toEqual([root, right]);
   });
 
   it("validates records from teammates", () => {

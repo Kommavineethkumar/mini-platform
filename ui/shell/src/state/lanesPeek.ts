@@ -50,7 +50,7 @@ function panesOf(room: Room): Map<string, PaneKey> {
  * A room you are not in, as lanes: its open items and the ones it remembers, in its lanes. `live` is the sidebar's rows now
  * and `piles` its stacks, as Rooms lists them.
  */
-export function peekLanes(room: Room, live: readonly SbEntry[], piles: readonly Pile[]): RoomPeek {
+export function peekLanes(room: Room, live: readonly SbEntry[], piles: readonly Pile[], horizontalTabs?: ReadonlySet<string>): RoomPeek {
   const panes = panesOf(room);
   const items: PeekItem[] = [];
   const seen = new Set<string>();
@@ -58,6 +58,8 @@ export function peekLanes(room: Room, live: readonly SbEntry[], piles: readonly 
     const k = keyOf(r.entry);
     if (seen.has(k)) continue;
     seen.add(k);
+    // Remember the open key before filtering so it cannot reappear below as a closed tab.
+    if (r.entry.kind === "tab" && horizontalTabs?.has(r.entry.appId)) continue;
     items.push({ key: k, appId: r.entry.appId, title: r.entry.title, entry: r.entry, pane: r.pane ?? panes.get(k) ?? null });
   }
   const open = items.length;
@@ -82,7 +84,7 @@ export function peekLanes(room: Room, live: readonly SbEntry[], piles: readonly 
     missing.push(`Each of its panes keeps only its latest ${MAX_RECENT + 1} tabs, so older ones are not listed.`);
   }
   if (untitled) missing.push(`${untitled} ${untitled === 1 ? "item that is not open was" : "items that are not open were"} saved without a title.`);
-  if (!items.length) missing.push("It keeps no items: only its arrangement of panes.");
+  if (!seen.size) missing.push("It keeps no items: only its arrangement of panes.");
   return { groups, sorted: !!room.lanes, open, closed, missing };
 }
 

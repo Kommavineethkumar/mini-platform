@@ -2,6 +2,7 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
+import { noteFrameAsk } from "./frameTiming";
 import { labKind, labPhoneShell, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
 import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
 import { phoneModeFor } from "./phoneShell";
@@ -40,20 +41,22 @@ import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
+import { agentPanelStep, agentShown, sidePanelRoom } from "./agentPanel";
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
-import { startTarget } from "./startPage";
+import { BROWSER_APP_ID, startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
-import { firstRunChoices, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
+import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
+import { startSwitchTimer } from "./switchTiming";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -155,10 +158,17 @@ export const paletteSeed = signal("");
  * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
  * open takes it too). For keyboard commands and anything else that wants the same search the visible UI uses.
  */
-export function openWorkspaceSearch(query = ""): void {
+export function openWorkspaceSearch(query = "", scoped = false): void {
   paletteSeed.value = query;
+  paletteScoped.value = scoped;
   paletteOpen.value = true;
 }
+/**
+ * The palette is "Search this workspace" (SRC-20): only the workspace's own things, grouped under each app's name, with a
+ * "Scoped to <workspace>" label and a way to widen to everything. Set by `openWorkspaceSearch(q, true)`; the palette
+ * clears it when it closes, when the person widens, or when they pick another scope.
+ */
+export const paletteScoped = signal(false);
 export const shortcutsOpen = signal(false);
 export const islandOpen = signal(false);
 export const reviewRequestId = signal<string | null>(null);
@@ -169,12 +179,23 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const sidebarHoverReveal = signal<boolean>(ls.get("mini.sidebarHoverReveal", true));
-/** The "Restored N panes" strip under the top bar (Settings / palette: "Resume strip"). On by default. */
-export const resumeStripEnabled = signal<boolean>(ls.get("mini.resumeStrip", true));
+/**
+ * Settings › Appearance › Top bar (SET-09): which of the band's own entries show, kept on this device like the sidebar's
+ * choices. The Search entry is new to the band, so it starts off (the sidebar already has the search pill); the Relay chip
+ * and the Voice button start as they always were, on. Hidden, each stays reachable: ⌘K, Controls › Mini Relay, the talk shortcut.
+ */
+export const topbarSearchEntry = signal<boolean>(ls.get("mini.topbar.search", false));
+export const topbarRelayChip = signal<boolean>(ls.get("mini.topbar.relay", true));
+export const topbarVoiceButton = signal<boolean>(ls.get("mini.topbar.voice", true));
+// Earlier builds wrote mini.resumeStrip=true on every first launch, even without a user choice.
+const resumePreference = "mini.resumeStrip.optIn";
+export const resumeStripEnabled = signal(ls.get<boolean>(resumePreference, false) === true);
 /** What came back at launch, when a previous session was restored; null otherwise. The strip reads it. */
 export const resumeInfo = signal<ResumeInfo | null>(null);
 /** True on the very first run (nothing saved, nothing opened before): the Browser / Editor / Agent choice shows instead of an app. */
 export const firstRunChoice = signal(false);
+/** The first run opened the Agent itself: the frame moves keyboard focus into it once, then clears this. */
+export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
@@ -739,7 +760,12 @@ function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | nul
   scheduleSave();
 }
 
-export function focusView(id: string) { if (focusedId.value !== id && findItem(layout.value, id)) focusedId.value = id; }
+export function focusView(id: string) {
+  const it = focusedId.value !== id ? findItem(layout.value, id) : null;
+  if (!it) return;
+  if (it.appId !== CORE) noteFrameAsk(it.id);
+  focusedId.value = id;
+}
 
 const SLOT_PREF: Slot[] = ["pane", "dock", "sidebar-panel", "full-page", "window"];
 
@@ -872,6 +898,11 @@ export function openView(req: OpenRequest): string | null {
   }
   if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
   if (isRuntimeWindow && slot === "sidebar-panel") slot = "pane";
+  // The empty-column picker and Open beside both create a new Browser instance. Without a target
+  // it would select the tab already owned by the original pane.
+  if (req.newInstance && slot === "pane" && req.appId === BROWSER_APP_ID && viewId === "main" && req.params === undefined) {
+    req = { ...req, params: { fresh: true } };
+  }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
   const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
   const r = lOpen(
@@ -882,6 +913,7 @@ export function openView(req: OpenRequest): string | null {
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
+  if (req.appId !== CORE) noteFrameAsk(r.id);
   commit(r.layout, r.closed, r.id);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;
@@ -1115,6 +1147,8 @@ export function restoreDefaultArrangement(): { changed: boolean; kept: number } 
   commit(next, [], columns(next)[0]?.id);
   return { changed: true, kept: hiddenAfterRestore(next) };
 }
+/** True when "Restore default layout" would change nothing: the arrangement is already the default. */
+export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(layout.value, focusedId.value), layout.value);
 /**
  * Replace the whole arrangement in one step (a saved layout, an arrangement preset): the views it drops are closed like
  * any closed view (recents, frame keep-alive), and `focus` takes the focus.
@@ -1147,15 +1181,25 @@ export const lastAbsorbed = signal<{ ids: string[]; from: "left" | "right" | "do
 export const peerWindows = signal<RuntimePeer[]>([]);
 export function openBeside(id: string) {
   const it = findItem(layout.value, id);
-  if (it) openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params: it.params });
+  if (!it) return;
+  // A Browser pane's launch params can transfer ownership of a live tab. Never replay that transfer.
+  const params = it.appId === BROWSER_APP_ID && it.viewId === "main" ? undefined : it.params;
+  openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params });
 }
+/**
+ * The Agent button (flow SHL-07): open the Agent's panel view as the sidebar panel when the sidebar shows in full and the
+ * panel is free, else as a pane beside what is open; pressed again, close it wherever it is (state/agentPanel.ts).
+ */
 export function toggleAgentPanel() {
   const ag = agentApp.value;
   if (!ag) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
-  const open = layout.value.items.find((i) => i.appId === ag.id && i.slot === "pane");
-  if (open) closeView(open.id);
+  const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, !isRuntimeWindow && sidePanelRoom.peek());
+  if (step.kind === "close") closeView(step.id);
+  else if (step.kind === "side") openView({ appId: ag.id, viewId: step.viewId, slot: "sidebar-panel" });
   else openView({ appId: ag.id, slot: "pane", placement: "beside" });
 }
+/** The Agent is on screen, in the sidebar panel or a column: the band's button reads it (pressed, "Close agent panel"). */
+export const agentPanelOpen = computed(() => { const ag = agentApp.value; return !!ag && agentShown(layout.value, ag.id); });
 export function setSidePanel(id: string) {
   const it = findItem(layout.value, id);
   if (!it) return;
@@ -1410,6 +1454,21 @@ export async function writeWorkspaceLayout(workspace: string, l: ShellLayout) {
   else await api.saveLayout(workspace, toLayout(l));
 }
 
+/** A workspace's saved layout as stored (the one on screen for the open workspace), or null when it has none or it cannot be read. */
+export async function readWorkspaceLayout(workspace: string): Promise<Layout | null> {
+  if (contexts.peek()?.active?.workspace === workspace) return toLayout(layout.peek());
+  const rsid = layoutScope();
+  const local = rsid ? ls.get<Layout | null>(relayLayoutKey(rsid, workspace), null) : null;
+  return local ?? (await api.layout(workspace).catch(() => null));
+}
+
+/** Store a layout as read by `readWorkspaceLayout` for another workspace (Settings › Workspaces › Add back, flow ACC-08). */
+export async function writeWorkspaceStoredLayout(workspace: string, l: Layout) {
+  const rsid = layoutScope();
+  if (rsid) ls.set(relayLayoutKey(rsid, workspace), l);
+  else await api.saveLayout(workspace, l);
+}
+
 function layoutWithMovedView(raw: Layout | null, item: ViewItem): Layout {
   const next = lOpen(fromLayout(raw), { appId: item.appId, viewId: item.viewId, slot: item.slot, params: item.params, newInstance: true }, { placement: "beside" });
   if (!next.id || next.closed.length) throw new Error("The destination layout has no room for that view.");
@@ -1615,25 +1674,34 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     const initialLayout = isRuntimeWindow
       ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout(reopen))
       : fromLayout(reopen ? chosenRawLayout : null);
-    let l = prune(initialLayout, available);
+    const restored = prune(initialLayout, available);
+    let l = restored;
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
     else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
-      if (!firstRunHandled && !rsid && firstRunOffer.value.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
+      const trueFirst = !firstRunHandled && !rsid && firstRunOffer.value.length > 0 && (firstRunForced(location.search) || isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 }));
+      const agent = trueFirst && !firstRunForced(location.search) ? launchable.value.find((a) => a.id === firstRunAgent(firstRunOffer.value)?.appId) : undefined;
+      // The first thing a new person sees is the Agent with its message box focused (it says itself when no model is set up yet);
+      // the numbered choice stays for a host without the Agent, and for `?firstrun=1`.
+      const first = agent ?? launchable.value[0];
+      const v = first?.manifest.views[0];
+      // The panes block below records the first run as seen once this pane is in the layout.
+      if (agent) {
+        firstRunFocusAgent.value = true;
+      } else if (trueFirst) {
         firstRunChoice.value = true;
-      } else {
-        const first = launchable.value[0];
-        const v = first?.manifest.views[0];
+      }
+      if (!trueFirst || agent) {
         if (first && v) l = lOpen(l, { appId: first.id, viewId: v.id, slot: v.slots.includes("pane") ? "pane" : v.default ?? "pane" }).layout;
       }
     }
     if (!isRuntimeWindow && !isAuxiliaryWindow && !firstRunHandled) {
       firstRunHandled = true;
-      const panes = l.items.filter((i) => i.slot === "pane");
+      if (columns(l).length) ls.set("mini.firstRunSeen", true);
+      const panes = columns(restored);
       if (panes.length) {
-        ls.set("mini.firstRunSeen", true);
         const names = panes.map((i) => (i.appId === CORE ? pageTitle(i.viewId) : appById.peek().get(i.appId)?.manifest.name ?? i.appId));
-        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length };
+        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length, appIds: [...new Set(panes.map((i) => i.appId).filter((id) => id !== CORE))] };
         resumeInfo.value = info;
         const sum = resumeSummary(info);
         if (sum) noteRestore(sum.announcement);
@@ -1664,16 +1732,25 @@ let switchingContext = false;
 export function switchContext(target: Context | ((tree: ContextsTree) => Context | undefined)): Promise<void> {
   contextSwitch = contextSwitch.then(async () => {
     switchingContext = true;
+    const timer = startSwitchTimer();
+    let ok = false;
+    let reached = false; // only a switch that asked the host to change is worth a measure; a no-op must not erase a slow one
     try {
       const c = typeof target === "function" ? target(await api.contexts()) : target;
+      timer.phase("resolve");
       if (!c) return;
       flushSave();
+      reached = true;
       await api.setActive(c);
+      timer.phase("activate");
       await refreshContexts();
+      timer.phase("refresh");
+      ok = true;
     } catch (e) {
       failToast(e);
     } finally {
       switchingContext = false;
+      if (reached) timer.finish(ok);
     }
   });
   return contextSwitch;
@@ -1806,6 +1883,7 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       toast(text, {
         action: label,
+        ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
         // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
         ...(from ? { source: { app: from } } : {}),
         ...(undo?.action ? { undo: true } : {}),
@@ -2086,7 +2164,10 @@ effect(() => { broadcast({ type: "sidebar", visible: sidebarShown.value }); });
 effect(() => { ls.set("mini.sidebarCollapsed", sidebarCollapsed.value); });
 effect(() => { ls.set("mini.sidebarHidden", sidebarHidden.value); });
 effect(() => { ls.set("mini.sidebarHoverReveal", sidebarHoverReveal.value); });
-effect(() => { ls.set("mini.resumeStrip", resumeStripEnabled.value); });
+effect(() => { ls.set(resumePreference, resumeStripEnabled.value); });
+effect(() => { ls.set("mini.topbar.search", topbarSearchEntry.value); });
+effect(() => { ls.set("mini.topbar.relay", topbarRelayChip.value); });
+effect(() => { ls.set("mini.topbar.voice", topbarVoiceButton.value); });
 let persistedSidebarWidth = sidebarWidth.value;
 ls.set("mini.sidebarWidth", persistedSidebarWidth);
 effect(() => {

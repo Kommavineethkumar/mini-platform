@@ -9,6 +9,7 @@
 import { contextItems, deniedItems, readBotSkills, selectMemory, NO_MEMORY, type ContextItem, type ContextPreview, type ContextProblem, type ContextReview, type ContextScope, type MemorySelection, type RunSources } from "./context-review";
 import { chatScope } from "./session";
 import { loadProjectInstructions } from "./project-context";
+import { walledInstructions } from "./customs-instructions";
 import { DEFAULT_MEMORY_CONFIG } from "./memory/config";
 import type { MemoryContext } from "./memory/types";
 import { roomFields, roomOfContext } from "./memory/rooms";
@@ -41,12 +42,12 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
   const mode = readOnly ? stricterMode(opts.mode, "read") : opts.mode;
 
   let memory: MemorySelection = NO_MEMORY;
-  if (opts.memory !== false && !conv.memoryOff) {
+  if (scope.workspace === opts.context?.workspace && opts.memory !== false && !conv.memoryOff) {
     const cfg = opts.memoryConfig ?? DEFAULT_MEMORY_CONFIG;
     const ctx: MemoryContext = {
       workspace: opts.context?.workspace,
       org: opts.context?.org,
-      project: conv.projectId ?? opts.context?.project,
+      project: scope.project,
       chatId: conv.id,
       workspaceName: opts.context?.workspaceName,
       projectName: conv.project ?? opts.context?.projectName,
@@ -61,8 +62,12 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
   let actions: ActionInfo[] = [];
   if (projectScoped) { try { actions = await p.listTools(); } catch { actions = []; } }
+  // Customs (labs), round forty: an instruction file a run wrote in another Room is left out here as the run leaves it out.
+  const room = roomOfContext(opts.context);
+  const workspace = (opts.context as { workspace?: unknown } | undefined)?.workspace;
+  const here = room ? { room, ...(typeof workspace === "string" && workspace ? { workspace } : {}) } : undefined;
   const project = projectScoped
-    ? await loadProjectInstructions(p, { conversation: conv, actions, task: "preview", mode, scope: chatScope(conv, opts), now }).catch(() => undefined)
+    ? (await walledInstructions(p.store, await loadProjectInstructions(p, { conversation: conv, actions, task: "preview", mode, scope: chatScope(conv, opts), now }).catch(() => undefined), here, conv.worktree?.path)).info
     : undefined;
 
   const sources: RunSources = {

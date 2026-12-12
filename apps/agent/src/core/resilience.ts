@@ -34,7 +34,7 @@ const RATE_LIMIT = /rate[_\s-]?limit|too many requests|quota exceeded|\b429\b/i;
 const CONTEXT_OVERFLOW = /context[_\s-]?length|context[_\s-]?window|maximum context|too[_\s-]?long|prompt is too long|input.{0,40}max_tokens|max_tokens.{0,40}(exceed|too large|input)|exceeds? the model'?s? (?:maximum|limit)/i;
 const AUTH = /\b(401|403)\b|unauthori[sz]ed|forbidden|authentication|invalid[_\s-]?api[_\s-]?key|permission[_\s-]?denied/i;
 const INVALID = /invalid[_\s-]?(input|request|argument)|bad[_\s-]?request|\b400\b/i;
-const TRANSIENT = /\b5\d\d\b|timed?[_\s-]?out|timeout|network|econnreset|econnrefused|etimedout|socket hang up|fetch failed|upstream[_\s-]?error|overloaded|unavailable|temporar(il)?y|connection (reset|closed|error)/i;
+const TRANSIENT = /\b5\d\d\b|timed?[_\s-]?out|timeout|model_idle_timeout|network|econnreset|econnrefused|etimedout|socket hang up|fetch failed|upstream[_\s-]?error|stream ended early|overloaded|unavailable|temporar(il)?y|connection (reset|closed|error)/i;
 
 /** What kind of failure this is. The order matters: a rate limit reported as an upstream error is still a rate limit. */
 export function classifyError(err: unknown): ErrorClass {
@@ -72,23 +72,22 @@ export interface RetryDecision {
 
 const BASE_DELAY_MS = 250;
 const MAX_DELAY_MS = 8_000;
-/** Total attempts with the same model for a rate limit: the first try and two retries. */
+/** Total attempts with the same model for a rate limit or transient failure: the first try and two retries. */
 export const DEFAULT_MAX_ATTEMPTS = 3;
 
 /**
  * Whether the attempt that just failed (`attempt`, 1-based) should be tried again, how long to wait first, and how.
- * Only rate limits and context overflows are retried with the same model.
+ * Rate limits, transient failures and context overflows are retried with the same model; the first two then fall back.
  */
 export function shouldRetryError(cls: ErrorClass, attempt: number, maxAttempts = DEFAULT_MAX_ATTEMPTS): RetryDecision {
   switch (cls) {
     case "rate_limit":
+    case "transient":
       return attempt < maxAttempts
         ? { retry: true, delayMs: Math.min(BASE_DELAY_MS * 2 ** Math.max(0, attempt - 1), MAX_DELAY_MS) }
         : { retry: false, delayMs: 0, useFallback: true };
     case "context_overflow":
       return attempt === 1 ? { retry: true, delayMs: 0, compactFirst: true } : { retry: false, delayMs: 0 };
-    case "transient":
-      return { retry: false, delayMs: 0, useFallback: true };
     default:
       return { retry: false, delayMs: 0 };
   }
@@ -203,7 +202,7 @@ export class NoProgressDetector {
     if (this.correctiveNote) {
       this.reason ??= "The agent kept repeating successful tool calls without a state change after being asked to change approach.";
     } else {
-      this.correctiveNote = "You are repeating successful tool calls without making progress. You must change approach or give a final answer.";
+      this.correctiveNote = "You are repeating successful tool calls without making progress. You must change approach or give a final answer. For an unchanged status, report the last result now. Do not delegate the same checks.";
       this.noteAt = this.stall.stateChanges;
       this.stall.clearRepeats();
     }

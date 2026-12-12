@@ -7,6 +7,44 @@ export interface RecordOpts { private?: boolean; by?: "you" | "agent"; cap?: num
 /** Re-visits of the same page within this window update the last entry instead of adding another. */
 const MERGE_WINDOW_MS = 30 * 60_000;
 
+/** The host stores at most one MiB of UTF-8 JSON per KV value (mini-caps/src/kv.rs).
+ * Keep the newest visits that fit. A single impossible row must not evict the entire list. */
+const HISTORY_BYTES = 1024 * 1024;
+export function historyWindow(entries: HistoryEntry[]): HistoryEntry[] {
+  const encoder = new TextEncoder();
+  let remaining = HISTORY_BYTES - 1; // one array bracket plus a comma (or the second bracket) per row
+  const first = Math.max(0, entries.length - HISTORY_CAP);
+  // Measure in batches so a full cache doesn't need a second one-MiB string and byte buffer.
+  for (let end = entries.length; end > first;) {
+    const start = Math.max(first, end - 128);
+    const bytes = encoder.encode(JSON.stringify(entries.slice(start, end))).length - 1;
+    if (bytes <= remaining) {
+      remaining -= bytes;
+      end = start;
+      continue;
+    }
+    // Only the boundary batch needs individual byte counts.
+    const kept: HistoryEntry[] = [];
+    for (let i = end - 1; i >= first; i--) {
+      const row = entries[i];
+      if (!row) continue;
+      const size = encoder.encode(JSON.stringify(row)).length + 1;
+      if (size >= HISTORY_BYTES) continue;
+      if (size > remaining) break;
+      remaining -= size;
+      kept.push(row);
+    }
+    return kept.reverse().concat(entries.slice(end));
+  }
+  return first ? entries.slice(first) : entries;
+}
+
+/** Match history_record's 300 Unicode scalar limit without splitting an astral character. */
+export const historyTitle = (title: string) => title.length <= 300 ? title : Array.from(title.slice(0, 600)).slice(0, 300).join("");
+
+export const historyScope = (v: Pick<HistoryEntry, "by" | "profile" | "run">) =>
+  JSON.stringify([v.by, v.by === "agent" ? v.run : v.profile]);
+
 /**
  * Returns the new list (oldest first). The input list is not mutated.
  * Skipped: private tabs, non-web URLs, empty URLs.
@@ -15,27 +53,30 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
   if (opts.private || !e.url || !isWebUrl(e.url)) return list;
   const cap = opts.cap ?? HISTORY_CAP;
   const by = opts.by ?? "you";
-  const last = list[list.length - 1];
-  let next: HistoryEntry[];
-  // The same page again, by the same party and (for the agent) in the same run, within the window: one entry.
+  // A queued visit can be older than one another view already stored. Keep the list in visit order.
+  let at = list.length;
+  while (at > 0 && list[at - 1]!.visitedAt > e.at) at--;
+  const last = list[at - 1];
+  const next = list.slice();
+  // Consecutive visits of the same page, by the same party and scope, can be merged within the window.
   if (last && urlKey(last.url) === urlKey(e.url) && last.by === by && last.run === (by === "agent" ? opts.run : undefined) && last.profile === (by === "you" ? opts.profile : undefined) && e.at - last.visitedAt < MERGE_WINDOW_MS) {
-    next = list.slice(0, -1);
-    next.push({ ...last, url: e.url, title: e.title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) });
+    next[at - 1] = { ...last, url: e.url, title: e.title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) };
   } else {
-    next = [...list, { url: e.url, title: e.title ?? "", visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) }];
+    next.splice(at, 0, { url: e.url, title: e.title ?? "", visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) });
   }
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
 
 /** A page whose title arrives after navigation: patch the latest entry for that URL. */
-export function updateTitle(list: HistoryEntry[], url: string, title: string): HistoryEntry[] {
+export function updateTitle(list: HistoryEntry[], url: string, title: string, scope?: string): HistoryEntry[] {
   if (!title) return list;
   const key = urlKey(url);
   for (let i = list.length - 1; i >= Math.max(0, list.length - 20); i--) {
-    if (urlKey(list[i]!.url) === key) {
-      if (list[i]!.title === title) return list;
+    const row = list[i];
+    if (row && urlKey(row.url) === key && (scope === undefined || historyScope(row) === scope)) {
+      if (row.title === title) return list;
       const next = list.slice();
-      next[i] = { ...list[i]!, title };
+      next[i] = { ...row, title };
       return next;
     }
   }
@@ -74,4 +115,56 @@ export function groupByDay(entries: HistoryEntry[], now = Date.now()): { label: 
     if (g && g.label === label) g.entries.push(h); else groups.push({ label, entries: [h] });
   }
   return groups;
+}
+
+// ---------------------------------------------------------------- BRW-18: delete a range, ⌘Y
+
+export type HistoryRange = "hour" | "today" | "all";
+export const HISTORY_RANGES: { value: HistoryRange; label: string }[] = [
+  { value: "hour", label: "Last hour" },
+  { value: "today", label: "Today" },
+  { value: "all", label: "Everything" },
+];
+const PHRASE: Record<HistoryRange, string> = { hour: "from the last hour", today: "from today", all: "" };
+
+/** Where a range starts (visits at or after it go): an hour ago, local midnight, or the beginning. */
+export function rangeStart(range: HistoryRange, now = Date.now()): number {
+  if (range === "hour") return now - 3_600_000;
+  if (range === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  return Number.NEGATIVE_INFINITY;
+}
+
+export const countSince = (list: readonly HistoryEntry[], since: number): number => list.reduce((n, h) => n + (h.visitedAt >= since ? 1 : 0), 0);
+
+const pages = (n: number, more = false) => `${n.toLocaleString()}${more ? "+" : ""} ${n === 1 && !more ? "page" : "pages"}`;
+
+/** The confirm, naming the count: "Delete 12 pages from the last hour?", "Delete all history (340 pages)?". `more`: the list shown may not hold them all. */
+export function rangeConfirm(range: HistoryRange, count: number, more = false): string {
+  if (range === "all") return `Delete all history (${pages(count, more)})?`;
+  return `Delete ${pages(count, more)} ${PHRASE[range]}?`;
+}
+
+/** What is said once it is done: "Deleted 12 pages from the last hour." */
+export function rangeDone(range: HistoryRange, count: number): string {
+  if (range === "all") return "Deleted all history.";
+  return `Deleted ${pages(count)} ${PHRASE[range]}.`;
+}
+
+/** Undo: the entries put back among the ones there now, oldest first, none twice. */
+export function restoreEntries(list: readonly HistoryEntry[], back: readonly HistoryEntry[]): HistoryEntry[] {
+  const has = new Set(list.map((h) => `${h.visitedAt}\u0000${h.url}\u0000${h.by}\u0000${h.profile ?? ""}\u0000${h.run ?? ""}`));
+  const add = back.filter((h) => !has.has(`${h.visitedAt}\u0000${h.url}\u0000${h.by}\u0000${h.profile ?? ""}\u0000${h.run ?? ""}`));
+  return [...list, ...add].sort((a, b) => a.visitedAt - b.visitedAt);
+}
+
+/**
+ * The key that opens History: ⌘Y on a Mac (⌘H hides the app there), Ctrl+H elsewhere (Ctrl+Y is Redo in every text field).
+ * On a layout without Latin letters the physical key counts; on a Latin one the letter does, so ⌘Z on a German keyboard
+ * (where Z sits on the Y key) stays Undo.
+ */
+export function isHistoryShortcut(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, apple: boolean): boolean {
+  if (e.altKey || e.shiftKey) return false;
+  const k = e.key.toLowerCase();
+  const is = (letter: string) => k === letter || (!/^[a-z]$/.test(k) && e.code === `Key${letter.toUpperCase()}`);
+  return apple ? e.metaKey && !e.ctrlKey && is("y") : e.ctrlKey && !e.metaKey && is("h");
 }

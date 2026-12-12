@@ -2,10 +2,14 @@
 import type { Mode } from "../state/layout";
 import { driftShown, driftSortPref, setDriftSort } from "../state/driftStore";
 import { labKin } from "../state/labs";
-import { frontEntryOf, kinGraph } from "../state/rooms";
-import { currentRoom, hideKin, kinShown, leaveRoom, roomEntries, rooms, roomsState, saveAsRoom, stepRoom, toggleKin } from "../state/roomsStore";
+import type { LooseThread } from "../state/kinLoose";
+import type { KinStackPlan } from "../state/kinStack";
+import { frontEntryOf, kinGraph, kinThreadListed, type KinRelative } from "../state/rooms";
+import { currentRoom, hideKin, kinShowsAll, kinShown, leaveRoom, roomEntries, rooms, roomsFlat, roomsState, saveAsRoom, setRoomsFlat, stepRoom, toggleKin } from "../state/roomsStore";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
-import { keyOf } from "../state/sidebarModel";
+import { keyOf, type SbEntry } from "../state/sidebarModel";
+import { looseOfferLabels, looseOffersNow } from "./sidebar/kinLoose";
+import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
 
 const hasPanes = () => layout.value.items.some((i) => i.slot === "pane" || i.slot === "dock");
@@ -16,13 +20,77 @@ const close = () => { paletteOpen.value = false; };
  * default Thread + Lens). Null with the lab off, in another sidebar layout, or when that row has no relatives.
  */
 export const kinLayout = (): boolean => sidebarLayout.value === "rooms" || sidebarLayout.value === "thread";
-export function kinTarget(): string | null {
+function kinFront(): { key: string; entry: SbEntry; list: KinRelative[] } | null {
   if (!labKin.value || !kinLayout()) return null;
   const live = roomEntries.value;
   const front = frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode);
   if (!front) return null;
-  const k = keyOf(front);
-  return kinGraph(live, roomsState.value.rooms).thread(k).length ? k : null;
+  const key = keyOf(front);
+  // While this row's thread is pulled, what it lists now (all of it after "Show all"), so the palette's stack gathers the same.
+  const list = kinThreadListed(kinGraph(live, roomsState.value.rooms), key, kinShowsAll(key)).list;
+  return list.length ? { key, entry: front, list } : null;
+}
+export function kinTarget(): string | null {
+  return kinFront()?.key ?? null;
+}
+/**
+ * "Stack N tabs from this thread": what the pulled thread's own "Stack N tabs" would gather for the tab in front, without
+ * pulling the thread first. Null when it is not offered (the lab off, another layout, a private tab, no kin, fewer than two
+ * tabs that can stack).
+ */
+export function kinStackTarget(): KinStackPlan | null {
+  const f = kinFront();
+  return f ? stackPlanFor(f.entry, f.list) : null;
+}
+/**
+ * "Stack 3 tabs from the … thread": the sets of loose tabs that came from one another (kinLoose.tsx `looseOffersNow`), in the
+ * order the loose tray lists them, in any sidebar layout. Each is left out when it is not offered, or when "Stack N tabs from
+ * this thread" would gather the same tabs.
+ */
+export function kinLooseTargets(): LooseThread[] {
+  const sets = looseOffersNow();
+  if (!sets.length) return [];
+  const front = kinStackTarget();
+  if (!front) return sets;
+  const ids = new Set(front.tabs.map((x) => x.id));
+  return sets.filter((t) => !(ids.size === t.tabs.length && t.tabs.every((x) => ids.has(x.id))));
+}
+/** The first of them. `rooms.kinLoose` runs it, for a menu or shortcut that still sends that name; the palette lists each set by its own name. */
+export function kinLooseTarget(): LooseThread | null {
+  return kinLooseTargets()[0] ?? null;
+}
+/** Names of the palette's loose-set rows start with this, then the set's own key (its anchor's, as the tray keys it). */
+export const KIN_LOOSE_PREFIX = "rooms.kinLoose:";
+/** The palette name of a set: by its key, never by its place, so a press after the list changed never reaches another set. */
+export const kinLooseName = (t: LooseThread) => `${KIN_LOOSE_PREFIX}${encodeURIComponent(t.id)}`;
+
+type PaletteRow = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string };
+
+/** The palette's rows for the loose sets now, one each in the tray's order (none with Kin off). commands.ts lists them. */
+export function kinLoosePaletteCommands(): PaletteRow[] {
+  const sets = kinLooseTargets();
+  const labels = looseOfferLabels(sets);
+  return sets.map((t, i) => {
+    const name = kinLooseName(t);
+    return {
+      name, title: labels[i] ?? "Stack loose tabs from one thread", sub: "Loose tabs that came from one another, in one new stack, with Undo",
+      keywords: ["kin", "stack", "loose", "tidy", "group", "thread", "tabs", "related"], icon: "layers",
+      available: () => kinLooseTargets().some((x) => kinLooseName(x) === name),
+    };
+  });
+}
+
+/**
+ * Run a loose set's row: the set is looked for again by its name, and stacked only while it is still offered (with the tabs
+ * it gathers now). False for a name that is not one, or when that set is no longer offered.
+ */
+export function runKinLooseCommand(name: string): boolean {
+  if (!name.startsWith(KIN_LOOSE_PREFIX)) return false;
+  close();
+  const t = kinLooseTargets().find((x) => kinLooseName(x) === name);
+  if (!t) return false;
+  void stackTabs(t);
+  return true;
 }
 /** "Show kin for this tab": the sidebar comes into view (as a sheet when it is hidden) and the row's thread is listed. */
 function showKinForFront() {
@@ -42,12 +110,17 @@ export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.classic": () => { close(); setSidebarLayout("thread", "window"); },
   "rooms.kin": showKinForFront,
   "rooms.kinHide": () => { close(); hideKin(); },
+  "rooms.kinStack": () => { close(); const p = kinStackTarget(); if (p) void stackTabs(p); },
+  "rooms.kinLoose": () => { close(); const t = kinLooseTarget(); if (t) void stackTabs(t); },
   // Rooms that drift (labs.drift): the Room list's order, kept on this device.
+  // Flow TAB-18: every room's tabs in one list, newest first (the sidebar comes into view as a sheet when hidden), or rooms again.
+  "rooms.allTabs": () => { close(); if (!sidebarShown.peek()) sidebarSheet.value = true; setRoomsFlat(true); },
+  "rooms.showRooms": () => { close(); setRoomsFlat(false); },
   "rooms.orderPull": () => { close(); setDriftSort("pull"); },
   "rooms.orderRecent": () => { close(); setDriftSort("recent"); },
 };
 
-export const ROOMS_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
+export const ROOMS_PALETTE_COMMANDS: PaletteRow[] = [
   { name: "rooms.save", title: "Save as room", sub: "Keep the panes on screen as a room you can come back to in one click", keywords: ["room", "rooms", "save", "split", "arrangement", "panes", "space", "scene"], icon: "plus", available: () => hasPanes() },
   { name: "rooms.next", title: "Next room", sub: "Put the next room's panes on screen", keywords: ["room", "rooms", "next", "switch", "go"], icon: "columns", available: () => rooms.value.length > 1 || (rooms.value.length === 1 && !currentRoom.value) },
   { name: "rooms.previous", title: "Previous room", sub: "Put the previous room's panes on screen", keywords: ["room", "rooms", "previous", "back", "switch", "go"], icon: "columns", available: () => rooms.value.length > 1 || (rooms.value.length === 1 && !currentRoom.value) },
@@ -56,6 +129,9 @@ export const ROOMS_PALETTE_COMMANDS: { name: string; title: string; sub: string;
   { name: "rooms.classic", title: "Back to Classic sidebar", sub: "Thread + Lens: today's stacks on a timeline", keywords: ["classic", "thread", "lens", "sidebar", "layout", "rooms"], icon: "branch", available: () => sidebarLayout.value === "rooms" },
   { name: "rooms.kin", title: "Show kin for this tab", sub: "Where the tab in front came from and what was opened from it, in the sidebar", keywords: ["kin", "thread", "related", "opened from", "where", "came from", "provenance", "tab", "rooms"], icon: "branch", available: () => { const k = kinTarget(); return !!k && kinShown.value !== k; } },
   { name: "rooms.kinHide", title: "Hide kin", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && kinLayout() && kinShown.value !== null },
+  { name: "rooms.kinStack", get title() { const p = kinStackTarget(); return p ? `${stackLabel(p)} from this thread` : "Stack tabs from this thread"; }, sub: "The tab in front with the tabs it came from and opened, in one new stack, with Undo", keywords: ["kin", "stack", "group", "thread", "related", "tidy", "tabs", "rooms"], icon: "layers", available: () => kinStackTarget() !== null },
+  { name: "rooms.allTabs", title: "All tabs of every room", sub: "Every room's tabs in one list in the sidebar, newest first", keywords: ["all tabs", "every tab", "flatten", "flat", "rooms", "list", "newest"], icon: "list", available: () => sidebarLayout.value === "rooms" && rooms.value.length > 0 && !roomsFlat.value },
+  { name: "rooms.showRooms", title: "Show rooms again", sub: "Back from all tabs to the rooms in the sidebar", keywords: ["rooms", "back", "all tabs", "unflatten"], icon: "columns", available: () => sidebarLayout.value === "rooms" && roomsFlat.value },
   { name: "rooms.orderPull", title: "Order rooms by pull", sub: "Rooms that need you, or that you keep coming back to, first; each moved row says why", keywords: ["room", "rooms", "order", "sort", "pull", "drift", "needs me", "waiting", "why here"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value !== "pull" },
   { name: "rooms.orderRecent", title: "Order rooms by recency", sub: "The Room list back in the order you last visited them", keywords: ["room", "rooms", "order", "sort", "recency", "recent", "drift", "back"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value === "pull" },
 ];

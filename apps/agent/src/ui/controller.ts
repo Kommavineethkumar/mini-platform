@@ -5,6 +5,7 @@ import { registerBotSchedules, startControllerScheduler } from "./controllerSche
 import type * as reviews from "./controllerContextReview";
 import type { ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
+import type { BotPrecheck } from "../core/bot-precheck";
 import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
@@ -13,6 +14,7 @@ import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
+import { SEAM_CHAT_GONE, SEAM_ITEM_GONE, seamItemOf, showSeamItem } from "./chatPlace";
 import type { ProjectDraftReview } from "./ProjectDraftChoice";
 import { playbookScopeKey, watchPlaybookScope } from "./playbookScope";
 import type { TaskGraph, GraphProgressObservation } from "../core/task-graph";
@@ -33,37 +35,51 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { noteFileChange, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
+import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { HALLWAY_REFUSAL, isHallway, roomFields, roomFromShell, roomOfContext, writeRoom, type RoomTag } from "../core/memory/rooms";
 import { noteCustomsLab } from "../core/customs-lab";
+import { PASTE_MIN_WORDS, PasteProbe, matchSources, pasteCrossing, turnSources, type PasteCrossing, type PasteMatches } from "../core/customs-paste";
+import { notePanes } from "../core/customs-panes";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
-import { readSettings } from "../core/settings";
+import { readSettings, type FollowUpChoice } from "../core/settings";
+import { liveBoardOptions, requestBoard } from "../core/liveboard";
+import { boardStatus } from "../core/liveboard/view";
+import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardChoice } from "./boardModel";
 import { nightCrewOn } from "../core/nightcrew";
-import { parseSlash, skillAttachment } from "../core/skills";
+import { parseSlash, skillAttachment, usable as usableSkills } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
-import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } from "../core/store";
+import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, saveRefusal, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
+import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
+import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
-import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
+import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
+import { HealthActions, type NoticeRead } from "./controllerHealth";
+import type { BackgroundActions } from "./controllerBackground";
+import type { IssueChange } from "../core/run-health-issues";
 import { teamScope } from "./workScope";
 import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
@@ -73,31 +89,43 @@ import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
+import { botOwned, settledToast } from "./attention";
+import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
-import type { Address, GitDiff, GitStatus } from "@mini/types";
+import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
+import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
+import { keptCopies, letGoBeforeScope, letGoCopies, letGoCopiesBefore, letGoScope, undoLetGoAll, type KeptCopies, type LetGoBeforeScope, type LetGoDone, type LetGoResult, type LetGoScope, type LetGoUndo } from "../core/replay-copies";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
 import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackDone, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
-import type { ReapplyResult } from "../core/replay";
+import { snapshotLabel, type ReapplyResult } from "../core/replay";
+import { leashLedgerParams, reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
+import { RUN_WORDS, chatOfRun, parseReplayRunLaunch, placeOfRun, topRun } from "../core/replay-ledger";
+import { PEEK_RUNS_READ, PEEK_WORDS, branchRunIds, branchView } from "../core/replay-peek";
+import { peekStepFiles, type PeekStepFiles } from "../core/replay-peek-files";
+import { dropStepUndo, forgetStepUndos, liveStepUndo, pushStepUndo, runStepUndo, stepUndoLadder, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
+import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
-import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
+import { evaluatePermissionRules } from "../core/permissions";
+import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
+import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
-import { stainCopies, type StainCopies } from "../core/stain-copies";
+import { FILE_SWAP_MAX_BYTES, MAX_COPIES_ALL, NOTE_UNDO_MS, fileCopyOf, filesReadText, isFilesRevision, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
-import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
+import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 
 export * from "./uiState";
 
@@ -162,10 +190,19 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
+/** A plain object (an action's answer, read without trusting its shape). */
+const isPlainRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** The error code a thrown error or a refused answer carries (`conflict`), if any. */
+const errorCodeOf = (v: unknown): unknown => {
+  if (!isPlainRecord(v) && !(v instanceof Error)) return undefined;
+  const r = v as { code?: unknown; error?: unknown };
+  return r.code ?? (isPlainRecord(r.error) ? r.error.code : undefined);
+};
+
 const LIVE_EVENT = "agent.live";
 /** The `app.event` the host sends this app's views when Remote sends the agent a prompt (crates/mini-host/src/remote.rs). */
 export const REMOTE_PROMPT_EVENT = "agent.remote.prompt";
@@ -215,6 +252,20 @@ export const ATTACH_MAX_CHARS = 40_000;
 /** What restoring a checkpoint's files did (or, for a dry run, would do). `steps` is the plan, file by file. */
 export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> & Partial<Omit<RewindFilesResult, "restored" | "errors">> & { steps?: RewindPlanStep[] };
 
+/** The draft call is given up after this long and the template is used. */
+const SKILL_DRAFT_MS = 60_000;
+/** A draft reply is read this far. */
+const SKILL_REPLY_MAX = 60_000;
+
+/** Why the host refused to save the skill, in words for the person. */
+function skillSaveError(e: unknown, name: string): string {
+  const r = saveRefusal(e);
+  if (!r) return errMessage(e);
+  if (r.kind === "name_taken") return `A skill named ${name} already exists. Change the name and try again.`;
+  if (r.kind === "limit_reached") return "Your skills folder is full (100 skills). Remove one to save another.";
+  return r.message;
+}
+
 export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
@@ -238,6 +289,10 @@ export class Controller {
   /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
   private navSeq = 0;
   private skillListSeq = 0;
+  /** Bumped when the skill offer's card appears, moves on or goes away: a draft that finishes after that does not show. */
+  private skillOfferSeq = 0;
+  /** Stops the draft call when the card goes away (or after `SKILL_DRAFT_MS`). */
+  private skillOfferAbort: AbortController | undefined;
   /** Bumped on every publication of `failedSend`: a journal read that finishes after a newer one never shows (`showJournal`). */
   private failedSendGen = 0;
   /** The attachment chips of chats that are not open (`undefined` is the new chat): they belong to that chat's draft. */
@@ -261,6 +316,9 @@ export class Controller {
   /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts), once loaded (`loadBots`). */
   private botsLoaded: BotActions | undefined;
   private botsLoading: Promise<BotActions> | undefined;
+  /** Background AI in the Issues tab (controllerBackground.ts), once loaded (`loadBackground`). */
+  private backgroundLoaded: BackgroundActions | undefined;
+  private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
   private playbooksLoading: Promise<PlaybookActions> | undefined;
@@ -284,6 +342,8 @@ export class Controller {
   /** Bots' work on team boards: the Work page and "Can take work" (`controllerWork.ts`). */
   private work?: ControllerWork;
   private workLoading?: Promise<ControllerWork>;
+  /** Run health: the Noticed read, the Issue list, the person's choices, Clear and the backfill sweep (`controllerHealth.ts`). */
+  private readonly health: HealthActions;
   private disposed = false;
   private memoryRead?: symbol;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -292,6 +352,8 @@ export class Controller {
   private inflight: Promise<boolean> | undefined;
   private syncAgain = false;
   private shellVisible = true;
+  /** Chats whose run the person stopped themselves: that stop needs no toast. */
+  private userStopped = new Set<string>();
   private liveOffs: (() => void)[] = [];
   /** The latest prompt Remote sent this app, while the view still follows it (see `onRemotePrompt`). */
   private remote: RemotePrompt | undefined;
@@ -353,6 +415,10 @@ export class Controller {
    * (`imageLoss`) until the person dismisses it or sends the draft: a reload does not make it disappear.
    */
   private imageLoss = new Map<string, number>();
+  private reviewedDrafts = new Map<string, { original: string; chosen?: string; text?: string }>();
+  private rememberRecoveredModel(rec: RecoveredDraft) {
+    if (rec.reviewedModelRoute) this.reviewedDrafts.set(rec.id, { original: rec.reviewedModelRoute, text: rec.text });
+  }
   /** Stain (labs): the presses and the addresses of clean sends, kept in the Agent's own host storage (ui/stainStorage.ts). */
   private readonly stainKeptStore: KeptStainList<StainKeptEntry>;
   private readonly stainSentStore: KeptStainList<StainSentEntry>;
@@ -449,9 +515,19 @@ export class Controller {
     });
     mini.on("models.changed", () => { void this.loadModels(); });
     let wakeLater = readSettings(mini.settings).labsWakeLater;
+    let defaultModel = readSettings(mini.settings).model;
     let stainWas = stainOn(mini.settings);
+    let healthWas = readSettings(mini.settings).runHealth;
     if (stainWas) void this.loadStain();
     mini.on("settings", (v) => {
+      // Run health switched on or off by the person: the view's sweep re-arms (a pass that found it off went quiet) and the
+      // host's own `health.sweep` entry is set or removed now, not at the next bot change. Only a deliberate flip syncs it,
+      // so a chat-only person is never asked for the `schedule` grant by loading the app.
+      if (readSettings(v).runHealth !== healthWas) {
+        healthWas = readSettings(v).runHealth;
+        if (healthWas) this.health.start();
+        void registerBotSchedules(this.mini);
+      }
       // Stain (labs) turned on: read the kept lists again.
       if (stainOn(v) !== stainWas) {
         stainWas = stainOn(v);
@@ -467,6 +543,16 @@ export class Controller {
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
       if (!this.anyRunning()) this.set({ mode: readSettings(v).mode });
       if (readSettings(v).fallbackModel !== this.state.fallbackModel) this.set({ fallbackModel: readSettings(v).fallbackModel });
+      // A new default model (Settings › Models › Agent harness, or this app's settings) is what the next chat starts on,
+      // here too while the app is open. The list is read again so a model of an agent just turned on is found.
+      if (readSettings(v).model !== defaultModel) {
+        defaultModel = readSettings(v).model;
+        if (defaultModel) {
+          this.pickedModel = undefined;
+          this.set({ model: defaultModel });
+          void this.loadModels();
+        }
+      }
     });
     // Customs (labs), round twenty-six: the shell tells this frame a Room or the hallway exactly while the lab is on. Record
     // that in the Agent's own storage, so a run no Agent window starts (a schedule, a bot, another app's ask) keeps to the
@@ -475,21 +561,31 @@ export class Controller {
       const on = !!roomFromShell(raw);
       if (!this.disposed && on !== !!this.state.customsLab) this.set({ customsLab: on });
       void noteCustomsLab(platform.store, on).catch(() => undefined);
+      // Round forty-two: what the person put in each Room, so runs are walled off from tabs and notes in another Room.
+      void notePanes(platform.store, raw).catch(() => undefined);
     };
     try {
       labHeard((mini as { room?: unknown }).room);
       mini.on("room", labHeard);
     } catch { /* an older SDK, or outside the shell */ }
+    this.health = new HealthActions({
+      store: this.store, kv: platform.store,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      on: () => readSettings(this.mini.settings).runHealth,
+      isDisposed: () => this.disposed,
+    });
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
-  private runOptions(conversationId?: string) {
+  private runOptions(conversationId?: string, reviewedModelRoute?: string) {
     const conv = conversationId
       ? (this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId))
       : this.state.conv;
     const chosenModel = conv?.bot && conv.botModel ? conv.botModel : this.state.model;
     const pm = parseModelKey(chosenModel);
     const cfg = readSettings(this.mini.settings);
+    // Labs (Live board): with the switch on, each run is told the setting (Automatic, Always, Only when I ask); off adds nothing.
+    const liveBoard = liveBoardOptions(cfg);
     const mode = conv?.bot && conv.botMode ? stricterMode(this.state.mode, conv.botMode) : this.state.mode;
     // The chat's rules, pins and plan come from the open copy; a run in another chat reads its own from storage.
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
@@ -504,20 +600,24 @@ export class Controller {
       labsGenUi: cfg.labsGenUi,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
+      ...(liveBoard ? { liveBoard } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
-      contextWindow: windowFor(this.state.models, pm.provider, pm.model),
+      contextWindow: reviewedModelRoute
+        ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
+        : windowFor(this.state.models, pm.provider, pm.model),
       costBudgetUsd: cfg.costBudgetUsd,
       modelPrices: cfg.modelPrices,
       tokenBudget: cfg.tokenBudget,
       memory: cfg.memory,
       memoryConfig: cfg.memoryConfig,
       rememberTasks: cfg.rememberTasks,
+      suggestSkills: cfg.suggestSkills,
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
       // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
-      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom() },
+      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom(), ...this.customsCrossed(conversationId) },
       origin: "ui" as const,
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: this.state.interactionMode,
@@ -546,6 +646,15 @@ export class Controller {
    * The Room the shell says this window is in (Customs, labs), as run context fields: the hallway outside every Room (a
    * run there reads only what belongs to no Room), none with the lab off.
    */
+  /**
+   * Customs, round fifty-nine: the new chat on screen came across the wall, so its first run says so on its record (the loop
+   * keeps it on the chat). Only for the new chat itself, never another chat's run.
+   */
+  private customsCrossed(conversationId: string | undefined): { customsCrossed?: NonNullable<UiState["customsArrival"]> } {
+    const a = this.state.customsArrival;
+    return a && !conversationId && !this.state.conv ? { customsCrossed: a } : {};
+  }
+
   private customsRoom(): { room?: string; roomName?: string } {
     try {
       return roomFields(roomFromShell((this.mini as { room?: unknown }).room));
@@ -557,7 +666,7 @@ export class Controller {
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      () => this.runOptions(conversationId),
+      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -637,9 +746,9 @@ export class Controller {
     return s ? s.snapshot : idleSession();
   }
 
-  /** What a message sent while a run is going does by default: queue it, or steer the run (the setting). */
-  followUpDefault(): FollowUp {
-    return readSettings(this.mini.settings).followUp;
+  /** What a message sent while a run is going does (the setting): ask each time (flow AGT-04), or queue it, or steer the run. */
+  followUpDefault(): FollowUpChoice {
+    return readSettings(this.mini.settings).followUpChoice;
   }
 
   maxSteps(): number {
@@ -704,7 +813,10 @@ export class Controller {
     if ("failedSend" in patch) this.failedSendGen++;
     this.state = { ...this.state, ...patch };
     const loss = this.imageLoss.size ? this.imageLoss.get(this.shownRec() ?? "") : undefined;
-    if (loss !== this.state.imageLoss) this.state = { ...this.state, imageLoss: loss };
+    const review = this.reviewedDrafts.get(this.shownRec() ?? "");
+    if (loss !== this.state.imageLoss || review !== this.state.recoveredDraftModel) {
+      this.state = { ...this.state, imageLoss: loss, recoveredDraftModel: review };
+    }
     for (const l of this.listeners) l();
     // The list changed: a bot in it may have a picture this view has not read yet (nothing is read when none has).
     if ("convs" in patch && !this.disposed) this.loadBotPictures();
@@ -726,6 +838,7 @@ export class Controller {
     if (this.disposed) return Promise.resolve();
     if (this.streamNotify !== undefined) { clearTimeout(this.streamNotify); this.streamNotify = undefined; }
     this.graphRun?.abort.abort();
+    this.skillOfferAbort?.abort();
     for (const sess of this.sessionMap.values()) for (const q of sess.snapshot.queue) if (q.id.startsWith("out_")) sess.remove(q.id);
     // Drafts still waiting for their debounce are written now, not dropped with the view.
     const drafts = Promise.all([...this.draftTimers.keys()].map((id) => this.persistDraft(id).catch(() => undefined)));
@@ -744,10 +857,13 @@ export class Controller {
     const released = Promise.all([drafts, this.unsent.close({ retain, until })]).then(() => undefined);
     clearTimeout(this.bindRetry);
     this.disposed = true;
+    this.modelBarrier?.finish();
+    this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
     this.scheduler?.stop();
     this.mail?.stop();
     this.work?.stop();
+    this.health.stop();
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
@@ -793,6 +909,7 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs, ready: true });
+    this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
@@ -846,23 +963,46 @@ export class Controller {
 
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
   private modelsLoading?: Promise<void>;
+  private modelsRevision = 0;
+  private pickedModel?: string;
+  private modelBarrier?: { ready: Promise<void>; finish: () => void };
 
   loadModels(): Promise<void> {
-    const p = this.fetchModels().finally(() => { if (this.modelsLoading === p) this.modelsLoading = undefined; });
+    if (this.disposed) return Promise.resolve();
+    const revision = ++this.modelsRevision;
+    if (!this.modelBarrier) {
+      let finish!: () => void;
+      const ready = new Promise<void>(resolve => { finish = resolve; });
+      this.modelBarrier = { ready, finish };
+    }
+    const p = this.fetchModels(revision).finally(() => {
+      if (this.modelsLoading !== p) return;
+      this.modelsLoading = undefined;
+      this.modelBarrier?.finish();
+      this.modelBarrier = undefined;
+    });
     this.modelsLoading = p;
     return p;
   }
 
-  private async fetchModels() {
+  /** Wait for the latest catalog, even if the request that first prompted the wait never returns. */
+  private waitForModelCatalog(): Promise<void> {
+    if (!this.modelsLoading) void this.loadModels();
+    return this.modelBarrier?.ready ?? Promise.resolve();
+  }
+
+  private async fetchModels(revision: number) {
+    const current = () => !this.disposed && revision === this.modelsRevision;
     try {
       // `catalog()` carries the providers for the grouped picker; an older SDK (or a test double) only has `models()`.
       const model_ = this.mini.model as { catalog?: () => Promise<unknown>; models: () => Promise<unknown> };
       const answer = model_.catalog ? await model_.catalog() : await model_.models();
+      if (!current()) return;
       const models = asModels(answer);
       const modelProviders = asProviderGroups(answer);
       const keys = models.map(modelKey);
       let model = this.state.model;
-      if (model && !keys.includes(model)) {
+      if (model && model !== this.pickedModel && !keys.includes(model)) {
         // A bare model id from settings: find it under any provider.
         const m = models.find((x) => x.id === model);
         model = m ? modelKey(m) : "";
@@ -872,9 +1012,14 @@ export class Controller {
         model = d ? modelKey(d) : "";
       }
       this.set({ models, modelProviders, model, modelsLoaded: true, modelsError: undefined });
-    } catch (e) {
-      this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: errMessage(e) });
+    } catch {
+      if (current()) this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: "Could not check available models." });
     }
+  }
+
+  private unavailableModelMessage(): string {
+    if (!this.state.modelsLoaded) return "Mini is still checking available models.";
+    return this.state.modelsError ? "Could not check available models. Retry the model check." : "Add a model in Settings › Models first.";
   }
 
   private windowsLearning = false;
@@ -887,9 +1032,10 @@ export class Controller {
   private async learnWindows() {
     if (this.windowsLearning || this.modelsLoading || !this.state.models.some((m) => m.contextWindow === undefined)) return;
     this.windowsLearning = true;
+    const revision = this.modelsRevision;
     try {
       const fresh = asModels(await this.mini.model.models());
-      if (this.disposed || this.modelsLoading) return;
+      if (this.disposed || revision !== this.modelsRevision) return;
       let learned = false;
       const models = this.state.models.map((m) => {
         if (m.contextWindow !== undefined) return m;
@@ -934,6 +1080,129 @@ export class Controller {
     } catch {
       return undefined;
     }
+  }
+
+  // ---------------------------------------------------------------- offering to save a repeated task as a skill
+
+  /**
+   * A run settled with an offer (the person has typed this kind of task often enough): the card appears above the composer in
+   * that chat, but only when the host would let the Agent save a skill (`check`: no write, no model). Nothing else happens until
+   * Yes. A card the person is working in is left alone. The counter has already recorded this offer (no other for a day,
+   * `OFFER_GAP_MS`), so a chat the person has left by the time it settles loses it for that day.
+   */
+  private async showSkillOffer(convId: string, offer: SkillOffer): Promise<void> {
+    const open = () => !this.disposed && this.state.conv?.id === convId && (!this.state.skillOffer || this.state.skillOffer.phase === "offer");
+    if (!open()) return;
+    let can = false;
+    try { can = (await this.platform.canSaveSkills?.()) === true; } catch { can = false; }
+    if (!can || !open()) return;
+    this.skillOfferSeq++;
+    this.set({ skillOffer: { convId, hintId: offer.hintId, title: offer.title, count: offer.count, runIds: offer.runIds, phase: "offer" } });
+  }
+
+  /** The card goes away: the next send, Not now, Cancel. A save that is going is not interrupted. */
+  private clearSkillOffer(): void {
+    const offer = this.state.skillOffer;
+    if (!offer || offer.phase === "saving") return;
+    this.skillOfferSeq++;
+    this.skillOfferAbort?.abort();
+    this.skillOfferAbort = undefined;
+    this.set({ skillOffer: undefined });
+  }
+
+  /** Not now: this kind of task is not offered again. No model call. */
+  async dismissSkillOffer(): Promise<void> {
+    const offer = this.state.skillOffer;
+    if (offer?.phase !== "offer") return;
+    this.clearSkillOffer();
+    await this.markHint(offer.hintId, "dismissed");
+  }
+
+  /** Cancel: the card goes away and the task stays counted, as if the offer had been ignored. */
+  cancelSkillOffer(): void {
+    const phase = this.state.skillOffer?.phase;
+    if (phase === "offer" || phase === "drafting" || phase === "preview") this.clearSkillOffer();
+  }
+
+  /** Yes: draft the skill (one capped model call, or the template) and show it for review. Nothing is saved yet. */
+  async acceptSkillOffer(): Promise<void> {
+    const offer = this.state.skillOffer;
+    if (offer?.phase !== "offer") return;
+    const seq = ++this.skillOfferSeq;
+    const abort = new AbortController();
+    this.skillOfferAbort?.abort();
+    this.skillOfferAbort = abort;
+    // What the draft is made with is read now, before anything is awaited: the person may open another chat meanwhile.
+    const o = this.runOptions(offer.convId);
+    const key = o.model ? modelKey({ provider: o.provider, id: o.model }) : undefined;
+    const info = key ? this.state.models.find((m) => modelKey(m) === key) : undefined;
+    // (The card shows only in its own chat, so that is the open one.)
+    const context = this.composerSkillContext(this.state.conv?.id === offer.convId ? this.state.conv : undefined);
+    this.set({ skillOffer: { ...offer, phase: "drafting" } });
+    const draft = await this.draftSkill(offer, abort, { provider: o.provider, info, context });
+    if (seq !== this.skillOfferSeq || this.disposed) return;
+    this.skillOfferAbort = undefined;
+    this.set({ skillOffer: { ...offer, phase: "preview", draft } });
+  }
+
+  /**
+   * What the person will review. A model sees only the prompts the person typed (read back from the runs behind the offer, or the
+   * offer's title when they are gone), the action ids of the latest run and the names of the skills already there, in one call
+   * capped at `DRAFT_MAX_TOKENS`. With an external harness, no model, or a call that fails or answers nothing usable, the
+   * template is used and no call is made (or none is waited for).
+   */
+  private async draftSkill(offer: SkillOfferUi, abort: AbortController, using: { provider?: string; info?: ModelInfo; context: RunContext }): Promise<SkillDraft> {
+    const runs = (await Promise.all(offer.runIds.map((id) => this.store.getRun(id).catch(() => undefined)))).filter((r): r is Run => !!r);
+    const prompts = runs.map((r) => r.prompt).filter((p) => p.trim()).slice(0, MAX_PROMPTS);
+    if (!prompts.length) prompts.push(offer.title);
+    const taken = ((await this.currentSkillsFor(using.context)) ?? this.state.skills).map((s) => s.name);
+    const template = () => templateDraft(prompts, offer.title, taken);
+    const { info } = using;
+    // An external harness would start a whole agent turn and ignore the cap.
+    if (!info || info.providerKind === "local_agent") return template();
+    const { system, user } = draftRequest(prompts, runs[0] ? toolActions(runs[0].steps) : [], taken);
+    const req: CompleteRequest = { ...(using.provider ? { provider: using.provider } : {}), model: info.id, system, messages: [{ role: "user", content: user }], maxTokens: DRAFT_MAX_TOKENS, thinking: "off", stream: true };
+    const timer = setTimeout(() => abort.abort(), SKILL_DRAFT_MS);
+    let text = "";
+    try {
+      for await (const chunk of this.platform.complete(req, abort.signal)) {
+        if (abort.signal.aborted || chunk.type === "error") return template();
+        if (chunk.type === "text" && typeof chunk.text === "string") text += chunk.text;
+        if (text.length > SKILL_REPLY_MAX) return template();
+      }
+    } catch {
+      return template();
+    } finally {
+      clearTimeout(timer);
+    }
+    const parsed = abort.signal.aborted ? undefined : parseDraft(text);
+    return (parsed && checkDraft(parsed, taken)) ?? template();
+  }
+
+  /** Save: the host creates the skill. A refusal (name taken, folder full, invalid) keeps the preview open with the reason. */
+  async saveSkillOffer(name: string): Promise<void> {
+    const offer = this.state.skillOffer;
+    if (offer?.phase !== "preview" || !offer.draft || !this.platform.saveSkill) return;
+    const wanted = name.trim();
+    if (wanted !== offer.draft.name && skillName(wanted, []) !== wanted) {
+      this.set({ skillOffer: { ...offer, error: "Use lowercase letters, digits and hyphens for the name." } });
+      return;
+    }
+    const draft = { ...offer.draft, name: wanted };
+    this.set({ skillOffer: { ...offer, phase: "saving", draft, error: undefined } });
+    try {
+      const saved = await this.platform.saveSkill(draft);
+      this.set({ skillOffer: { ...offer, phase: "saved", draft: { ...draft, name: saved.name }, error: undefined } });
+      await this.markHint(offer.hintId, "saved", saved.name);
+      await this.loadSkills();
+    } catch (e) {
+      this.set({ skillOffer: { ...offer, phase: "preview", draft, error: skillSaveError(e, wanted) } });
+    }
+  }
+
+  /** Remember what the person did with an offer. Advisory: a failure here changes nothing they see. */
+  private async markHint(hintId: string, state: HintState, skill?: string): Promise<void> {
+    await updateKv<HintStore>(this.platform.store, K.skillHints, (cur) => setHintState(cur, hintId, state, skill)).catch(() => undefined);
   }
 
   async loadActions() {
@@ -1003,7 +1272,9 @@ export class Controller {
   }
 
   detach(i: number) {
+    if (!this.state.attachments[i]) return;
     this.set({ attachments: this.state.attachments.filter((_, j) => j !== i) });
+    this.retireEmptyRecoveredDraft(this.openId());
   }
 
   /**
@@ -1043,6 +1314,8 @@ export class Controller {
    */
   applyLaunch(l: Launch) {
     if (!hasLaunch(l)) return;
+    // Customs (labs), round fifty-nine: a chat that came across the wall says where from, over its message box.
+    if (l.crossing) this.set({ customsArrival: { ...(l.crossing.from ? { from: l.crossing.from } : {}), chars: l.crossing.chars, fresh: l.crossing.fresh } });
     const attachments = mergeAttachments(this.state.attachments, l.attachments);
     // RC4: a hand-off can make the run stricter (a read-only recipe), never looser than the person's own mode.
     if (l.mode) this.set({ mode: stricterMode(this.state.mode, l.mode) });
@@ -1054,6 +1327,34 @@ export class Controller {
       return;
     }
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+  }
+
+  /**
+   * Customs (labs), round fifty-nine: a crossing is used once. A hand-off whose crossing was already used here (the Room's
+   * saved arrangement reopened with the Agent pane's old params) is no hand-off: the chat list opens as it would, and the
+   * question is not put back in the message box. Any other hand-off is returned as it is.
+   */
+  async claimArrival(l: Launch): Promise<Launch> {
+    if (!l.crossing) return l;
+    return (await claimCrossing(this.platform.store, l.crossing.id)) ? l : parseLaunch({});
+  }
+
+  /**
+   * Start a skill from a palette (SRC-21: the Agent's own ⌘K, or the shell's palette through `palette.skill`): `/name ` goes
+   * at the start of the message box, the draft after it, exactly as picking it from "/" leaves it. Nothing is sent. The
+   * person chose it, so it is their own words (never noted as handed in). Only a skill "/" would list here can start.
+   */
+  startSkill(name: string): { ok: true } | { ok: false; reason: string } {
+    const skill = usableSkills(this.state.skills ?? []).find((s) => s.name === name);
+    if (!skill) return { ok: false, reason: name ? `There is no skill called /${name} in this chat.` : "No skill was named." };
+    this.set({ prefill: { text: `/${skill.name} `, n: (this.state.prefill?.n ?? 0) + 1, skill: skill.name } });
+    return { ok: true };
+  }
+
+  /** The skills "/" lists here, for the shell's palette (`palette.skills`); read again when none are known yet. */
+  async paletteSkills(): Promise<SkillInfo[]> {
+    if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
+    return this.state.skills ?? [];
   }
 
   /** The composer calls this once it has put the prefill in the textarea. */
@@ -1077,12 +1378,45 @@ export class Controller {
   cableUndo(input: unknown): Promise<{ ok: boolean; reason?: string }> {
     const text = cableText(input);
     if (!text) return Promise.resolve({ ok: false, reason: "Nothing to take back." });
+    return this.lookInBox({ text });
+  }
+
+  /** Ask the composer on screen to take `look.text` back out (or swap it); resolves once it has looked (2 s at most). */
+  private lookInBox(look: { text: string; put?: string; tidy?: boolean }, gone = "That text is no longer in the Agent's message box."): Promise<{ ok: boolean; reason?: string }> {
     const n = (this.state.takeBack?.n ?? 0) + 1;
     return new Promise((resolve) => {
       const timer = setTimeout(() => { this.takeBackWaits.delete(n); resolve({ ok: false, reason: "The Agent's message box is not on screen." }); }, 2000);
-      this.takeBackWaits.set(n, (ok) => { clearTimeout(timer); resolve(ok ? { ok: true } : { ok: false, reason: "That text is no longer in the Agent's message box." }); });
-      this.set({ takeBack: { text, n } });
+      this.takeBackWaits.set(n, (ok) => { clearTimeout(timer); resolve(ok ? { ok: true } : { ok: false, reason: gone }); });
+      this.set({ takeBack: { ...look, n } });
     });
+  }
+
+  // ---- Living seams (labs; core/seam-box.ts, src/seams.ts): the shell's `seam.quote`, `seam.undo` and `seam.update`,
+  // only ever a draft in the message box of the chat on screen, after the person's press in the shell
+
+  /** A quote the person sent here from the pane beside this one waits in the message box after what is there. Never sent. */
+  seamQuoteIn(text: string): void {
+    this.applyLaunch(parseLaunch({ prefill: text, source: SEAM_SOURCE_DRAFT }));
+  }
+
+  /**
+   * Swap `piece`, if it is in the message box on screen exactly once, for `put` (empty: take it back out; `tidy` also takes
+   * the blank line the box put before it). Resolves once the composer has looked.
+   */
+  seamSwapInBox(piece: string, put: string, tidy = false): Promise<{ ok: boolean; reason?: string }> {
+    if (!piece) return Promise.resolve({ ok: false, reason: "Nothing to take back." });
+    return this.lookInBox({ text: piece, put, tidy }, "It was changed since, so the Agent left it as it is.");
+  }
+
+  /**
+   * The seam ledger's "Go to where it came from", on the person's press in the shell: open the chat a passage was copied from
+   * and bring its message into view (ui/chatPlace.ts `showSeamItem`). Nothing is sent, run or changed; when the chat or the
+   * message is gone the Agent says so.
+   */
+  async seamGoBack(convId: string, item: string): Promise<void> {
+    const r = await showSeamItem(this, convId, item).catch(() => null);
+    if (r === "closed") this.set({ error: SEAM_CHAT_GONE });
+    else if (r === "gone") this.set({ error: SEAM_ITEM_GONE });
   }
 
   /** The composer calls this once it has looked for the text to take back. */
@@ -1102,6 +1436,9 @@ export class Controller {
       const args = (cmd.args ?? {}) as { text?: unknown; params?: unknown };
       if (cmd.name === "palette.ask") this.applyLaunch(parseLaunch({ prefill: args.text, source: "palette" }));
       else if (cmd.name === "view.params") {
+        // Living seams (labs): the seam ledger's "Go to where it came from" names a message; only the view moves to it.
+        const back = seamItemOf(args.params);
+        if (back) { void this.seamGoBack(back.convId, back.item); return; }
         const id = (args.params as { conversationId?: unknown } | undefined)?.conversationId;
         // Stream's Manage: that bot's Bot Studio, over its chat
         const studio = (args.params as { studio?: unknown } | undefined)?.studio === true;
@@ -1114,15 +1451,24 @@ export class Controller {
             if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
+        } else if (parseReplayRunLaunch(args.params)) {
+          // Replay (labs): the Trust ledger's "See it in Replay" names a run, not a chat; the Agent finds its chat.
+          void this.openReplayRun(args.params);
         } else if (launch.source === "customs") {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
           // (No message kept aside is restored into it: the question is the draft.)
-          if (!hasLaunch(launch)) return;
-          this.enterNewChat(false);
-          void this.loadTemplates();
-          void this.restoreReview(undefined);
-          this.applyLaunch(launch);
+          // Round fifty-nine: a crossing is used once; a fresh start (no question) opens an empty new chat the same way.
+          // A hand-off with no crossing (an older shell) is taken at once, as before.
+          const take = (l: Launch) => {
+            if (!hasLaunch(l)) return;
+            this.enterNewChat(false);
+            void this.loadTemplates();
+            void this.restoreReview(undefined);
+            this.applyLaunch(l);
+          };
+          if (launch.crossing) void this.claimArrival(launch).then(take);
+          else take(launch);
         } else this.applyLaunch(launch);
       }
     });
@@ -1263,7 +1609,13 @@ export class Controller {
       this.note("Unsent attachments kept for this chat by another view were not mixed into its current ones: they are kept under Unsent messages.");
       return;
     }
+    if (rec.reviewedModelRoute && (cur !== "" || this.draftRevs.get(id) !== rev)) {
+      this.unsent.release(rec.id, { kind: "draft", text: rec.text, attachments: rec.attachments, fromConv: id,
+        reviewedModelRoute: rec.reviewedModelRoute, lostImages: rec.lostImages });
+      return;
+    }
     this.chatRecs.set(id, kept.id);
+    this.rememberRecoveredModel(rec);
     // Image chips whose data storage could not keep are not put back (they would send nothing): the loss is said with
     // the composer until dismissed or sent, and stays saved with the record.
     const { attachments, lostImages } = usable(rec);
@@ -1272,8 +1624,11 @@ export class Controller {
       if (this.openId() === id) this.set({ attachments });
       else this.chipsOf.set(id, attachments);
     } else if (lostImages) this.set({});
+    if (rec.reviewedModelRoute && words && this.openId() === id) {
+      this.set({ prefill: { text: rec.text, n: (this.state.prefill?.n ?? 0) + 1 } });
+    }
     if (rec.kind === "sending") this.note("Attachments kept for this chat were on their way in a message that may already have been sent: check the chat before sending them again.");
-    if (words) {
+    if (words && !rec.reviewedModelRoute) {
       // Its words go into the chat's draft only if it has none of its own and nothing was typed there meanwhile. Words
       // that differ from the chat's draft are kept, whole, as a message of their own for this chat, in the same write
       // that takes them out of this record: never overwritten, never lost.
@@ -1303,7 +1658,7 @@ export class Controller {
   private goneUnsent(convIds: string[]) {
     for (const id of convIds) {
       const rec = this.chatRecs.get(id);
-      if (rec) this.imageLoss.delete(rec);
+      if (rec) { this.imageLoss.delete(rec); this.reviewedDrafts.delete(rec); }
       this.chatRecs.delete(id);
       this.bindText.delete(id);
       this.chipsOf.delete(id);
@@ -1354,6 +1709,19 @@ export class Controller {
       return bots;
     }, (e: unknown) => { this.botsLoading = undefined; throw e; });
     return this.botsLoading;
+  }
+  /** The background AI actions, loaded on first use; a failed load is asked again next time. */
+  private loadBackground(): Promise<BackgroundActions> {
+    if (this.backgroundLoaded) return Promise.resolve(this.backgroundLoaded);
+    this.backgroundLoading ??= import("./controllerBackground").then(({ BackgroundActions }) => {
+      const b = new BackgroundActions({
+        mini: this.mini, store: this.store, kv: this.platform.store,
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      });
+      this.backgroundLoaded = b;
+      return b;
+    }, (e: unknown) => { this.backgroundLoading = undefined; throw e; });
+    return this.backgroundLoading;
   }
   /** Run a bot action once the actions are loaded. */
   private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
@@ -1505,7 +1873,7 @@ export class Controller {
     }
     requireNavigation(navigation + 1, conv.id);
     if (!this.state.modelsLoaded) {
-      await (this.modelsLoading ?? this.loadModels());
+      await this.waitForModelCatalog();
       requireNavigation(navigation + 1, conv.id);
     }
     if (portal) {
@@ -1648,7 +2016,7 @@ export class Controller {
     // unused new chat, it starts with none as ever.
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext());
     this.set({
-      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false,
+      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined,
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
       ...(skillContextChanged ? { skills: [] } : {}),
     });
@@ -1754,6 +2122,11 @@ export class Controller {
     const gone = chat?.bot ? await forgetting : await forgetting.catch((): ChatForget => ({ forgotten: [], revived: 0, detached: 0 }));
     out.forgotten = gone.forgotten.length;
     const runIds = Object.values(this.state.runs).filter((r) => r.conversationId === id).map((r) => r.id);
+    // A worktree's setup script can only be seen or stopped from a chat on that worktree, so it does not outlive the last
+    // one. A fork shares its source's worktree and the same script: deleting either leaves it running for the other.
+    const setupTask = chat?.worktree?.setup?.taskId;
+    const shared = this.state.convs.some((x) => x.id !== id && x.worktree?.path === chat?.worktree?.path);
+    if (setupTask && !shared) await this.platform.bgKill?.(setupTask).catch(() => {});
     await this.store.deleteConversation(id, { beforeUnlist: () => this.purgeChatUnsent(id) });
     this.forgetDeleted(id, runIds);
     if (this.state.memory.open) void this.loadMemory();
@@ -1970,12 +2343,16 @@ export class Controller {
   draftOf(convId: string | undefined): Promise<string> {
     convId = this.draftKey(convId);
     if (!convId) return Promise.resolve(this.newChatDraft);
+    const review = this.reviewedDrafts.get(this.chatRecs.get(convId) ?? "");
+    if (review) return Promise.resolve(review.text ?? "");
     return this.pendingDrafts.has(convId) ? Promise.resolve(this.pendingDrafts.get(convId)!) : this.store.getDraft(convId).catch(() => "");
   }
 
   /** Keep the composer's text for a chat so it is there when you come back (saved a moment after you stop typing). */
   saveDraft(convId: string | undefined, text: string) {
-    this.writeDraft(this.draftKey(convId), text);
+    const chat = this.draftKey(convId);
+    this.writeDraft(chat, text);
+    if (!text.trim()) this.retireEmptyRecoveredDraft(chat);
   }
 
   /** `saveDraft` for exactly that chat (`undefined`: the new-chat slot), whatever composer is on screen. */
@@ -1984,6 +2361,13 @@ export class Controller {
     if (!convId) {
       this.newChatDraft = text;
       // The new chat's words are kept in storage too (`slotRec`), a moment after typing stops.
+      void this.unsent.schedule(SLOT_SAVE_MS);
+      return;
+    }
+    const review = this.reviewedDrafts.get(this.chatRecs.get(convId) ?? "");
+    if (review) {
+      // The claim owns both words and their model review. Never put a duplicate, unguarded copy in the shared chat draft.
+      review.text = text;
       void this.unsent.schedule(SLOT_SAVE_MS);
       return;
     }
@@ -2045,26 +2429,31 @@ export class Controller {
   private ownedUnsent(): Map<string, UnsentContent> {
     const out = new Map<string, UnsentContent>();
     const has = (text: string, chips: ContextAttachment[]) => !!text.trim() || chips.length > 0;
+    const recovery = (rec: string) => {
+      const route = this.reviewedDrafts.get(rec)?.original;
+      return route ? { reviewedModelRoute: route } : {};
+    };
     const lost = (rec: string) => { const n = this.imageLoss.get(rec); return n ? { lostImages: n } : {}; };
     const slotChips = this.chipsFor(undefined);
     if (!this.slotRec && has(this.newChatDraft, slotChips)) this.slotRec = this.newKeptId();
-    if (this.slotRec) out.set(this.slotRec, { kind: "draft", text: this.newChatDraft, attachments: slotChips, ...lost(this.slotRec) });
+    if (this.slotRec) out.set(this.slotRec, { kind: "draft", text: this.newChatDraft, attachments: slotChips, ...lost(this.slotRec), ...recovery(this.slotRec) });
     const open = this.openId();
     const chats = new Set<string>([...this.chatRecs.keys(), ...this.bindText.keys(), ...[...this.chipsOf.keys()].filter((k): k is string => !!k), ...(open ? [open] : [])]);
     for (const id of chats) {
       const chips = this.chipsFor(id);
       // Words not yet in the chat's stored draft: the latest of them (an edit made since is newer than the bound words).
-      const text = this.bindText.has(id) ? this.pendingDrafts.get(id) ?? this.bindText.get(id)!.text : "";
+      const review = this.reviewedDrafts.get(this.chatRecs.get(id) ?? "");
+      const text = review?.text ?? (this.bindText.has(id) ? this.pendingDrafts.get(id) ?? this.bindText.get(id)?.text ?? "" : "");
       let rec = this.chatRecs.get(id);
       if (!rec && has(text, chips)) this.chatRecs.set(id, (rec = this.newKeptId()));
-      if (rec) out.set(rec, { kind: "draft", text, attachments: chips, convId: id, ...lost(rec) });
+      if (rec) out.set(rec, { kind: "draft", text, attachments: chips, convId: id, ...lost(rec), ...recovery(rec) });
     }
     for (const held of this.heldDrafts.values()) {
       if (!held.recId && has(held.text, held.chips)) held.recId = this.newKeptId();
-      if (held.recId) out.set(held.recId, { kind: "draft", text: held.text, attachments: held.chips, ...lost(held.recId) });
+      if (held.recId) out.set(held.recId, { kind: "draft", text: held.text, attachments: held.chips, ...lost(held.recId), ...recovery(held.recId) });
     }
-    for (const list of this.failedFirst.values()) for (const r of list) out.set(r.id, { kind: "failed", text: r.text, attachments: r.attachments });
-    for (const list of this.pendingSends.values()) for (const { rec } of list) out.set(rec.id, { kind: "sending", text: rec.text, attachments: rec.attachments, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
+    for (const list of this.failedFirst.values()) for (const r of list) out.set(r.id, { kind: "failed", text: r.text, attachments: r.attachments, reviewedModelRoute: r.reviewedModelRoute });
+    for (const list of this.pendingSends.values()) for (const { rec } of list) out.set(rec.id, { kind: "sending", text: rec.text, attachments: rec.attachments, reviewedModelRoute: rec.reviewedModelRoute, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
     return out;
   }
 
@@ -2078,10 +2467,13 @@ export class Controller {
     let gone = 0;
     for (const { id, changed } of records) {
       const loss = this.imageLoss.get(id);
+      const review = this.reviewedDrafts.get(id);
+      this.reviewedDrafts.delete(id);
       this.imageLoss.delete(id);
       const renew = () => {
         const n = this.newKeptId();
         if (loss) this.imageLoss.set(n, loss);
+        if (review) this.reviewedDrafts.set(n, { original: review.original, text: review.text });
         return n;
       };
       if (changed) kept++;
@@ -2103,7 +2495,7 @@ export class Controller {
         else {
           this.chatRecs.delete(chat);
           this.bindText.delete(chat);
-          if (this.openId() === chat) this.set({ attachments: [] });
+          if (this.openId() === chat) this.set({ attachments: [], ...(review ? { draftReset: { convId: chat, n: ++this.draftResetSeq, rev: this.draftRevs.get(chat) } } : {}) });
           else this.chipsOf.delete(chat);
         }
         continue;
@@ -2137,10 +2529,24 @@ export class Controller {
     return open ? this.chatRecs.get(open) : this.slotRec;
   }
 
+  /** A user-cleared draft cannot carry its model choice into the next message. */
+  private retireEmptyRecoveredDraft(chat: string | undefined) {
+    const rec = chat ? this.chatRecs.get(chat) : this.slotRec;
+    const review = rec && this.reviewedDrafts.get(rec);
+    if (!rec || !review || this.chipsFor(chat).length || this.imageLoss.get(rec)) return;
+    if ((chat ? review.text : this.newChatDraft)?.trim()) return;
+    if (chat) this.chatRecs.delete(chat);
+    else this.slotRec = undefined;
+    this.dropRec(rec);
+    this.set({});
+    void this.unsent.schedule(0);
+  }
+
   /** The person read the notice about images an unsent draft lost: it goes, here and from the saved copy. */
   dismissImageLoss() {
     const rec = this.shownRec();
     if (!rec || !this.imageLoss.delete(rec)) return;
+    this.retireEmptyRecoveredDraft(this.openId());
     this.set({});
     void this.unsent.schedule(0);
   }
@@ -2225,7 +2631,8 @@ export class Controller {
     // Something typed, attached or opened while storage answered wins: the message is let go again, whole, for this chat.
     const rev = this.draftRevs.get(convId);
     if (await busy() || this.draftRevs.get(convId) !== rev) {
-      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, fromConv: convId, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
+      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, fromConv: convId,
+        reviewedModelRoute: rec.reviewedModelRoute, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
       refuse();
       return;
     }
@@ -2233,9 +2640,10 @@ export class Controller {
     const old = this.chatRecs.get(convId);
     if (old && old !== rec.id) this.dropRec(old);
     this.chatRecs.set(convId, rec.id);
+    this.rememberRecoveredModel(rec);
     const { attachments, lostImages } = usable(rec);
     if (lostImages) this.imageLoss.set(rec.id, lostImages);
-    if (rec.text.trim()) this.storeBoundText(convId, rec.text);
+    if (rec.text.trim() && !rec.reviewedModelRoute) this.storeBoundText(convId, rec.text);
     this.set({ attachments, ...(rec.text.trim() ? { prefill: { text: rec.text, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
     if (rec.kind === "sending") this.note("This message may already have been sent: check the chat before sending it again.");
     void this.unsent.schedule(0);
@@ -2289,8 +2697,9 @@ export class Controller {
     // loss is shown with the composer, and saved with the record, until it is dismissed or the draft is sent.
     const { attachments, lostImages } = usable(rec);
     // Something typed, attached or opened while storage answered wins: the message is let go again, whole.
-    if (this.state.conv || !this.putInNewChat({ text: rec.text, chips: attachments, recId: rec.id, lostImages })) {
-      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
+    if (this.state.conv || !this.putInNewChat({ text: rec.text, chips: attachments, recId: rec.id, lostImages, reviewedRecord: rec })) {
+      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments,
+        reviewedModelRoute: rec.reviewedModelRoute, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
       if (!auto) this.set({ error: "Empty the new chat's composer and remove its attachments before restoring a kept message." });
     } else if (rec.kind === "sending") this.note("This message may already have been sent: check your chats before sending it again.");
   }
@@ -2299,7 +2708,7 @@ export class Controller {
   private async keepFailedFirst(sess: AgentSession, q: Queued) {
     // Its saved copy so far (`pendingSends`) becomes the failed one: the same record, so there is never a moment without.
     const was = this.takePending(sess, q.id);
-    const rec: RecoveredDraft = { id: was?.id ?? this.newKeptId(), kind: "failed", text: q.text, attachments: q.attachments ?? [], at: was?.at ?? Date.now() };
+    const rec: RecoveredDraft = { id: was?.id ?? this.newKeptId(), kind: "failed", text: q.text, attachments: q.attachments ?? [], at: was?.at ?? Date.now(), reviewedModelRoute: q.reviewedModelRoute };
     this.failedFirst.set(sess, [...(this.failedFirst.get(sess) ?? []), rec]);
     await this.unsent.flush();
   }
@@ -2318,7 +2727,7 @@ export class Controller {
     const queued = st.queue;
     for (const q of queued) sess.remove(q.id);
     // Each queued message is let go under the record it was saved with since it was sent (`pendingSends`).
-    for (const q of queued) this.unsent.release(this.takePending(sess, q.id)?.id ?? this.newKeptId(), { kind: "failed", text: q.text, attachments: q.attachments ?? [] });
+    for (const q of queued) this.unsent.release(this.takePending(sess, q.id)?.id ?? this.newKeptId(), { kind: "failed", text: q.text, attachments: q.attachments ?? [], reviewedModelRoute: q.reviewedModelRoute });
     // What is left was sent to steer it: never taken, it came back queued (released just above); taken by the failed run
     // (`uncertain`) or still being admitted (`steered`), it may have gone into a turn whose chat was never saved, or its
     // admission may still land. With no chat to hold it, each is let go of whole as possibly sent (`sending`, which keeps
@@ -2336,8 +2745,8 @@ export class Controller {
     this.heldDrafts.delete(sess);
     let kept = held ? this.releaseHeld(held) : false;
     const [first, ...later] = failed;
-    const back = own && !!first && this.putInNewChat({ text: first.text, chips: first.attachments, recId: first.id });
-    for (const r of back ? later : failed) this.unsent.release(r.id, { kind: "failed", text: r.text, attachments: r.attachments });
+    const back = own && !!first && this.putInNewChat({ text: first.text, chips: first.attachments, recId: first.id, reviewedRecord: first });
+    for (const r of back ? later : failed) this.unsent.release(r.id, { kind: "failed", text: r.text, attachments: r.attachments, reviewedModelRoute: r.reviewedModelRoute });
     kept ||= !back || later.length > 0 || queued.length > 0;
     const why = st.error ?? "The message could not be sent.";
     const what = (kept ? "Its new chat was not created; the unsent message was kept under Unsent messages." : "Its new chat was not created, so the message is back in the composer.")
@@ -2349,6 +2758,7 @@ export class Controller {
   /** A record this view owns is done with (its message sent, discarded or moved into another record). */
   private dropRec(id: string) {
     this.imageLoss.delete(id);
+    this.reviewedDrafts.delete(id);
     this.unsent.drop(id);
   }
 
@@ -2357,7 +2767,7 @@ export class Controller {
    * (`pendingSends`) from the moment it leaves its composer, with the chat it goes to once there is one (`fromConv`).
    */
   private keepPending(sess: AgentSession, q: Queued, id: string, chat: string | undefined) {
-    const rec: RecoveredDraft = { id, kind: "sending", text: q.text, attachments: q.attachments ?? [], at: Date.now(), ...(chat ? { fromConv: chat } : {}) };
+    const rec: RecoveredDraft = { id, kind: "sending", text: q.text, attachments: q.attachments ?? [], at: Date.now(), reviewedModelRoute: q.reviewedModelRoute, ...(chat ? { fromConv: chat } : {}) };
     this.pendingSends.set(sess, [...(this.pendingSends.get(sess) ?? []), { qid: q.id, rec }]);
   }
 
@@ -2443,6 +2853,13 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    const recoveryId = !opts.attachments || opts.fromDraft ? this.shownRec() : undefined;
+    const recovery = recoveryId ? this.reviewedDrafts.get(recoveryId) : undefined;
+    if (recovery && !opts.fromDraft) {
+      this.note("Send the recovered message from its own composer after reviewing the model.");
+      return false;
+    }
+    if (recovery) opts = { ...opts, literal: true };
     if (!this.openId() && this.preparingProjectDraft && this.preparingProjectDraft === this.draftSession) {
       this.note("Wait for the project chat to be ready before sending.");
       return false;
@@ -2468,12 +2885,18 @@ export class Controller {
       // Sent while the model list is still loading: wait for it rather than claim no model is set up. If the person
       // switched chats meanwhile, the message is not sent into the other one; it stays in the composer it was typed in.
       const nav = this.navSeq;
-      await (this.modelsLoading ?? this.loadModels());
+      const draftRevision = this.draftRevision(this.state.conv?.id);
+      const attachments = this.state.attachments;
+      await this.waitForModelCatalog();
       if (this.disposed) return false;
       if (nav !== this.navSeq) { this.note("The chat changed before the message went out. It was not sent."); return false; }
+      if (opts.fromDraft && (draftRevision !== this.draftRevision(this.state.conv?.id) || attachments !== this.state.attachments)) {
+        this.note("The draft changed while Mini checked models. Review it and send again.");
+        return false;
+      }
     }
     if (!this.state.models.length) {
-      this.set({ error: "Add a model in Settings › Models first." });
+      this.set({ error: this.unavailableModelMessage() });
       return;
     }
     // The chat, its session and its chips are the ones open now: reading a skill or saving to a bot's journal can take a
@@ -2481,6 +2904,21 @@ export class Controller {
     const sess = this.session;
     const conv = this.state.conv;
     const convId = conv?.id;
+    const explicit = this.pickedModel;
+    const delegatesToBot = (opts.attachments ?? this.state.attachments).some(a => a.kind === "bot" && a.refId && a.refId !== convId);
+    const recoveredRoute = recovery && (recovery.chosen ?? recovery.original);
+    if (recoveredRoute && (!this.modelRouteAvailable(recoveredRoute) || conv?.bot || delegatesToBot)) {
+      this.set({ error: conv?.bot || delegatesToBot
+        ? "Remove the bot hand-off before sending this recovered message with its reviewed model."
+        : "Choose an available model before sending this recovered message." });
+      return false;
+    }
+    const steering = (opts.how ?? readSettings(this.mini.settings).followUp) === "steer" && sess.snapshot.running && !sess.snapshot.waiting;
+    const reviewedModel = !recovery && explicit && this.state.model === explicit && !conv?.bot && !delegatesToBot && !steering ? explicit : undefined;
+    if (reviewedModel && !this.reviewedModelCurrent(reviewedModel)) {
+      this.set({ error: "Your chosen model is unavailable. Choose a model before sending again." });
+      return false;
+    }
     // Taken before any await: an edit made while a skill is read or the message is saved is newer than what was sent.
     const draftRev = this.draftRevs.get(this.draftKey(convId));
     // The saved copy of the draft it is typed from: a notice of images that draft lost is done with once it goes out.
@@ -2498,7 +2936,8 @@ export class Controller {
     const fromSlot = !convId && !this.binding;
     if (fromSlot) this.starting.set(sess, (this.starting.get(sess) ?? 0) + 1);
     try {
-      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode);
+      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, reviewedModel,
+        recoveredRoute && recoveryId ? { id: recoveryId, route: recoveredRoute } : undefined);
       if (out && draftRec && this.imageLoss.delete(draftRec)) {
         this.set({});
         void this.unsent.schedule(0);
@@ -2515,10 +2954,21 @@ export class Controller {
   }
 
   /** The rest of `send`, for the chat, session and draft version it captured before anything was awaited. */
-  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"]): Promise<boolean | void> {
+  private modelRouteAvailable(key: string): boolean {
+    const model = this.state.models.find(m => modelKey(m) === key);
+    return !!model && !this.state.modelProviders?.some(p => p.id === model.provider && !p.available);
+  }
+
+  private reviewedModelCurrent(key: string): boolean {
+    return this.state.model === key && this.pickedModel === key && this.modelRouteAvailable(key);
+  }
+
+  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string, recovery?: { id: string; route: string }): Promise<boolean | void> {
     const convId = conv?.id;
     const own = opts.attachments;
     let attachments = own ?? this.state.attachments;
+    // A skill the person already has, run by name, is not a task to turn into a skill (`RunOptions.typed`).
+    let invokesSkill = false;
     if (!opts.literal) {
       const slash = parseSlash(t, this.state.skills);
       if (slash.kind === "command") {
@@ -2530,6 +2980,7 @@ export class Controller {
         return;
       }
       if (slash.kind === "skill") {
+        invokesSkill = true;
         try {
           const context = this.composerSkillContext(conv);
           const body = await this.platform.readSkill?.(slash.skill.id, context);
@@ -2549,6 +3000,16 @@ export class Controller {
           return;
         }
       }
+    }
+    const currentReview = recovery && this.reviewedDrafts.get(recovery.id);
+    if (recovery && (this.shownRec() !== recovery.id || (currentReview?.chosen ?? currentReview?.original) !== recovery.route ||
+        !this.modelRouteAvailable(recovery.route))) {
+      this.note("The recovered draft or chosen model changed before the message was ready. It was not sent.");
+      return false;
+    }
+    if (reviewedModel && !this.reviewedModelCurrent(reviewedModel)) {
+      this.note("The chosen model changed or became unavailable while the message was prepared. It was not sent.");
+      return false;
     }
     // A bot's message is journaled first: its run only ever delivers a message still in the journal (`runTurn`), so one
     // this view then may not send is taken out of it again and can never run.
@@ -2570,7 +3031,9 @@ export class Controller {
     // so a crash from here on leaves it to restore. Nothing here trusts a lease or a clock: the session admits the attempt
     // (`commit`) right before the message joins a run, and a view that lost it meanwhile (suspended, stale) never sends it.
     // A bot's message needs no attempt: its journal is its durable copy, and its run delivers only what is still there.
-    const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}) };
+    const pinnedModel = recovery?.route ?? reviewedModel;
+    const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}),
+      ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) };
     const r = await this.unsent.reserve(fenced, { text: t, attachments, attempt });
     // Closed while it was reserved, or after (before this continuation ran): `dispose` already released the composer's
     // draft whole, with these words and chips, and the store drops the attempt (`UnsentStore.close`, `reserve`). Sending
@@ -2586,11 +3049,19 @@ export class Controller {
       else this.set({ error: `${what}: storage could not confirm that no other view has taken it over. Try again.` });
       return;
     }
-    const admit = r.attempt ? this.admitter(sess, r.attempt) : journalId ? this.botAdmitter(journalId) : undefined;
+    const admit = r.attempt ? this.admitter(sess, r.attempt, pinnedModel) : journalId ? this.botAdmitter(journalId) : undefined;
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), snapshotInteractionMode: sendMode }, admit);
+    // Labs (Live board): what the person chose for this run (draw it, which board, the task it continues from).
+    const board = this.boardOptions(opts.board ?? this.state.boardChoice);
+    // `fromDraft` is set only by the composer for its own box, and every other way of sending (templates, retries, recipes,
+    // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
+    // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
+    // are the bot's work under its own role and limits, and are never counted.
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    // The composer's board choice was for this message; the next one starts from the setting again.
+    if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);
@@ -2603,9 +3074,14 @@ export class Controller {
     const shown = to ? this.openId() === to : !this.state.conv && sess === this.draftSession;
     // The typed text went out: its saved draft goes too, wherever it is now, unless it was edited since.
     if (opts.fromDraft) {
-      if (held) { if (held.rev === draftRev) held.text = ""; }
-      else if ((to || sess === this.draftSession) && this.draftRevs.get(to) === draftRev) {
+      if (held) {
+        if (held.rev === draftRev) {
+          held.text = "";
+          if (recovery) this.reviewedDrafts.delete(recovery.id);
+        }
+      } else if ((to || sess === this.draftSession) && this.draftRevs.get(to) === draftRev) {
         this.writeDraft(to, "");
+        if (recovery) this.reviewedDrafts.delete(recovery.id);
         // Shown, its composer may be a newer one than the one it was typed in (the chat its new chat became), holding
         // the words that went out: it empties too.
         // It carries the version the clear made: the composer applies it only if no edit came after (`draftRevision`),
@@ -2627,6 +3103,9 @@ export class Controller {
     void this.unsent.schedule(0);
     // It went with every image, but its saved copy (kept until its chat holds it) had no room for some of them.
     if (r.lostImages) this.note(`${r.lostImages === 1 ? "An image" : `${r.lostImages} images`} in this message ${r.lostImages === 1 ? "was" : "were"} too large to keep in its saved copy. The message was sent with ${r.lostImages === 1 ? "it" : "them"}; if this view closes before the chat saves it, ${r.lostImages === 1 ? "it has" : "they have"} to be attached again.`);
+    // Only the person's next message in the offer's chat takes the card away: a send elsewhere, or one nobody typed (a goal's
+    // next step, a prefill), leaves a card that is drafting or being read alone.
+    if (opts.fromDraft && !opts.literal && to === this.state.skillOffer?.convId) this.clearSkillOffer();
     return true;
   }
 
@@ -2635,15 +3114,27 @@ export class Controller {
    * over or discarded in another view meanwhile, it is theirs and leaves this view; unconfirmed (storage did not answer),
    * it is not sent and is let go of, kept under Unsent messages.
    */
-  private admitter(sess: AgentSession, id: string): Admit {
+  private admitter(sess: AgentSession, id: string, pinnedModel?: string): Admit {
     return async () => {
+      if (pinnedModel && this.modelsLoading) await this.waitForModelCatalog();
       const r = await this.unsent.commit(id);
-      if (r === "ok") { this.letGo.delete(id); return true; }
+      if (r === "ok") {
+        this.letGo.delete(id);
+        if (pinnedModel && this.modelsLoading) await this.waitForModelCatalog();
+        if (pinnedModel && (this.disposed || !this.modelRouteAvailable(pinnedModel))) {
+          const rec = this.takePending(sess, id);
+          if (rec) this.unsent.release(rec.id, { kind:"failed", text:rec.text, attachments:rec.attachments, reviewedModelRoute:rec.reviewedModelRoute,
+            ...(rec.fromConv ? { fromConv:rec.fromConv } : {}) });
+          if (!this.disposed) this.note("A message was not sent: its chosen model is unavailable. It is kept under Unsent messages.");
+          return false;
+        }
+        return true;
+      }
       const rec = this.takePending(sess, id);
       if (this.letGo.delete(id)) this.note("A message sent to steer a run that had already ended was not sent: it is kept under Unsent messages.");
       else if (r === "lost") this.note("A message was not sent: another view took it over or discarded it while it waited to go out.");
       else {
-        if (rec) this.unsent.release(rec.id, { kind: "failed", text: rec.text, attachments: rec.attachments, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
+        if (rec) this.unsent.release(rec.id, { kind: "failed", text: rec.text, attachments: rec.attachments, reviewedModelRoute: rec.reviewedModelRoute, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
         this.note("A message was not sent: storage could not confirm that no other view took it over. It is kept under Unsent messages.");
       }
       void this.unsent.schedule(0);
@@ -2683,7 +3174,9 @@ export class Controller {
     // Its record goes with it, into the new chat or out to be offered: one copy at every moment, never none.
     if (this.putInNewChat({ text: held.text, chips: held.chips, recId: held.recId })) return false;
     if (held.recId) this.imageLoss.delete(held.recId);
-    this.unsent.release(id, { kind: "draft", text: held.text, attachments: held.chips, ...(loss ? { lostImages: loss } : {}) });
+    const route = this.reviewedDrafts.get(id)?.original;
+    this.reviewedDrafts.delete(id);
+    this.unsent.release(id, { kind: "draft", text: held.text, attachments: held.chips, reviewedModelRoute: route, ...(loss ? { lostImages: loss } : {}) });
     return true;
   }
 
@@ -2699,13 +3192,14 @@ export class Controller {
    * Put a held draft, text and chips together, into the new-chat slot, only if that slot is entirely empty and its new
    * chat has not started (else its words would move into that chat when it is saved). True if it was put there.
    */
-  private putInNewChat(d: Pick<HeldDraft, "text" | "chips" | "recId"> & { lostImages?: number }): boolean {
+  private putInNewChat(d: Pick<HeldDraft, "text" | "chips" | "recId"> & { lostImages?: number; reviewedRecord?: RecoveredDraft }): boolean {
     if (!this.newChatEmpty()) return false;
     // Its saved copy becomes the new chat's (an empty slot's old record, if any, has nothing worth keeping).
     if (d.recId && d.recId !== this.slotRec) {
       if (this.slotRec) this.dropRec(this.slotRec);
       this.slotRec = d.recId;
     }
+    if (d.reviewedRecord) this.rememberRecoveredModel(d.reviewedRecord);
     if (d.recId && d.lostImages) this.imageLoss.set(d.recId, d.lostImages);
     const shown = !this.state.conv;
     const text = d.text.trim() ? d.text : undefined;
@@ -2732,7 +3226,7 @@ export class Controller {
     const st = this.state.conv.lastStatus;
     if (st === "running" || st === "waiting") return "This chat is still working somewhere else. Wait for it to finish.";
     if (this.state.failedSend) return "Resolve the unsent message first.";
-    if (!this.state.models.length) return "Add a model in Settings › Models first.";
+    if (!this.state.models.length) return this.unavailableModelMessage();
     return undefined;
   }
 
@@ -2855,7 +3349,7 @@ export class Controller {
       return;
     }
     if (!this.state.models.length) {
-      this.set({ error: "Add a model in Settings › Models first." });
+      this.set({ error: this.unavailableModelMessage() });
       return;
     }
     this.set({ compacting: true, error: undefined, info: undefined });
@@ -2998,10 +3492,23 @@ export class Controller {
    * Nothing is saved or added to the chat.
    */
   async askAside(question: string, o: { signal?: AbortSignal; onText?: (text: string) => void } = {}): Promise<SideAnswer> {
-    if (!this.state.model) return { ok: false, error: "Add a model in Settings › Models first." };
+    if (this.state.modelsError || !this.state.model) return { ok: false, error: this.unavailableModelMessage() };
     const pm = parseModelKey(this.state.model);
-    const transcript = sideTranscript(this.state.conv?.items ?? [], this.state.runs);
+    // Customs (labs): with the lab on, turns kept in another Room are read as a line naming that Room, never their words.
+    const wall = this.asideWall();
+    const transcript = sideTranscript(this.state.conv?.items ?? [], this.state.runs, SIDE_CONTEXT_MAX, wall?.held);
     return askAside((req, signal) => this.platform.complete(req, signal), { provider: pm.provider, model: pm.model, transcript, question, ...o });
+  }
+
+  /** Customs (labs): the side chat's wall for the window's Room; none while the lab is off (the shell sends no Room). */
+  private asideWall(): AsideWall | undefined {
+    return asideWall(this.state.conv?.items ?? [], this.state.runs, this.customsRoom().room);
+  }
+
+  /** Customs (labs): what a side question here does not read, in counts and Room names; undefined with the lab off or nothing held. */
+  asideHeld(): string | undefined {
+    const wall = this.asideWall();
+    return wall ? asideHeldLine(wall.rooms) : undefined;
   }
 
   async tidyMemory(): Promise<void> {
@@ -3010,7 +3517,7 @@ export class Controller {
     const say = (error: string | undefined, notice?: string) => this.set({ memory: { ...this.state.memory, tidying: false, error, notice, undo: undefined } });
     if (!cfg.memory) return say("Memory is off in the Agent's settings.");
     if (cfg.memoryConfig.dream === "off") return say("Tidying is off in the Agent's settings.");
-    if (!this.state.model) return say("Add a model in Settings › Models first.");
+    if (this.state.modelsError || !this.state.model) return say(this.unavailableModelMessage());
     // The chat's provider; `memoryDreamModel`, when set, replaces the model inside the pass.
     const pm = parseModelKey(this.state.model);
     this.set({ memory: { ...this.state.memory, tidying: true, error: undefined, notice: undefined } });
@@ -3168,6 +3675,14 @@ export class Controller {
     if (stop.kind === "notes") return fail("A note in Notes is not brought across. Ask in its room instead.");
     // Round thirty-eight: nor is a workspace file; it belongs to the workspace, and the person can open it themselves.
     if (stop.kind === "files") return fail("A workspace file is not brought across. Ask in its room instead.");
+    // Round forty-two: a tab or note the person put in another Room stays there; the one way is to ask in its Room.
+    if (stop.kind === "panes") return fail("What you put in another room is not brought across. Ask in its room instead.");
+    // Round forty-seven: nor is a terminal session a run used in another Room.
+    if (stop.kind === "terminal") return fail("A terminal session is not brought across. Ask in its room instead.");
+    // Round fifty-three: nor is an item another app keeps; it belongs to that app.
+    if (stop.kind === "stores") return fail("An item in another app is not brought across. Ask in its room instead.");
+    // Round sixty-one: nor is a key of a bot's working memory written in another Room.
+    if (stop.kind === "botmem") return fail("A bot's memory is not brought across. Ask in its room instead.");
     const ctx = this.bringContext(run, room);
     say("bringing");
     try {
@@ -3199,7 +3714,7 @@ export class Controller {
     const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
-    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.room === room.id || isHallway(room.id)) return false;
+    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.kind === "panes" || stop.kind === "terminal" || stop.kind === "stores" || stop.kind === "botmem" || stop.room === room.id || isHallway(room.id)) return false;
     const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
     if (r.status !== "ok") {
       this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
@@ -3312,6 +3827,9 @@ export class Controller {
    * tool or run reaches this.
    */
   async sendBack(runId: string, stepId: string): Promise<SaveResult> {
+    // A stop on one note: send the copy the person brought back to its own Room (`sendNoteBack`).
+    const note = await this.noteStop(runId, stepId);
+    if (note) return await this.sendNoteBack(note, stepId);
     const say = (state: "bringing" | "brought" | "sent" | "failed", text?: string, back?: number) => this.set({ customs: { ...this.state.customs, [stepId]: { state, ...(text ? { text } : {}), ...(back ? { back } : {}) } } });
     const k = await this.keptStop(runId, stepId);
     const prior = this.state.customs?.[stepId];
@@ -3338,6 +3856,7 @@ export class Controller {
   /** Undo of "Send it back" (the person's press): lets in again exactly what that press walled, and nothing more. */
   async undoSendBack(runId: string, stepId: string): Promise<SaveResult> {
     const st = this.state.customs?.[stepId];
+    if (st?.state === "sent" && st.undo) return await this.undoNoteBack(runId, stepId, st.undo);
     const say = (state: "brought" | "sent", text: string, back?: number) => this.set({ customs: { ...this.state.customs, [stepId]: { state, text, ...(back ? { back } : {}) } } });
     const k = await this.keptStop(runId, stepId);
     if (!k || st?.state !== "sent" || !st.back) return { status: "refused", code: "invalid", reason: "There is nothing to undo." };
@@ -3354,6 +3873,115 @@ export class Controller {
     const n = movedTotal(r);
     say("brought", n ? `Undone. The next run here reads ${n === 1 ? "it" : "them"} again.` : "Already in this room.");
     return { status: n ? "saved" : "duplicate" };
+  }
+
+  /** The stop on a step, with its run and Room, when it is one for a single memory note kept in another Room. */
+  private async noteStop(runId: string, stepId: string): Promise<{ run: Run; stop: CustomsStop; room: RoomTag } | undefined> {
+    const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
+    const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
+    const room = roomOfContext(run?.context);
+    if (!run || !stop || !room || stop.kind !== undefined || stop.room === room.id || isHallway(room.id)) return undefined;
+    return { run, stop, room };
+  }
+
+  /**
+   * Customs (labs): is the note this stop names brought into the run's Room right now? Lets the chip offer "Send it back"
+   * after a reload, when the press that brought it is no longer in memory. Only reads; sets the chip's state when it is.
+   */
+  async customsBroughtNote(runId: string, stepId: string): Promise<boolean> {
+    if (this.state.customs?.[stepId]) return false;
+    const k = await this.noteStop(runId, stepId);
+    if (!k) return false;
+    const copy = await this.memory.broughtCopy(k.stop.itemId, this.bringContext(k.run, k.room)).catch(() => undefined);
+    if (!copy || this.state.customs?.[stepId]) return false;
+    this.set({ customs: { ...this.state.customs, [stepId]: { state: "brought", text: "Already in this room." } } });
+    return true;
+  }
+
+  /**
+   * Customs (labs): the person's press of "Send it back to Client Birch" on a stop for one note they brought across. The
+   * copy leaves the run's Room (`MemoryEngine.sendBack`), so no run here reads it again; the original stays in its own
+   * Room. It only narrows what a run here reads. Undo (`undoSendBack`) puts exactly that copy back. No action, tool or run
+   * reaches this.
+   */
+  private async sendNoteBack(k: { run: Run; stop: CustomsStop; room: RoomTag }, stepId: string): Promise<SaveResult> {
+    const to = k.stop.roomName ?? "its own room";
+    const keep = (reason: string): SaveResult => {
+      // The copy stays: the chip keeps "Send it back" and says why it did not happen.
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "brought", text: reason } } });
+      return { status: "refused", code: "invalid", reason };
+    };
+    const ctx = this.bringContext(k.run, k.room);
+    try {
+      const copy = await this.memory.broughtCopy(k.stop.itemId, ctx);
+      if (!copy) {
+        this.set({ customs: { ...this.state.customs, [stepId]: { state: "sent", text: `Nothing here was brought from ${to}.` } } });
+        return { status: "duplicate" };
+      }
+      const r = await this.memory.sendBack(copy.id, ctx, { author: "person", chatId: k.run.conversationId });
+      if (r.status !== "saved" || !r.undo) return keep(r.reason ?? "It was not sent back.");
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "sent", text: `Sent the note back to ${to}. Runs here no longer read it.`, undo: r.undo } } });
+      if (this.state.memory.open) await this.loadMemory();
+      return r;
+    } catch (e) {
+      return keep(errMessage(e));
+    }
+  }
+
+  /** Undo of "Send it back" on a note (the person's press): the copy comes back into the run's Room as it was. */
+  private async undoNoteBack(runId: string, stepId: string, undo: string): Promise<SaveResult> {
+    const k = await this.noteStop(runId, stepId);
+    const sent = (text: string): SaveResult => {
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "sent", text, undo } } });
+      return { status: "refused", code: "invalid", reason: text };
+    };
+    if (!k) return sent("There is nothing to undo here.");
+    const ok = await this.memory.undo(undo, this.bringContext(k.run, k.room)).catch(() => false);
+    if (!ok) {
+      this.set({ customs: { ...this.state.customs, [stepId]: { state: "sent", text: "This can no longer be undone." } } });
+      return { status: "refused", code: "invalid", reason: "This can no longer be undone." };
+    }
+    this.set({ customs: { ...this.state.customs, [stepId]: { state: "brought", text: "Undone. The next run here reads it again." } } });
+    if (this.state.memory.open) await this.loadMemory();
+    return { status: "saved" };
+  }
+
+  /**
+   * Customs (labs), round seventy-one: does a paste into the message box carry words the wall keeps in another Room? It
+   * compares the paste with the memory notes and with this chat's turns, on this device, and answers with the Room's name
+   * and counts only (core/customs-paste.ts). Nothing while the lab is off or the window has no Room; it reads only, and the
+   * model never sees the paste or the answer.
+   */
+  async customsPaste(paste: string): Promise<PasteCrossing | undefined> {
+    if (!this.state.customsLab) return undefined;
+    const here = this.customsRoom();
+    if (!here.room) return undefined;
+    const probe = new PasteProbe(paste);
+    if (probe.words.length < PASTE_MIN_WORDS) return undefined;
+    const notes = await this.memory.pasteMatches(paste, { ...this.memoryContext(), ...here }).catch((): PasteMatches => ({ here: 0, hits: [] }));
+    const turns = matchSources(probe, turnSources(this.state.conv?.history ?? [], here.room), "turn");
+    return pasteCrossing([notes, turns], here.room);
+  }
+
+  /**
+   * Customs (labs): the Memory sheet's "Send it back to Client Birch" on a note the person brought into the window's Room.
+   * The same as the chip's press (`MemoryEngine.sendBack`): the copy leaves this Room and the original stays in its own;
+   * the sheet's Undo puts it back. Only for the Room the window is in now.
+   */
+  async sendBackMemory(id: string): Promise<boolean> {
+    const room = this.sheetRoom();
+    const ctx: MemoryContext = { ...this.memoryContext(), ...roomFields(room) };
+    try {
+      const r: SaveResult = room ? await this.memory.sendBack(id, ctx, { author: "person", chatId: ctx.chatId }) : { status: "refused", code: "invalid", reason: "This window is not in a room." };
+      const ok = r.status === "saved";
+      const to = (ok && r.item?.brought?.fromName) || "its own room";
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, error: ok ? undefined : r.reason ?? "It was not sent back.", notice: ok ? `Sent back to ${to}. Runs in this room no longer read it.` : undefined, undo: ok && r.undo ? { id: r.undo, text: r.item?.text ?? "" } : undefined } });
+      return ok;
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      return false;
+    }
   }
 
   // ---------------------------------------------------------------- Stain (labs): the wash and Vouch
@@ -3669,7 +4297,9 @@ export class Controller {
   /**
    * Stain (labs, moonshots.html#stain "One value, three places"): where else the run (its lead run and sub-agents) put the
    * marked value `key` of a step: a note or another of Mini's apps it wrote it into, another send that waits on it
-   * (`stainCopies`). Words for the card only. Nothing with the lab off.
+   * (`stainCopies`). Words for the card only. Nothing with the lab off. The card lists `MAX_COPIES` of them, or up to
+   * `MAX_COPIES_ALL` once the person pressed "Show them" (`showAllStainCopies`); every press on a copy reads this list, so
+   * a place is reachable exactly when the card lists it.
    */
   stainCopiesOf(runId: string, stepId: string, key: string): StainCopies {
     const item = this.stainItem(runId, stepId, key);
@@ -3677,7 +4307,20 @@ export class Controller {
     const runs = this.state.runs;
     const root = rootRunId(runId, runs);
     const tree = Object.values(runs).filter((r): r is Run => !!r && rootRunId(r.id, runs) === root);
-    return stainCopies(item.value, tree, stepId);
+    const all = this.state.stainCopiesAll?.[`${runId}\n${stepId}\n${key}`] === true;
+    return all ? stainCopies(item.value, tree, stepId, MAX_COPIES_ALL) : stainCopies(item.value, tree, stepId);
+  }
+
+  /**
+   * Stain (labs): the person's press of "Show them" (`all`) or "Show fewer" under a value's copies: the card lists up to
+   * `MAX_COPIES_ALL` places, or `MAX_COPIES` again. It only changes what the card lists (memory only); a press on a copy
+   * still reaches only the places listed, and nothing is asked, allowed or sent. Nothing with the lab off.
+   */
+  showAllStainCopies(runId: string, stepId: string, key: string, all: boolean): void {
+    if (!stainOn(this.mini.settings)) return;
+    const at = `${runId}\n${stepId}\n${key}`;
+    const { [at]: _was, ...rest } = this.state.stainCopiesAll ?? {};
+    this.set({ stainCopiesAll: all ? { ...rest, [at]: true } : rest });
   }
 
   /**
@@ -3792,6 +4435,407 @@ export class Controller {
   }
 
   /**
+   * Stain (labs, moonshots.html#stain: "one wash cleans every copy"): the note a written copy `there` of the marked address
+   * `key` went into, and the address the person swapped it for on this send, when "Swap in the note too" can be offered: the
+   * lab is on, this step waits on the host and its address was swapped here, the copy is a note the run wrote it into with
+   * one of Notes' own calls (`noteOf`), it was not swapped in that note yet, and the address is still one of the person's
+   * clean ones (`washableBy`). Undefined otherwise.
+   */
+  stainNoteSwapTo(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): { note: string; from: string; to: string } | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const item = this.stainItem(runId, stepId, key);
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const from = item ? stainAddress(item.value) : undefined;
+    if (!from || !step?.request || step.status !== "waiting") return undefined;
+    const to = this.stainSwapsOf(step.request).find((s) => s.from === from)?.to;
+    if (!to || !washableBy(to, this.stainKnown(runId))) return undefined;
+    const copy = this.stainCopiesOf(runId, stepId, key).copies.find((c) => c.how === "written" && c.runId === there.runId && c.stepId === there.stepId);
+    const written = copy ? this.state.runs[copy.runId]?.steps.find((s) => s.id === copy.stepId) : undefined;
+    const note = written ? noteOf(written) : undefined;
+    if (!note || this.stainNoteSwapOf(note, from)) return undefined;
+    return { note, from, to };
+  }
+
+  /** Stain (labs): the note a step of a run wrote into with one of Notes' own calls (`noteOf`), if any. Nothing with the lab off. */
+  stainNoteAt(there: { runId: string; stepId: string }): string | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const step = this.state.runs[there.runId]?.steps.find((s) => s.id === there.stepId);
+    return step && step.kind === "tool" && !step.simulated ? noteOf(step) : undefined;
+  }
+
+  /** Stain (labs): the swap the person made in a note for the page's address `from`, if any (memory only). */
+  stainNoteSwapOf(note: string, from: string): { note: string; from: string; to: string; before: string; updatedAt: number; at: number } | undefined {
+    return this.state.stainNoteSwaps?.[`${note}\n${from}`];
+  }
+
+  /** Notes being read or written for a swap or its undo, so one note is asked about once at a time. */
+  private readonly stainNoteFlight = new Set<string>();
+
+  /**
+   * Stain (labs): the person's press of "Swap in the note too" on a written copy: put the address they swapped this send to
+   * in place of the page's address in the note the run wrote it into (`stainNoteSwapTo`, checked again here). Mini reads the
+   * note with Notes' own search and writes it with `notes.update.v1` guarded by the time it was read, so an edit since is
+   * never written over; Notes keeps the text before in History. Only whole copies of the address change, nothing else in
+   * the note. Only from the card (StainValues); no action, tool, command or worker path calls it. It sends nothing out of
+   * Mini, and the host may ask before Notes is changed. The answer is the card's line.
+   */
+  async swapStainInNote(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): Promise<{ ok: boolean; said: string }> {
+    const target = this.stainNoteSwapTo(runId, stepId, key, there);
+    if (!target) return { ok: false, said: "The note was not changed." };
+    const { note, from, to } = target;
+    if (this.stainNoteFlight.has(note)) return { ok: false, said: "" };
+    this.stainNoteFlight.add(note);
+    try {
+      const found = await this.mini.invoke("notes.search.v1", { query: from, limit: 50 }).catch(() => undefined);
+      const hits = found?.status === "ok" && isPlainRecord(found.output) && Array.isArray(found.output.notes) ? found.output.notes : [];
+      const hit = hits.find((n): n is { id: string; text: string; updatedAt: number } =>
+        isPlainRecord(n) && n.id === note && typeof n.text === "string" && typeof n.updatedAt === "number");
+      if (found?.status !== "ok") return { ok: false, said: "Mini couldn't read the note, so it left it as it is." };
+      const swapped = hit ? swapInNote(hit.text, from, to) : { text: "", count: 0 };
+      if (!hit || !swapped.count) return { ok: false, said: "The note no longer has the page's address written plainly, so it was left as it is." };
+      if (this.disposed || !this.stainNoteSwapTo(runId, stepId, key, there)) return { ok: false, said: "The note was not changed." };
+      const r = await this.mini.invoke("notes.update.v1", { id: note, text: swapped.text, expectedUpdatedAt: hit.updatedAt }).catch(() => undefined);
+      if (r?.status === "pending") return { ok: false, said: "Mini is asking you to allow the change to the note first." };
+      const after = r?.status === "ok" && isPlainRecord(r.output) && isPlainRecord(r.output.note) ? r.output.note.updatedAt : undefined;
+      if (typeof after !== "number") return { ok: false, said: "The note was not changed." };
+      if (this.disposed) return { ok: true, said: "" };
+      const rec = { note, from, to, before: hit.text, updatedAt: after, at: Date.now() };
+      this.set({ stainNoteSwaps: { ...this.state.stainNoteSwaps, [`${note}\n${from}`]: rec } });
+      return { ok: true, said: `Swapped for ${to} in the note too. Mini still asks you to allow this send.` };
+    } finally {
+      this.stainNoteFlight.delete(note);
+    }
+  }
+
+  /**
+   * Stain (labs): the person's Undo on a note they swapped from the card, within 10 seconds: put the note's text back as it
+   * was before the swap, page's address and all, only while the note is exactly as the swap left it (`expectedUpdatedAt`).
+   * After that, or once anyone edited the note, it is left as it is; Notes keeps the earlier version in History. Only from
+   * the card (StainValues). Nothing with the lab off.
+   */
+  async undoStainInNote(note: string, from: string): Promise<{ ok: boolean; said: string }> {
+    const rec = this.stainNoteSwapOf(note, from);
+    if (!stainOn(this.mini.settings) || !rec || Date.now() - rec.at >= NOTE_UNDO_MS) return { ok: false, said: "" };
+    if (this.stainNoteFlight.has(note)) return { ok: false, said: "" };
+    this.stainNoteFlight.add(note);
+    try {
+      const r = await this.mini.invoke("notes.update.v1", { id: note, text: rec.before, expectedUpdatedAt: rec.updatedAt }).catch(() => undefined);
+      if (r?.status === "pending") return { ok: false, said: "Mini is asking you to allow the change to the note first." };
+      if (r?.status !== "ok") return { ok: false, said: "The note was changed since, so it was left as it is. Its earlier version is in History in Notes." };
+      if (this.disposed) return { ok: true, said: "" };
+      const { [`${note}\n${from}`]: _undone, ...rest } = this.state.stainNoteSwaps ?? {};
+      this.set({ stainNoteSwaps: rest });
+      return { ok: true, said: "The page's address is back in the note, and still marked." };
+    } finally {
+      this.stainNoteFlight.delete(note);
+    }
+  }
+
+  /**
+   * Stain (labs, round seventy): the workspace file a written copy `there` of the marked address `key` went into, and the
+   * address the person swapped it for on this send, when "Swap in the file too" can be offered: as for a note
+   * (`stainNoteSwapTo`), but the copy is a file the run wrote with the Editor's own `editor.write.v1` (`fileOf`) or, since
+   * round seventy-one, with the Files app's own `files.write.v1` or `files.create.v1` (`filesFileOf`), not swapped in that
+   * file yet. Undefined otherwise, and with the lab off.
+   */
+  stainFileSwapTo(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): { path: string; from: string; to: string } | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const item = this.stainItem(runId, stepId, key);
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const from = item ? stainAddress(item.value) : undefined;
+    if (!from || !step?.request || step.status !== "waiting") return undefined;
+    const to = this.stainSwapsOf(step.request).find((s) => s.from === from)?.to;
+    if (!to || !washableBy(to, this.stainKnown(runId))) return undefined;
+    const copy = this.stainCopiesOf(runId, stepId, key).copies.find((c) => c.how === "written" && c.runId === there.runId && c.stepId === there.stepId);
+    const path = copy ? this.stainFileCopyAt(copy)?.path : undefined;
+    if (!path || this.stainFileSwapOf(path, from)) return undefined;
+    return { path, from, to };
+  }
+
+  /** The workspace file a step of a run wrote and the app whose own calls wrote it (`fileCopyOf`), if any. */
+  private stainFileCopyAt(there: { runId: string; stepId: string }): { app: "editor" | "files"; path: string } | undefined {
+    const step = this.state.runs[there.runId]?.steps.find((s) => s.id === there.stepId);
+    return step && step.kind === "tool" && !step.simulated ? fileCopyOf(step) : undefined;
+  }
+
+  /**
+   * Stain (labs): the workspace file a step of a run wrote with the Editor's `editor.write.v1` (`fileOf`) or Files'
+   * `files.write.v1` / `files.create.v1` (`filesFileOf`), if any. Nothing with the lab off.
+   */
+  stainFileAt(there: { runId: string; stepId: string }): string | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    return this.stainFileCopyAt(there)?.path;
+  }
+
+  /** Stain (labs): the swap the person made in a workspace file for the page's address `from`, if any (memory only). */
+  stainFileSwapOf(path: string, from: string): StainFileSwap | undefined {
+    return this.state.stainFileSwaps?.[`${path}\n${from}`];
+  }
+
+  /** Files being read or written for a swap or its undo, so one file is asked about once at a time. */
+  private readonly stainFileFlight = new Set<string>();
+
+  /**
+   * Read a workspace file for a swap with the app that wrote it: the Editor's `editor.read.v1` (its text and SHA-256, the
+   * guard `editor.write.v1` checks), or Files' `files.read.v1` (its text from the preview and its revision, the guard
+   * `files.write.v1` checks; `filesReadText`). The text, plain and up to 1 MB, and the guard; or the card's line.
+   */
+  private async stainFileRead(app: "editor" | "files", path: string): Promise<{ text: string; guard: string } | { said: string }> {
+    const unread = { said: "Mini couldn't read the file, or it is over 1 MB, so it left it as it is." };
+    const large = { said: "The file is over 1 MB, so Mini left it as it is." };
+    const binary = { said: "The file is not plain text, so Mini left it as it is." };
+    const read = await this.mini.invoke(app === "files" ? "files.read.v1" : "editor.read.v1", { path, maxBytes: FILE_SWAP_MAX_BYTES }).catch(() => undefined);
+    const out = read?.status === "ok" && isPlainRecord(read.output) ? read.output : undefined;
+    if (!out && read?.status === "pending") return { said: "Mini is asking you to allow reading the file first." };
+    if (app === "files") {
+      const got = filesReadText(out);
+      if ("text" in got) return { text: got.text, guard: got.revision };
+      // Only a Files that answers the revision checks `expectedRevision` against it.
+      if (got.why === "unchecked") return { said: "This Files app can't check the file before writing, so Mini left it as it is." };
+      return got.why === "large" ? large : got.why === "binary" ? binary : unread;
+    }
+    const size = typeof out?.size === "number" ? out.size : undefined;
+    if (!out || typeof out.content !== "string") return unread;
+    const text = out.content;
+    if ((size ?? 0) > FILE_SWAP_MAX_BYTES || new TextEncoder().encode(text).length > FILE_SWAP_MAX_BYTES) return large;
+    if (text.includes("\u0000") || text.includes("\uFFFD")) return binary;
+    const readSha = sha256Hex(text);
+    // Only an Editor that answers the hash checks `expectedSha256`; an older one would write without checking.
+    if (out.sha256 !== readSha) return { said: "This Editor can't check the file before writing, so Mini left it as it is." };
+    return { text, guard: readSha };
+  }
+
+  /**
+   * Write a workspace file for a swap or its undo with the app that wrote it, guarded by `guard`: the Editor's
+   * `editor.write.v1` with `expectedSha256`, or Files' `files.write.v1` with `expectedRevision` and `checkpoint: false`
+   * (the swap has its own Undo, and keeps nothing). Either refuses with `conflict` and writes nothing once the file is not
+   * exactly what the guard names. The guard of what was written (the SHA-256 of `content`, or the revision Files answers),
+   * or how it ended.
+   */
+  private async stainFileWrite(app: "editor" | "files", path: string, content: string, guard: string): Promise<{ written: string | undefined } | { status: "pending" | "conflict" | "failed" }> {
+    let conflict = false;
+    const input = app === "files" ? { path, content, expectedRevision: guard, checkpoint: false } : { path, content, expectedSha256: guard };
+    const r = await this.mini.invoke(app === "files" ? "files.write.v1" : "editor.write.v1", input).catch((e: unknown) => {
+      conflict = errorCodeOf(e) === "conflict";
+      return undefined;
+    });
+    if (r?.status === "pending") return { status: "pending" };
+    if (r?.status !== "ok") return { status: conflict || errorCodeOf(r) === "conflict" ? "conflict" : "failed" };
+    if (app === "editor") return { written: sha256Hex(content) };
+    const revision = isPlainRecord(r.output) ? r.output.revision : undefined;
+    return { written: isFilesRevision(revision) ? revision : undefined };
+  }
+
+  /**
+   * Stain (labs, round seventy): the person's press of "Swap in the file too" on a written copy: put the address they
+   * swapped this send to in place of the page's address in the workspace file the run wrote it into with the Editor
+   * (`stainFileSwapTo`, checked again here). Mini reads the file with `editor.read.v1` and writes it with `editor.write.v1`
+   * guarded by the SHA-256 of what it read (`expectedSha256`), so an edit since is never written over. Only whole copies
+   * of the address change (`swapInNote`), only in plain text up to 1 MB, and only with an Editor that answers the hash
+   * (an older one, which would not check, is left alone). Round seventy-one: a file the run wrote with Files' own calls
+   * is read with `files.read.v1` and written with `files.write.v1` guarded by the revision it read (`expectedRevision`),
+   * with no checkpoint. Only from the card (StainValues); no action, tool, command or worker path calls it. It sends
+   * nothing out of Mini, and the host may ask before the file is changed. The answer is the card's line.
+   */
+  async swapStainInFile(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): Promise<{ ok: boolean; said: string }> {
+    const target = this.stainFileSwapTo(runId, stepId, key, there);
+    const app = this.stainFileCopyAt(there)?.app;
+    if (!target || !app) return { ok: false, said: "The file was not changed." };
+    const { path, from, to } = target;
+    if (this.stainFileFlight.has(path)) return { ok: false, said: "" };
+    this.stainFileFlight.add(path);
+    try {
+      const read = await this.stainFileRead(app, path);
+      if ("said" in read) return { ok: false, said: read.said };
+      const swapped = swapInNote(read.text, from, to);
+      if (!swapped.count) return { ok: false, said: "The file no longer has the page's address written plainly, so it was left as it is." };
+      if (this.disposed || !this.stainFileSwapTo(runId, stepId, key, there)) return { ok: false, said: "The file was not changed." };
+      const w = await this.stainFileWrite(app, path, swapped.text, read.guard);
+      if ("status" in w) {
+        if (w.status === "pending") return { ok: false, said: "Mini is asking you to allow the change to the file first." };
+        return { ok: false, said: w.status === "conflict" ? "The file changed since Mini read it, so it was left as it is." : "The file was not changed." };
+      }
+      if (this.disposed) return { ok: true, said: "" };
+      const guard = app === "files" ? (w.written ? { app, writtenRevision: w.written } : { app }) : { writtenSha256: w.written ?? sha256Hex(swapped.text) };
+      const rec: StainFileSwap = { path, from, to, before: read.text, ...guard, at: Date.now() };
+      this.set({ stainFileSwaps: { ...this.state.stainFileSwaps, [`${path}\n${from}`]: rec } });
+      return { ok: true, said: `Swapped for ${to} in the file too. Mini still asks you to allow this send.` };
+    } finally {
+      this.stainFileFlight.delete(path);
+    }
+  }
+
+  /**
+   * Stain (labs, round seventy): the person's Undo on a file they swapped from the card, within 10 seconds: write the
+   * file's text back as it was before the swap, page's address and all, guarded by the SHA-256 of what the swap wrote (for
+   * a Files file, round seventy-one: by the revision Files answered for that write), so only while the file is exactly as
+   * the swap left it. After that, or once anyone edited the file, it is left as it is. Only from the card (StainValues).
+   * Nothing with the lab off.
+   */
+  async undoStainInFile(path: string, from: string): Promise<{ ok: boolean; said: string }> {
+    const rec = this.stainFileSwapOf(path, from);
+    if (!stainOn(this.mini.settings) || !rec || Date.now() - rec.at >= NOTE_UNDO_MS) return { ok: false, said: "" };
+    const app = rec.app === "files" ? "files" : "editor";
+    const guard = app === "files" ? rec.writtenRevision : rec.writtenSha256;
+    // A Files write that answered no revision leaves nothing to check the file against: it is left as it is.
+    if (!guard) return { ok: false, said: "This Files app can't check the file before writing, so Mini left it as it is." };
+    if (this.stainFileFlight.has(path)) return { ok: false, said: "" };
+    this.stainFileFlight.add(path);
+    try {
+      const w = await this.stainFileWrite(app, path, rec.before, guard);
+      if ("status" in w && w.status === "pending") return { ok: false, said: "Mini is asking you to allow the change to the file first." };
+      if ("status" in w) return { ok: false, said: "The file was changed since, so it was left as it is." };
+      if (this.disposed) return { ok: true, said: "" };
+      const { [`${path}\n${from}`]: _undone, ...rest } = this.state.stainFileSwaps ?? {};
+      this.set({ stainFileSwaps: rest });
+      return { ok: true, said: "The page's address is back in the file, and still marked." };
+    } finally {
+      this.stainFileFlight.delete(path);
+    }
+  }
+
+  /**
+   * Stain (labs, moonshots.html#stain: "one wash cleans every copy"): the places one press of "Swap in every place" would
+   * reach for the marked address `key` of a waiting step whose address the person already swapped here: each other waiting
+   * send of the run that offers "Swap there too" (`stainSwapThere`), each note that offers "Swap in the note too"
+   * (`stainNoteSwapTo`) and each Editor file that offers "Swap in the file too" (`stainFileSwapTo`), all with the same
+   * clean address. Only the places the card lists (`stainCopiesOf`): one it only counts is never reached. Only when there
+   * are two places or more (one place has its own button already). Undefined otherwise, and with the lab off.
+   */
+  stainEverywhere(runId: string, stepId: string, key: string): { to: string; sends: { runId: string; stepId: string }[]; notes: { runId: string; stepId: string; note: string }[]; files: { runId: string; stepId: string; path: string }[] } | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const sends: { runId: string; stepId: string }[] = [];
+    const notes: { runId: string; stepId: string; note: string }[] = [];
+    const files: { runId: string; stepId: string; path: string }[] = [];
+    let to: string | undefined;
+    for (const cp of this.stainCopiesOf(runId, stepId, key).copies) {
+      const there = { runId: cp.runId, stepId: cp.stepId };
+      const send = cp.how === "waiting" ? this.stainSwapThere(runId, stepId, key, there) : undefined;
+      const note = cp.how === "written" ? this.stainNoteSwapTo(runId, stepId, key, there) : undefined;
+      const file = cp.how === "written" && !note ? this.stainFileSwapTo(runId, stepId, key, there) : undefined;
+      const addr = send ?? note?.to ?? file?.to;
+      if (!addr || (to && addr !== to)) continue;
+      to = addr;
+      if (send) sends.push(there);
+      else if (note) notes.push({ ...there, note: note.note });
+      else if (file) files.push({ ...there, path: file.path });
+    }
+    return to && sends.length + notes.length + files.length >= 2 ? { to, sends, notes, files } : undefined;
+  }
+
+  /** Stain (labs): the person's last "Swap in every place" for the page's address `from` on a request, if any (memory only). */
+  stainSweepOf(request: string, from: string) {
+    return this.state.stainSweeps?.[`${request}\n${from}`];
+  }
+
+  /** Sweeps being asked for or undone (by request and address), so one is asked about once at a time. */
+  private readonly stainSweepFlight = new Set<string>();
+
+  /**
+   * Stain (labs): the person's one press of "Swap in every place" on a value's copies: the same asks as each row's own
+   * button, one after another, with the address they already swapped this send to (`stainEverywhere`, checked again here):
+   * the host rewrites each other waiting send and still asks there, Allow once or Don't allow; each note is read and written
+   * with Notes' own guarded calls, never over an edit. Only from the card (StainValues); no action, tool, command or worker
+   * path calls it. It allows nothing and sends nothing out of Mini. The answer is the card's line, which also counts the
+   * places of the run the card did not list, left as they are.
+   */
+  async swapStainEverywhere(runId: string, stepId: string, key: string): Promise<{ ok: boolean; said: string }> {
+    const plan = this.stainEverywhere(runId, stepId, key);
+    // The places of the run the card does not list: a press never reaches them, and the card's line says so.
+    const notListed = this.stainCopiesOf(runId, stepId, key).more;
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const from = stainAddress(this.stainItem(runId, stepId, key)?.value ?? "");
+    if (!plan || !from || !step?.request) return { ok: false, said: "Nothing was swapped. Nothing changed." };
+    const request = step.request;
+    const flight = `${request}\n${from}`;
+    if (this.stainSweepFlight.has(flight)) return { ok: false, said: "" };
+    this.stainSweepFlight.add(flight);
+    const sends: { runId: string; stepId: string; request: string }[] = [];
+    const notes: string[] = [];
+    const files: string[] = [];
+    const why: string[] = [];
+    try {
+      for (const there of plan.sends) {
+        // Checked again for each: an earlier swap or an answer in between may have changed what that send offers.
+        const ok = this.stainSwapThere(runId, stepId, key, there) === plan.to && (await this.askSwap(there.runId, there.stepId, key, plan.to));
+        const req = this.state.runs[there.runId]?.steps.find((s) => s.id === there.stepId)?.request;
+        if (ok && req) sends.push({ ...there, request: req });
+        if (this.disposed) return { ok: false, said: "" };
+      }
+      for (const there of plan.notes) {
+        const r = await this.swapStainInNote(runId, stepId, key, there);
+        if (r.ok) notes.push(there.note);
+        else if (r.said && !why.includes(r.said)) why.push(r.said);
+        if (this.disposed) return { ok: false, said: "" };
+      }
+      for (const there of plan.files) {
+        const r = await this.swapStainInFile(runId, stepId, key, there);
+        if (r.ok) files.push(there.path);
+        else if (r.said && !why.includes(r.said)) why.push(r.said);
+        if (this.disposed) return { ok: false, said: "" };
+      }
+    } finally {
+      this.stainSweepFlight.delete(flight);
+    }
+    const done = sends.length + notes.length + files.length;
+    const all = plan.sends.length + plan.notes.length + plan.files.length;
+    if (!done) return { ok: false, said: ["It was not swapped in any other place. Nothing changed.", ...why].join(" ") };
+    const rec = { from, to: plan.to, at: Date.now(), here: { runId, stepId, request }, sends, notes, files };
+    this.set({ stainSweeps: { ...this.state.stainSweeps, [flight]: rec } });
+    return { ok: true, said: [sweepSaid(plan.to, sends.length, notes.length, all - done, notListed, files.length), ...why].join(" ") };
+  }
+
+  /**
+   * Stain (labs): the person's Undo everywhere, within 10 seconds of "Swap in every place": the page's address goes back in
+   * every place that press swapped and on this send too, each the way its own Undo would: a note only while it is exactly as
+   * the swap left it, a send only while it waits with this one swap on it (a send with other swaps of the person's own is
+   * left as it is). Every send still asks. Only from the card (StainValues). Nothing with the lab off.
+   */
+  async undoStainEverywhere(runId: string, stepId: string, key: string): Promise<{ ok: boolean; said: string }> {
+    if (!stainOn(this.mini.settings)) return { ok: false, said: "" };
+    const request = this.state.runs[runId]?.steps.find((s) => s.id === stepId)?.request;
+    const from = stainAddress(this.stainItem(runId, stepId, key)?.value ?? "");
+    const rec = request && from ? this.stainSweepOf(request, from) : undefined;
+    if (!rec || !from || Date.now() - rec.at >= NOTE_UNDO_MS) return { ok: false, said: "" };
+    const flight = `${rec.here.request}\n${from}`;
+    if (this.stainSweepFlight.has(flight)) return { ok: false, said: "" };
+    this.stainSweepFlight.add(flight);
+    let back = 0;
+    const why: string[] = [];
+    const places = [...rec.sends, rec.here];
+    try {
+      for (const n of rec.notes) {
+        const r = await this.undoStainInNote(n, from);
+        if (r.ok) back++;
+        else if (r.said && !why.includes(r.said)) why.push(r.said);
+      }
+      for (const f of rec.files ?? []) {
+        const r = await this.undoStainInFile(f, from);
+        if (r.ok) back++;
+        else if (r.said && !why.includes(r.said)) why.push(r.said);
+      }
+      for (const s of places) {
+        const step = this.state.runs[s.runId]?.steps.find((x) => x.id === s.stepId);
+        const swaps = this.stainSwapsOf(s.request);
+        const only = swaps.length > 0 && swaps.every((x) => x.from === from && x.to === rec.to);
+        if (step?.request === s.request && step.status === "waiting" && only && (await this.unswapStain(s.runId, s.stepId))) back++;
+      }
+    } finally {
+      this.stainSweepFlight.delete(flight);
+    }
+    if (this.disposed) return { ok: back > 0, said: "" };
+    const { [flight]: _undone, ...rest } = this.state.stainSweeps ?? {};
+    this.set({ stainSweeps: rest });
+    const all = rec.notes.length + (rec.files?.length ?? 0) + places.length;
+    const said = back === all
+      ? "The page's address is back in every place, and still marked."
+      : back
+        ? `The page's address is back in ${back} of ${all} places, and still marked there. The others were left as they are.`
+        : "Nothing was put back. The places were changed since, so they were left as they are.";
+    return { ok: back > 0, said: [said, ...why].join(" ") };
+  }
+
+  /**
    * Stain (labs): tell the host, for each waiting stained step of the run, how many of its marked values the person washed
    * and vouched for, so its card says so and, once they allow a vouched send once, the ledger keeps "Vouched by you" for a
    * day. A wash covers the whole run, so every waiting step is told. Words and a record only: the host still asks.
@@ -3899,6 +4943,23 @@ export class Controller {
     return ok;
   }
 
+  /**
+   * Customs (labs), round fifty-nine: the hub's "Start fresh in Birch, no note". The person's press asks Mini (`room.ask`
+   * with `fresh`) to open an empty new chat in the other Room: nothing crosses, not even their question. Mini shows its own
+   * card, and only their press there moves the window. Offered only where Mini can ask; there is nothing to copy.
+   */
+  async startFresh(): Promise<boolean> {
+    const x = this.state.customsCrossing;
+    if (!x || x.state === "asking" || !this.canAskAcross(x)) return false;
+    this.patchCrossing(x.stepId, { state: "asking", fresh: true });
+    const r = await this.mini.ui.askInRoom(x.room, "", { fresh: true }).catch(() => ({ ok: false as const, reason: "refused" as const }));
+    if (r.ok) this.patchCrossing(x.stepId, { state: "started" });
+    else if (r.reason === "declined") this.patchCrossing(x.stepId, { state: "editing", declined: true, fresh: undefined });
+    else if (r.reason === "busy") this.patchCrossing(x.stepId, { state: "failed", error: "Mini is already asking about another room. Answer that first.", fresh: undefined });
+    else this.patchCrossing(x.stepId, { state: "editing", noAsk: true, error: crossingRefusedText(x), fresh: undefined });
+    return r.ok;
+  }
+
   /** Close the customs note; nothing crossed unless the person already copied it or Mini took it across. */
   closeCrossing() {
     if (this.state.customsCrossing) this.set({ customsCrossing: undefined });
@@ -3928,11 +4989,87 @@ export class Controller {
     await this.patchConv(id, { memoryOff: off });
   }
 
+  // ---- Labs: Live board (core/liveboard/, ui/boardModel.ts, ui/BoardStrip.tsx) ----
+
+  /** The run options for a person's board choice, or none: the lab is off, or nothing was chosen (the setting decides). */
+  private boardOptions(choice: BoardChoice | undefined) {
+    if (!hasChoice(choice)) return undefined;
+    return liveBoardOptions(readSettings(this.mini.settings), {
+      ...(choice.draw ? { draw: true } : {}),
+      ...(choice.board ? { board: choice.board } : {}),
+      ...(choice.continueFrom ? { continueFrom: choice.continueFrom } : {}),
+    });
+  }
+
+  /** The composer's "Draw this on a board" and the board picker: kept for the next message, then cleared. */
+  setBoardChoice(patch: BoardChoice) {
+    const next: BoardChoice = { ...this.state.boardChoice, ...patch };
+    if (!next.draw) delete next.draw;
+    if (!next.board?.ws) delete next.board;
+    this.set({ boardChoice: hasChoice(next) ? next : undefined });
+  }
+
+  /** "Draw this on a board" (`draw`) or "Close board" (`close`) for a task that is going: taken at its next step. */
+  async askBoard(runId: string, cmd: "draw" | "close"): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run || !runLive(run)) { this.note(cmd === "draw" ? "That task has ended, so it cannot start a board." : "That task has ended; its board is no longer drawn."); return false; }
+    const board = cmd === "draw" ? this.state.boardChoice?.board : undefined;
+    try {
+      await requestBoard(this.platform.store, runId, { cmd, at: Date.now(), ...(board ? { board } : {}) });
+    } catch (e) {
+      this.note(`${cmd === "draw" ? "The board could not be started" : "The board could not be closed"}: ${errMessage(e)}`);
+      return false;
+    }
+    // Asking to draw again lets the pane open once more for this task.
+    if (cmd === "draw") this.boardShown.delete(runId);
+    return true;
+  }
+
+  /** "Continue from this board": a follow-up task that reads the earlier one's frame as it stands and links back to it. */
+  async continueFromBoard(runId: string, text = ""): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run || !boardStatus(run)?.frame) { this.note("That task left nothing on a board to continue from."); return false; }
+    if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
+    const why = this.turnBlocked(run.conversationId);
+    if (why) { this.set({ error: why }); return false; }
+    const board = boardStatus(run)?.board;
+    return (await this.send(text.trim() || CONTINUE_TEXT, { literal: true, attachments: [], how: "queue", board: { continueFrom: runId, draw: true, ...(board ? { board } : {}) } })) === true;
+  }
+
+  /** The tasks whose board pane this view already opened: once each, so closing the pane does not bring it back. */
+  private readonly boardShown = new Set<string>();
+
+  /**
+   * Open the task's board in a pane beside the chat. `auto`: the view's own opening when a board starts, done once for
+   * each task. Returns false when nothing was opened (already opened once, no board, or Canvas is not there); the shell
+   * decides whether the pane really opens and does not answer, so true means it was asked.
+   */
+  openBoard(runId: string, auto = false): boolean {
+    const b = boardStatus(this.state.runs[runId]);
+    if (!b || (auto && (!b.on || b.closed || !b.frame || this.boardShown.has(runId)))) return false;
+    if (auto) this.boardShown.add(runId);
+    // Canvas answering "unavailable" also means its pane is closed, which opening it mends (spec 10.2); only a Canvas
+    // that offers no actions at all is taken as not installed.
+    const absent = this.state.actions.length > 0 && !this.state.actions.some((a) => a.appId === CANVAS_APP);
+    if (absent) {
+      if (!auto) this.note("The board cannot be opened: Canvas is not installed.");
+      return false;
+    }
+    try {
+      this.mini.ui.openView(boardPane(b.link, b.board) as never);
+      return true;
+    } catch {
+      if (!auto) this.note("The board can only be opened inside Mini.");
+      return false; // outside the shell
+    }
+  }
+
   /**
    * Stop the open chat's run. Messages still waiting behind it come back to the composer (their text joined, their
    * attachments as chips) unless it already has text on its way; a bot's stay queued, since its journal holds them.
    */
   stop() {
+    if (this.state.conv) this.userStopped.add(this.state.conv.id);
     const giveBack = !this.state.conv?.bot && !this.state.prefill;
     const returned = this.session.stop(giveBack ? { returnQueued: true } : {});
     if (!returned.length) return;
@@ -4490,9 +5627,8 @@ export class Controller {
 
   // ---------------------------------------------------------------- v2: branches, forks and checkpoints
 
-  /** Change the open chat's stored object (not while it runs), and show the result. Throws with the reason when it cannot. */
-  private async editConv(fn: (c: Conversation) => void | false): Promise<Conversation> {
-    const id = this.state.conv?.id;
+  /** Change the named chat (the open one by default) while idle, and update the view if it is still open. */
+  private async editConv(fn: (c: Conversation) => void | false, id = this.state.conv?.id): Promise<Conversation> {
     if (!id) throw new Error("Send a first message in this chat first.");
     if (this.state.sessions[id]?.running) throw new Error("Wait for the run to finish first.");
     const saved = await this.store.withBotLock(id, () => this.store.modifyConversation(id, fn), true);
@@ -4657,16 +5793,17 @@ export class Controller {
 
   /**
    * Put the files and notes a run changed back to how its checkpoint has them, from the full copies kept out of band.
-   * A file changed since the run is a conflict and is left alone unless `force`; `dryRun` only plans and checks;
+   * A file changed since the run is left alone unless its current state matches the review; `dryRun` only plans and checks;
    * `paths` narrows it to some files. `restored` counts everything put back (files rewritten and new files removed).
    */
-  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "force" | "paths"> = {}): Promise<RestoreFilesResult> {
+  async restoreCheckpointFiles(checkpointId: string, opts: Pick<RewindFilesOptions, "dryRun" | "paths" | "reviewed"> = {}): Promise<RestoreFilesResult> {
     const none = (error: string): RestoreFilesResult => ({ checkpointId, plan: [], steps: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [error] });
     const conv = this.state.conv;
     if (!conv?.checkpoints?.some((c) => c.id === checkpointId)) return none("That checkpoint is no longer kept.");
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
       const r = await rewindFiles(this.platform, conv, checkpointId, opts);
+      if (!opts.dryRun && r.changed.length) await this.editConv((c) => noteFileChange(c, "back", r.changed), conv.id);
       return { ...r, restored: r.restored + r.deleted, steps: r.plan };
     } catch (e) {
       return none(errMessage(e));
@@ -4684,7 +5821,42 @@ export class Controller {
       set: (patch) => this.set(patch),
       editConv: (fn) => this.editConv(fn),
       open: (id) => this.open(id),
+      leash: (convId, steps) => this.replayLeash(convId, steps),
     };
+  }
+
+  /**
+   * Replay (labs): tell Trust which steps of a chat went back (core/replay-leash.ts, the host's `actions.invoke/rewound`),
+   * so a lasting yes that let one of them run without asking asks every time again. It only ever narrows what the Agent
+   * may do. When Trust shortened a line, a note under the chat says so until dismissed. Never throws.
+   */
+  private async replayLeash(convId: string, steps: readonly RewoundStep[]): Promise<void> {
+    if (!this.replayEnabled() || !steps.length) return;
+    const r = await reportRewound((body) => this.mini.cap("actions.invoke", "rewound", body), steps);
+    if (!r?.shortened || this.disposed) return;
+    this.set({ replayLeash: { convId, shortened: r.shortened, touched: r.touched, lines: r.lines, n: (this.state.replayLeash?.n ?? 0) + 1 } });
+  }
+
+  /**
+   * The note's press: open Settings, Agent and access, at the first lasting yes the take-back shortened, in the Trust
+   * ledger (core/replay-leash.ts `leashLedgerParams`), where its rewind shows as a tick. It only opens a page: nothing in
+   * Trust changes, and the note stays until dismissed. False when there is no line to open or the shell can't open it.
+   */
+  openReplayLeash(): boolean {
+    const l = this.state.replayLeash;
+    const params = l && l.convId === this.state.conv?.id ? leashLedgerParams(l) : undefined;
+    if (!params) return false;
+    try {
+      this.mini.ui.openView({ app: "core", view: "settings", params } as never);
+      return true;
+    } catch {
+      return false; // outside the shell
+    }
+  }
+
+  /** Put away the note that a take-back made lasting yeses ask again (Trust keeps the change). */
+  dismissReplayLeash(): void {
+    if (this.state.replayLeash) this.set({ replayLeash: undefined });
   }
 
   /** The Agent app setting `labsReplay` (off by default): "Rewind to here" on the person's messages. */
@@ -4720,6 +5892,61 @@ export class Controller {
     return forgetRewind(this.replayHost());
   }
 
+  // ---------------------------------------------------------------- AGT-22: the checkpoint picker (on; files only)
+
+  /** Show or hide the open chat's checkpoint picker (its turns, "Rewind to here", "Add a checkpoint"). */
+  toggleCheckpoints(open?: boolean): void {
+    this.set({ checkpointsOpen: open ?? !this.state.checkpointsOpen });
+  }
+
+  /** What rewinding to just before message `itemId` would do to the files, checked without changing anything. */
+  previewTurnRewind(itemId: string): Promise<ReplayPreview> {
+    return previewReplay(this.replayHost(), itemId, { files: true });
+  }
+
+  /**
+   * The picker's "Rewind to here": the turns from message `itemId` on are set aside as a kept branch and the files their
+   * runs wrote are put back, except the ones in `choice.keep` and any changed since. Only files: no step goes back
+   * through its app. "Undo rewind" takes it back until the next message is sent.
+   */
+  rewindToTurn(itemId: string, choice: Pick<RewindChoice, "keep"> = {}): Promise<RewindOutcome> {
+    return rewindToMessage(this.replayHost(), itemId, choice.keep ? { keep: choice.keep } : {}, { files: true });
+  }
+
+  /**
+   * "Add a checkpoint": name the point the open chat is at now, so the picker lists it. A point that already has one is
+   * renamed instead. It is kept with the chat on this device and changes nothing else; refused while a run goes.
+   */
+  async addCheckpoint(label?: string): Promise<{ ok: true; mark: ChatMark; renamed: boolean } | { ok: false; error: string }> {
+    let res: AddMarkResult | undefined;
+    try {
+      await this.editConv((c) => {
+        res = addMark(c, label, { id: partId("mark"), now: Date.now() });
+        if (!res.ok) return false;
+      });
+    } catch (e) {
+      return { ok: false, error: errMessage(e) };
+    }
+    const r = res as AddMarkResult | undefined;
+    if (!r?.ok) return { ok: false, error: "Send a first message, then add a checkpoint." };
+    return r;
+  }
+
+  /** Forget a named checkpoint of the open chat. Nothing else changes: no file, no turn. */
+  async forgetCheckpoint(id: string): Promise<boolean> {
+    let ok = false;
+    try {
+      await this.editConv((c) => {
+        ok = removeMark(c, id);
+        if (!ok) return false;
+      });
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+    return ok;
+  }
+
   /** Open Replay's scrubber at a turn of the open chat (from a step row), at one of its steps; it only looks. */
   focusReplay(focus: { turn: number; step?: string; rewind?: boolean }): void {
     const conv = this.state.conv;
@@ -4744,6 +5971,103 @@ export class Controller {
   }
 
   /**
+   * Replay's "Show beside in the Editor": what a rewind to the world view's point would do to one workspace file, from
+   * the file as it is on disk now (one read, reads only), shown read-only in the Editor in a pane beside the chat
+   * (core/replay-ghost.ts). Nothing is written; rewinding stays on Replay's own buttons.
+   */
+  async replayGhost(conv: Conversation, label: string, cut: WorldCut, cache?: WorldCache): Promise<GhostSent> {
+    if (!this.replayEnabled()) return { ok: false, error: "Replay is off." };
+    const at = await this.replayWorld(conv, cut, cache);
+    const f = at.files.find((x) => x.label === label);
+    if (!f) return { ok: false, error: "This chat kept no copy of that file." };
+    const p = this.platform;
+    const store = p.store;
+    const ctx = this.mini.context ? { workspace: this.mini.context.workspace, project: this.mini.context.project } : undefined;
+    const g = await ghostRewind({ invoke: p.invoke.bind(p), ...(typeof p.listTools === "function" ? { listTools: p.listTools.bind(p) } : {}), store: { get: store.get.bind(store) } },
+      conv, at, f, { ...(cache ? { cache } : {}), ...(ctx ? { context: ctx } : {}) });
+    if (!g.ok) return { ok: false, error: g.reason, ...(g.same ? { same: true } : {}) };
+    // The lab may have gone off, or another chat opened, while the file was read: then nothing is sent.
+    if (!this.replayEnabled() || this.state.conv?.id !== conv.id) return { ok: false, error: "Nothing was shown: Replay was turned off or the chat changed." };
+    const sent = await sendReviewToEditor(this, g.review);
+    return sent.ok ? { ok: true, text: ghostShownText(g, sent.status === "duplicate") } : { ok: false, error: sent.error };
+  }
+
+  /** Replay's "What this chat keeps": each run's kept copies and their size, read from the store only. */
+  replayKept(conv: Conversation): Promise<KeptCopies> {
+    const store = this.platform.store;
+    return keptCopies({ get: store.get.bind(store) }, conv);
+  }
+
+  /** What letting go of one run's copies would cost, checked first. Reads only. */
+  async replayLetGoCheck(conv: Conversation, checkpointId: string): Promise<{ ok: true; scope: LetGoScope } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    const store = this.platform.store;
+    return letGoScope({ get: store.get.bind(store) }, conv, checkpointId);
+  }
+
+  /**
+   * The last let-go in this chat, so its Undo outlasts the view: closing and opening Replay again still offers it. Held
+   * in memory until another message is sent in the chat (its items change), the lab goes off or the Agent closes.
+   */
+  private replayLetGoLast: { convId: string; items: number; done: LetGoDone } | undefined;
+
+  /** The let-go Undo can still take back in this chat, or undefined. */
+  replayLetGoHeld(conv: Conversation): LetGoDone | undefined {
+    const l = this.replayLetGoLast;
+    if (!l || !this.replayEnabled() || l.convId !== conv.id || l.items !== conv.items.length) return undefined;
+    return l.done;
+  }
+
+  private replayLetGoKeep(conv: Conversation, done: LetGoDone | undefined): void {
+    this.replayLetGoLast = done ? { convId: conv.id, items: conv.items.length, done } : undefined;
+  }
+
+  /**
+   * Let go of one run's kept copies, on the person's press: their texts leave the store, what they were about stays, and
+   * nothing on disk changes. Refused while a run is going and while Undo rewind needs them; `undo` puts them back.
+   */
+  async replayLetGo(conv: Conversation, checkpointId: string): Promise<LetGoResult> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const r = await letGoCopies({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, this.state.conv, checkpointId, Date.now());
+    if (r.ok && this.state.conv) this.replayLetGoKeep(this.state.conv, { undos: [r.undo], copies: r.copies, bytes: r.bytes });
+    return r;
+  }
+
+  /** What letting go of every copy from before turn `before` would cost, checked first. Reads only. */
+  async replayLetGoBeforeCheck(conv: Conversation, before: number): Promise<{ ok: true; scope: LetGoBeforeScope } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    const store = this.platform.store;
+    return letGoBeforeScope({ get: store.get.bind(store) }, conv, before);
+  }
+
+  /**
+   * Let go of every copy kept from the turns before `before`, on the person's second press, refused unless the runs are
+   * the ones they were shown (`seen`). Same limits as one run's let-go; Undo puts them all back.
+   */
+  async replayLetGoBefore(conv: Conversation, before: number, seen: readonly string[]): Promise<{ ok: true; done: LetGoDone } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const r = await letGoCopiesBefore({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, this.state.conv, before, seen, Date.now());
+    if (r.ok && this.state.conv) this.replayLetGoKeep(this.state.conv, r.done);
+    return r;
+  }
+
+  /** Undo a let-go (one run's, or every run's before a turn): the copies are kept again, as they were, while their checkpoints are still there. */
+  async replayUndoLetGo(conv: Conversation, undo: LetGoUndo | readonly LetGoUndo[]): Promise<{ ok: true } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const undos = Array.isArray(undo) ? undo : [undo as LetGoUndo];
+    const r = await undoLetGoAll({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, undos);
+    const held = this.replayLetGoLast?.done.undos;
+    if (r.ok && held && held.length === undos.length && held.every((u, i) => u.checkpointId === undos[i]?.checkpointId && u.at === undos[i]?.at)) this.replayLetGoLast = undefined;
+    return r;
+  }
+
+  /**
    * Replay's "Take back this step", checked first: which of the step's files would go back to how they were just before
    * it, which a later step changed again (left alone), and what the checked restore would do. Reads only.
    */
@@ -4765,13 +6089,23 @@ export class Controller {
     const r = stepTakeBackScope(this.state.conv, this.state.runs, stepId);
     if (!r.ok) return r;
     if (!r.scope.files.length) return { ok: false, reason: "Nothing this step changed can go back on its own." };
-    return { ok: true, scope: r.scope, result: await takeBackStep(this.platform, this.state.conv, r.scope) };
+    const open = this.state.conv;
+    const result = await takeBackStep(this.platform, open, r.scope);
+    void this.replayLeash(open.id, stepsOfFiles(open, r.scope.files, result.changed, snapshotLabel));
+    await this.replayTell(open, { how: "back", where: { kind: "before", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed });
+    await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed }));
+    return { ok: true, scope: r.scope, result };
   }
 
   /** Undo a take-back: the files it put back (`changed`) are written again as the step left them, if still untouched. */
   async replayUndoStep(conv: Conversation, scope: StepTakeBack, changed: readonly string[]): Promise<ReapplyResult> {
     if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
-    return undoTakeBack(this.platform, conv, scope, changed);
+    const gone = this.replayStepUndoneAlready("step", scope.step.id);
+    if (gone) return { changed: [], skipped: [], errors: [gone] };
+    await this.replayDropStepUndo("step", scope.step.id);
+    const res = await undoTakeBack(this.platform, conv, scope, changed);
+    await this.replayTell(conv, { how: "again", files: res.changed });
+    return res;
   }
 
   /**
@@ -4804,8 +6138,11 @@ export class Controller {
     const result: RewindFilesResult = r.scope.files.length
       ? await rewindToStep(this.platform, open, r.scope)
       : { checkpointId: `replay-to-step:${stepId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], changed: [] };
-    if (!apps.length) return { ok: true, scope: r.scope, result };
-    return { ok: true, scope: r.scope, result, apps: await runAppTakeBacks(this.platform, open, apps, () => this.replayStopReason(open.id)) };
+    const ran = apps.length ? await runAppTakeBacks(this.platform, open, apps, () => this.replayStopReason(open.id)) : undefined;
+    void this.replayLeash(open.id, [...stepsOfFiles(open, r.scope.files, result.changed, snapshotLabel), ...stepsOfApps(this.state.runs, ran?.done ?? [])]);
+    await this.replayTell(open, { how: "back", where: { kind: "after", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed, steps: toldSteps(ran?.done) });
+    await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "to-step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed, ...(ran ? { apps: ran.done } : {}) }));
+    return { ok: true, scope: r.scope, result, ...(ran ? { apps: ran } : {}) };
   }
 
   /** Why a run of take-backs or undos must stop before its next step, or undefined to go on. */
@@ -4818,14 +6155,25 @@ export class Controller {
 
   /** Undo the app take-backs of a rewind to a step (`done`), last taken back first, each on the app's own way back. */
   async replayUndoToStepApps(conv: Conversation, done: readonly AppTakeBackDone[]): Promise<AppUndoRun> {
-    return undoAppTakeBacks(this.platform, conv, done, () => this.replayStopReason(conv.id));
+    const twice = done.find((d) => this.replayStepUndone.has(`app:${d.id}`));
+    if (twice) return { undone: [], left: [], stopped: { id: twice.id, title: twice.title, turn: twice.turn, why: "refused", reason: "That was already undone from the note under the chat." } };
+    const r = stepUndoLadder(this.state.conv).find((x) => x.kind === "to-step" && x.apps?.some((a) => done.some((d) => d.id === a.id)));
+    if (r) await this.replayDropStepUndo("to-step", r.stepId);
+    const res = await undoAppTakeBacks(this.platform, conv, done, () => this.replayStopReason(conv.id));
+    await this.replayTell(conv, { how: "again", steps: res.undone });
+    return res;
   }
 
   /** Undo a rewind to a step: the files it put back (`changed`) are written again as the chat left them, if still untouched. */
   async replayUndoToStep(conv: Conversation, scope: RewindToStep, changed: readonly string[]): Promise<ReapplyResult> {
     if (!this.replayEnabled()) return { changed: [], skipped: [], errors: ["Replay is off."] };
     if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
-    return undoRewindToStep(this.platform, conv, scope, changed);
+    const gone = this.replayStepUndoneAlready("to-step", scope.step.id);
+    if (gone) return { changed: [], skipped: [], errors: [gone] };
+    await this.replayDropStepUndo("to-step", scope.step.id);
+    const res = await undoRewindToStep(this.platform, conv, scope, changed);
+    await this.replayTell(conv, { how: "again", files: res.changed });
+    return res;
   }
 
   /**
@@ -4847,16 +6195,123 @@ export class Controller {
     if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
     const r = await stepInverseScope(this.platform, this.state.conv, this.state.runs, stepId);
     if (!r.ok) return r;
-    return { ok: true, scope: r.scope, outcome: await runInverse(this.platform, this.state.conv, r.scope, r.scope.hint, "take-back") };
+    const open = this.state.conv;
+    const outcome = await runInverse(this.platform, open, r.scope, r.scope.hint, "take-back");
+    if (outcome.status === "done" && !outcome.unchanged) void this.replayLeash(open.id, stepsOfApps(this.state.runs, [{ scope: r.scope }]));
+    if (outcome.status === "done" && !outcome.unchanged) await this.replayTell(open, { how: "back", steps: [{ title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName }] });
+    if (outcome.status === "done") await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "inverse", stepId, title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName, from: r.scope.hint.action, again: outcome.again }));
+    return { ok: true, scope: r.scope, outcome };
   }
 
   /** Undo a take-back through the app: its own way back from the take-back (`again`), run once on the person's press. */
   async replayInverseUndo(conv: Conversation, scope: StepInverse, again: UndoHint): Promise<InverseOutcome> {
     if (!this.replayEnabled()) return { status: "refused", reason: "Replay is off." };
     if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { status: "refused", reason: "Wait for the run to finish first." };
+    const gone = this.replayStepUndoneAlready("inverse", scope.step.id);
+    if (gone) return { status: "refused", reason: gone };
+    await this.replayDropStepUndo("inverse", scope.step.id);
     const ok = await wayBack(this.platform, scope.hint.action, again, scope.appName);
     if (!ok.ok) return { status: "refused", reason: ok.reason };
-    return runInverse(this.platform, conv, scope, again, "undo");
+    const out = await runInverse(this.platform, conv, scope, again, "undo");
+    if (out.status === "done" && !out.unchanged) await this.replayTell(conv, { how: "again", steps: [{ title: scope.step.title, turn: scope.step.turn, appName: scope.appName }] });
+    return out;
+  }
+
+  /**
+   * Tell the agent, with the next message, what a step take-back or its Undo changed (core/replay-tell.ts): the chat is not
+   * cut by these, so without a word the agent would go on from files and notes that are no longer as it left them.
+   */
+  private async replayTell(conv: Conversation, what: TellTakeBack): Promise<void> {
+    if (!what.files?.length && !what.steps?.length) return;
+    if (this.state.conv?.id !== conv.id) return;
+    try {
+      await this.editConv((c) => { tellTakeBack(c, what); });
+    } catch {
+      // A run started meanwhile; the person still sees what changed, and the agent reads the files when it needs them.
+    }
+  }
+
+  /** Step take-backs whose Undo already ran from the note under the chat (by kind and step), so a panel's Undo can't run it twice. */
+  private replayStepUndone = new Set<string>();
+
+  private replayStepUndoneAlready(kind: StepUndoKind, stepId: string): string | undefined {
+    return this.replayStepUndone.has(`${kind}:${stepId}`) ? "That was already undone from the note under the chat." : undefined;
+  }
+
+  /** Keep the Undo of a step take-back that just ran on top of the chat's ladder (earlier ones stay below it); one that put nothing back adds nothing. */
+  private async replayKeepStepUndo(conv: Conversation, rec: ReturnType<typeof stepUndoRecord>): Promise<void> {
+    if (!rec || this.state.conv?.id !== conv.id) return;
+    this.replayStepUndone.delete(`${rec.kind}:${rec.stepId}`);
+    for (const a of rec.apps ?? []) this.replayStepUndone.delete(`app:${a.id}`);
+    try {
+      await this.editConv((c) => { pushStepUndo(c, rec); });
+    } catch {
+      // The chat could not be saved (a run started): the panel's own Undo still works while it is open.
+    }
+  }
+
+  /** Take this take-back off the chat's ladder, wherever it is (its panel's Undo is running it); the next newest comes up. */
+  private async replayDropStepUndo(kind: StepUndoKind, stepId: string): Promise<void> {
+    const r = stepUndoLadder(this.state.conv).find((x) => x.kind === kind && x.stepId === stepId);
+    if (!r) return;
+    try {
+      await this.editConv((c) => (dropStepUndo(c, r.id) ? undefined : false));
+    } catch {
+      // A run started meanwhile; the record stays, and the panel's Undo goes on.
+    }
+  }
+
+  /** The step take-back Undo can put back now, kept with the open chat (Replay on, nothing sent since, nothing running). */
+  replayStepUndoReady(): ReturnType<typeof liveStepUndo> {
+    if (!this.replayEnabled() || replayLocked(this.state)) return undefined;
+    return liveStepUndo(this.state.conv);
+  }
+
+  /** How many earlier take-backs wait below the one the note offers: each comes up in turn once the newer one is undone. */
+  replayStepUndoEarlier(): number {
+    if (!this.replayStepUndoReady()) return 0;
+    return Math.max(0, stepUndoLadder(this.state.conv).length - 1);
+  }
+
+  /**
+   * The note's Undo for the newest step take-back, on the person's press: the record is taken off the chat's ladder
+   * first, so a second press can't run it again and the one before it comes up, then each app's way back and each file
+   * goes back through the same checked paths as the panel's Undo. Answers what it did, in one line.
+   */
+  async replayUndoStepFromNote(): Promise<string> {
+    const conv = this.state.conv;
+    if (!this.replayEnabled()) return "Replay is off.";
+    if (!conv || replayLocked(this.state)) return "Wait for the run to finish first.";
+    const r = liveStepUndo(conv);
+    if (!r) return "There is nothing to undo any more.";
+    try {
+      let took = false;
+      await this.editConv((c) => {
+        if (c.replayStepUndo?.id !== r.id) return false;
+        took = dropStepUndo(c, r.id);
+        return took ? undefined : false;
+      });
+      if (!took) return "There is nothing to undo any more.";
+    } catch (e) {
+      return errMessage(e);
+    }
+    this.replayStepUndone.add(`${r.kind}:${r.stepId}`);
+    for (const a of r.apps ?? []) this.replayStepUndone.add(`app:${a.id}`);
+    const open = this.state.conv ?? conv;
+    try {
+      const done = await runStepUndo(this.platform, open, r, () => this.replayStopReason(open.id));
+      const inverse = done.inverse?.status === "done" && !done.inverse.unchanged && r.inverse ? [{ title: r.title, turn: r.turn, appName: r.inverse.appName }] : [];
+      await this.replayTell(open, { how: "again", files: done.files?.changed, steps: [...(done.apps?.undone ?? []), ...inverse] });
+      return stepUndoneLine(done);
+    } catch (e) {
+      return stepUndoneLine({ error: errMessage(e) });
+    }
+  }
+
+  /** Forget the chat's step Undos, the earlier ones too (the person dismissed the note). Nothing is written. */
+  async replayForgetStepUndo(): Promise<void> {
+    if (!(this.state.conv?.replayStepUndo || this.state.conv?.replayStepUndoEarlier) || replayLocked(this.state)) return;
+    await this.editConv((c) => (forgetStepUndos(c) ? undefined : false)).catch(() => undefined);
   }
 
   /**
@@ -4873,6 +6328,119 @@ export class Controller {
     if (!at) { this.set({ error: "That step is no longer in this chat's turns, so Replay can't open at it." }); return; }
     if (replayLocked(this.state)) { this.set({ error: "Wait for the run to finish first." }); return; }
     this.focusReplay({ turn: at.turn, step: at.step, ...(l.rewind && !at.last ? { rewind: true } : {}) });
+  }
+
+  /**
+   * Opened from a rewind tick in the Trust ledger (view params `replay: { runId, from: "ledger" }`, core/replay-ledger.ts):
+   * the run's chat, with Replay's scrubber at the run's turn and the world view at its last tool step. A run a rewind set
+   * aside is named with its branch, which is never switched to here. It only looks; a rewind still needs Replay's own
+   * presses. Says why when it can't. False when the params are not this hand-off.
+   */
+  async openReplayRun(params: unknown): Promise<boolean> {
+    const l = parseReplayRunLaunch(params);
+    if (!l) return false;
+    if (!this.replayEnabled()) { this.set({ error: RUN_WORDS.off }); return true; }
+    const run = await topRun(l.runId, (id) => this.store.getRun(id));
+    if (!run) { this.set({ error: RUN_WORDS.gone }); return true; }
+    const convId = chatOfRun(run);
+    const shown = this.state.conv?.id === convId || (await this.open(convId).catch(() => false));
+    const conv = this.state.conv;
+    if (!shown || conv?.id !== convId) { this.set({ error: RUN_WORDS.chat }); return true; }
+    if (!this.replayEnabled()) { this.set({ error: RUN_WORDS.off }); return true; }
+    if (replayLocked(this.state)) { this.set({ error: RUN_WORDS.busy }); return true; }
+    const place = placeOfRun(conv, run);
+    if (place.kind === "branch") {
+      // Laid out read only where it stands; switching to it waits for the person's press.
+      if (!(await this.openReplayPeek(place.id, run.id)) && !this.state.error) this.set({ error: RUN_WORDS.branch(place.label) });
+    } else if (place.kind === "gone") this.set({ error: RUN_WORDS.left });
+    else this.focusReplay({ turn: place.turn, ...(place.step ? { step: place.step } : {}) });
+    return true;
+  }
+
+  /**
+   * Replay: look at a branch of the open chat a rewind set aside, without switching to it (core/replay-peek.ts). Reads the
+   * branch's runs for the look only; the chat, its branch and `state.runs` stay as they are. False when it can't open.
+   */
+  async openReplayPeek(branchId: string, runId?: string): Promise<boolean> {
+    const conv = this.state.conv;
+    if (!conv || !this.replayEnabled()) return false;
+    if (!branchView(conv, branchId)) { this.set({ error: PEEK_WORDS.gone }); return false; }
+    const runs: Record<string, Run> = {};
+    for (const id of branchRunIds(conv, branchId).slice(-PEEK_RUNS_READ)) {
+      const r = this.state.runs[id] ?? (await this.store.getRun(id).catch(() => undefined));
+      if (r) runs[id] = r;
+    }
+    if (this.state.conv?.id !== conv.id || !this.replayEnabled()) return false;
+    this.set({ replayPeek: { convId: conv.id, branchId, ...(runId ? { runId } : {}), runs, n: (this.state.replayPeek?.n ?? 0) + 1 } });
+    return true;
+  }
+
+  /**
+   * The look's See its files, on the person's press: each file a set-aside step changed, as it was right after that step,
+   * against how the branch went on to leave it and against the thread on screen (core/replay-peek-files.ts). Reads only
+   * the kept copies; nothing is written or switched. Undefined while no look is open, with the lab off, or for a step
+   * that changed no kept files.
+   */
+  async replayPeekFiles(stepId: string, cache?: WorldCache): Promise<PeekStepFiles | undefined> {
+    const p = this.state.replayPeek;
+    const conv = this.state.conv;
+    if (!p || !conv || conv.id !== p.convId || !this.replayEnabled()) return undefined;
+    const store = this.platform.store;
+    return peekStepFiles({ get: store.get.bind(store) }, conv, p.branchId, stepId, p.runs, this.state.runs, cache ? { cache } : {});
+  }
+
+  /** Close the look at a set-aside branch; nothing was changed. */
+  closeReplayPeek(): void {
+    if (this.state.replayPeek) this.set({ replayPeek: undefined });
+  }
+
+  /**
+   * The look's Switch to this branch, on the person's press: the chat moves to that branch (the existing switch, refused
+   * while a run goes), Replay opens at the run it was looked at for, and Switch back is kept until the chat moves on.
+   */
+  async replayPeekSwitch(): Promise<boolean> {
+    const p = this.state.replayPeek;
+    const conv = this.state.conv;
+    if (!p || !conv || conv.id !== p.convId || !this.replayEnabled()) return false;
+    if (replayLocked(this.state)) { this.set({ error: PEEK_WORDS.busy }); return false; }
+    const from = conv.activeBranchId ?? MAIN_BRANCH_ID;
+    const labelOf = (id: string) => (conv.branches?.find((b) => b.id === id)?.label ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || "the branch you were on";
+    const fromLabel = labelOf(from);
+    const toLabel = labelOf(p.branchId);
+    if (!(await this.switchChatBranch(p.branchId))) return false;
+    const now = this.state.conv;
+    if (!now || now.id !== p.convId) return false;
+    this.set({ replayPeek: undefined, replayPeekBack: { convId: now.id, from, fromLabel, to: p.branchId, toLabel, items: now.items.length, n: (this.state.replayPeekBack?.n ?? 0) + 1 } });
+    const run = p.runId ? this.state.runs[p.runId] ?? p.runs[p.runId] : undefined;
+    const place = run ? placeOfRun(now, run) : undefined;
+    if (place?.kind === "turn") this.focusReplay({ turn: place.turn, ...(place.step ? { step: place.step } : {}) });
+    return true;
+  }
+
+  /** The look's Switch back while it can still run: same chat, still on that branch, no message since. */
+  replayPeekBackReady(): UiState["replayPeekBack"] {
+    const b = this.state.replayPeekBack;
+    const conv = this.state.conv;
+    if (!b || !conv || conv.id !== b.convId || !this.replayEnabled()) return undefined;
+    if ((conv.activeBranchId ?? MAIN_BRANCH_ID) !== b.to || conv.items.length !== b.items) return undefined;
+    if (!conv.branches?.some((x) => x.id === b.from)) return undefined;
+    return b;
+  }
+
+  /** Switch back to the branch the person was on before the look's switch, on their press. Says what happened. */
+  async replayPeekSwitchBack(): Promise<string> {
+    const b = this.replayPeekBackReady();
+    if (!b) return "Switch back is no longer possible.";
+    if (replayLocked(this.state)) return PEEK_WORDS.busy;
+    const ok = await this.switchChatBranch(b.from);
+    if (!ok) return "Could not switch back.";
+    this.set({ replayPeekBack: undefined, error: undefined });
+    return PEEK_WORDS.back(b.fromLabel);
+  }
+
+  /** Put the Switch back note away; the chat stays on the branch it is on. */
+  dismissReplayPeekBack(): void {
+    if (this.state.replayPeekBack) this.set({ replayPeekBack: undefined });
   }
 
   // ---------------------------------------------------------------- v2: pinned context, rules, templates, mentions
@@ -5032,6 +6600,16 @@ export class Controller {
     return this.withMail(false, (mail) => mail.decline(botId, messageId));
   }
 
+  /** Delete mail that waits for its owner (the Mail page's Delete): it never starts the bot and leaves the page. */
+  deleteMail(botId: string, messageId: string) {
+    return this.withMail(false, (mail) => mail.remove(botId, messageId));
+  }
+
+  /** Undo a delete on the Mail page: the mail waits for its owner again. */
+  restoreMail(botId: string, messageId: string) {
+    return this.withMail(false, (mail) => mail.restore(botId, messageId));
+  }
+
   /** A bot's "Also accept mail from" (Bot Studio): mail from these starts it without asking. Empty clears it. */
   setBotMailAllow(botId: string, allow: Address[]) {
     return this.patchConv(botId, { botMailAllow: allow });
@@ -5092,6 +6670,21 @@ export class Controller {
   workTeam(): boolean {
     return !!teamScope(this.mini);
   }
+
+  // ---------------------------------------------------------------- run health (controllerHealth.ts)
+  /** Run health is on (the runHealth setting). The marker shows nothing when it is off; the Issues tab says so and keeps its Clear action. */
+  healthOn(): boolean { return this.health.enabled(); }
+  runNotice(run: Run): Promise<NoticeRead> { return this.health.runNotice(run); }
+  loadIssues(): Promise<void> { return this.health.loadIssues(); }
+  changeIssue(fp: string, change: IssueChange): Promise<"changed" | "unchanged" | "failed"> { return this.health.changeIssue(fp, change); }
+  clearHealthData(): Promise<boolean> { return this.health.clearData(); }
+
+  // ---------------------------------------------------------------- background AI (controllerBackground.ts, loaded on first use)
+  // These reject only when the dynamic import fails; callers add `.catch(() => undefined)`.
+  loadBackgroundAi(): Promise<void> { return this.loadBackground().then((b) => b.load()); }
+  chooseBackgroundModel(key: string): Promise<boolean> { return this.loadBackground().then((b) => b.choose(key)); }
+  setBackgroundAi(on: boolean): Promise<"on" | "off" | "needs_model" | "failed"> { return this.loadBackground().then((b) => b.setOn(on)); }
+  previewBackgroundDigest(): Promise<void> { return this.loadBackground().then((b) => b.previewDigest()); }
 
   /** Bot Studio's "Can take work": registered at the portal with whose work it starts on, and saved on the bot. */
   async setBotTakesWork(botId: string, on: boolean, acceptsFrom: AcceptsFrom) {
@@ -5314,30 +6907,231 @@ export class Controller {
 
   /**
    * A worktree thread: make a branch and a worktree for it (under `.mini/worktrees/` of the repository), then a new chat
-   * whose runs work there. The branch starts from the current branch unless `base` names another.
+   * whose runs work there. The branch starts from the current branch unless `base` names another. With Labs: Worktree setup
+   * file on, `seed` is what the dialog showed from `.mini/worktree.json`: folders to link, files to copy and, when the
+   * person ticked its box, the hash of the setup script to run.
    */
-  async newWorktreeThread(opts: { title?: string; branch?: string; base?: string } = {}): Promise<string | undefined> {
+  async newWorktreeThread(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice } = {}): Promise<string | undefined> {
+    let setupTask: string | undefined;
     try {
-      const g = this.git();
-      const listed = await g.branches({}).catch(() => ({ branches: [], current: null }));
-      const branch = opts.branch?.trim() || worktreeBranchName(opts.title || "task", listed.branches.map((b) => b.name));
-      if (!validBranch(branch)) throw new Error(`“${branch}” is not a valid branch name.`);
-      if (listed.branches.some((b) => b.name === branch)) throw new Error(`A branch named ${branch} already exists.`);
-      const base = opts.base?.trim() || listed.current || undefined;
-      const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}) });
       const cur = this.state.conv;
-      const conv = worktreeConversation(
-        { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now() },
-        { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) },
-      );
+      const info = await this.makeWorktree(opts);
+      setupTask = info.setup?.taskId;
+      const conv = worktreeConversation(info, { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) });
       await this.store.saveConversation(conv);
       await this.refreshList();
       await this.open(conv.id);
       this.announce();
       return conv.id;
     } catch (e) {
+      // No chat holds the task id, so nothing could show or stop the script: stop it here.
+      if (setupTask) await this.platform.bgKill?.(setupTask).catch(() => {});
       this.set({ error: `Could not make a worktree thread: ${errMessage(e)}` });
       return undefined;
+    }
+  }
+
+  /**
+   * Make a branch and its worktree (from `base`, else the branch checked out now), seed it from `seed` when the lab is on,
+   * and start the setup script the person approved. Throws before anything exists if the branch is unusable. The caller
+   * owns what comes back: a setup task it does not keep must be stopped.
+   */
+  private async makeWorktree(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice }): Promise<WorktreeInfo> {
+    const g = this.git();
+    const seed = opts.seed && worktreeSeedOn(this.mini.settings) ? opts.seed : undefined;
+    const listed = await g.branches({}).catch(() => ({ branches: [], current: null }));
+    const branch = opts.branch?.trim() || worktreeBranchName(opts.title || "task", listed.branches.map((b) => b.name));
+    if (!validBranch(branch)) throw new Error(`“${branch}” is not a valid branch name.`);
+    if (listed.branches.some((b) => b.name === branch)) throw new Error(`A branch named ${branch} already exists.`);
+    const base = opts.base?.trim() || listed.current || undefined;
+    const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}), ...(seed?.share.length ? { share: seed.share } : {}), ...(seed?.copy.length ? { copy: seed.copy } : {}) });
+    const seeded = seed ? readSeeded(added.seeded) : [];
+    const setup = seed?.setupHash ? await this.startWorktreeSetup(added, seed.setupHash) : undefined;
+    return { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now(), ...(seeded.length ? { seeded } : {}), ...(setup ? { setup } : {}) };
+  }
+
+  /**
+   * Take the open chat, which works in the shared workspace folder, into a worktree of its own: its next runs work there
+   * and its history stays. Offered when another chat is working in the folder; nothing is made without the person's
+   * click. What `.mini/worktree.json` lists to link and copy (the only way a git-ignored file such as `.env` is brought
+   * over) is applied when Labs: Worktree setup file is on and the file is sound; its setup script is never run from here,
+   * because that needs the approval the dialog asks for. False, with the reason in `error`, when nothing was made.
+   */
+  async moveToWorktree(): Promise<boolean> {
+    const cur = this.state.conv;
+    if (!cur || cur.worktree) return false;
+    if (this.state.sessions[cur.id]?.running) {
+      this.set({ error: "Wait for the run to finish before moving this chat to a worktree." });
+      return false;
+    }
+    // A chat never saved has no stored copy to hold the worktree: say so before a folder is made, not after.
+    if (!this.state.convs.some((x) => x.id === cur.id)) {
+      this.set({ error: UNSAVED_MOVE_NOTE });
+      return false;
+    }
+    try {
+      const plan = await this.worktreeSeedPlan();
+      const info = await this.makeWorktree({ title: cur.title, ...(plan && !plan.problem ? { seed: { share: plan.share, copy: plan.copy } } : {}) });
+      try {
+        await this.patchConv(cur.id, { worktree: info });
+        // A chat that was never saved has no stored copy to update: patchConv then does nothing, and the folder would be orphaned.
+        if (this.state.conv?.id !== cur.id || !this.state.conv.worktree) throw new Error(UNSAVED_MOVE_NOTE);
+      } catch (e) {
+        // The chat does not hold the worktree, so nothing would ever remove it.
+        await this.git().worktreeRemove({ repo: info.repo, path: info.path, deleteBranch: true, force: true }).catch(() => {});
+        throw e;
+      }
+      this.announce();
+      return true;
+    } catch (e) {
+      this.set({ error: `Could not move this chat to a worktree: ${errMessage(e)}` });
+      return false;
+    }
+  }
+
+  /**
+   * Bring a worktree thread's work back: commit what is not committed in the worktree, then merge its branch into the
+   * branch checked out in the main checkout, which must be the branch the worktree was made from. A merge that clashes is
+   * undone by the host and thrown as a conflict naming the files; nothing is half-merged. With `cleanup`, the worktree and
+   * its now-merged branch are removed afterwards by `removeWorktree`, so its safety rules apply; a cleanup that cannot
+   * go ahead does not undo the merge (`removed` is false and `error` says why).
+   */
+  async applyWorktree(convId: string, opts: { message?: string; cleanup?: boolean } = {}): Promise<{ merged: GitMerged; committed: boolean; removed: boolean }> {
+    const conv = this.state.conv?.id === convId ? this.state.conv : this.state.convs.find((x) => x.id === convId);
+    const wt = conv?.worktree;
+    if (!wt) throw new Error("This chat has no worktree.");
+    if (!wt.base) throw new Error("This worktree has no base branch to merge into.");
+    const sharing = this.state.convs.filter((x) => x.worktree?.path === wt.path).map((x) => x.id).concat(convId);
+    if (sharing.some((id) => this.state.sessions[id]?.running)) throw new Error("Wait for the run to finish first.");
+    const g = this.git();
+    const into = (await g.branches({ repo: wt.repo })).current;
+    if (into !== wt.base) throw new Error(into ? `The main checkout is on ${into}, not ${wt.base}. Switch it back to ${wt.base} first.` : `The main checkout is not on a branch. Switch it to ${wt.base} first.`);
+    const files = (await g.status({ repo: wt.path })).files;
+    const pending = files.length > 0;
+    if (pending) {
+      if (files.some((f) => f.conflicted)) throw new Error("The worktree has unresolved conflicts. Resolve them first.");
+      const message = opts.message?.trim() || conv?.title?.trim() || `Work from ${wt.branch}`;
+      // `commit all` leaves new files out, and they are work too: stage every path git reports, then commit that.
+      await g.stage({ repo: wt.path, paths: files.map((f) => f.path) });
+      await g.commit({ repo: wt.path, message });
+    }
+    const merged = await g.merge({ repo: wt.repo, branch: wt.branch }).catch((e: unknown) => {
+      // Git refuses, naming no file, when the main checkout has edits the merge would overwrite: say what to do about it.
+      if (DIRTY_MAIN_REFUSAL.test(errMessage(e))) throw new Error(`The main checkout has uncommitted changes that this merge would overwrite. Commit or stash them in ${wt.repo}, then apply again. Nothing was merged.${pending ? " The worktree's changes are already committed on its branch." : ""}`);
+      throw e;
+    });
+    const removed = opts.cleanup ? await this.removeWorktree(convId, { deleteBranch: true }) : false;
+    return { merged, committed: pending, removed };
+  }
+
+  /**
+   * What the repository's `.mini/worktree.json` asks for, for the "New worktree thread" dialog. Null with the lab off, with
+   * no git, and when the repository has no such file. Read from the same checkout `newWorktreeThread` makes the worktree
+   * from (the workspace's repository), not from the open chat's own worktree.
+   */
+  async worktreeSeedPlan(): Promise<WorktreeSeedPlan | null> {
+    if (!worktreeSeedOn(this.mini.settings) || !this.platform.readPath) return null;
+    let top: string;
+    try {
+      top = (await this.git().worktrees({})).repo;
+    } catch {
+      return null;
+    }
+    if (!top) return null;
+    let raw: string;
+    try {
+      const file = await this.platform.readPath(`${top}/${WORKTREE_CONFIG_PATH}`);
+      if (typeof file?.content !== "string") return { share: [], copy: [], problem: "it could not be read" };
+      raw = file.content;
+    } catch (e) {
+      return (e as { code?: string })?.code === "not_found" ? null : { share: [], copy: [], problem: "it could not be read" };
+    }
+    try {
+      const config = parseWorktreeConfig(raw);
+      if (!config.setup) return { share: config.share, copy: config.copy };
+      const hash = setupHash(config.setup);
+      const trust = await this.store.worktreeTrust().catch(() => undefined);
+      return { share: config.share, copy: config.copy, setup: { script: config.setup, hash, trusted: setupTrusted(trust, top, hash) } };
+    } catch (e) {
+      return { share: [], copy: [], problem: errMessage(e) };
+    }
+  }
+
+  /**
+   * Run the setup script the person approved, in the worktree that was just made. The approval is for one exact text
+   * (`approved`, its hash): the script is read again from the new worktree, where the branch may hold another version,
+   * and runs only if it is that text. Never throws; what happened is kept on the chat and shown in the Changes pane.
+   */
+  private async startWorktreeSetup(added: { repo: string; path: string }, approved: string): Promise<NonNullable<WorktreeInfo["setup"]>> {
+    const startedAt = Date.now();
+    const setup = { hash: approved, startedAt };
+    // Pressing "Make thread" with the box ticked is the approval, whatever becomes of this run.
+    await this.store.saveWorktreeTrust((trust) => withSetupTrusted(trust, added.repo, approved, startedAt)).catch(() => {});
+    if (!this.platform.readPath || !this.platform.bgStart) return { ...setup, skipped: "unavailable" };
+    let raw: unknown;
+    try {
+      raw = (await this.platform.readPath(`${added.path}/${WORKTREE_CONFIG_PATH}`))?.content;
+    } catch (e) {
+      // No file on this branch is a different script; any other refusal means it could not be checked.
+      return { ...setup, skipped: (e as { code?: string })?.code === "not_found" ? "changed" : "unavailable" };
+    }
+    let script: string | undefined;
+    try {
+      script = typeof raw === "string" ? parseWorktreeConfig(raw).setup : undefined;
+    } catch {
+      script = undefined;
+    }
+    if (!script || setupHash(script) !== approved) return { ...setup, skipped: "changed" };
+    const input = setupCommand(script, added.repo, added.path);
+    // The same check a repository's hook commands get: a rule that denies or asks about shell commands stops this one.
+    const rule = evaluatePermissionRules(this.state.conv?.permissionRules, { action: "host.process.run", input });
+    if (rule.decision === "deny" || rule.decision === "ask") return { ...setup, skipped: "blocked" };
+    try {
+      const { taskId } = await this.platform.bgStart(input);
+      return typeof taskId === "string" && taskId ? { ...setup, taskId } : { ...setup, skipped: "unavailable" };
+    } catch {
+      return { ...setup, skipped: "unavailable" };
+    }
+  }
+
+  private worktreeSetupTask(convId: string): string | undefined {
+    const conv = this.state.conv?.id === convId ? this.state.conv : this.state.convs.find((x) => x.id === convId);
+    return conv?.worktree?.setup?.taskId;
+  }
+
+  /** Where a worktree thread's setup script is. `gone`: the host no longer knows the task (it restarted). */
+  async worktreeSetupStatus(convId: string): Promise<{ state: "running" | "exited" | "killed" | "timed_out" | "gone"; exitCode?: number }> {
+    const taskId = this.worktreeSetupTask(convId);
+    if (!taskId || !this.platform.bgStatus) return { state: "gone" };
+    try {
+      const status = await this.platform.bgStatus(taskId);
+      return { state: status.state, ...(typeof status.exitCode === "number" ? { exitCode: status.exitCode } : {}) };
+    } catch (e) {
+      if ((e as { code?: string })?.code === "not_found") return { state: "gone" };
+      throw e;
+    }
+  }
+
+  /** The last 64 KiB the setup script printed; empty when the host no longer has it. */
+  async worktreeSetupOutput(convId: string): Promise<string> {
+    const taskId = this.worktreeSetupTask(convId);
+    if (!taskId || !this.platform.bgRead) return "";
+    try {
+      return (await this.platform.bgRead(taskId, 0)).data.slice(-SETUP_OUTPUT_CHARS);
+    } catch (e) {
+      if ((e as { code?: string })?.code === "not_found") return "";
+      throw e;
+    }
+  }
+
+  /** Stop a worktree thread's setup script. A task the host no longer knows has already stopped. */
+  async stopWorktreeSetup(convId: string): Promise<void> {
+    const taskId = this.worktreeSetupTask(convId);
+    if (!taskId || !this.platform.bgKill) return;
+    try {
+      await this.platform.bgKill(taskId);
+    } catch (e) {
+      if ((e as { code?: string })?.code !== "not_found") throw e;
     }
   }
 
@@ -5352,12 +7146,20 @@ export class Controller {
       this.set({ error: sharing.length > 1 ? "Another chat on this worktree is running. Wait for it to finish first." : "Wait for the run to finish first." });
       return false;
     }
+    // A setup script still running in the folder would write into it while git removes it, so a forced removal stops
+    // it first. An unforced one stops it only once git has agreed: git refuses a folder with uncommitted work, the
+    // person then keeps the worktree, and a script killed half-way would have left it with an install nothing restarts.
+    const stopSetup = async () => {
+      if (wt.setup?.taskId) await this.platform.bgKill?.(wt.setup.taskId).catch(() => {});
+    };
+    if (opts.force) await stopSetup();
     try {
       await this.git().worktreeRemove({ repo: wt.repo, path: wt.path, ...(opts.deleteBranch ? { deleteBranch: true } : {}), ...(opts.force ? { force: true } : {}) });
     } catch (e) {
       this.set({ error: `Could not remove the worktree: ${errMessage(e)}` });
       return false;
     }
+    if (!opts.force) await stopSetup();
     for (const id of sharing) await this.patchConv(id, { worktree: undefined }).catch(() => {});
     return true;
   }
@@ -5778,7 +7580,15 @@ export class Controller {
     this.set({ mode });
   }
   setModel(model: string) {
+    this.pickedModel = model || undefined;
     this.set({ model });
+  }
+  chooseRecoveredDraftModel(model: string, shown: UiState["recoveredDraftModel"]) {
+    const id = this.shownRec();
+    const cur = id ? this.reviewedDrafts.get(id) : undefined;
+    if (!id || !cur || cur !== shown || !this.modelRouteAvailable(model)) return;
+    this.reviewedDrafts.set(id, { ...cur, chosen: model });
+    this.set({ error: undefined });
   }
   setResearch(research: boolean) {
     this.set({ research });
@@ -5801,6 +7611,9 @@ export class Controller {
   clearBotState(convId: string) { return this.bots((b) => b.clearBotState(convId)); }
   getBotWakes(convId: string) { return this.bots((b) => b.getBotWakes(convId)); }
   cancelBotWake(convId: string, id: string) { return this.bots((b) => b.cancelBotWake(convId, id)); }
+  getBotPrechecks(convId: string) { return this.bots((b) => b.getBotPrechecks(convId)); }
+  setBotPrecheck(convId: string, triggerId: string, value: unknown, reviewed: BotPrecheck | null) { return this.bots((b) => b.setBotPrecheck(convId, triggerId, value, reviewed)); }
+  testBotPrecheck(convId: string, triggerId: string, value: unknown) { return this.bots((b) => b.testBotPrecheck(convId, triggerId, value)); }
   saveRecipe(...a: Parameters<BotActions["saveRecipe"]>) { return this.bots((b) => b.saveRecipe(...a)); }
 
   // ---------------------------------------------------------------- runs of other chats (H3)
@@ -6258,7 +8071,9 @@ export class Controller {
     // was held when the person started another new chat. A typed message that went out was already cleared by `send`.
     const unsent = wasDraft ? this.takeNewChatDraft() : this.heldDrafts.get(sess);
     this.heldDrafts.delete(sess);
-    if (unsent?.text.trim()) {
+    const restored = unsent?.recId ? this.reviewedDrafts.get(unsent.recId) : undefined;
+    if (restored) restored.text = unsent?.text ?? "";
+    if (unsent?.text.trim() && !restored) {
       this.writeDraft(id, unsent.text);
       // The same text at the same version: a typed send still on its way (a skill being read) clears it there (`send`).
       if (unsent.rev !== undefined) this.draftRevs.set(id, unsent.rev);
@@ -6271,7 +8086,7 @@ export class Controller {
       if (this.chatRecs.has(id)) this.dropRec(recId);
       else this.chatRecs.set(id, recId);
     }
-    if (unsent?.text.trim()) this.storeBoundText(id, unsent.text);
+    if (unsent?.text.trim() && !restored) this.storeBoundText(id, unsent.text);
     // Messages still on their way in it (queued behind its first, or steering) are that chat's: a view that dies before
     // they are saved leaves them offered for that chat, not as messages of no chat.
     for (const p of this.pendingSends.get(sess) ?? []) p.rec = { ...p.rec, fromConv: id };
@@ -6331,6 +8146,7 @@ export class Controller {
   private onEvent(ev: AgentEvent) {
     switch (ev.type) {
       case "run": {
+        this.toastSettled(ev.run, this.state.runs[ev.run.id]?.status);
         this.set({ runs: { ...this.state.runs, [ev.run.id]: ev.run } });
         this.noteStainSent(ev.run);
         // The loop saves the run as paused when it really holds at a checkpoint: that is when "pausing" becomes "paused".
@@ -6387,10 +8203,24 @@ export class Controller {
         // Everything after the run (memory, delivery, a bot's health and dead letters) is saved now.
         this.tasksChanged();
         if (this.state.studioOpen && (!this.state.studioBotId || this.state.studioBotId === ev.conversationId)) this.botsQuiet((b) => b.loadDeadLetters(this.state.studioBotId));
+        if (ev.skillOffer) void this.showSkillOffer(ev.conversationId, ev.skillOffer);
         break;
       case "island":
         break;
     }
+  }
+
+  /** A run settled while the Agent view is out of sight: tell the person in the shell (src/ui/attention.ts). */
+  private toastSettled(run: Run, was: RunStatus | undefined): void {
+    const chat = this.state.conv?.id === run.conversationId ? this.state.conv : this.state.convs.find((c) => c.id === run.conversationId);
+    // A window the person has left counts as out of sight even while this pane is still on screen.
+    const focused = typeof document === "undefined" || typeof document.hasFocus !== "function" || document.hasFocus();
+    const ended = run.status === "stopped" || run.status === "done" || run.status === "error";
+    const userStopped = ended && this.userStopped.delete(run.conversationId) && run.status === "stopped";
+    if (userStopped) return;
+    const t = settledToast(run, { was, visible: viewVisible(this.shellVisible) && focused, bot: botOwned(chat) });
+    if (!t) return;
+    toastOpenRun(this, t.text, t.runId, t.error);
   }
 
   /** A chat was made or removed outside this view's own steps (Passing paper's Copy, src/duplicate.ts): list again here and tell the other Agent panes. */

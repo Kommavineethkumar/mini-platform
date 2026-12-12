@@ -18,7 +18,7 @@ export function BuiltinView({ inst, state, id, preview }: { inst: Instance; stat
   switch (id) {
     case "today": return <Today state={state} />;
     case "greeting": return <Greeting inst={inst} preview={preview} />;
-    case "needs-you": return <NeedsYou state={state} preview={preview} />;
+    case "needs-you": return <NeedsYou inst={inst} state={state} preview={preview} />;
     case "activity": return <Activity state={state} />;
     case "links": return <Links inst={inst} />;
     case "clock": return <ClockView />;
@@ -161,7 +161,7 @@ export function waitingCount(id: string, data: unknown): number | undefined {
   return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + runsNeedingYou(d.runs).length;
 }
 
-function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
+function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; preview?: boolean }) {
   const store = useStore();
   const data = state.data as (RequestsResult & InboxData) | undefined;
   const inline = store.inline.value;
@@ -169,7 +169,13 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
   const requests = data?.ok ? data.requests : [];
   const runs = validRuns(data);
   const count = requests.length + runs.length;
-  const openRequests = (id?: string, decision?: string) => { store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined }); if (id) store.say("Opening Requests so you can confirm."); };
+  // Approve or Deny (NTF-05): Mini raises its own approval card over the Dashboard, the person answers there, and the row
+  // clears in place once the answer lands (Store.watchAnswer). Review, Enter and the foot link open the Requests page.
+  const openRequests = (id?: string, decision?: string) => {
+    store.open({ app: "core", view: "requests", params: id ? { request: id, decision } : undefined });
+    if (id && decision && !preview) { store.watchAnswer(inst.id, id); store.say("Confirm it on Mini's own card. The row clears once you answer."); }
+    else if (id) store.say("Opening Requests so you can confirm.");
+  };
   const openRun = (r: InboxRun) => store.open({ app: "dev.mini.agent", view: "run", params: { runId: r.id } });
   useEffect(() => {
     if (preview || !count) return;
@@ -312,7 +318,7 @@ function Summary({ state }: { state: WState }) {
         <div><Stat n={d.tasks?.open ?? "–"} label="open tasks assigned to me" size={28} /></div>
         <div><Stat n={d.tasks?.due ?? "–"} label="overdue or due within 7 days" size={28} /></div>
         <div class="sum-actions">
-          <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Team board</Button>
+          <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Board</Button>
           <Button size="sm" onClick={() => store.open({ app: "dev.mini.portal" })}>Open Portal</Button>
         </div>
       </>}

@@ -42,10 +42,13 @@ interface MuteOp {
   ask: number;
   /** The host answered `pending`: the outcome comes with `muteState`. */
   awaitingEvent: boolean;
+  /** An unrelated response can only be settled by an event naming this request. */
+  requiresId?: boolean;
   /** A same-value request it replaced may still report (without an id) before this one is answered. */
   ambiguous: boolean;
   /** Not yet answered by the host. */
   inFlight: boolean;
+  confirmed?: boolean;
   early?: MuteStateEvent;
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -94,9 +97,12 @@ function setStatus(page: string, tabId: string, status: MuteStatus | undefined, 
   if (takeOver) { dropTabPage(tabId, page); tabPages.set(tabId, [...(tabPages.get(tabId) ?? []), page]); }
   showStatus(tabId);
 }
-function dropAudible(tabId: string) {
-  if (!audible.value.has(tabId)) return;
-  const next = new Set(audible.value); next.delete(tabId); audible.value = next;
+function setAudible(tabId: string, hears: boolean) {
+  // A new set publishes every live tab's owner, so only notify on a transition.
+  if (audible.value.has(tabId) === hears) return;
+  const next = new Set(audible.value);
+  if (hears) next.add(tabId); else next.delete(tabId);
+  audible.value = next;
 }
 const current = (id: string, op: MuteOp) => ops.get(id)?.seq === op.seq;
 /** Update the page's op (same request) and stop its confirmation timer. */
@@ -119,7 +125,14 @@ export function forgetPageAudio(id: string) {
   if (op) clearTimeout(op.timer);
   const had = pageStatus.get(id);
   pageStatus.delete(id);
-  if (had) { dropTabPage(had.tabId, id); showStatus(had.tabId); }
+  if (had) {
+    const wasCurrent = tabPages.get(had.tabId)?.at(-1) === id;
+    dropTabPage(had.tabId, id);
+    showStatus(had.tabId);
+    const restored = tabPages.get(had.tabId)?.at(-1);
+    const applied = restored === undefined ? undefined : ops.get(restored);
+    if (wasCurrent && applied?.confirmed && applied.muted) setAudible(had.tabId, false);
+  }
 }
 
 /**
@@ -130,15 +143,15 @@ export function syncPageAudio(pages: Record<string, PageInfo>, tabs: Tab[]) {
   for (const t of tabs) {
     const id = pages[t.id]?.wvId;
     // Without a page there is nothing to hear; with one, audibility drops when its mute is confirmed, not before.
-    if (t.muted && !id) dropAudible(t.id);
+    if (t.muted && !id) setAudible(t.id, false);
     if (id && t.muted !== undefined) void mutePage(id, t.muted, t.id, { ask: t.muteAsk ?? 0, ifChanged: true });
   }
 }
 
 function confirm(id: string, op: MuteOp) {
-  settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined });
+  settle(id, op, { awaitingEvent: false, inFlight: false, early: undefined, confirmed: true });
   setStatus(id, op.tabId, undefined);
-  if (op.muted) dropAudible(op.tabId);
+  if (op.muted && tabPages.get(op.tabId)?.at(-1) === id) setAudible(op.tabId, false);
 }
 
 function fail(id: string, op: MuteOp, error: string) {
@@ -147,8 +160,12 @@ function fail(id: string, op: MuteOp, error: string) {
 }
 
 function showFailure(id: string, op: MuteOp, error: string, toast: string) {
-  setStatus(id, op.tabId, { muted: op.muted, state: "failed", error });
-  quietToast(toast, { label: "Try again", run: () => { if (current(id, op)) void mutePage(id, op.muted, op.tabId, { ask: op.ask }); } }, 8000);
+  const failure: MuteStatus = { muted: op.muted, state: "failed", error };
+  setStatus(id, op.tabId, failure);
+  quietToast(toast, { label: "Try again", run: () => {
+    if (!current(id, op) || pageStatus.get(id)?.status !== failure || tabPages.get(op.tabId)?.at(-1) !== id) return;
+    void mutePage(id, op.muted, op.tabId, { ask: op.ask });
+  } }, 8000);
 }
 
 /**
@@ -220,12 +237,12 @@ export async function mutePage(id: string, muted: boolean, tabId: string, opts: 
   }
   if (!current(id, op)) return;
   // An answer naming another request is not this one's (never expected; a host must echo the id it was given).
-  if (result?.requestId !== undefined && result.requestId !== op.requestId) return;
-  const state = result?.state;
+  const unrelated = result?.requestId !== undefined && result.requestId !== op.requestId;
+  const state = unrelated ? "pending" : result?.state;
   if (state === "confirmed") { confirm(id, op); return; }
   if (state === "pending") {
     const early = ops.get(id)?.early;
-    const waiting: MuteOp = { ...op, awaitingEvent: true, ambiguous: false, inFlight: false, early: undefined };
+    const waiting: MuteOp = { ...op, awaitingEvent: true, requiresId: unrelated, ambiguous: false, inFlight: false, early: undefined };
     waiting.timer = setTimeout(() => unconfirmed(id, waiting), MUTE_CONFIRM_TIMEOUT);
     ops.set(id, waiting);
     if (early) handleMuteState(id, early); // the event outran the answer
@@ -260,7 +277,7 @@ export function handleMuteState(id: string, e: MuteStateEvent) {
   const op = ops.get(id);
   if (!op) return;
   const correlated = typeof e.requestId === "string";
-  if (correlated ? e.requestId !== op.requestId : typeof e.muted === "boolean" && e.muted !== op.muted) return;
+  if (correlated ? e.requestId !== op.requestId : op.requiresId || (typeof e.muted === "boolean" && e.muted !== op.muted)) return;
   if (!op.awaitingEvent) {
     // Settled already (confirmed, or failed by the host): a stray event changes nothing.
     if (!op.inFlight) return;
@@ -280,11 +297,7 @@ export function handleMuteState(id: string, e: MuteStateEvent) {
 export function handleAudible(id: string, tabId: string, e: { audible?: boolean; muted?: boolean }, tabMuted: boolean | undefined) {
   authoritativeAudio.add(id);
   const hears = typeof e.muted === "boolean" ? !!e.audible : !!e.audible && !(tabMuted && muteSettled(tabId));
-  const has = audible.value.has(tabId);
-  if (hears === has) return;
-  const next = new Set(audible.value);
-  if (hears) next.add(tabId); else next.delete(tabId);
-  audible.value = next;
+  setAudible(tabId, hears);
 }
 
 export async function pollPageAudio(getPages: () => Record<string, PageInfo>, getTabs: () => Tab[], evaluate: <T>(id: string, script: string) => Promise<T>) {
@@ -292,11 +305,12 @@ export async function pollPageAudio(getPages: () => Record<string, PageInfo>, ge
     if (info.loading || !info.wvId || info.adapter === "offscreen" || authoritativeAudio.has(info.wvId)) continue;
     try {
       const playing = await evaluate<boolean>(id, audibleScript);
-      // An event can arrive during eval; merge into the latest state instead of replacing other tabs' reports.
-      if (authoritativeAudio.has(info.wvId) || getPages()[id]?.wvId !== info.wvId) continue;
-      const next = new Set(audible.value);
-      if (playing && !(getTabs().find((t) => t.id === id)?.muted && muteSettled(id))) next.add(id); else next.delete(id);
-      audible.value = next;
+      // Native events take precedence. Navigation may replace the document without replacing its WebView.
+      const currentPage = getPages()[id];
+      if (authoritativeAudio.has(info.wvId) || currentPage?.wvId !== info.wvId || currentPage.loading
+        || currentPage.loadStart !== info.loadStart || currentPage.loadCompletion !== info.loadCompletion) continue;
+      const hears = !!playing && !(getTabs().find((t) => t.id === id)?.muted && muteSettled(id));
+      setAudible(id, hears);
     } catch { /* keep the last known state */ }
   }
 }

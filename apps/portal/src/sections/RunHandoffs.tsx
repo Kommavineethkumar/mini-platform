@@ -10,21 +10,64 @@ import { handoffStatus, type RunHandoff, type RunHandoffAction } from "../runHan
 
 export function RunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
+  if (s.account !== account || bare(s.org.id) !== bare(org)) return null;
+  const scope = JSON.stringify([account, s.portalOrigin ?? s.portalHost, org, s.me.user.id]);
+  return <ScopedRunHandoffs key={scope} account={account} org={org} />;
+}
+
+function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
+  const s = useSession();
   const [direction, setDirection] = useState<"received" | "sent">("received");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; selection: number } | null>(null);
+  const active = useRef<typeof open>(null);
+  const sequence = useRef(0);
+  const reviewOffer = (id: string | null) => {
+    if (id === active.current?.id) return;
+    const next = id === null ? null : { id, selection: ++sequence.current };
+    active.current = next;
+    setOpen(next);
+  };
+  const receipts = useRef(new Map<string, RunHandoff>());
+  const confirmed = (row: RunHandoff) => {
+    const receipt = receipts.current.get(row.id);
+    if (!receipt || receipt.version <= row.version || receipt.projectId !== row.projectId ||
+      receipt.from.id !== row.from.id || receipt.to.id !== row.to.id) return row;
+    // Keep the decision monotonic without copying evidence or permissions from the old receipt.
+    return { ...row, version: receipt.version, status: receipt.status, choice: receipt.choice, continueStep: receipt.continueStep };
+  };
   const res = useResource(() => api.runHandoffs(account, org), [account, org]);
-  const rows = res.data?.[direction] ?? [];
-  const current = res.error ? undefined : rows.find((row) => row.id === open);
-  const now = useNow(15_000);
+  const refreshGeneration = useRef(0);
+  const refreshPending = useRef(false);
+  const reviewedGeneration = refreshGeneration.current;
+  const refresh = async () => {
+    if (refreshPending.current || reviewedGeneration !== refreshGeneration.current) return;
+    refreshGeneration.current++;
+    refreshPending.current = true;
+    try { await res.reload(); } finally { refreshPending.current = false; }
+  };
+  const hidingAfterFailure = useRef(false);
+  if (res.error) hidingAfterFailure.current = true;
+  else if (!res.loading) hidingAfterFailure.current = false;
+  const view = hidingAfterFailure.current ? { ...res, data: undefined, loadedAt: undefined } : res;
+  const latestList = useRef(view.data);
+  latestList.current = view.data;
+  const listed = view.data?.[direction] ?? [];
+  const rows = listed.map(confirmed);
+  const current = rows.find((row) => row.id === open?.id);
+  const behind = current && current.version !== listed.find((row) => row.id === current.id)?.version;
+  const currentReview = () => active.current === open && reviewedGeneration === refreshGeneration.current &&
+    !refreshPending.current && !res.loading && !res.error && !behind;
+  const [lastChecked, setLastChecked] = useState(0);
+  const now = Math.max(useNow(15_000), lastChecked);
 
   return (
     <Section title="Run handoffs" sub="Review what a teammate chose to share before taking responsibility. A decision here does not start an Agent run." gap={12}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
-        <Segmented label="Handoff direction" value={direction} onChange={(d) => { setDirection(d); setOpen(null); }}
+        <Segmented label="Handoff direction" value={direction} onChange={(d) => { reviewOffer(null); setDirection(d); }}
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
-        <Button kind="ghost" disabled={res.loading} onClick={() => void res.reload()}>Refresh handoffs</Button>
+        <Button kind="ghost" disabled={res.loading} onClick={() => void refresh()}>Refresh handoffs</Button>
       </div>
-      <Async res={res} isEmpty={() => !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
+      <Async res={view} isEmpty={() => !rows.length} empty={<EmptyState icon="agent" title="No run handoffs" sub={direction === "received" ? "Offers sent to you appear here." : "Offers you send to a teammate appear here."} />}>
         {() => !res.error && rows.length ? (
           <ul class="portal-list" aria-label={direction === "received" ? "Received handoffs" : "Sent handoffs"}>
             {rows.map((offer) => {
@@ -32,7 +75,7 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
               const status = offer.status === "offered" && offer.expiresAt <= now ? "expired" : offer.status;
               return (
                 <li class="portal-row" key={offer.id}>
-                  <button type="button" class="portal-rowbtn" aria-current={offer.id === open ? "true" : undefined} onClick={() => setOpen(offer.id)}>
+                  <button type="button" class="portal-rowbtn" aria-current={offer.id === open?.id ? "true" : undefined} onClick={() => reviewOffer(offer.id)}>
                     <span style={{ flex: 1 }}><b>{offer.task}</b><span class="muted" style={{ display: "block" }}>{direction === "received" ? "From" : "To"} {person.name ?? s.nameOf(person.id)}</span></span>
                     <Pill kind={status === "offered" ? "warn" : "neutral"}>{handoffStatus[status]}</Pill>
                   </button>
@@ -42,32 +85,38 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
           </ul>
         ) : null}
       </Async>
-      {current && <Review key={`${current.id}:${current.version}`} account={account} offer={current} now={now}
-        refreshing={res.loading} refresh={res.reload}
+      {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} now={now}
+        refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         onEvidence={(snapshot) => s.go("shared", { snapshot })}
         onReceipt={(receipt) => {
-          const data = res.data;
+          const data = latestList.current;
           if (!data) return;
-          res.set({ received: data.received.map((h) => h.id === receipt.id ? receipt : h),
-            sent: data.sent.map((h) => h.id === receipt.id ? receipt : h) });
+          receipts.current.set(receipt.id, receipt);
+          const next = { received: data.received.map(confirmed), sent: data.sent.map(confirmed) };
+          latestList.current = next;
+          res.set(next);
         }} />}
     </Section>
   );
 }
 
-function Review({ account, offer, now, refreshing, refresh, onEvidence, onReceipt }: {
-  account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>;
+function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onEvidence, onReceipt }: {
+  account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
   onEvidence: (snapshot: string) => void; onReceipt: (offer: RunHandoff) => void;
 }) {
   const s = useSession();
   const [choice, paintChoice] = useState("");
   const [step, paintStep] = useState("");
   const draft = useRef({ choice: "", step: "" });
+  const composing = useRef(false);
+  const [answerUnfinished, setAnswerUnfinished] = useState(false);
   const setChoice = (value: string) => { if (!deciding.current) { draft.current.choice = value; paintChoice(value); } };
   const setStep = (value: string) => { if (!deciding.current) { draft.current.step = value; paintStep(value); } };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const deciding = useRef(false);
+  const opening = useRef(false);
+  const [openingPreview, setOpeningPreview] = useState(false);
   const live = useRef(true);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const status = offer.status === "offered" && offer.expiresAt <= now ? "expired" : offer.status;
@@ -78,8 +127,10 @@ function Review({ account, offer, now, refreshing, refresh, onEvidence, onReceip
   const recipientWorkspace = s.org.workspaces?.find((ws) => ws.projects.some((p) => bare(p.id) === offer.projectId));
 
   async function decide(action: RunHandoffAction) {
-    if (!live.current || deciding.current || disabled || status !== "offered" || s.account !== account || bare(s.org.id) !== offer.orgId) return;
-    if (action === "withdraw" ? !sender : !recipient || (action === "accept" && missingEvidence)) return;
+    if (!live.current || deciding.current || disabled || !currentReview() || status !== "offered" || s.account !== account || bare(s.org.id) !== offer.orgId) return;
+    if (action === "withdraw" ? !sender : !recipient || (action === "accept" && (missingEvidence || composing.current))) return;
+    const checked = Date.now();
+    if (offer.expiresAt <= checked) { onExpired(checked); return; }
     deciding.current = true; setBusy(true); setError(null);
     try {
       const receipt = await api.decideRunHandoff(account, offer, action, draft.current.choice.trim() || undefined, draft.current.step || undefined);
@@ -93,13 +144,30 @@ function Review({ account, offer, now, refreshing, refresh, onEvidence, onReceip
     } finally { deciding.current = false; if (live.current) setBusy(false); }
   }
 
+  async function openAgentPreview() {
+    if (!live.current || opening.current || !currentReview() || !recipient || !recipientWorkspace || missingEvidence || status !== "accepted") return;
+    opening.current = true; setOpeningPreview(true); setError(null);
+    try {
+      await mini.ui.openView({
+        app: "dev.mini.agent", view: "handoff-preview", slot: "pane", newInstance: true,
+        context: boardContext(account, offer.orgId, recipientWorkspace.id, offer.projectId),
+        params: { account, org: offer.orgId, project: offer.projectId, handoffId: offer.id },
+      });
+    } catch {
+      if (live.current && currentReview()) setError("Mini couldn’t open the Agent preview. Try again.");
+    } finally {
+      opening.current = false;
+      if (live.current) setOpeningPreview(false);
+    }
+  }
+
   return (
     <Section title={offer.task} sub={status === "offered" ? `Respond by ${fmtTime(offer.expiresAt)}` : handoffStatus[status]} gap={10}>
       {offer.note && <div style={{ whiteSpace: "pre-wrap" }}>{offer.note}</div>}
       {offer.completedSteps.length > 0 && <div><b>Completed steps</b><ul>{offer.completedSteps.map((item) => <li key={item.id}>{item.title}</li>)}</ul></div>}
       {offer.evidence.length > 0 && <div><b>Shared evidence</b><ul>{offer.evidence.map((item) => (
         <li key={item.snapshotId}>{item.accessible
-          ? <Button size="sm" kind="ghost" onClick={() => onEvidence(item.snapshotId)}>{item.title ?? "Open evidence"}</Button>
+          ? <Button size="sm" kind="ghost" disabled={refreshing} onClick={() => { if (live.current && currentReview()) onEvidence(item.snapshotId); }}>{item.title ?? "Open evidence"}</Button>
           : <span>You don’t have access to this evidence.</span>}</li>
       ))}</ul></div>}
       <div><b>Decision needed</b><p>{offer.decision.question}</p></div>
@@ -109,14 +177,20 @@ function Review({ account, offer, now, refreshing, refresh, onEvidence, onReceip
         <>
           {offer.decision.options.length > 0 ? <Select label="Your decision" value={choice} disabled={disabled} onChange={setChoice}
             options={[{ value: "", label: "Leave undecided" }, ...offer.decision.options.map((x) => ({ value: x, label: x }))]} />
-            : <TextArea label="Answer to share (optional)" value={choice} disabled={disabled} maxLength={1000} onInput={setChoice}
-              hint="Your answer is visible to the sender. Leave it blank to decide later." />}
+            : <div onCompositionStart={() => { composing.current = true; setAnswerUnfinished(true); }}
+              onCompositionEnd={e => {
+                if (e.target instanceof HTMLTextAreaElement) setChoice(e.target.value);
+                composing.current = false; setAnswerUnfinished(false);
+              }}>
+              <TextArea label="Answer to share (optional)" value={choice} disabled={disabled} maxLength={1000} onInput={setChoice}
+                hint="Your answer is visible to the sender. Leave it blank to decide later." />
+            </div>}
           {offer.nextSteps.length > 0 && <Select label="Next step for later" value={step} disabled={disabled} onChange={setStep}
             options={[{ value: "", label: "No step selected" }, ...offer.nextSteps.map((item) => ({ value: item.id, label: item.title }))]} />}
           {missingEvidence && <Note icon="eye">You can decline, but you need access to the shared evidence before you can accept. Accepting never grants access.</Note>}
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <Button disabled={disabled} onClick={() => void decide("decline")}>Decline handoff</Button>
-            <Button kind="primary" disabled={disabled || missingEvidence} onClick={() => void decide("accept")}>Accept handoff</Button>
+            <Button kind="primary" disabled={disabled || missingEvidence || answerUnfinished} onClick={() => void decide("accept")}>Accept handoff</Button>
           </div>
         </>
       )}
@@ -124,11 +198,9 @@ function Review({ account, offer, now, refreshing, refresh, onEvidence, onReceip
       {status === "accepted" && <Note icon="check">Portal recorded the handoff. No Agent run was started by this decision.</Note>}
       {status === "accepted" && offer.choice && <div><b>Recorded decision:</b> {offer.choice}</div>}
       {status === "accepted" && recipient && recipientWorkspace && !missingEvidence && (
-        <Button disabled={refreshing} onClick={() => mini.ui.openView({
-          app: "dev.mini.agent", view: "handoff-preview", slot: "pane", newInstance: true,
-          context: boardContext(account, offer.orgId, recipientWorkspace.id, offer.projectId),
-          params: { account, org: offer.orgId, project: offer.projectId, handoffId: offer.id },
-        })}>Preview in Agent</Button>
+        <Button disabled={refreshing || openingPreview} onClick={() => void openAgentPreview()}>
+          {openingPreview ? "Opening Agent preview…" : "Preview in Agent"}
+        </Button>
       )}
       {error && <div role="alert">{error}</div>}
     </Section>

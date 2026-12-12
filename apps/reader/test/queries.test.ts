@@ -21,6 +21,16 @@ describe("outline", () => {
     const out = buildOutline(book(), [{ title: "Intro", page: 1, items: [{ title: "Why", page: 2 }] }, { title: "Broken", page: null }]);
     expect(out).toEqual([{ title: "Intro", page: 1, level: 1, source: "pdf" }, { title: "Why", page: 2, level: 2, source: "pdf" }]);
   });
+  it("finds the nearest chapter by destination even when the PDF orders bookmarks differently", () => {
+    const outline = buildOutline(null, [
+      { title: "Appendix", page: 9 },
+      { title: "Methods", page: 3, items: [{ title: "Examples", page: 5 }] },
+      { title: "Intro", page: 1 },
+      { title: "Glossary", page: 9 },
+    ]);
+    expect(outline.map(x => x.page)).toEqual([9, 3, 5, 1, 9]); // keep the authored bookmark list order
+    expect([2, 4, 7, 10].map(page => chapterAt(outline, page)?.title)).toEqual(["Intro", "Methods", "Examples", "Glossary"]);
+  });
   it("falls back to the headings found in the text", () => {
     const out = buildOutline(book());
     expect(out.map((o) => [o.title, o.page, o.source])).toEqual([["Chapter 1 Café", 1, "inferred"], ["Chapter 3 Café", 3, "inferred"]]);

@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
 import { Popup } from "./common";
-import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity, type PickerState } from "../core/identity";
+import { identityOf, labelOf, PERSONAL, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity } from "../core/identity";
 import type { Tab } from "../core/types";
 import type { OpenedBy } from "../core/kinOpened";
 import { mini } from "../mini";
@@ -22,25 +22,29 @@ const ICON: Record<Identity["kind"], string> = { personal: "user", project: "fol
 /** The listbox of profiles for new tabs: arrows, Home/End, Enter or Space, Escape, and 1–9 pick without the mouse. */
 export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) {
   const choices = pickerChoices(profiles.value);
-  const current = Math.max(0, choices.findIndex((c) => sameIdentity(c, newTabIdentity.value)));
-  const [s, setS] = useState<PickerState>({ index: current, open: true });
+  const [highlighted, setHighlighted] = useState(() => choices.find((c) => sameIdentity(c, newTabIdentity.value)) ?? PERSONAL);
+  const index = choices.findIndex((c) => sameIdentity(c, highlighted));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
-    const r = pickerKey(s, e.key, choices.length);
+    const start = index < 0 && e.key === "ArrowUp" ? 0 : index;
+    const r = pickerKey({ index: start, open: true }, e.key, choices.length);
     if (!r.handled) return;
     e.preventDefault(); e.stopPropagation();
-    if (e.repeat && r.chose !== undefined) return;
-    setS({ ...r.state, open: true });
-    if (r.chose !== undefined) onChose(choices[r.chose]!);
+    if ((e.repeat && r.chose !== undefined) || (index < 0 && (e.key === "Enter" || e.key === " "))) return;
+    if (e.key === "Escape") return;
+    const next = choices[r.state.index];
+    if (!next) return;
+    setHighlighted(next);
+    if (r.chose !== undefined) onChose(next);
   };
   return (
-    <div ref={ref} class="id-list" role="listbox" tabIndex={0} aria-label="Profile for new tabs" aria-activedescendant={`id-opt-${s.index}`} onKeyDown={onKey}>
+    <div ref={ref} class="id-list" role="listbox" tabIndex={0} aria-label="Profile for new tabs" aria-activedescendant={index < 0 ? undefined : `id-opt-${index}`} onKeyDown={onKey}>
       {choices.map((c, i) => {
         const l = labelOf(c, profiles.value);
         return (
-          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === s.index} onClick={() => onChose(c)}
+          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === index} onClick={() => onChose(c)}
             lead={<Icon name={ICON[l.kind]} size={12} />} title={l.label} meta={i < 9 ? <kbd>{i + 1}</kbd> : undefined}
             trail={sameIdentity(c, newTabIdentity.value) ? <Icon name="check" size={12} /> : undefined} />
         );
@@ -53,13 +57,21 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
 export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab | undefined; x: number; y: number; onClose: () => void; onAdd: () => void; onClear: (key: string) => void }) {
   const id = tab ? identityOf(tab) : newTabIdentity.value;
   const l = labelOf(id, profiles.value);
-  const chose = async (to: Identity) => {
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
+  const close = () => {
+    if (!live.current) return false;
+    live.current = false;
     onClose();
+    return true;
+  };
+  const chose = async (to: Identity) => {
+    if (!close()) return;
     const r = await chooseNewTabIdentity(to);
     quietToast(r.others ? `New tabs open in ${r.label}. ${r.others} open ${r.others === 1 ? "tab stays" : "tabs stay"} in ${r.others === 1 ? "its" : "their"} own profile.` : `New tabs open in ${r.label}.`);
   };
   return (
-    <Popup label="Profile" x={x} y={y} width={300} onClose={onClose}>
+    <Popup label="Profile" x={x} y={y} width={300} onClose={close}>
       <div class="sec-title">{tab ? "This tab" : "New tab"}: {l.label}</div>
       <div class="id-detail muted">{l.detail}</div>
       <MenuSep />
@@ -67,9 +79,9 @@ export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab
       <ProfilePicker onChose={(c) => void chose(c)} />
       {!projectsSupported.value && <div class="id-detail muted">This computer cannot keep project profiles apart, so they are not offered.</div>}
       <MenuSep />
-      {tab && id.kind !== "agent" && id.kind !== "private" && <MenuItem icon="plus" onClick={() => { onClose(); void openIn("mini://newtab", id, { after: tab.id }); }}>New tab in {l.label}</MenuItem>}
-      {projectsSupported.value && <MenuItem icon="folder" onClick={() => { onClose(); onAdd(); }}>Add a profile for a project…</MenuItem>}
-      {id.kind === "project" && !l.missing && <MenuItem icon="trash" danger onClick={() => { onClose(); onClear(id.key); }}>Clear this project profile…</MenuItem>}
+      {tab && id.kind !== "agent" && id.kind !== "private" && <MenuItem icon="plus" onClick={() => { if (close()) void openIn("mini://newtab", id, { after: tab.id }); }}>New tab in {l.label}</MenuItem>}
+      {projectsSupported.value && <MenuItem icon="folder" onClick={() => { if (close()) onAdd(); }}>Add a profile for a project…</MenuItem>}
+      {id.kind === "project" && !l.missing && <MenuItem icon="trash" danger onClick={() => { if (close()) onClear(id.key); }}>Clear this project profile…</MenuItem>}
     </Popup>
   );
 }

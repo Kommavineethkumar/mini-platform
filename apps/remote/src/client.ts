@@ -21,6 +21,8 @@ import {
 } from "./protocol";
 import { deviceName, disconnectedMessage, emptySnapshot, friendlyError, isObj, normalizeSnapshot, pairCodeFrom, stripPairCode } from "./model";
 
+import { createTerminalLink, type TerminalLink } from "./terminalview";
+
 export type Via = "mini" | "relay" | "direct";
 export type ConnState = "connecting" | "live" | "reconnecting" | "offline" | "unpaired";
 
@@ -67,6 +69,8 @@ export interface RemoteSource {
   pairing?: PairingApi;
   /** Cancel this source's most recently submitted relay command before it starts. */
   cancel?():Promise<RemoteCommandResult>;
+  /** A paired phone's way to watch (and, if allowed, type into) a terminal on the computer. Not on the desktop window. */
+  terminal?: TerminalLink;
 }
 
 const errMessage = (e: unknown) => (e instanceof Error ? e.message : isObj(e) && typeof e.message === "string" ? e.message : String(e));
@@ -657,6 +661,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       await exchange(code);
     },
     forget() { unpaired(); },
+    terminal: createTerminalLink({ base, token: () => saved?.clientToken ?? null, fetch: (u, i) => env.fetch(u, i) }),
     async cancel() {
       const id=[...activeCommands].at(-1);
       if(!id)return {ok:false,error:{code:"not_found",message:"No command is waiting."}};

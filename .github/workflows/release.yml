@@ -33,6 +33,8 @@ env:
   CARGO_INCREMENTAL: "0"
   # About links to the downloads index, including prereleases. Keep private source-only builds unlinked.
   VITE_MINI_RELEASE_REPO: ${{ vars.MINI_RELEASE_REPO || (github.event.repository.visibility == 'public' && github.repository) || '' }}
+  # Compiled into the app so it can check a downloaded update's signature (crates/mini-host/src/app_update_stage.rs).
+  MINI_MINISIGN_PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
 
 jobs:
   check:
@@ -115,12 +117,13 @@ jobs:
           key: release-universal
 
       # Three cases, in this order:
-      #   1. MACOS_CERTIFICATE + MACOS_SIGN_IDENTITY: a Developer ID certificate (and notarization if the API key is set)
+      #   1. MACOS_CERTIFICATE + MACOS_CERTIFICATE_PASSWORD + MACOS_SIGN_IDENTITY + the MACOS_NOTARY_* API key: a
+      #      notarized Developer ID build
       #   2. MACOS_SELFSIGNED_P12_BASE64 + MACOS_SELFSIGNED_P12_PASSWORD: your own self-signed identity, made once with
       #      tools/make-signing-identity.sh. Not trusted by Gatekeeper and not notarized, but every release carries the
       #      same designated requirement across updates.
       #   3. nothing: ad hoc signature. It runs; the permission prompts come back after every update.
-      # None of them is required for the workflow to succeed.
+      # No group is required, but a half-set group fails here, before the long build (scripts/macos-signing-preflight.sh).
       - name: Import the signing certificate
         env:
           CERT_P12: ${{ secrets.MACOS_CERTIFICATE }}
@@ -134,9 +137,7 @@ jobs:
           SELF_NAME: ${{ vars.MACOS_SELFSIGNED_IDENTITY || 'Mini Release Signing' }}
         run: |
           set -euo pipefail
-          mode=adhoc
-          if [ -n "$CERT_P12" ] && [ -n "$SIGN_IDENTITY" ]; then mode=developer-id
-          elif [ -n "$SELF_P12" ] && [ -n "$SELF_PASSWORD" ]; then mode=self-signed; fi
+          mode=$(bash scripts/macos-signing-preflight.sh) || { echo "$mode"; exit 1; }
           if [ "$mode" = adhoc ]; then
             echo "::notice::No macOS signing secrets: the macOS build is ad hoc signed and not notarized. Tell recipients to expect Gatekeeper on a browser download."
             exit 0
@@ -159,16 +160,12 @@ jobs:
           echo "MINI_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
           if [ "$mode" = developer-id ]; then
             echo "MINI_SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
-            if [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ]; then
-              printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
-              {
-                echo "MINI_NOTARY_KEY_FILE=$RUNNER_TEMP/AuthKey.p8"
-                echo "MINI_NOTARY_KEY_ID=$NOTARY_KEY_ID"
-                echo "MINI_NOTARY_ISSUER=$NOTARY_ISSUER"
-              } >> "$GITHUB_ENV"
-            else
-              echo "::warning::notarization secrets are not set: the app is signed but not notarized"
-            fi
+            printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+            {
+              echo "MINI_NOTARY_KEY_FILE=$RUNNER_TEMP/AuthKey.p8"
+              echo "MINI_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+              echo "MINI_NOTARY_ISSUER=$NOTARY_ISSUER"
+            } >> "$GITHUB_ENV"
           else
             # codesign can use the identity in the temporary keychain without changing system trust.
             hash=$(security find-identity -p codesigning "$keychain" | awk -v n="\"$SELF_NAME\"" 'index($0, n) { print $2; exit }')
@@ -267,6 +264,24 @@ jobs:
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
             choco install nsis --no-progress -y
           }
+
+      # No signing is required, but a half-set group fails here, before the build (scripts/windows-signing-preflight.sh).
+      - name: Check the signing settings
+        shell: bash
+        env:
+          AZ_SIGN_ENDPOINT: ${{ vars.AZ_SIGN_ENDPOINT }}
+          AZ_SIGN_ACCOUNT: ${{ vars.AZ_SIGN_ACCOUNT }}
+          AZ_SIGN_PROFILE: ${{ vars.AZ_SIGN_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          mode=$(bash scripts/windows-signing-preflight.sh) || { echo "$mode"; exit 1; }
+          if [ "$mode" = unsigned ]; then
+            echo "::notice::No Windows signing settings: the Windows files are unsigned. Tell recipients to expect SmartScreen."
+          fi
 
       # Either a code-signing certificate (WINDOWS_PFX_BASE64 + WINDOWS_PFX_PASSWORD) or Azure Artifact Signing
       # (repository variables AZ_SIGN_ENDPOINT, AZ_SIGN_ACCOUNT, AZ_SIGN_PROFILE and the AZURE_* secrets). See docs/RELEASING.md.
@@ -378,6 +393,14 @@ jobs:
 
       - name: Package
         run: scripts/package-linux.sh
+
+      # Reports the release binary against the size budget in the job summary. It does not
+      # block the release yet: release builds measure over the 25 MiB limit (docs/RELEASING.md,
+      # "Size budget"). Once the binary is under its limit, or the limit is raised in
+      # tools/binary-budget.mjs, delete the continue-on-error line and add --strict.
+      - name: Binary size budget
+        continue-on-error: true
+        run: node tools/binary-budget.mjs --no-tools
 
       # The checks the .deb should always pass.
       - name: Check the packages

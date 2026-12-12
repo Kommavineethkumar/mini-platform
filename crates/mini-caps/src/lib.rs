@@ -6,10 +6,13 @@ pub use mini_contract;
 mod roots;
 mod util;
 
+pub use roots::file_within;
+
 pub mod agent_cli;
 pub mod agent_status;
 pub mod condense;
 mod docs;
+pub mod fg_proc;
 pub mod fs;
 pub mod git;
 pub mod kv;
@@ -18,6 +21,10 @@ pub mod net;
 pub mod notify;
 pub mod process;
 pub mod pty;
+#[cfg(unix)]
+pub mod pty_host;
+#[cfg(unix)]
+pub mod pty_remote;
 pub mod pty_stream;
 pub mod shell_integration;
 pub mod speech;

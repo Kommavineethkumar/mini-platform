@@ -9,6 +9,8 @@ mod process;
 mod pty;
 #[cfg(unix)]
 mod pty_agent;
+#[cfg(unix)]
+mod pty_host;
 mod vault;
 
 mod totp;

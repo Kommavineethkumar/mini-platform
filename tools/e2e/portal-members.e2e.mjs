@@ -565,11 +565,11 @@ if (withUi) {
     else { await page.getByRole("button", { name: /All apps/ }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Portal", exact: true }).first().click({ timeout: 15000 }); }
     const f = await until("the Portal frame", () => page.frames().filter((x) => x !== page.mainFrame() && !x.isDetached() && x.url().includes(`/apps/${PORTAL}/`)).at(-1), 45000, 150);
     step("portal frame");
-    const nav = f.getByRole("button", { name: /^Members(\s*\d+)?$/ }).first(); // the sidebar item carries a count badge
+    const nav = f.getByRole("button", { name: /^People and access(\s*\d+)?$/ }).first(); // Members is its first tab; the sidebar item carries a count badge
     await nav.waitFor({ timeout: 15000 }).catch(async (e) => {
       const names = await f.getByRole("button").evaluateAll((els) => els.map((x) => x.getAttribute("aria-label") || x.textContent.trim()).filter(Boolean).slice(0, 40)).catch(() => []);
       const text = await renderedText(f.locator("body"), { timeout: 3000 }).catch(() => "");
-      throw Object.assign(new Error(`Portal has no Members button: ${e.message.split("\n")[0]}`), { detail: { buttons: names, body: text.slice(0, 400) } });
+      throw Object.assign(new Error(`Portal has no People and access button: ${e.message.split("\n")[0]}`), { detail: { buttons: names, body: text.slice(0, 400) } });
     });
     step("members nav");
     for (let i = 0; (await nav.getAttribute("aria-current", { timeout: 5000 }).catch(() => null)) !== "page" && i < 6; i++) { await nav.click({ timeout: 15000 }).catch(() => {}); await sleep(400); }
@@ -627,6 +627,7 @@ if (withUi) {
     const row = f.getByRole("row", { name: new RegExp(uiPeople.zed.email) });
     await row.waitFor({ timeout: 20000 });
     await row.getByRole("combobox").or(row.locator("select")).first().selectOption({ label: "Admin" }).catch(async () => { await row.getByRole("combobox").first().click(); await f.getByRole("option", { name: "Admin" }).click(); });
+    await f.getByRole("dialog").filter({ hasText: uiPeople.zed.email }).getByRole("button", { name: "Change role", exact: true }).click();
     await until("role admin in the portal", async () => (await api("GET", `/orgs/${org}/members`, who.op.token)).members.find((m) => m.userId === uiPeople.zed.id)?.role === "admin", 15000, 400);
     await row.getByRole("button", { name: `Remove ${uiPeople.zed.name}` }).click();
     await f.getByRole("dialog").getByRole("button", { name: "Remove now" }).click();
@@ -718,13 +719,14 @@ if (withUi) {
       await f.getByRole("button", { name: "Next page" }).click();
       const target = f.getByRole("row", { name: /zz_p77_051@example.test/ });
       await target.waitFor();
+      await target.locator("select").selectOption("developer");
+      const confirmRole = f.getByRole("dialog").filter({ hasText: "zz_p77_051@example.test" }).getByRole("button", { name: "Change role", exact: true });
       const refreshed = page.waitForResponse((res) => {
         const u = new URL(res.url());
         return res.ok() && res.request().method() === "GET" && u.pathname.endsWith(`/orgs/${org}/members`) &&
           u.searchParams.get("q") === sameName && u.searchParams.has("cursor");
       }, { timeout: 10000 });
-      await target.locator("select").selectOption("developer");
-      await refreshed;
+      await Promise.all([refreshed, confirmRole.click()]);
       await until("the exact later-page member changed, neighbor did not", async () => {
         const rows = (await api("GET", `/orgs/${org}/members?q=zz_p77_05&limit=10`, who.op.token)).members;
         return rows.find((m) => m.userId === fixtures[51])?.role === "developer" &&

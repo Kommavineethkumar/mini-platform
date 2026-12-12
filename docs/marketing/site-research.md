@@ -1,6 +1,6 @@
 # Mini marketing site: research notes
 
-Status: research only. Nothing is built. Recorded 2026-11-26 so the site can be built later.
+Status: the homepage is built (`tools/site-web/public/index.html`); these notes are the research it was written from, recorded 2026-11-26. Where a fact below has moved on, the homepage and `node tools/site-web/scripts/check.mjs` are current.
 
 ## The request
 

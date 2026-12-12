@@ -82,7 +82,7 @@
 :root[data-frame="dial"] .dl[data-open] .dl-it {
   --r: var(--dl-rr); opacity: 1; visibility: visible; transform: rotate(calc(var(--a) * -1)) translate(var(--r)) rotate(var(--a)); transition-delay: calc(var(--i) * 28ms);
 }
-:root[data-frame="dial"] .dl-b { --hit: var(--dl-s); --draw: var(--dl-s); color: var(--muted); transition: color .15s; }
+:root[data-frame="dial"] .dl-b { --hit: var(--dl-s); --draw: var(--dl-s); color: var(--muted); transition: color var(--t-swap); }
 /* a coarse pointer's 44px hit box overflows the spot evenly, so the button stays centred on its place on the arc */
 :root[data-frame="dial"] .dl-it > .frame-hit { margin: calc((var(--dl-s) - var(--hit)) / 2); }
 :root[data-frame="dial"] .dl-b::after { border-radius: var(--r-round); background: var(--raised); box-shadow: var(--dl-pop); }
@@ -243,8 +243,8 @@
 :root[data-frame="dial"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
 
 /* the mock eases a control's colour and fill in together (.15s) */
-:root[data-frame="dial"] :is(.dl-side, .dl-ib, .dl-x, .dl-add) { transition: color var(--dl-fade); }
-:root[data-frame="dial"] :is(.dl-side, .dl-ib, .dl-x, .dl-add)::after { transition: background-color var(--dl-fade); }
+:root[data-frame="dial"] :is(.dl-side, .dl-ib, .dl-x, .dl-add) { transition: color var(--t-swap); }
+:root[data-frame="dial"] :is(.dl-side, .dl-ib, .dl-x, .dl-add)::after { transition: background-color var(--t-swap); }
 
 /* ───────────── a finger: every control keeps its drawn size inside a 44px hit box ───────────── */
 :root[data-frame="dial"][data-pointer="coarse"] :is(.dl-b, .dl-side) { --hit: 44px; }

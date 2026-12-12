@@ -1,0 +1,257 @@
+// @vitest-environment happy-dom
+// Following a presenter (navigation.tsx, PresentMode.tsx, slides.ts `followSlide`, collab.ts `livePresent`): one
+// Canvas on a team board, and teammates' rooms beside it on the same portal (teamNet.ts). The teammates present by
+// what their presence carries, exactly as a Canvas does, and read back what this Canvas's presence carries.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import type { CollabRole } from "@mini/types";
+
+const mocks = vi.hoisted(() => ({ collab: undefined as unknown }));
+vi.mock("@mini/sdk", async (actual) => {
+  const real = await actual<typeof import("@mini/sdk")>();
+  const handle = () => () => {};
+  return {
+    ...real,
+    mini: {
+      get collab() { return mocks.collab; }, get context() { return { workspace: "ws_1" }; }, settings: {},
+      view: { params: {} }, on: () => () => {}, handle, duplicate: real.makeDuplicate(handle),
+      ui: { setTitle: () => {}, toast: vi.fn() },
+      activeInterval: () => () => {},
+    },
+  };
+});
+import { App } from "../src/App";
+import { liveOf, livePresent, type CanvasRoom } from "../src/collab";
+import type { BoxShape, Shape, ShapeId } from "../src/model";
+import { followSlide, type PresentState } from "../src/slides";
+import { fakeCollab, relay, teamScope } from "./teamNet";
+
+for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
+  Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });
+}
+HTMLCanvasElement.prototype.getContext = (() => new Proxy({}, {
+  get: (_t, k) => (k === "measureText" ? (t: string) => ({ width: 7 * String(t).length }) : () => {}),
+  set: () => true,
+})) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+const F1 = "s1:1" as ShapeId, F2 = "s1:2" as ShapeId, F3 = "s1:3" as ShapeId;
+const frame = (pos: string, x: number, text: string, o: Partial<BoxShape> = {}): BoxShape => ({ kind: "frame", parent: { id: "root", pos }, x, y: 0, w: 400, h: 300, rot: 0, fill: "accent", stroke: "accent", text, ...o });
+
+const el = document.createElement("div");
+document.body.append(el);
+const tick = async (ms = 40) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Long enough for presence to cross: it is sent at most ten times a second. */
+const cross = () => tick(180);
+const button = (label: string) => [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.trim() === label);
+const click = async (label: string) => {
+  const b = button(label);
+  if (!b) throw new Error(`no button "${label}"`);
+  await act(async () => { b.click(); });
+  await tick();
+};
+const key = async (k: string) => { await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await tick(); };
+const notices = () => [...el.querySelectorAll(".canvas-follow-who")].map((n) => n.textContent);
+const view = () => el.querySelector(".canvas-present");
+const following = () => view()?.hasAttribute("data-following") === true;
+const said = () => view()?.querySelector('[role="status"]')?.textContent ?? null;
+const title = () => [...(view()?.querySelectorAll(".canvas-present-title") ?? [])].map((n) => n.textContent).join(" | ");
+
+let net: ReturnType<typeof relay>;
+let asha: CanvasRoom, ben: CanvasRoom;
+const teammate = async (id: string, name: string) => {
+  const c = fakeCollab(teamScope("member", { id, name }), net);
+  return (await c.collab.room<Shape, never>("canvas")) as CanvasRoom;
+};
+const mount = async (role: CollabRole) => {
+  mocks.collab = fakeCollab(teamScope(role), net).collab;
+  await act(async () => { render(<App />, el); });
+  await tick();
+};
+const shows = async (room: CanvasRoom, state: PresentState | null) => { room.setPresence({ live: liveOf({ present: state }) }); await cross(); };
+/** Where this Canvas's presentation stands, as a teammate's room reads it from presence. */
+const mine = (room: CanvasRoom) => { const me = room.presence().find((p) => p.id === "usr_me"); return me ? livePresent(me) : null; };
+const board = () => JSON.stringify(asha.entries().map((e) => [e.id, e.seq, e.value]).sort());
+
+beforeEach(async () => {
+  net = relay();
+  asha = await teammate("usr_asha", "Asha");
+  ben = await teammate("usr_ben", "Ben");
+  await asha.batch([
+    { op: "set", id: F1, value: frame("a", 0, "Intro"), ifSeq: 0 },
+    { op: "set", id: F2, value: frame("c", 1000, "Plan"), ifSeq: 0 },
+  ]);
+});
+afterEach(() => { render(null, el); asha.close(); ben.close(); mocks.collab = undefined; });
+
+describe("where a follower stands", () => {
+  const order = [F1, F2, F3], here: PresentState = { slide: F1, index: 0 };
+  it("is the presenter's frame when this board has it, counted in this board's deck", () => {
+    expect(followSlide(order, order, { slide: F3, index: 7 }, here)).toEqual({ slide: F3, index: 2 });
+    // A frame this board skips is still shown: the presenter is showing it.
+    expect(followSlide(order, [F1, F3], { slide: F2, index: 1 }, here)).toEqual({ slide: F2, index: 1 });
+  });
+  it("is where they already were when the frame is not here, or the presenter has none", () => {
+    expect(followSlide([F1, F2], [F1, F2], { slide: F3, index: 2 }, here)).toEqual(here);
+    expect(followSlide(order, order, { slide: null, index: 0 }, here)).toEqual(here);
+  });
+});
+
+describe("a presentation in presence", () => {
+  it("is read only when well formed, and travels beside a drag", () => {
+    expect(livePresent({ live: { present: { slide: F1, index: 2 } } })).toEqual({ slide: F1, index: 2 });
+    expect(livePresent({ live: { present: { slide: null, index: 0 } } })).toEqual({ slide: null, index: 0 });
+    for (const bad of [undefined, null, 3, {}, { slide: "nope", index: 0 }, { slide: F1 }, { slide: F1, index: -1 }, { slide: F1, index: 1.5 }, { slide: F1, index: "1" }]) {
+      expect(livePresent({ live: { present: bad } })).toBeNull();
+    }
+    expect(livePresent({})).toBeNull();
+    const drag = { ids: [F1], dx: 1, dy: 2 };
+    expect(liveOf({ drag, present: { slide: F2, index: 1 } })).toEqual({ drag, present: { slide: F2, index: 1 } });
+    expect(liveOf({ drag })).toEqual({ drag });
+    expect(liveOf({ drag: null, present: null })).toBeNull();
+  });
+});
+
+describe("following a presenter", () => {
+  it("offers whoever is presenting, follows them from slide to slide, and writes nothing", async () => {
+    await mount("member");
+    expect(notices()).toEqual([]);
+    await shows(asha, { slide: F1, index: 0 });
+    expect(notices()).toEqual(["Asha is presenting"]);
+    // The notice blocks nothing: the board's tools are still there.
+    expect(view()).toBeNull();
+    const before = board(), sent = net.log.length;
+
+    await click("Follow");
+    expect(following()).toBe(true);
+    expect(title()).toBe("Following Asha | Intro");
+    expect(said()).toBe("Slide 1 of 2: Intro");
+    expect(notices()).toEqual([]);
+
+    await shows(asha, { slide: F2, index: 1 });
+    expect(said()).toBe("Slide 2 of 2: Plan");
+
+    // The view is the presenter's to move: the follower's keys and the stage do not step it.
+    await key("ArrowLeft");
+    await key("Home");
+    await act(async () => { el.querySelector<HTMLButtonElement>(".canvas-present-stage")?.click(); });
+    expect(said()).toBe("Slide 2 of 2: Plan");
+    expect(button("Next slide")).toBeUndefined();
+
+    // Presence only: no entry changed, and the follower's presence says nothing of a presentation.
+    expect(board()).toBe(before);
+    expect(net.log.length).toBe(sent);
+    expect(mine(asha)).toBeNull();
+  });
+
+  it("can be stopped at any time, and the view comes back as it was", async () => {
+    await mount("member");
+    await shows(asha, { slide: F1, index: 0 });
+    await click("Follow");
+    await click("Stop following");
+    expect(view()).toBeNull();
+    expect(notices()).toEqual(["Asha is presenting"]);
+    await click("Follow");
+    await key("Escape");
+    expect(view()).toBeNull();
+  });
+
+  it("ends when the presenter stops", async () => {
+    await mount("member");
+    await shows(asha, { slide: F1, index: 0 });
+    await click("Follow");
+    await shows(asha, null);
+    expect(view()).toBeNull();
+    expect(notices()).toEqual([]);
+  });
+
+  it("ends when the presenter leaves", async () => {
+    await mount("member");
+    await shows(ben, { slide: F2, index: 1 });
+    await click("Follow");
+    expect(said()).toBe("Slide 2 of 2: Plan");
+    await act(async () => { net.leave("usr_ben"); });
+    await cross();
+    expect(view()).toBeNull();
+    expect(notices()).toEqual([]);
+  });
+
+  it("stays put when the presenter's frame is not on this board, and catches up when it arrives", async () => {
+    await mount("member");
+    await shows(asha, { slide: F1, index: 0 });
+    await click("Follow");
+    // The presenter moves to a frame this board does not have yet.
+    await shows(asha, { slide: F3, index: 2 });
+    expect(title()).toBe("Following Asha | Intro");
+    expect(view()?.querySelector(".canvas-present-empty")?.textContent).toBe("Waiting for the frame Asha is showing to arrive on this board.");
+    expect(said()).toBe("Waiting for the frame Asha is showing to arrive on this board. Still showing Intro.");
+    await act(async () => { await asha.batch([{ op: "set", id: F3, value: frame("e", 2000, "Next steps"), ifSeq: 0 }]); });
+    await cross();
+    expect(said()).toBe("Slide 3 of 3: Next steps");
+    expect(view()?.querySelector(".canvas-present-empty")).toBeNull();
+    // Deleted under the follower: they stay on the board, on nothing, until the presenter moves somewhere that is here.
+    await act(async () => { await asha.batch([{ op: "del", id: F3 }]); });
+    await cross();
+    expect(following()).toBe(true);
+    expect(said()).toBe("Waiting for the frame Asha is showing to arrive on this board.");
+    await shows(asha, { slide: F2, index: 1 });
+    expect(said()).toBe("Slide 2 of 2: Plan");
+  });
+
+  it("starts waiting when the frame is missing from the first moment", async () => {
+    await mount("member");
+    await shows(asha, { slide: F3, index: 2 });
+    await click("Follow");
+    expect(said()).toBe("Waiting for the frame Asha is showing to arrive on this board.");
+  });
+
+  it("offers two people presenting at once, each on their own line", async () => {
+    await mount("member");
+    await shows(asha, { slide: F1, index: 0 });
+    await shows(ben, { slide: F2, index: 1 });
+    expect(notices().sort()).toEqual(["Asha is presenting", "Ben is presenting"]);
+    await click("Dismiss: Asha is presenting");
+    expect(notices()).toEqual(["Ben is presenting"]);
+    await click("Follow");
+    expect(title()).toBe("Following Ben | Plan");
+    // Ben stops; Asha is still presenting, and her notice stays closed until she presents again.
+    await shows(ben, null);
+    expect(view()).toBeNull();
+    expect(notices()).toEqual([]);
+    await shows(asha, null);
+    await shows(asha, { slide: F1, index: 0 });
+    expect(notices()).toEqual(["Asha is presenting"]);
+  });
+
+  it("is open to someone who can only view", async () => {
+    await mount("viewer");
+    await shows(asha, { slide: F2, index: 1 });
+    const sent = net.log.length;
+    await click("Follow");
+    expect(said()).toBe("Slide 2 of 2: Plan");
+    expect(net.log.length).toBe(sent);
+  });
+});
+
+describe("presenting to teammates", () => {
+  it("carries the slide in presence while the show runs, and withdraws it at the end", async () => {
+    await mount("member");
+    const before = board(), sent = net.log.length;
+    expect(mine(asha)).toBeNull();
+    await click("Present frames as slides");
+    await cross();
+    expect(mine(asha)).toEqual({ slide: F1, index: 0 });
+    expect(mine(ben)).toEqual({ slide: F1, index: 0 });
+    await key("ArrowRight");
+    await cross();
+    expect(mine(asha)).toEqual({ slide: F2, index: 1 });
+    // The presenter is not offered their own show.
+    expect(notices()).toEqual([]);
+    await key("Escape");
+    await cross();
+    expect(mine(asha)).toBeNull();
+    expect(board()).toBe(before);
+    expect(net.log.length).toBe(sent);
+  });
+});

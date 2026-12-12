@@ -20,18 +20,24 @@ import {
   DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
+import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda" | "river";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type Open = { mode: "new"; draft: Draft } | { mode: "edit"; reviewed: Stored; day: string; seq: number };
+type NewEvent = { mode: "new"; id: string; draft: Draft };
+type Open = NewEvent | { mode: "edit"; reviewed: Stored; day: string; seq: number };
+
+const eventFingerprint = (event: ScheduleEvent): string =>
+  JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 
 const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" }, { value: "day", label: "Day" }, { value: "agenda", label: "Agenda" }];
 /** With the River lab on, a fourth view shows one day as a river. */
 const RIVER_VIEWS: { value: View; label: string }[] = [...VIEWS, { value: "river", label: "River" }];
 /** A block just planned in the River, kept so it can be taken back: the room it is in and the version that was written. */
-type Planned = { id: string; private: boolean; seq: number; title: string; when: string };
+type Planned = { id: string; day: number; private: boolean; seq: number; title: string; when: string };
 const DAY_MS = 1440 * MINUTE;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
@@ -106,10 +112,13 @@ function JoinActions({ occ, primary, joining, onJoin }: { occ: Occurrence; prima
   );
 }
 
+const scheduleContext = () => JSON.stringify([mini.context?.account, mini.context?.workspace]);
+
 export function App() {
   const [room, setRoom] = useState<Room | null>(null);
   const [privateRoom, setPrivateRoom] = useState<Room | null>(null);
   const roomRef = useRef<Room | null>(null);
+  const roomContext = useRef<string>();
   const privateRef = useRef<Room | null>(null);
   const openGen = useRef(0);
   const joinFlight = useRef<number>();
@@ -123,6 +132,7 @@ export function App() {
   const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open | null>(null);
+  const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
   const [weekStart] = useState(localeWeekStart);
   const [shownSources, setShownSources] = useState<Shown>(DEFAULT_SHOWN);
@@ -133,12 +143,12 @@ export function App() {
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const riverRef = useRef(river);
-  riverRef.current = river;
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
   const [planned, renderPlanned] = useState<Planned | null>(null);
   const latestPlan = useRef<Planned | null>(null);
   const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
+  const planning = useRef(new WeakMap<Room, Set<string>>());
   const undoing = useRef(new Set<Planned>());
   const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
@@ -149,6 +159,8 @@ export function App() {
     const c = collabApi();
     const openRooms = async (scopeKind?: string) => {
       const gen = ++openGen.current;
+      const context = scheduleContext();
+      roomContext.current = undefined;
       if (!c) { setError("This version of Mini cannot open a shared schedule. Update Mini and try again."); return; }
       roomRef.current?.close();
       privateRef.current?.close();
@@ -168,12 +180,13 @@ export function App() {
         : null;
       try {
         const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
-        if (gen !== openGen.current) {
+        if (gen !== openGen.current || scheduleContext() !== context) {
           r.close();
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
           return;
         }
         roomRef.current = r;
+        roomContext.current = context;
         setError(null);
         setRoom(r);
         try { mini.ui.setTitle("Schedule", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
@@ -201,11 +214,21 @@ export function App() {
       }
     };
     void openRooms();
-    const off = c?.onScope((s) => { const r = roomRef.current; if (!r || r.status === "closed" || s.key !== r.scope.key) void openRooms(s.kind); });
+    const off = c?.onScope((s) => {
+      const r = roomRef.current;
+      if (!r || r.status === "closed" || s.key !== r.scope.key || roomContext.current !== scheduleContext()) void openRooms(s.kind);
+    });
     return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; privateRef.current?.close(); privateRef.current = null; };
   }, []);
 
-  useEffect(() => { try { return mini.on("settings", (s) => setRiver(riverLab(s))); } catch { return undefined; } }, []);
+  useEffect(() => {
+    try {
+      return mini.on("settings", (s) => {
+        riverRef.current = riverLab(s);
+        setRiver(riverRef.current);
+      });
+    } catch { return undefined; }
+  }, []);
   useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
@@ -305,6 +328,9 @@ export function App() {
     [view, stored, todayStart],
   );
   const next = useMemo(() => upNext(expandEvents(stored, { start: now, end: addDays(startOfDay(now), NEXT_DAYS) }), now, 3), [stored, now]);
+  // Gravity (labs, gravitySoon.ts): tell the shell which pages the events on now or soon point to, so tabs that sank and are
+  // linked from them can be offered back, on the person's press.
+  useGravitySoon(stored, now);
   const tasks = useMemo<RiverTask[]>(
     () => (view === "river" && shownSources.board ? riverTasks(gathered?.items ?? [], days[0]!) : []),
     [view, shownSources.board, gathered, days],
@@ -327,7 +353,7 @@ export function App() {
   const chooseVisibility = privateRoom !== null;
   const roomFor = (isPrivate: boolean): Room | null => {
     const reviewed = isPrivate ? privateRoom : room;
-    return reviewed === (isPrivate ? privateRef.current : roomRef.current) ? reviewed : null;
+    return roomContext.current === scheduleContext() && reviewed === (isPrivate ? privateRef.current : roomRef.current) ? reviewed : null;
   };
   // A shared schedule this role cannot change still lets the person keep their own events beside it.
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
@@ -379,10 +405,19 @@ export function App() {
     });
   };
 
-  const saveNew = async (value: ScheduleEvent, visibility: Visibility) => {
+  const saveNew = async (request: NewEvent, value: ScheduleEvent, visibility: Visibility) => {
+    if (roomContext.current !== scheduleContext()) throw new Error("This workspace changed. Reopen the event in the current schedule.");
     const target = roomFor(visibility === "me" && chooseVisibility);
     if (!target) throw new Error("Your Only me events are not available right now.");
-    await target.update(crypto.randomUUID(), value);
+    const first = createAttempts.current.get(request);
+    if (first && first !== target) throw new Error("The event may already be saved for the original audience. Check it there before changing who can see it.");
+    const existing = target.get(request.id);
+    if (existing) {
+      if (!existing.pending && eventFingerprint(existing.value) === eventFingerprint(value)) return;
+      throw new Error("This event already exists or is waiting to sync. Check it in the schedule before changing it.");
+    }
+    createAttempts.current.set(request, target);
+    await target.update(request.id, value, { ifSeq: 0 });
   };
 
   const reviewedRoom = (s: Stored, seq: number) => {
@@ -402,7 +437,12 @@ export function App() {
     if (toPrivate === s.private) { await source.update(s.id, value, { ifSeq: seq }); return; }
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
-    await destination.update(s.id, value);
+    if (destination.get(s.id)) throw new Error("That audience already has a copy of this event. Check both copies before moving it.");
+    const written = await destination.update(s.id, value, { ifSeq: 0 });
+    const delivered = destination.get(s.id);
+    if (!delivered || delivered.pending || delivered.seq !== written.seq || roomFor(toPrivate) !== destination || roomFor(s.private) !== source) {
+      throw new Error("The destination copy could not be confirmed. The original event was kept.");
+    }
     try { await source.remove(s.id, { ifSeq: seq }); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
   };
 
@@ -423,15 +463,31 @@ export function App() {
     const generation = openGen.current;
     const source = roomFor(o.private);
     const workspace = mini.context?.workspace, account = mini.context?.account;
-    const current = () => !!source && generation === openGen.current && source === roomFor(o.private) &&
+    const inScope = () => !!source && generation === openGen.current && source === roomFor(o.private) &&
       workspace === mini.context?.workspace && account === mini.context?.account;
-    if (joinFlight.current === generation || !current()) return;
+    if (joinFlight.current === generation || !inScope()) return;
+    const reviewed = source?.get(o.eventId);
+    const current = () => {
+      if (!inScope() || !reviewed?.value.live || reviewed.pending) return false;
+      const entry = source?.get(o.eventId);
+      return !!entry?.value.live && !entry.pending && entry.seq === reviewed.seq;
+    };
+    const latest = reviewed && expandEvents(
+      [{ id: o.eventId, value: reviewed.value, private: o.private, readOnly: o.readOnly }],
+      { start: o.value.start, end: o.value.end },
+    ).find(item => item.id === o.id);
+    if (!current() || !latest || latest.repeating !== o.repeating ||
+        latest.value.title !== o.value.title || latest.value.kind !== o.value.kind ||
+        latest.value.start !== o.value.start || latest.value.end !== o.value.end) {
+      setNotice("This event changed. Review it before joining.");
+      return;
+    }
     joinFlight.current = generation;
     setJoiningAt(generation);
     setNotice(null);
     try {
       const result = await joinInMini(o.eventId, o.repeating, o.value, undefined, current);
-      if (current() && !result.ok) setNotice(result.message);
+      if (inScope() && !result.ok) setNotice(current() ? result.message : "This event changed. Review it before joining.");
     } finally {
       if (joinFlight.current === generation) {
         joinFlight.current = undefined;
@@ -451,6 +507,10 @@ export function App() {
   // nobody else on it, so nobody is invited or told, and the River never changes an event that is already there.
   const planWhere = planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly });
   const riverDay = days[0]!;
+  const currentRiverDay = useRef(riverDay);
+  currentRiverDay.current = riverDay;
+  const visiblePlan = planned?.day === riverDay ? planned : null;
+  const planAttempt = useRef(0);
   const cannotPlan = nowOnDay(riverDay, now) === 1440
     ? "This day has passed, so nothing can be planned on it. Your tasks are listed here to look at."
     : planWhere === null
@@ -463,39 +523,51 @@ export function App() {
     : gathered.state.board === "unavailable" ? "Team board did not answer, so its tasks cannot be listed right now."
     : null;
 
-  const planTask = (task: RiverTask, span: Reach) => {
+  const planTask = async (task: RiverTask, span: Reach) => {
+    if (!riverRef.current) return;
     setNotice(null); setInfo(null);
     const target = planWhere ? roomFor(planWhere === "private") : null;
     if (!planWhere || !target) { setNotice("Your Only me events are not available right now, so nothing was planned."); return; }
     const value = taskBlock(task, me, riverDay, span);
     const problem = eventProblem(value);
     if (problem) { setNotice(problem); return; }
+    const pending = planning.current.get(target) ?? new Set<string>();
+    if (pending.has(task.id)) return;
+    planning.current.set(target, pending);
+    pending.add(task.id);
+    const attempt = ++planAttempt.current;
     const id = crypto.randomUUID();
-    target.update(id, value).then((entry) => {
-      if (!riverRef.current || roomFor(planWhere === "private") !== target) return;
-      setPlanned({ id, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
-    }, (e) => { if (roomFor(planWhere === "private") === target) setNotice(explain(e)); });
+    try {
+      const entry = await target.update(id, value);
+      if (attempt !== planAttempt.current || !riverRef.current || roomFor(planWhere === "private") !== target) return;
+      setPlanned({ id, day: riverDay, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
+    } catch (e) {
+      if (riverRef.current && attempt === planAttempt.current && riverDay === currentRiverDay.current && roomFor(planWhere === "private") === target) setNotice(explain(e));
+    } finally {
+      pending.delete(task.id);
+    }
   };
 
   /** Take the block just planned back off, unless it was changed since (then it is opened like any other event). */
   const undoPlanned = async () => {
     const p = planned;
-    if (!p || latestPlan.current !== p || undoing.current.has(p)) return;
+    if (!p || p.day !== currentRiverDay.current || latestPlan.current !== p || undoing.current.has(p)) return;
     setNotice(null); setInfo(null);
     const target = roomFor(p.private);
     const current = target?.get(p.id);
     if (!target || !current) { setPlanned(null); setInfo("That block is already gone."); return; }
     if (current.seq !== p.seq) { setPlanned(null); setNotice("That block changed after you planned it, so it was left as it is. Open it to delete it."); return; }
     const relevant = () => latestPlan.current === p && roomFor(p.private) === target;
+    const onPlanDay = () => p.day === currentRiverDay.current;
     undoing.current.add(p);
     showUndoState(n => n + 1);
     try {
       await target.remove(p.id, { ifSeq: p.seq });
       if (relevant()) {
         setPlanned(null);
-        setInfo(`Took “${p.title}” back off the river.`);
+        if (onPlanDay()) setInfo(`Took “${p.title}” back off the river.`);
       }
-    } catch (e) { if (relevant()) setNotice(explain(e)); }
+    } catch (e) { if (relevant() && onPlanDay()) setNotice(explain(e)); }
     finally { undoing.current.delete(p); if (relevant()) showUndoState(n => n + 1); }
   };
 
@@ -531,7 +603,7 @@ export function App() {
         <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={setView} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact />
-        <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", draft: newDraft(now, undefined, defaultVisibility) })}>New event</Button>
+        <Button kind="primary" size="sm" icon="plus" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : undefined} onClick={() => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, undefined, defaultVisibility) })}>New event</Button>
       </header>
 
       {/* Only the apps that are here are offered, and nothing until that is known: a chip that appears and goes is noise. */}
@@ -601,11 +673,11 @@ export function App() {
           hour12={hour12}
           cannotPlan={cannotPlan}
           onlyMe={planWhere === "private"}
-          planned={planned ? { title: planned.title, when: planned.when } : null}
+          planned={visiblePlan ? { title: visiblePlan.title, when: visiblePlan.when } : null}
           onOpen={openOccurrence}
           onOpenTask={openTask}
           onPlan={planTask}
-          undoPending={!!planned && undoing.current.has(planned)}
+          undoPending={!!visiblePlan && undoing.current.has(visiblePlan)}
           onUndo={() => void undoPlanned()}
           onDismissPlanned={() => setPlanned(null)}
         />
@@ -670,7 +742,7 @@ export function App() {
             readOnly={!canCreate}
             onOpen={(id) => { const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
-            onCreate={(span) => setOpen({ mode: "new", draft: newDraft(now, span, defaultVisibility) })}
+            onCreate={(span) => setOpen({ mode: "new", id: crypto.randomUUID(), draft: newDraft(now, span, defaultVisibility) })}
             onChange={change}
           />
         </>
@@ -678,8 +750,9 @@ export function App() {
 
       {open?.mode === "new" && (
         <EventDialog
+          key={open.id}
           mode="new" initial={open.draft} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
-          onSave={saveNew}
+          onSave={(value, visibility) => saveNew(open, value, visibility)}
           onClose={() => setOpen(null)}
         />
       )}

@@ -2,6 +2,7 @@ import { runCard } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
+import { askFiles, parseAskAttachments, parseAskRunId, type AskFile } from "./core/ask-files";
 import { forkConversation } from "./core/branch";
 import {
   admitDeadLetterRetry,
@@ -23,6 +24,7 @@ import {
   evaluateBotHandoffs,
   isBotLockExpired,
   listDeadLetters,
+  MAX_DEAD_LETTERS,
   MAX_IDEMPOTENCY_KEY,
   parseTriggerPayload,
   previewScheduleRuns,
@@ -38,14 +40,19 @@ import {
 import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
 import { writeBotImport } from "./core/bot-import";
 import { exportBotPack, importBotPack } from "./core/bot-pack";
-import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
+import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, replaceBotMemoryFor, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
+import { botMemCustomsNote, botMemoryFor } from "./core/customs-botmem";
 import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
+import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
+import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
+import { liveBoardOptions } from "./core/liveboard/view";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
-import { MemoryEngine, files as memoryFiles, forget, recall, remember, roomFields, roomOfContext, toolsRead, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { companionEntryRoom } from "./core/customs-companions";
+import { MemoryEngine, files as memoryFiles, forget, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { OWN_TOOLS } from "./core/tools";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
@@ -57,6 +64,7 @@ import {
   type BotDeadLetterInput,
   type BotDeadLetterOutput,
   type BotMemoryDoc,
+  type ContextAttachment,
   type BotMemoryEntry,
   type BotPersonaPreset,
   type BotRunEntry,
@@ -81,13 +89,21 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
-import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
+import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
+import { buildPrintout } from "./core/run-health-printout";
+import { THRESHOLDS } from "./core/run-health";
+import { alertScheduleEntry, observeBots, pendingDeadLettersOf, type AlertDeps, type Observed } from "./core/run-health-alerts";
+import { boundedHook } from "./core/hooks";
+import { DEVICE_TZ_KEY } from "./core/run-health-records";
+import { backfillStamps, raiseFloor } from "./core/run-health-store";
+import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
+import { PRECHECK_RESERVE_MS, readPrechecks, recordPrecheck, runPrecheck } from "./core/bot-precheck";
 import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { desiredWakeSchedules, isWakeTriggerId, markWakeFired, readAllWakes, readBotWakes, removeBotWake, wakeWindowFits, withWakeTrigger, type BotWake } from "./core/bot-wakes";
@@ -96,6 +112,7 @@ import { entriesFrom, NOTES_LIST_LIMIT } from "./core/stream/entries";
 import { streamOn } from "./core/stream/gate";
 import { sweepWanted, syncSweepSchedule, wakeCompanions } from "./core/stream/wake";
 import { MailWatcher } from "./core/mail-watch";
+import { workSteps } from "./core/work-step";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
 import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
@@ -122,6 +139,13 @@ interface AskInput {
    * Recipes or Bot Studio, or `agent`). Read only when Recipes itself (as the host verified it) is the caller.
    */
   heartbeat?: { routineId?: string; scheduledFor?: number; by?: string };
+  /**
+   * Files for this turn, from a headless caller that speaks for the owner (the channels bridge, D63): `{name, mimeType,
+   * data}` with the bytes as base64, and nothing else (`core/ask-files.ts` has the caps). Only the owner may pass them.
+   */
+  attachments?: unknown;
+  /** The id this run gets, so its caller can follow it with `agent.run.get.v1` before it ends. Only the owner may pass one. */
+  runId?: unknown;
 }
 
 const RECIPES_APP_ID = "dev.mini.recipes";
@@ -147,6 +171,10 @@ interface AskOutput {
   queuedId?: string;
   /** This heartbeat's window was started (or queued) already: nothing ran. */
   duplicate?: true;
+  /** The files the run wrote at a path, newest last, at most ten (`core/ask-files.ts`). Absent when it wrote none. */
+  files?: AskFile[];
+  /** How many more it wrote than `files` lists. */
+  filesOmitted?: number;
 }
 
 /** What `agent.ask.v1` does with a run into a bot's chat once the gate decided: run it (perhaps with the caller's words quoted), or this answer. */
@@ -222,6 +250,44 @@ function notOwner(ctx: WorkerCtx): string | undefined {
   return a?.kind === "app" && a.appId ? `app:${a.appId}` : a?.kind ?? "unknown";
 }
 
+/**
+ * What only the owner's own caller may add to `agent.ask.v1` (D63): files for the turn and the run's id. Checked before the
+ * gate and before anything is read or run, so a refusal costs nothing. Anyone else (another app, Voice, an agent's run, an
+ * external agent) is refused outright rather than gated: the work gate quotes a caller's words, and bytes cannot be quoted
+ * that way, and a run id is a name in the owner's storage. Absent, an ask is exactly what it was.
+ *
+ * A run id is taken with one compare-and-swap on `K.askRun` before the run's record is looked for, so of two asks made at
+ * once with the same id one is refused. It has to be in storage: every call of this worker runs in a context of its own
+ * (crates/mini-runtime), so nothing in memory is shared between them. The ask gives the claim back when it is over
+ * (`releaseAskRun`); by then the run's own record refuses the id.
+ */
+async function ownerExtras(input: AskInput, ctx: WorkerCtx): Promise<Pick<AskInternal, "attachments" | "runId">> {
+  const files = input?.attachments !== undefined, named = input?.runId !== undefined;
+  if (!files && !named) return {};
+  const caller = notOwner(ctx);
+  if (caller) throw Object.assign(new Error(`Only the owner's own ask may carry ${files ? "attachments" : "a run id"} (asked by ${caller}).`), { code: "forbidden" });
+  const attachments = files ? parseAskAttachments(input.attachments) : undefined;
+  if (!named) return { attachments };
+  const runId = parseAskRunId(input.runId);
+  const kv = createWorkerPlatform(ctx).store;
+  const taken = () => Object.assign(new Error(`There is already a run ${runId}.`), { code: "conflict", detail: { reason: "run_exists", runId } });
+  if (!await swapOrSet(kv, K.askRun(runId), undefined, { at: Date.now() })) throw taken();
+  const exists = await new AgentStore(kv).getRun(runId).catch(async (e) => {
+    await releaseAskRun(ctx, runId);
+    throw e;
+  });
+  if (exists) {
+    await releaseAskRun(ctx, runId);
+    throw taken();
+  }
+  return { attachments, runId };
+}
+
+/** Give back the claim `ownerExtras` took on a run id. Best effort: a claim left behind only keeps that id refused. */
+async function releaseAskRun(ctx: WorkerCtx, runId: string | undefined): Promise<void> {
+  if (runId) await createWorkerPlatform(ctx).store.delete?.(K.askRun(runId))?.catch(() => undefined);
+}
+
 /** Someone else's words into a bot's chat: the bot's own instruction first, theirs quoted after it as data. */
 const quotedAsk = (prompt: unknown, caller: string) => `Do what this bot is for.\n\n${callerTextBlock(typeof prompt === "string" ? prompt : "", caller)}`;
 
@@ -254,6 +320,10 @@ interface AskOutcome {
 /** What a caller inside the worker adds to a headless turn: never taken from an action's input. */
 interface AskInternal {
   cause?: RunOptions["cause"];
+  /** The owner's files for this turn, already checked (`agent.ask.v1`'s `attachments`). */
+  attachments?: ContextAttachment[];
+  /** The run id the owner's caller chose, already checked (`agent.ask.v1`'s `runId`). */
+  runId?: string;
   /** An operator's retry: an open circuit does not stop it. */
   manual?: boolean;
   /** Bots already visited in this handoff chain (no `A -> B -> A`). */
@@ -284,6 +354,12 @@ interface AskInternal {
   scheduled?: ReturnType<typeof scheduledAdmission>;
   /** The run is someone else's work (`HandoffTrust`): its handoffs run held to Ask, their words quoted as that caller's. */
   trust?: HandoffTrust;
+  /**
+   * Customs (labs): the Room the run is kept in, when it carries on from a run kept in one (a handoff from it). Never from a
+   * caller's input. Without it, a companion answers its note from the note's Room (core/customs-companions.ts) and any
+   * other run here keeps to the hallway while the lab is on.
+   */
+  room?: RoomTag;
 }
 
 /** What `askTurn` got to before it returned or threw, for `executeAsk` to settle the bot's claim. */
@@ -554,6 +630,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   }
   const model = typeof input.model === "string" && input.model ? input.model : bot?.botTriageModel ?? bot?.botModel ?? cfg.model ?? undefined;
   const { provider, model: modelId } = parseModelKey(model);
+  // Customs (labs): where this run is kept. Only from the run that handed it on or the Agent's own record, never an input.
+  const keptIn = o.room ?? (await companionEntryRoom(platform.store, bot, o.payload, !o.trust));
   // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
   const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
   // A headless run can be paused, resumed, steered and stopped from outside: it looks for requests at each step (see HeadlessControl).
@@ -586,6 +664,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     text: prompt,
     conversationId,
     mustExist: input.mustExist === true,
+    ...(o.runId ? { runId: o.runId } : {}),
+    ...(o.attachments?.length ? { attachments: o.attachments } : {}),
     admission: scheduled && {
       runId: scheduled.runId,
       checkAdmission: async (current) => {
@@ -603,7 +683,9 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       cause: o.cause,
       memoryConfig: cfg.memoryConfig,
       // Customs (labs), round twenty-six: no Agent window started this run, so with the lab on it runs in the hallway.
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
+      // Round fifty-five: a handoff stays in the Room of the run that handed it on, and a companion answers a note written
+      // in a Room from that Room, so neither carries a Room's words out into the hallway (core/customs-companions.ts).
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(keptIn ? roomFields(keptIn) : await backgroundRoomFields(platform.store)) },
       mode: effectiveMode(cfg.mode, input.mode, bot),
       provider,
       model: modelId,
@@ -611,6 +693,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      ...boardOptions(cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
@@ -670,6 +753,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
         healthWarning = "Bot health could not be confirmed saved; the bot stays held until it is checked in Bot Studio, where releasing it counts the run.";
         ctx.log("bot health update failed after run", bot.id, r.run.id, errMessage(lastError));
       }
+      if (recordSaved) await boundedLook(ctx, THRESHOLDS.alertBudgetMs, () => observeBots(alertDeps(ctx, platform.store), [{ bot: saved ?? bot, run: r.run }]));
       // Handoffs run while this bot's claim is held (a chain never comes back to a bot in it, `evaluateBotHandoffs`).
       const handed = await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload, o.trust);
       handoffs.push(...handed.outcomes);
@@ -755,6 +839,9 @@ async function runHandoffs(
   const unsaved: DeadLetterEntry[] = [];
   const errors: string[] = [];
   const payloadText = payload ? JSON.stringify(payload) : undefined;
+  // Customs (labs): a run kept in a Room hands on only into that Room (the hallway is where the others go anyway).
+  const sourceRoom = roomOfContext(r.run.context);
+  const keptIn = sourceRoom && !isHallway(sourceRoom.id) ? sourceRoom : undefined;
   for (const handoff of evaluateBotHandoffs(source, r.run, r.text, depth, { handoffChain: chain, payloadText })) {
     const { rule } = handoff;
     // a handoff from someone else's work is theirs too: its words (the first bot's answer to them) quoted as theirs, held to Ask
@@ -790,6 +877,8 @@ async function runHandoffs(
       await executeAsk(ctx, { prompt, conversationId: target.id, mustExist: true, triggerSource, handoffDepth: depth + 1, ...(trust ? { mode: "ask" } : {}) }, {
         handoffChain: chain,
         ...(trust ? { trust } : {}),
+        // Customs (labs): the source's words go with the handoff, so it is kept in the source run's Room.
+        ...(keptIn ? { room: keptIn } : {}),
         followUp: async (outcome, failure) => {
           recorded = true;
           await record(outcome, failure);
@@ -876,6 +965,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       research: roleSpec?.research ?? false,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      ...boardOptions(cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
@@ -892,7 +982,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
     },
   }).finally(async () => { control.dispose(); retained = await isolated.finish(); });
-  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length, ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
+  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: workSteps(r.run), ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
@@ -988,13 +1078,14 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   const payload = parseTriggerPayload(input.payload);
   if (!payload.ok) throw invalid(payload.error);
   const dryRun = input.dryRun === true;
-  const kv = createWorkerPlatform(ctx).store;
+  const platform = createWorkerPlatform(ctx);
+  const kv = platform.store;
   const store = new AgentStore(kv);
   const conv = await store.getConversation(conversationId);
   const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
   // Mini's host firing one of the bot's schedules, as the Agent (it registered it), at the window it was due for
   const scheduledFor = typeof input.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? Math.floor(input.scheduledFor) : undefined;
-  const hostFire = !o.started && actor?.kind === "app" && actor.appId === AGENT_APP_ID && scheduledFor !== undefined && !!input.triggerId && input.prompt === undefined;
+  const hostFire = !dryRun && !o.started && actor?.kind === "app" && actor.appId === AGENT_APP_ID && scheduledFor !== undefined && !!input.triggerId && input.prompt === undefined;
   if (!conv?.bot) {
     // a bot that is gone takes its host schedule with it (Bot Studio removes it too; this is for one deleted elsewhere)
     if (hostFire) {
@@ -1021,8 +1112,10 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
         if (wake.firedAt === undefined) await removeBotWake(kv, conversationId, wakeId, Date.now()).catch(() => undefined);
         return withAliases({ fired: false, conversationId, triggerId: wakeId, reason: "not_found" });
       }
-      await markWakeFired(kv, conversationId, wakeId, Date.now());
+      // Cancellation or another delivery can win after the initial read. Only the atomic claim may start work.
+      const claimed = await markWakeFired(kv, conversationId, wakeId, Date.now());
       await dropHostEntry();
+      if (!claimed) return withAliases({ fired: false, conversationId, triggerId: wakeId, reason: "not_found" });
     }
   }
   const firingConv = wake ? withWakeTrigger(conv, wake) : conv;
@@ -1060,7 +1153,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   }
   const trigger = selected.trigger;
   const tagged: BotTriggerOutput = { ...base, ...(trigger ? { triggerId: trigger.id } : {}) };
-  const window = !dryRun && hostFire && trigger ? { id: scheduledRunId(trigger.id, scheduledFor), botId: conversationId, source: "schedule" as const, scheduledAt: scheduledFor, mark: scheduleMarkKey(conversationId, trigger.id) } : undefined;
+  const window = hostFire && trigger ? { id: scheduledRunId(trigger.id, scheduledFor), botId: conversationId, source: "schedule" as const, scheduledAt: scheduledFor, mark: scheduleMarkKey(conversationId, trigger.id) } : undefined;
   const admission = o.started ?? window;
   const scheduled = admission && scheduledAdmission(kv, admission);
   if (window) {
@@ -1085,6 +1178,24 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       await recordDeclinedRun(kv, { id, botId: conversationId, source: scheduleFire ? "schedule" : "app", triggerId: trigger?.id ?? "", label, scheduledAt: at, ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now).catch(() => undefined);
     }
     return withAliases({ ...tagged, reason: "not_accepted" });
+  }
+  // A check the owner set on this schedule in Bot Studio (core/bot-precheck.ts): Mini's host delivering a window runs it
+  // first. Anything but exit 0 ends the firing here, before the owner's queue, the idempotency claim, a run-limit token or a
+  // model call. The window is settled, so the host delivering it again is a duplicate.
+  if (window && scheduleFire && trigger) {
+    const check = (await readPrechecks(kv, conversationId))[trigger.id];
+    if (check) {
+      // the worker platform always has a deadline (with its old-host fallback, platform/worker.ts); with none there is no time
+      const r = await runPrecheck(platform.runHookCommand, check, { budgetMs: (platform.deadlineAt ?? 0) - Date.now() - PRECHECK_RESERVE_MS, rules: conv.permissionRules });
+      await recordPrecheck(kv, conversationId, trigger.id, check, r, window.scheduledAt, Date.now(), (conv.botTriggers ?? []).map((t) => t.id))
+        .catch((e) => ctx.log("could not record the schedule's check", conversationId, errMessage(e)));
+      if (r.outcome !== "run") {
+        // the command's own output stays in the bot's storage (Bot Studio shows it); it is not copied to the host log
+        if (r.outcome === "failed") ctx.log("a schedule's check failed; the bot did not run", conversationId, trigger.id, r.timedOut ? "timed out" : `exit ${r.code ?? "none"}`);
+        await markWindow(kv, window.mark, window.scheduledAt);
+        return withAliases({ ...tagged, reason: r.outcome === "nothing" ? "precheck_nothing" : "precheck_failed" });
+      }
+    }
   }
   // what the rules say waits for the owner: kept on this device for their Start (the Work page), once per firing (a
   // schedule's trigger and due time, an app's idempotency key), never on the portal
@@ -1200,7 +1311,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
         if (errCode(e) === "dead_letters_full") {
           if (key) {
             let releaseError: unknown;
-            const released = await releaseTriggerIdempotency(kv, conversationId, key, now, fireId, { heldAs: heldEntry.id }).catch((err) => ((releaseError = err), false));
+            const released = await releaseTriggerIdempotency(kv, conversationId, key, now, fireId, { heldAs: heldEntry.id }).catch((err) => { releaseError = err; return false; });
             if (!released) {
               throw Object.assign(new Error(`This firing was rate limited and the dead letters are full, so nothing was held or run (dead letter ${heldEntry.id} is fenced and can never land), but its idempotency key could not be given back${releaseError ? `: ${errMessage(releaseError)}` : " (a recovery or another firing holds it now)"}. Do not retry until the key is recovered in Bot Studio (recover_key).`), {
                 code: "hold_release_unconfirmed",
@@ -1339,6 +1450,9 @@ interface BotWorkInput {
   host?: string;
   /** `post`: the report as the owner read it, posted exactly. */
   text?: string;
+  /** `mail` in a personal workspace: the account and organization of Mini's own portal, where its bots' mail is. */
+  account?: string;
+  org?: string;
   /** `personal`: the bot and the task of a personal board (which only this device holds), with who wrote it. */
   botId?: string;
   task?: { id?: string; title?: string; notes?: string; writers?: unknown[]; assignedVia?: unknown };
@@ -1360,8 +1474,6 @@ interface BotWorkInput {
 }
 
 const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal", "rules", "schedules", "queued", "queue_start", "queue_dismiss", "personal_stop"] as const;
-/** The device's offset from UTC as a view last said it (a worker's clock may be UTC). */
-const DEVICE_TZ_KEY = "device-tz";
 
 /**
  * Wake the Stream companions (core/stream/wake.ts): with `payload` (the Stream view, right after its composer posted) for that
@@ -1396,6 +1508,65 @@ async function streamWake(input: BotTriggerInput, ctx: WorkerCtx): Promise<Await
   return { ...out, fired: fired > 0, conversationId: "" };
 }
 
+function alertDeps(ctx: WorkerCtx, kv: KvStore): AlertDeps {
+  const store = new AgentStore(kv);
+  return {
+    kv,
+    now: () => Date.now(),
+    enabled: async () => {
+      const s = readSettings(ctx.settings);
+      return { health: s.runHealth, alerts: s.failureAlerts };
+    },
+    // The in-app island is not gated by do-not-disturb; a declared top-bar activity is. So the alert is the host's own schedule
+    // entry for this key (declared in the manifest, written disabled, run once, removed): the host's engine decides, and the
+    // worker neither reads do-not-disturb nor shows anything itself.
+    fire: async (key) => {
+      const entry = alertScheduleEntry(key);
+      await ctx.cap("schedule", "set", entry); // rejects at the host's schedule cap: nothing below runs
+      try {
+        const r = await ctx.cap("schedule", "run", { id: entry.id, wait: false });
+        // `started: false` is the same alert still on its way
+        return !(typeof r === "object" && r !== null && (r as { started?: unknown }).started === false);
+      } finally {
+        await ctx.cap("schedule", "remove", { id: entry.id }).catch(() => undefined); // the entry never stays
+      }
+    },
+    pendingDeadLetters: pendingDeadLettersOf(() => listDeadLetters(kv, { limit: MAX_DEAD_LETTERS })),
+    // A deletion writes its tombstone first, so the tombstone covers the window in which the record still exists. A read error rejects: "do not know".
+    botExists: async (id) => !(await store.isDeleted(id)) && (await store.getConversation(id)) !== undefined,
+  };
+}
+
+/** A look at run health never delays or breaks what it watches: it is time-limited (and gives way to the run's own deadline, keeping its last `lookMarginMs`) and never throws. */
+async function boundedLook(ctx: WorkerCtx, ms: number, look: () => Promise<unknown>): Promise<void> {
+  const room = ctx.deadlineAt === undefined ? ms : Math.min(ms, ctx.deadlineAt - Date.now() - THRESHOLDS.lookMarginMs);
+  if (room <= 0) return;
+  try { await boundedHook(look, undefined, room); } catch { /* a look that fails or runs out of time changes nothing; the next sweep looks again */ }
+}
+
+/** Runs this worker process could not stamp, and when to try each again (in memory; a new process starts clean). Same shape as the view's. */
+const stampFailed = new Map<string, number>();
+
+/** The Agent's own host schedule firing: stamp what nobody stamped, one bounded pass. With the switch off it writes nothing and removes its own entry. */
+async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fireBotTrigger>> & { stamped?: number; more?: true }> {
+  const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
+  if (!(actor?.kind === "app" && actor.appId === AGENT_APP_ID)) throw Object.assign(new Error("Only the Agent runs its own health sweep."), { code: "forbidden" });
+  if (!readSettings(ctx.settings).runHealth) {
+    // "Off" means not recorded: what ended while the switch was off is never stamped when it is turned back on.
+    await raiseFloor(createWorkerPlatform(ctx).store, Date.now());
+    await syncHealthSweep((op, args) => ctx.cap("schedule", op, args), false).catch(() => undefined);
+    return { fired: false, conversationId: "", reason: "run_health_off" };
+  }
+  const p = createWorkerPlatform(ctx);
+  const store = new AgentStore(p.store);
+  const out = await backfillStamps(store, p.store, { batch: THRESHOLDS.sweepBatch, failed: stampFailed });
+  await boundedLook(ctx, THRESHOLDS.alertSweepBudgetMs, async () => {
+    const looked: Observed[] = (await store.listConversations()).filter((s) => s.bot).map((s) => ({ bot: { id: s.id, title: s.title, ...(s.botHealth ? { botHealth: s.botHealth } : {}) } }));
+    return observeBots(alertDeps(ctx, p.store), looked);
+  });
+  return { fired: false, conversationId: "", stamped: out.stamped, ...(out.more ? { more: true as const } : {}) };
+}
+
 /** The bots on this device, read in full. */
 async function allBots(store: AgentStore): Promise<Conversation[]> {
   const list = (await store.listConversations()).filter((s) => s.bot);
@@ -1422,7 +1593,14 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
     ctx.log("stream sweep not registered with the host", errMessage(e));
     return "failed" as const;
   });
-  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, streamSweep: stream, ...(r.failed.length ? { failed: r.failed } : {}) };
+  // Run health's sweep: one entry of the Agent's own, while the switch is on (core/run-health-sweep.ts)
+  const healthOn = readSettings(ctx.settings).runHealth;
+  if (!healthOn) await raiseFloor(kv, Date.now()); // the floor is raised when the switch is seen off (never throws)
+  const health = await syncHealthSweep(cap, healthOn).catch((e) => {
+    ctx.log("run health sweep not registered with the host", errMessage(e));
+    return "failed" as const;
+  });
+  return { schedules: r.entries, set: r.set.length, removed: r.removed.length, kept: r.kept, streamSweep: stream, healthSweep: health, ...(r.failed.length ? { failed: r.failed } : {}) };
 }
 
 /** The same after a bot's triggers changed in the worker: a host without the scheduler (or a refused grant) only says so. */
@@ -1433,6 +1611,12 @@ async function syncSchedulesAfter(ctx: WorkerCtx, store: AgentStore): Promise<vo
 /** Labs (Wake me later): a run's wake tools, and the host sync after one of them changed a bot's wake-ups. */
 function wakeOptions(ctx: WorkerCtx, cfg: { labsWakeLater: boolean }): Pick<RunOptions, "labsWakeLater" | "onBotWakesChanged"> {
   return cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: () => syncSchedulesAfter(ctx, new AgentStore(createWorkerPlatform(ctx).store)) } : {};
+}
+
+/** Labs (Live board): a headless run draws on a board when the lab is on, by the saved "when a task gets a board" setting. */
+function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0]): Pick<RunOptions, "liveBoard"> {
+  const liveBoard = liveBoardOptions(cfg);
+  return liveBoard ? { liveBoard } : {};
 }
 
 /** Start rechecks the current gate. The row stays until the bot claim has saved a run or the firing is refused. */
@@ -1534,6 +1718,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      ...boardOptions(cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: bot.botThinking ?? cfg.thinking,
@@ -1594,9 +1779,12 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     });
     return { dismissed, id };
   }
-  const org = ctx.context?.org;
+  // A personal workspace has no team: its bots' mail is on the portal Mini keeps for itself, which the host names. Only
+  // the host and the Agent get this far (above), and a team workspace's own account is never replaced.
+  const own = op === "mail" && !ctx.context?.account && !ctx.context?.org ? { account: trimmed(input?.account, 200), org: trimmed(input?.org, 200) } : undefined;
+  const org = ctx.context?.org ?? (own?.account ? own.org : undefined);
   if (!org) throw invalid("A bot's team work runs in a team workspace.");
-  const call = workerPortal(ctx);
+  const call = workerPortal(ctx, own?.account);
   const me = (await call("GET", "me"))?.user?.id;
   if (typeof me !== "string" || !me) throw Object.assign(new Error("Not signed in to this team's portal."), { code: "unauthorized" });
   if (op === "mail") return headlessMail(ctx, store, call, org, me);
@@ -1910,13 +2098,24 @@ export default {
     const store = new AgentStore(kv);
     if (!(await store.getConversation(conversationId))?.bot) throw notFound("That bot does not exist.");
     const locked = <T>(fn: () => Promise<T>) => store.withBotLock(conversationId, fn, true);
+    // Customs (labs), round sixty-three: this action is called directly (another app, an agent, the bar), never from a run
+    // in a Room, so with the lab on it keeps to the hallway like the memory actions (round twenty-six): it reads only the
+    // shared values, writes shared ones, and never reads, changes or deletes a value a run kept in a Room. Lab off: as before.
+    const here = await backgroundRoom(kv);
+    const writeAs = here ? { room: null } : {};
+    const view = (d: BotMemoryDoc) => (here ? botMemoryFor(d, here.id) : { doc: d, walled: [] });
+    const stateNow = async () => (here ? JSON.stringify(flattenBotMemory(view(await readBotMemoryDoc(kv, conversationId)).doc)) : await readBotState(kv, conversationId) ?? "{}");
     if (input.op === undefined) {
       if (input.clear) {
-        await locked(() => clearBotState(kv, conversationId));
+        await locked(() => (here ? clearBotMemoryFor(kv, conversationId, null) : clearBotState(kv, conversationId)));
       } else if (input.value !== undefined) {
         let value: unknown;
         try { value = JSON.parse(input.value); } catch { throw invalid("value must be a JSON object"); }
         if (!value || typeof value !== "object" || Array.isArray(value) || new TextEncoder().encode(input.value).byteLength > 4096) throw invalid("value must be a JSON object no larger than 4 KB");
+        if (here) {
+          await locked(async () => syncLegacyBotState(kv, conversationId, await replaceBotMemoryFor(kv, conversationId, value as Record<string, unknown>, null)));
+          return { conversationId, state: await stateNow() };
+        }
         await locked(async () => {
           const prior = await readBotMemoryDoc(kv, conversationId);
           const now = Date.now();
@@ -1927,7 +2126,7 @@ export default {
           await kv.set(botStateKey(conversationId), value);
         });
       }
-      return { conversationId, state: await readBotState(kv, conversationId) ?? "{}" };
+      return { conversationId, state: await stateNow() };
     }
     const op = input.op;
     if (!BOT_STATE_OPS.includes(op)) throw invalid(`op must be one of ${BOT_STATE_OPS.join(", ")}`);
@@ -1939,7 +2138,9 @@ export default {
     switch (op) {
       case "get":
       case "list": {
-        doc = await readBotMemoryDoc(kv, conversationId);
+        const seen = view(await readBotMemoryDoc(kv, conversationId));
+        doc = seen.doc;
+        if (here && seen.walled.length) extra.customs = botMemCustomsNote(seen.walled, here.id);
         if (op === "get" && (key || keys)) {
           const wanted = keys ?? [key!];
           extra.entries = Object.fromEntries(wanted.filter((k) => k in doc.keys).map((k) => [k, doc.keys[k]]));
@@ -1964,7 +2165,7 @@ export default {
         if (jsonSize(input.entryValue) > MAX_MEMORY_VALUE_BYTES) throw invalid(`entryValue must be JSON of at most ${MAX_MEMORY_VALUE_BYTES / 1024} KB`);
         if (input.kind !== undefined && !MEMORY_KINDS.includes(input.kind)) throw invalid(`kind must be one of ${MEMORY_KINDS.join(", ")}`);
         if (input.ttlMs !== undefined && (typeof input.ttlMs !== "number" || !Number.isInteger(input.ttlMs) || input.ttlMs < 1000 || input.ttlMs > MAX_MEMORY_TTL_MS)) throw invalid("ttlMs must be a whole number of milliseconds from 1000 to 31536000000");
-        doc = await locked(() => setBotMemoryEntry(kv, conversationId, key, input.entryValue, { ...(input.kind ? { kind: input.kind } : {}), ...(input.ttlMs ? { ttlMs: input.ttlMs } : {}) }));
+        doc = await locked(() => setBotMemoryEntry(kv, conversationId, key, input.entryValue, { ...(input.kind ? { kind: input.kind } : {}), ...(input.ttlMs ? { ttlMs: input.ttlMs } : {}), ...writeAs }));
         extra.key = key;
         break;
       }
@@ -1975,7 +2176,7 @@ export default {
         }
         if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw invalid("patch needs entryValue (or value) as an object of keys to set; null deletes a key");
         if (Object.keys(patch).length > 100 || jsonSize(patch) > MAX_MEMORY_VALUE_BYTES) throw invalid(`a patch sets at most 100 keys in at most ${MAX_MEMORY_VALUE_BYTES / 1024} KB`);
-        doc = await locked(() => patchBotMemoryObject(kv, conversationId, patch as Record<string, unknown>));
+        doc = await locked(() => patchBotMemoryObject(kv, conversationId, patch as Record<string, unknown>, Date.now(), here ? null : undefined));
         extra.patched = Object.keys(patch);
         break;
       }
@@ -1984,14 +2185,14 @@ export default {
         if (!wanted.length) throw invalid("key or keys is required to delete");
         const deleted: string[] = [];
         await locked(async () => {
-          for (const k of wanted) if (await deleteBotMemoryEntry(kv, conversationId, k)) deleted.push(k);
+          for (const k of wanted) if (await deleteBotMemoryEntry(kv, conversationId, k, undefined, undefined, writeAs)) deleted.push(k);
         });
         extra.deleted = deleted;
         doc = await readBotMemoryDoc(kv, conversationId);
         break;
       }
       case "clear": {
-        await locked(() => clearBotState(kv, conversationId));
+        await locked(() => (here ? clearBotMemoryFor(kv, conversationId, null) : clearBotState(kv, conversationId)));
         doc = await readBotMemoryDoc(kv, conversationId);
         break;
       }
@@ -2010,7 +2211,9 @@ export default {
       }
     }
     if (op !== "get" && op !== "list" && !(op === "seen" && input.dryRun === true)) await syncLegacyBotState(kv, conversationId, doc);
-    return { conversationId, op, ...extra, value: flattenBotMemory(doc), doc, state: await readBotState(kv, conversationId) ?? "{}" };
+    // What it answers is what the hallway reads (with the lab on): never a value kept in a Room, nor the Rooms' `others`.
+    const shown = op === "get" || op === "list" ? doc : view(doc).doc;
+    return { conversationId, op, ...extra, value: flattenBotMemory(shown), doc: shown, state: await stateNow() };
   },
 
   /** Fire one of a bot's triggers (or a webhook / event aimed at it); see `fireBotTrigger`. */
@@ -2018,6 +2221,10 @@ export default {
     // the Agent itself waking its Stream companions (its own schedule, or the Stream view right after a post)
     // (it names no bot: a firing aimed at one bot with that event name is an ordinary event firing)
     if (typeof input?.event === "string" && input.event.trim() === STREAM_SWEEP_EVENT && !input.conversationId && !input.botId) return streamWake(input, ctx);
+    // the Agent's own schedule repairing run health stamps (names no bot either)
+    if (typeof input?.event === "string" && input.event.trim() === HEALTH_SWEEP_EVENT && !input.conversationId && !input.botId) return healthSweep(ctx);
+    // the declared failure alert, run by the host once its gates allow: the activity is the whole effect, so this is a ping
+    if (typeof input?.event === "string" && input.event.trim() === HEALTH_ALERT_EVENT && !input.conversationId && !input.botId) return { fired: false, conversationId: "", reason: "alert ping" };
     return fireBotTrigger(input, ctx);
   },
 
@@ -2238,6 +2445,7 @@ export default {
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
+      ...boardOptions(cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: conv.botThinking ?? cfg.thinking,
@@ -2323,7 +2531,10 @@ export default {
     if (input?.includeState === true) {
       states = {};
       for (const b of bots) {
-        const doc = await readBotMemoryDoc(kv, b.id);
+        // Customs (labs), round sixty-three: with the lab on, a pack another caller exports carries only the shared values.
+        const room = await backgroundRoom(kv);
+        const read = await readBotMemoryDoc(kv, b.id);
+        const doc = room ? botMemoryFor(read, room.id).doc : read;
         const flat = Object.fromEntries(Object.entries(doc.keys).map(([k, e]) => [k, e.value]));
         if (Object.keys(flat).length && jsonSize(flat) <= MAX_LEGACY_STATE_BYTES) states[b.id] = flat;
       }
@@ -2396,13 +2607,20 @@ export default {
   },
 
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx): Promise<AskOutput> {
-    const gate = await askGate(input, ctx);
-    // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
-    if ("answer" in gate) return { ...gate.answer, runId: "", steps: 0 };
-    const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled }).catch((e) => {
-      if (errCode(e) === "window_duplicate") return undefined;
+    const own = await ownerExtras(input, ctx);
+    const gate = await askGate(input, ctx).catch(async (e) => {
+      await releaseAskRun(ctx, own.runId);
       throw e;
     });
+    // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
+    if ("answer" in gate) {
+      await releaseAskRun(ctx, own.runId);
+      return { ...gate.answer, runId: "", steps: 0 };
+    }
+    const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled, ...own }).catch((e) => {
+      if (errCode(e) === "window_duplicate") return undefined;
+      throw e;
+    }).finally(() => releaseAskRun(ctx, own.runId));
     if (!outcome) return { ...duplicateAsk(gate.run.conversationId ?? ""), runId: "", steps: 0 };
     const { turn: r, timedOut, handoffs, healthWarning } = outcome;
     if (r.run.status === "error") {
@@ -2413,7 +2631,9 @@ export default {
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,
-      steps: r.run.steps.filter((x) => x.kind === "tool").length,
+      steps: workSteps(r.run),
+      // what it wrote goes where its text goes: held results name no files
+      ...(gate.withhold ? {} : askFiles(r.run.files)),
       ...(input.dryRun === true ? { dryRun: true as const } : {}),
       ...(handoffs.length ? { handoffs } : {}),
       ...(healthWarning ? { healthWarning } : {}),
@@ -2535,6 +2755,28 @@ export default {
     };
   },
 
+  /**
+   * Live board (Labs): what people changed on a run's board, sent by Canvas. The run takes the edits at its next tool
+   * boundary, as untrusted content. `seen` lists the edit ids taken (an id sent twice is taken once and still listed);
+   * a run that has ended keeps none and still lists them, so Canvas stops sending what no longer steers anything.
+   */
+  async "agent.run.board.v1"(input: { task?: string; link?: string; edits?: unknown }, ctx: WorkerCtx): Promise<{ seen: string[] }> {
+    const task = trimmed(input?.task, 200);
+    if (!task) throw invalid("task is required (the run the board belongs to)");
+    if (!Array.isArray(input.edits)) throw invalid("edits must be a list");
+    if (input.edits.length > MAX_EDITS) throw invalid(`edits holds ${MAX_EDITS} at most`);
+    if (input.link !== undefined && (typeof input.link !== "string" || input.link.length > 2000)) throw invalid("link must be text (2,000 characters at most)");
+    const edits: BoardEdit[] = [];
+    for (const raw of input.edits) {
+      const edit = parseEdit(raw);
+      if ("error" in edit) throw invalid(edit.error);
+      edits.push(edit);
+    }
+    const found = await findRun(ctx, task);
+    if ("result" in found) return { seen: [...new Set(edits.map((e) => e.id))] };
+    return { seen: await deliverEdits(createWorkerPlatform(ctx).store, found.run.id, edits, input.link) };
+  },
+
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
   async "agent.run.get.v1"(input: { task?: string; card?: boolean }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
@@ -2542,14 +2784,20 @@ export default {
     const run = id ? await store.getRun(id) : undefined;
     if (!run) throw notFound(`There is no run ${id || "(none given)"}.`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
+    // Held results stay with the owner here as they did in the ask's own answer: the run's id is no way round the rule.
+    const held = run.resultsHeld === true && notOwner(ctx) !== undefined;
+    const over = run.status !== "running" && run.status !== "waiting";
     return {
       runId: run.id,
       conversationId: run.conversationId,
       status: run.status,
       ...(run.paused ? { paused: true } : {}),
-      ...(run.status !== "running" && run.status !== "waiting" && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
+      ...(held ? { resultsHeld: true as const } : {}),
+      ...(over && !held && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       ...(run.error ? { error: run.error } : {}),
-      steps: run.steps.filter((x) => x.kind === "tool").length,
+      steps: workSteps(run),
+      // What it wrote, once it has finished: with its text, not before (D63).
+      ...(over && !held ? askFiles(run.files) : {}),
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
       ...(input?.card === true ? { card: runCard(run) } : {}),
     };
@@ -2558,6 +2806,12 @@ export default {
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     return { runs: (await store.listRuns()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
+  },
+
+  // sideEffect "none" although backfill writes stamps: those are the app's own derived, text-free, idempotent records; nothing the person made changes; and nothing at all when run health is off.
+  async "agent.health.printout.v1"(input: { limit?: number }, ctx: WorkerCtx) {
+    const p = createWorkerPlatform(ctx);
+    return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200), off: !readSettings(ctx.settings).runHealth });
   },
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {

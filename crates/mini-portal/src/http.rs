@@ -56,6 +56,8 @@ pub(crate) struct Inner {
     pub review_provider: std::sync::RwLock<Option<Arc<dyn crate::service::external_review::ReviewProvider>>>,
     /// The organisation knowledge repositories: one sync job per organisation at a time.
     pub knowledge: Arc<crate::knowledge::jobs::Jobs>,
+    /// Webhook inboxes: their bounds, and which have a drain waiting (`/me/webhook-inboxes`, `/hooks/{key}`).
+    pub webhook_inbox: crate::service::webhook_inbox::Hub,
 }
 
 impl PortalState {
@@ -63,6 +65,11 @@ impl PortalState {
     /// this for small, fast limits; operators use `MINI_PORTAL_RATE_LIMIT=off` / `MINI_PORTAL_TRUST_PROXY=1`.
     pub fn set_rate_limits(&self, limits: RateLimits) {
         self.inner.limiter.set_limits(limits);
+    }
+
+    /// Replaces the bounds of webhook inboxes (`service::webhook_inbox::Limits`). Tests use this for small ones.
+    pub fn set_webhook_inbox_limits(&self, limits: crate::service::webhook_inbox::Limits) {
+        self.inner.webhook_inbox.set_limits(limits);
     }
 
     /// The portal's default for whether colleagues see and assign each other's bots (`service::bots::shared`), for every org
@@ -108,6 +115,7 @@ impl PortalState {
             gateway_admission: Default::default(),
             review_provider: Default::default(),
             knowledge: Arc::new(crate::knowledge::jobs::Jobs::new(knowledge_root)),
+            webhook_inbox: Default::default(),
         };
         Self {
             store,
@@ -378,6 +386,13 @@ pub fn router(state: PortalState) -> Router {
                 rate_limit,
             )),
         )
+        .route(
+            "/auth/verify-password",
+            post(verify_password_route).route_layer(middleware::from_fn_with_state(
+                (state.clone(), Class::Login),
+                rate_limit,
+            )),
+        )
         .route("/auth/recover", post(recover).route_layer(middleware::from_fn_with_state(
             state.clone(), recovery_rate_limit,
         )))
@@ -639,6 +654,10 @@ pub fn router(state: PortalState) -> Router {
         .route(
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/ops",
             post(collab_ops).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
+        .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/notes-brief-initialize-v1",
+            post(collab_notes_brief_initialize).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
         )
         .route(
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/workshop-close",
@@ -973,6 +992,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
+        .merge(webhook_inbox::routes(&state))
         .merge(crate::federation::share::api())
         .merge(crate::federation::partner_orders::api())
         .fallback(not_found);
@@ -1244,6 +1264,48 @@ async fn login_inner(s: &PortalState, b: LoginIn) -> ApiResult {
     Ok(Json(
         json!({"token": token, "user": user, "device": device}),
     ))
+}
+
+#[derive(Deserialize)]
+struct VerifyPasswordIn {
+    password: String,
+}
+
+/// Whether `password` is the signed-in account's password. Creates no device or token and writes no
+/// audit row. It shares the account's login failure budget with `login`, so it cannot be used to
+/// guess faster than `login` allows.
+async fn verify_password_route(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    JsonIn(b): JsonIn<VerifyPasswordIn>,
+) -> Response {
+    let account = c.user.email.trim().to_ascii_lowercase();
+    if let Err(limited) = s.inner.limiter.login_allowed(&account) {
+        return limited.into_response();
+    }
+    let email = account.clone();
+    let found = match s.store.read(move |tx| tx.user_by_email(&email)).await {
+        Ok(f) => f,
+        Err(e) => return ApiError(e).into_response(),
+    };
+    let Some((_, hash)) = found else {
+        return ApiError(MiniError::new(
+            ErrorCode::Unauthenticated,
+            "Sign in to continue.",
+        ))
+        .into_response();
+    };
+    match verify_password(b.password, hash).await {
+        Ok(valid) => {
+            if valid {
+                s.inner.limiter.login_succeeded(&account);
+            } else {
+                s.inner.limiter.login_failed(&account);
+            }
+            Json(json!({"valid": valid})).into_response()
+        }
+        Err(e) => ApiError(e).into_response(),
+    }
 }
 
 async fn logout(State(s): State<PortalState>, AuthAllowPending(c): AuthAllowPending) -> ApiResult {
@@ -4287,6 +4349,22 @@ async fn collab_ops(
     Ok(Json(answer))
 }
 
+async fn collab_notes_brief_initialize(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    JsonIn(b): JsonIn<collab::NotesBriefInitializeIn>,
+) -> ApiResult {
+    let answer = s.store.write_after_commit(
+        move |tx| collab::initialize_notes_brief(tx, &c.user, &p, b),
+        |hub, (answer, event)| {
+            if let Some(event) = event { hub.publish_collab_ops(event); }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
+}
+
 async fn collab_workshop_close(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -4459,7 +4537,15 @@ async fn collab_delete(
     Auth(c): Auth,
     Path(p): Path<collab::RoomPath>,
 ) -> ApiResult {
-    write!(s, c, |tx, u| collab::delete(tx, u, &p))
+    let user = c.user;
+    let answer = s.store.write_after_commit(
+        move |tx| collab::delete(tx, &user, &p),
+        |hub, (answer, event)| {
+            if let Some(event) = event { hub.publish_collab_ops(event); }
+            answer
+        },
+    ).await?;
+    Ok(Json(answer))
 }
 
 // ---------------------------------------------------------------- conversations and messages
@@ -5650,6 +5736,7 @@ async fn step_deliverable(
 mod knowledge;
 mod p32_document_review;
 mod p34_check_digests;
+mod webhook_inbox;
 mod workspace_access;
 mod project_access_request;
 mod p59_blocked_escalation;

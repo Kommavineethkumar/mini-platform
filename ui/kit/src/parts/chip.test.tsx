@@ -9,6 +9,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { ICONS } from "../icons";
+import { stripHooks } from "../testing/lookHooks";
 import { Chip, ChipGroup, type ChipTone } from "./chip";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -265,7 +266,8 @@ describe("ChipGroup", () => {
 });
 
 describe("chip.css", () => {
-  const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  // The look's hooks read as their fallbacks, so every shape check below holds with or without them.
+  const code = stripHooks(css.replace(/\/\*[\s\S]*?\*\//g, ""));
   const decls = [...code.matchAll(/([a-z-]+)\s*:\s*([^;{}]+);/g)].map(([, p, v]) => [p, v.trim()] as const);
 
   it("has no colour literal: no hex, rgb/hsl/oklch or named colour outside the forced-colours system colours", () => {
@@ -275,7 +277,8 @@ describe("chip.css", () => {
     const outside = [...code.replace(forced, "").matchAll(/([a-z-]+)\s*:\s*([^;{}]+);/g)]
       .filter(([, p]) => /^(color|background(-color|-image)?|border(-color)?|outline(-color)?|box-shadow|fill|stroke)$/.test(p));
     expect(outside.length).toBeGreaterThan(10);
-    for (const [, p, v] of outside) expect(`${p}: ${v}`).toMatch(/^[a-z-]+: (?:(?:var\(--[a-z0-9-]+\)|transparent|inherit|currentColor|none|inset|solid|0|calc|linear-gradient|[(),*\s-])+)$/);
+    // A hover mixes a token colour toward another: `color-mix(in srgb, ...)` and its percentages are not colour literals.
+    for (const [, p, v] of outside) expect(`${p}: ${v.replace(/color-mix\(in srgb,/g, "(").replace(/\b\d+%/g, "")}`).toMatch(/^[a-z-]+: (?:(?:var\(--[a-z0-9-]+\)|transparent|inherit|currentColor|none|inset|solid|0|calc|linear-gradient|[(),*\s-])+)$/);
   });
 
   it("takes every size, weight, radius, spacing, opacity, border width and duration from a var()", () => {
@@ -286,7 +289,7 @@ describe("chip.css", () => {
   });
 
   it("only uses tokens that tokens.css declares", () => {
-    const used = new Set([...code.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]));
+    const used = new Set([...code.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]).filter((t) => !t.startsWith("--c-"))); // --c-* are the look's own variables, declared nowhere in the kit
     const missing = [...used].filter((t) => !tokens.includes(`${t}:`));
     expect(missing).toEqual([]);
   });
@@ -329,12 +332,13 @@ describe("chip.css", () => {
     expect(body(rules, '.chip.mini-chip[data-tone]:is([aria-pressed="true"], [data-pressed])')).toBe("box-shadow: inset 0 0 0 var(--bw) currentColor;");
   });
 
-  it("gives a pressed (ink-filled) chip visible hover and press feedback by fading it, since the washes share its polarity", () => {
-    const hover = body(rules, 'button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):hover, .chip.mini-chip:not([data-tone])[data-pressed] .mini-chip-main:not(:disabled):hover');
-    expect(hover).toBe("background-image: none; opacity: var(--op-strong);");
-    const press = body(rules, 'button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):active, .chip.mini-chip:not([data-tone])[data-pressed] .mini-chip-main:not(:disabled):active');
-    expect(press).toBe("background-image: none; opacity: var(--op-soft);");
+  it("gives a pressed (ink-filled) chip visible hover and press feedback by mixing its fill toward the opposite polarity, since the washes share its polarity", () => {
+    expect(body(rules, 'button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):hover')).toBe("background-color: color-mix(in srgb, var(--ink-fill), var(--on-ink) 8%);");
+    expect(body(rules, 'button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):active')).toBe("background-color: color-mix(in srgb, var(--ink-fill), var(--on-ink) 14%);");
+    // A removable pressed chip's body and × lay the same opposite polarity over its ink fill.
+    expect(body(rules, '.chip.mini-chip:not([data-tone])[aria-pressed="true"], .chip.mini-chip:not([data-tone])[data-pressed]')).toBe("--chip-wash: var(--on-ink);");
     expect(body(rules, ".chip.mini-chip")).toMatch(/opacity var\(--dur-fast\)/);
+    expect(body(rules, ".chip.mini-chip")).toMatch(/background-color var\(--dur-fast\)/);
   });
 
   it("covers liquid glass, reduced motion and forced colours", () => {

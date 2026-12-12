@@ -1,11 +1,13 @@
 import { Inspector } from "./Inspector";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useEdgeCue } from "./edgeCue";
-import { Field, Icon, Select, Toolbar, ToolbarButton } from "@mini/kit";
+import { Field, Icon, Segmented, Select, Toolbar, ToolbarButton } from "@mini/kit";
+import { CopyButton } from "./CopyButton";
 import {
   applyVisual,
   block,
   BLOCKS,
+  generatedFiles,
   visualOf,
   type InstalledAction,
   type VisualBlock,
@@ -36,6 +38,9 @@ export function VisualStudio({
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [pan, setPan] = useState(false);
+  // BLD-06: the generated code beside the canvas, and which of its files is shown.
+  const [showCode, setShowCode] = useState(false);
+  const [codeFile, setCodeFile] = useState(0);
   const drag = useRef<string | null>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const panCleanup = useRef<() => void>(() => {});
@@ -277,6 +282,9 @@ export function VisualStudio({
             <ToolbarButton kind="plain" onClick={() => setPan(!pan)} pressed={pan}>
               Pan
             </ToolbarButton>
+            <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
+              Code
+            </ToolbarButton>
             <ToolbarButton
               kind="plain"
               label="Zoom out"
@@ -482,6 +490,18 @@ export function VisualStudio({
               </div>
             )}
           </div>
+          {showCode && (
+            <GeneratedCode
+              draft={draft}
+              visual={visual}
+              index={codeFile}
+              onIndex={setCodeFile}
+              onEdit={() => {
+                if (!draft.visual) set(applyVisual(draft, visual));
+                onPreview();
+              }}
+            />
+          )}
         </div>
         <Inspector
           draft={draft}
@@ -496,6 +516,58 @@ export function VisualStudio({
           }}
         />
       </div>
+    </section>
+  );
+}
+
+/** BLD-06: the code the canvas generates, read only and following every change on the canvas. */
+function GeneratedCode({
+  draft,
+  visual,
+  index,
+  onIndex,
+  onEdit,
+}: {
+  draft: Draft;
+  visual: VisualProject;
+  index: number;
+  onIndex(i: number): void;
+  onEdit(): void;
+}) {
+  const files = useMemo(() => generatedFiles(draft, visual), [draft, visual]);
+  const at = Math.min(index, files.length - 1);
+  const file = files[at] ?? { name: "", text: "" };
+  return (
+    <section class="studio-code" aria-label="Generated code">
+      <div class="studio-code-bar">
+        {files.length > 1 ? (
+          <Segmented
+            label="File"
+            value={String(at)}
+            onChange={(v) => onIndex(Number(v))}
+            items={files.map((f, i) => ({ value: String(i), label: f.name }))}
+          />
+        ) : (
+          <b class="mono">{file.name}</b>
+        )}
+        <span class="grow" />
+        <CopyButton text={() => file.text} label={`Copy ${file.name}`} />
+        <button type="button" class="btn sm" onClick={onEdit}>
+          Edit as code
+        </button>
+      </div>
+      <textarea
+        class="code mono ro"
+        readOnly
+        wrap="off"
+        spellcheck={false}
+        aria-label={`${file.name}, generated, read only`}
+        value={file.text}
+      />
+      <p class="muted small">
+        Generated from the canvas: it changes as you arrange it. A change on the canvas writes these files again, so edits made in
+        Code last until the next one.
+      </p>
     </section>
   );
 }

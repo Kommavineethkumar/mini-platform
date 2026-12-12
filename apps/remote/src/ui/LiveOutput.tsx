@@ -1,6 +1,7 @@
 import { Chip } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { AGENT_APP_ID, isObj } from "../model";
+import { TERM_KEYS, keyInput, type TermKey } from "../termkeys";
 import type { RemoteCtl } from "./state";
 
 /** Whether a prompt sent from here makes the desktop show (and keep showing) its chat. A per-device convenience. */
@@ -13,24 +14,25 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     ...ctl.snapshot.sessions.filter(
       (s) => s.kind === "terminal" || s.appId === "dev.mini.agent",
     ),
-    ...ctl.snapshot.agentRuns
-      .filter(
-        (r) =>
-          r.conversationId &&
-          !ctl.snapshot.sessions.some((s) => s.id === r.conversationId),
-      )
-      .map((r) => ({
-        id: r.conversationId!,
-        appId: "dev.mini.agent",
-        kind: "agent",
-        title: r.title,
-        status: r.status,
-        startedAt: r.startedAt ?? 0,
-        preview: r.preview,
-      })),
+    ...ctl.snapshot.agentRuns.flatMap((r) => {
+      const id = r.conversationId;
+      if (!id || ctl.snapshot.sessions.some((s) => s.id === id)) return [];
+      return [
+        {
+          id,
+          appId: "dev.mini.agent",
+          kind: "agent",
+          title: r.title,
+          status: r.status,
+          startedAt: r.startedAt ?? 0,
+          preview: r.preview,
+        },
+      ];
+    }),
   ];
   const [target, setTarget] = useState("");
   const [text, setText] = useState("");
+  const [armed, setArmed] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [follow, setFollowState] = useState(readFollow);
@@ -49,7 +51,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     }
     const result = await ctl.send(
       terminal
-        ? { op: "invoke_action", action: "terminal.input.v1", input: { sessionId: chosen!.id, data: text, appendNewline: true } }
+        ? { op: "invoke_action", action: "terminal.input.v1", input: { sessionId: chosen.id, data: text, appendNewline: true } }
         : { op: "invoke_action", action: "agent.ask.v1", input: { prompt: text, ...(conversationId ? { conversationId } : {}) }, follow },
       "remote-prompt",
     );
@@ -66,6 +68,19 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     );
     if (result.ok) setText("");
   };
+  const pressKey = async (key: TermKey) => {
+    if (!chosen || busy) return;
+    // Ctrl-D ends an idle shell, so it asks for a second tap before it goes.
+    if (key.id === "ctrl-d" && armed !== key.id) {
+      setArmed(key.id);
+      setStatus("Tap Ctrl-D again to end the shell on your desktop.");
+      return;
+    }
+    setArmed("");
+    ctl.haptic();
+    const result = await ctl.send({ op: "invoke_action", action: "terminal.input.v1", input: keyInput(chosen.id, key) }, `term-key:${key.id}`);
+    setStatus(result.ok ? (result.status === "pending" ? "Accepted, waiting for approval" : `Pressed ${key.label} on your desktop`) : (result.error?.message ?? "Command failed"));
+  };
   return (
     <section class="deck-sec" aria-label="Live output and prompting">
       <h2>Live output & prompting</h2>
@@ -74,7 +89,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
         <select
           aria-label="Target session"
           value={target}
-          onChange={(e) => setTarget(e.currentTarget.value)}
+          onChange={(e) => { setTarget(e.currentTarget.value); setArmed(""); }}
         >
           <option value="">New agent conversation</option>
           {target && !chosen && <option value={target}>Current agent conversation</option>}
@@ -86,17 +101,25 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
         </select>
       </label>
       {chosen?.preview && (
-        <pre
-          style={{
-            maxHeight: 220,
-            overflow: "auto",
-            whiteSpace: "pre-wrap",
-            fontSize: "var(--fs-sm)",
-          }}
-          aria-label="Recent session output"
-        >
-          {chosen.preview}
-        </pre>
+        <section aria-label="Recent session output">
+          <pre
+            style={{
+              maxHeight: 220,
+              overflow: "auto",
+              whiteSpace: "pre-wrap",
+              fontSize: "var(--fs-sm)",
+            }}
+          >
+            {chosen.preview}
+          </pre>
+        </section>
+      )}
+      {terminal && (
+        <div class="row-btns term-keys">
+          {TERM_KEYS.map((k) => (
+            <button type="button" key={k.id} class="tb-btn term-key" title={k.title} aria-label={k.title} disabled={busy || ctl.snapshot.hostOnline === false} onClick={() => void pressKey(k)}>{k.label}</button>
+          ))}
+        </div>
       )}
       {!terminal && (
         <Chip
@@ -119,6 +142,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       </label>
       <div class="row-btns">
         <button
+          type="button"
           class="tb-btn"
           onClick={() => {
             void navigator.clipboard
@@ -132,6 +156,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
           Paste clipboard
         </button>
         <button
+          type="button"
           class="big-btn"
           disabled={busy || !text.trim() || ctl.snapshot.hostOnline === false}
           onClick={() => void send()}
@@ -145,6 +170,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       </div>
       {busy && ctl.source.cancel && (
         <button
+          type="button"
           class="tb-btn"
           onClick={() =>
             void ctl.source

@@ -1,5 +1,6 @@
 // One project in a sheet: overview (progress, open tasks, members), check-ins and milestones, plus the header editor
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -31,7 +32,7 @@ function assigneeName(t: OrgTask): string {
   return isBotTask(t) ? `${t.assigneeLabel ?? "A bot"} (bot)` : t.assigneeLabel || "Someone";
 }
 
-type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[]; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> };
+type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> };
 export function ProjectSheet(props: ProjectSheetProps) {
   const s = useSession();
   return <ProjectView key={JSON.stringify([s.account, s.org.id, props.row.workspaceId, props.row.projectId])} {...props} />;
@@ -55,9 +56,11 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
         <Button kind="primary" icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
+        {(tasks !== undefined || row.countsFrom === "server" || row.healthFrom !== "tasks") && <>
+          <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
+          <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
+        </>}
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
-        <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
       </div>
       {isProject && <Tabs<Tab> label="Project" value={tab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, ...(row.manages ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       {!isProject || tab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
@@ -72,18 +75,23 @@ function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: Proj
   );
 }
 
-function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; today: string }) {
+function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
   const s = useSession();
-  const open = [...tasks].filter((t) => !t.done).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.title.localeCompare(b.title));
+  const countsKnown = tasks !== undefined || row.countsFrom === "server";
+  const open = [...(tasks ?? [])].filter((t) => !t.done).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.title.localeCompare(b.title));
   return (
     <>
       {row.description && <p class="portal-prose">{row.description}</p>}
-      <Progress row={row} />
+      {countsKnown && <Progress row={row} />}
       <KV keyWidth={130} rows={[
-        ["Open", <span class="num">{row.open}</span>],
-        ["Overdue", <span class="num" style={{ color: row.overdue ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
-        ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as [string, any]] : []),
-        ["Assigned to you", <span class="num">{row.mineOpen}</span>],
+        ...(countsKnown ? [
+          ["Open", <span class="num">{row.open}</span>],
+          ["Overdue", <span class="num" style={{ color: row.overdue ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
+        ] as [string, ComponentChildren][] : []),
+        ...(tasks !== undefined ? [
+          ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as [string, ComponentChildren]] : []),
+          ["Assigned to you", <span class="num">{row.mineOpen}</span>] as [string, ComponentChildren],
+        ] : []),
         ...(row.blocked ? [["Blocked", <span class="num">{row.blocked}</span>] as [string, any]] : []),
         ...(row.targetDate ? [["Target date", <span class="num" style={{ color: row.targetDate < today && row.open ? "var(--danger-ink)" : undefined }}>{day(row.targetDate)}</span>] as [string, any]] : []),
         ...(row.leadName ? [["Lead", <Who name={row.leadName} size={18} />] as [string, any]] : []),
@@ -96,7 +104,8 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; to
       )}
 
       <Section title="Open tasks" sub={open.length ? `${open.length}` : undefined}>
-        {open.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing open here.</div> : (
+        {tasks === undefined ? <div class="muted">Task list unavailable.</div>
+          : open.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing open here.</div> : (
           <ul class="portal-list" aria-label={`Open tasks in ${row.name}`}>
             {open.slice(0, 10).map((t) => (
               <li key={t.id} class="portal-row">
@@ -248,9 +257,13 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
 }
 
 function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: () => void; onPosted: () => Promise<void> }) {
-  const [health, setHealth] = useState<ProjectHealth>(row.health);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [draft, paintDraft] = useState({ health: row.health, title: "", body: "" });
+  const latestDraft = useRef(draft);
+  const edit = (next: Partial<typeof draft>) => {
+    latestDraft.current = { ...latestDraft.current, ...next };
+    paintDraft(latestDraft.current);
+  };
+  const { health, title, body } = draft;
   const [show, setShow] = useState(false);
   const [secret, setSecret] = useState(false);
   const [busy, wrap] = useBusy();
@@ -279,13 +292,14 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
     if (posting.current || (confirmation && !confirmation.recent)) return;
     setShow(true);
     setSecret(false);
-    if (Object.keys(errors).length) return;
+    const finished = latestDraft.current;
+    if (Object.keys(updateErrors(finished)).length) return;
     posting.current = true;
     setConfirmation(null);
     try {
       await wrap(async () => {
         try {
-          await api.postProjectUpdate(row.projectId!, { health, body: body.trim(), ...(title.trim() ? { title: title.trim() } : {}) });
+          await api.postProjectUpdate(row.projectId!, { health: finished.health, body: finished.body.trim(), ...(finished.title.trim() ? { title: finished.title.trim() } : {}) });
         } catch (e) {
           if (!active.current) return;
           const error = toPortalError(e);
@@ -318,15 +332,15 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
         <legend class="lbl">Health</legend>
         <div class="portal-toolbar" role="radiogroup" aria-label="Health">
           {HEALTH.map((h) => (
-            <button key={h} type="button" role="radio" aria-checked={health === h} class="portal-choice" onClick={() => setHealth(h)}>
+            <button key={h} type="button" role="radio" aria-checked={health === h} class="portal-choice" onClick={() => edit({ health: h })}>
               <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
             </button>
           ))}
         </div>
       </fieldset>
-      <Field label="Title" disabled={busy} value={title} onInput={setTitle} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
+      <Field label="Title" disabled={busy} value={title} onInput={title => edit({ title })} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
       <div>
-        <TextArea label="Update" disabled={busy} rows={7} value={body} onInput={(v) => { setBody(v); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
+        <TextArea label="Update" disabled={busy} rows={7} value={body} onInput={(v) => { edit({ body: v }); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
             : show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>

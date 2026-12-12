@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { fsx, walkFiles } from "../src/files";
 import { MAX_HITS, MAX_HITS_PER_FILE, MAX_SCAN_FILE_BYTES, findInText, flatten, groupResults, searchWorkspace, snippet, type SearchDeps } from "../src/search";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 describe("findInText", () => {
   const text = "const a = 1;\n  let Foo = foo();\nnone";
@@ -24,13 +26,35 @@ describe("findInText", () => {
 describe("snippet", () => {
   it("shortens a long line around the match and moves the ranges with it", () => {
     const line = "x".repeat(300) + "needle" + "y".repeat(300);
-    const s = snippet(line, [300], 6);
+    const s = snippet(line, [[300, 306]]);
     expect(s.text.startsWith("…")).toBe(true);
     expect(s.text.endsWith("…")).toBe(true);
     expect(s.text.length).toBeLessThan(190);
     expect(s.ranges).toHaveLength(1);
     expect(s.text.slice(s.ranges[0]![0], s.ranges[0]![1])).toBe("needle");
   });
+});
+
+it("uses original columns and highlight ranges after Unicode lowercase expansion", () => {
+  const line = "İ 🧭 target TARGET";
+  const first = must(findInText(line, "target").hits[0]);
+  expect(first.col).toBe(line.indexOf("target") + 1);
+  expect(first.ranges.map(([start, end]) => first.text.slice(start, end))).toEqual(["target", "TARGET"]);
+  const dotted = must(findInText(line, "i").hits[0]);
+  expect(dotted.col).toBe(1);
+  expect(dotted.ranges.map(([start, end]) => dotted.text.slice(start, end))).toEqual(["İ"]);
+});
+
+it("matches both Greek sigma forms without changing exact-case results or their columns", () => {
+  const line = "İ ΟΣ — οσ — ος";
+  const hit = must(findInText(line, "Σ").hits[0]);
+  expect(hit.col).toBe(line.indexOf("Σ") + 1);
+  expect(hit.ranges.map(([start, end]) => hit.text.slice(start, end))).toEqual(["Σ", "σ", "ς"]);
+  const exact = must(findInText(line, "Σ", { caseSensitive: true }).hits[0]);
+  expect(exact.ranges.map(([start, end]) => exact.text.slice(start, end))).toEqual(["Σ"]);
+  expect(groupResults([{ path: "docs/ΟΣ-plan.md", text: "body" }], "Σ-plan").groups).toMatchObject([
+    { path: "docs/ΟΣ-plan.md", nameOnly: true },
+  ]);
 });
 
 describe("groupResults", () => {
@@ -51,6 +75,15 @@ describe("groupResults", () => {
     ]);
     expect(r.total).toBe(2);
     expect(r.truncated).toBe(false);
+  });
+  it("respects Match case for filename-only matches as well as contents", () => {
+    const candidates = [
+      { path: "docs/Needle.md", text: "No matching body" },
+      { path: "docs/needle.md", text: "No matching body" },
+      { path: "src/other.ts", text: "needle in body" },
+    ];
+    expect(groupResults(candidates, "Needle", { caseSensitive: true }).groups.map(g => g.path)).toEqual(["docs/Needle.md"]);
+    expect(groupResults(candidates, "Needle", { caseSensitive: false }).groups.map(g => g.path).sort()).toEqual(["docs/Needle.md", "docs/needle.md", "src/other.ts"]);
   });
   it("flattens to one target per row", () => {
     expect(flatten(groupResults(files, "foo").groups)).toEqual([
@@ -83,7 +116,7 @@ describe("searchWorkspace", () => {
     const walk = vi.fn(async () => ({ files: [], truncated: false }));
     const r = await searchWorkspace(" foo ", {}, deps({ walk, buffers: new Map([["a.ts", "edited\nfoo unsaved"], ["b.ts", "foo in a new tab"]]) }));
     expect(walk).not.toHaveBeenCalled();
-    expect(r).toMatchObject({ source: "files", total: 2, truncated: false });
+    expect(r).toMatchObject({ source: "files", total: 2, truncated: true });
     expect(r!.groups.map((g) => [g.path, g.hits[0]!.line, g.hits[0]!.text])).toEqual([["a.ts", 2, "foo unsaved"], ["b.ts", 1, "foo in a new tab"]]);
   });
 
@@ -98,6 +131,27 @@ describe("searchWorkspace", () => {
       expect(r!.groups.map((g) => g.path)).toEqual(["x.ts", "y.ts"]);
     }
     expect(read).not.toHaveBeenCalledWith("big.log");
+  });
+
+  it("marks a search incomplete if a candidate cannot be read or a large file is skipped", async () => {
+    const unreadable = await searchWorkspace("needle", {}, deps());
+    expect(unreadable).toMatchObject({ groups: [], truncated: true });
+    const big = { path: "big.log", size: MAX_SCAN_FILE_BYTES + 1 };
+    const walk = async () => ({ files: [big], truncated: false });
+    const remote = async () => null;
+    const skipped = await searchWorkspace("needle", {}, deps({ remote, walk }));
+    expect(skipped).toMatchObject({ groups: [], truncated: true });
+    const buffered = await searchWorkspace("needle", {}, deps({ remote, walk, buffers: new Map([[big.path, "needle in memory"]]) }));
+    expect(buffered).toMatchObject({ total: 1, truncated: false });
+  });
+
+  it.each([false, true])("does not let an older Files prefilter hide sigma matches (Match case: %s)", async caseSensitive => {
+    const remote = vi.fn(async () => ({ paths: [], truncated: false }));
+    const walk = vi.fn(async () => ({ files: [{ path: "docs/ΟΣ-plan.md", size: 10 }], truncated: false }));
+    const result = await searchWorkspace("ΟΣ", { caseSensitive }, deps({ remote, walk, read: async () => "A Greek ΟΣ" }));
+    expect(result).toMatchObject({ source: "scan", total: 1, truncated: false, groups: [{ path: "docs/ΟΣ-plan.md" }] });
+    expect(remote).not.toHaveBeenCalled();
+    expect(walk).toHaveBeenCalledOnce();
   });
 
   it("does not search for a query shorter than two characters", async () => {
@@ -125,5 +179,31 @@ describe("searchWorkspace", () => {
     expect(await pending).toBeNull();
     expect(walk).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("workspace walk fallback", () => {
+  const entry = (name: string, kind: "dir" | "file") => ({ name, kind, size: 1, mtime: 1 });
+
+  it("reports incomplete coverage when a folder cannot be listed, while finding accessible files", async () => {
+    const list = vi.spyOn(fsx, "list").mockImplementation(async (path) => {
+      if (!path) return [entry("unavailable", "dir"), entry("docs", "dir")];
+      if (path === "unavailable") throw new Error("folder no longer available");
+      return [entry("release.md", "file")];
+    });
+    try {
+      const res = await searchWorkspace("schedule", {}, { remote: async () => null, walk: () => walkFiles(), read: async () => "Schedule the release", buffers: new Map() });
+      expect(res).toMatchObject({ source: "scan", truncated: true, groups: [{ path: "docs/release.md" }] });
+      expect(list.mock.calls.map(([path]) => path)).toEqual(["", "unavailable", "docs"]);
+    } finally { list.mockRestore(); }
+  });
+
+  it("reports the depth cap without treating deliberately ignored folders as missed results", async () => {
+    const list = vi.spyOn(fsx, "list").mockResolvedValue([entry("README.md", "file"), entry("node_modules", "dir"), entry("docs", "dir")]);
+    try {
+      expect(await walkFiles(100, 0)).toMatchObject({ files: [{ path: "README.md", size: 1 }], truncated: true });
+      list.mockResolvedValue([entry("README.md", "file"), entry("node_modules", "dir")]);
+      expect(await walkFiles(100, 0)).toMatchObject({ truncated: false });
+    } finally { list.mockRestore(); }
   });
 });

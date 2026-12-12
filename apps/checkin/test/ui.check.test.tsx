@@ -279,3 +279,166 @@ it("distinguishes a saved Weekly Check from a failed host schedule update", asyn
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(`Pause saved. ${scheduleWarning}`);
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toHaveLength(1);
 });
+
+it.each([false, true])("checks the Weekly Check list without resending an unconfirmed removal (read fails: %s)", async (readFails) => {
+  let removed = false;
+  let reads = 0;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") {
+      reads++;
+      if (readFails && reads === 2) throw new Error("Cannot read the schedule list yet");
+      return removed ? { checks: [] } : listed;
+    }
+    if (action === "checkin.check.remove.v1") {
+      removed = true;
+      throw new Error("The removal reply was lost");
+    }
+    throw new Error(`Unexpected call: ${action}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => button("Remove").click());
+  await act(() => { const confirm = button("Remove check"); confirm.click(); confirm.click(); });
+  await flush();
+  expect(reads).toBe(2);
+  expect(button("Run this week now")).toBeUndefined();
+  expect(host.textContent).toContain("Could not confirm check removal");
+  if (readFails) {
+    expect(host.textContent).toContain("Cannot read the schedule list yet");
+    await act(() => button("Retry loading checks").click());
+    await flush();
+    expect(reads).toBe(3);
+  }
+  expect(host.textContent).not.toContain("Check removed.");
+  expect(host.querySelector(`article[aria-label="${check.title}"]`)).toBeNull();
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.remove.v1")).toEqual([
+    ["checkin.check.remove.v1", { checkId: "chk1" }],
+  ]);
+});
+
+it("retires the Weekly Check preview when scheduling saves but its reply is lost", async () => {
+  let saved = false;
+  let reads = 0;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") {
+      reads++;
+      if (saved && reads === 3) throw new Error("Cannot read schedules yet");
+      return saved ? listed : { checks: [] };
+    }
+    if (action === "checkin.check.preview.v1") return {
+      check, gathered, digest: { title: "Weekly check", body: "## Overdue", health: "at_risk" },
+      audience: check.scope.audience, scopeHash: "reviewed", when: { rule: "Every Monday at 09:00", next: "Mon 30 Nov" }, definitions: {},
+    };
+    if (action === "checkin.check.save.v1") { saved = true; throw new Error("The Schedule reply was lost"); }
+    throw new Error(`Unexpected call: ${action}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => button("Preview").click());
+  await flush();
+  const schedule = button("Schedule");
+  await act(() => { schedule.click(); schedule.click(); });
+  await flush();
+  expect(reads).toBe(3);
+  expect(host.textContent).toContain("Could not confirm scheduling");
+  expect(host.textContent).not.toContain("Scheduled. The first digest");
+  expect(button("Schedule")).toBeUndefined();
+  await act(() => button("Retry loading checks").click());
+  await flush();
+  expect(host.textContent).toContain("Every Monday at 09:00");
+  expect(button("Schedule")).toBeUndefined();
+  expect(reads).toBe(4);
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toEqual([
+    ["checkin.check.save.v1", { weekday: 1, time: "09:00", timeZone: expect.any(String), previewHash: "reviewed" }],
+  ]);
+});
+
+it.each(["Pause", "Resume"] as const)("reloads the saved Weekly Check status when %s loses its reply", async (action) => {
+  const pausing = action === "Pause";
+  let status = pausing ? "active" : "paused";
+  let reads = 0;
+  mocks.call.mockImplementation(async (op: string) => {
+    if (op === "checkin.check.list.v1") {
+      reads++;
+      return { checks: [{ ...listed.checks[0], check: { ...check, status } }] };
+    }
+    if (op === "checkin.check.pause.v1") { status = pausing ? "paused" : "active"; throw new Error("The status reply was lost"); }
+    throw new Error(`Unexpected call: ${op}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => { const control = button(action); control.click(); control.click(); });
+  await flush();
+  expect(reads).toBe(2);
+  expect(button(pausing ? "Resume" : "Pause")).toBeDefined();
+  expect(button(action)).toBeUndefined();
+  expect(host.textContent).toContain(pausing ? "Could not confirm pausing the check" : "Could not confirm resuming the check");
+  expect(host.textContent).not.toContain(pausing ? "Check paused." : "Check resumed.");
+  expect(mocks.call.mock.calls.filter(([op]) => op === "checkin.check.pause.v1")).toEqual([
+    ["checkin.check.pause.v1", { checkId: "chk1", paused: pausing }],
+  ]);
+});
+
+it("reloads the exact Weekly Check run after a publication reply is lost", async () => {
+  let published = false;
+  let reads = 0;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") {
+      reads++;
+      if (!published) return listed;
+      const row = listed.checks[0];
+      if (!row) throw new Error("Missing review fixture");
+      const runs = row.runs.map(run => run.period === "2026-W48"
+        ? { ...run, status: "published", publication: { updateId: "saved-exact-week", publishedAt: 123, created: true } }
+        : run);
+      return { checks: [{ ...row, runs }] };
+    }
+    if (action === "checkin.check.approve.v1") { published = true; throw new Error("The approval reply was lost"); }
+    throw new Error(`Unexpected call: ${action}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => { const approve = button("Approve and publish"); approve.click(); approve.click(); });
+  await flush();
+  expect(reads).toBe(2);
+  expect(button("Approve and publish")).toBeUndefined();
+  expect(host.textContent).toContain("Could not confirm publication from the approval reply");
+  expect(host.textContent).not.toContain("Published to the project.");
+  const exactRun = [...host.querySelectorAll("details")].find(row => row.querySelector("summary")?.textContent?.includes("2026-W48"));
+  expect(exactRun?.querySelector("summary")?.textContent).toContain("Published");
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.approve.v1")).toEqual([
+    ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "reviewed-scope" }],
+  ]);
+});
+
+it.each(["Run this week now", "Retry"] as const)("checks the saved Weekly Check run when %s loses its reply", async (action) => {
+  const retry = action === "Retry";
+  const week = retry ? "2026-W46" : "2026-W48";
+  let runStarted = false;
+  let reads = 0;
+  mocks.call.mockImplementation(async (op: string) => {
+    if (op === "checkin.check.list.v1") {
+      reads++;
+      if (!runStarted) return listed;
+      const row = listed.checks[0];
+      if (!row) throw new Error("Missing run fixture");
+      return { checks: [{ ...row, runs: row.runs.map(run => run.period === week
+        ? { ...run, failure: undefined, status: "running" }
+        : run) }] };
+    }
+    if (op === "checkin.check.run.v1") { runStarted = true; throw new Error("The run reply was lost"); }
+    throw new Error(`Unexpected call: ${op}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => { const control = button(action); control.click(); control.click(); });
+  await flush();
+  expect(reads).toBe(2);
+  expect(host.textContent).toContain("Could not confirm the run from the reply");
+  const exactRun = [...host.querySelectorAll("details")].find(row => row.querySelector("summary")?.textContent?.includes(week));
+  expect(exactRun?.querySelector("summary")?.textContent).toContain("Running");
+  if (retry) expect(button("Retry")).toBeUndefined();
+  expect(mocks.call.mock.calls.filter(([op]) => op === "checkin.check.run.v1")).toEqual([
+    ["checkin.check.run.v1", { checkId: "chk1", ...(retry ? { trigger: "retry", retryPeriod: week } : { trigger: "manual" }) }],
+  ]);
+});

@@ -45,7 +45,7 @@ export function describeFilter(f: SnapshotFilter): string {
 }
 
 export function snapshotTitle(board: Pick<Board, "workspace" | "project">, filter: SnapshotFilter, shown: number, total: number): string {
-  const where = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "Team board";
+  const where = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "Board";
   const f = describeFilter(filter);
   const t = f ? `${where} board: ${f} (${shown} of ${total})` : `${where} board (${total} ${total === 1 ? "task" : "tasks"})`;
   return t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1)}…` : t;
@@ -66,7 +66,7 @@ const size = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v))
 
 /**
  * The request that shares the filtered board with the members of its workspace or project.
- * Notes go in by default; if the result is too big for the portal they are dropped, and if it is still too big the person is told to filter first.
+ * Default notes may be dropped to fit a snapshot. When the sharer explicitly requested notes, ask before omitting them.
  */
 export function buildSnapshot(i: SnapshotInput): SnapshotRequest {
   const body = (notes: boolean): SnapshotRequest["body"] => ({
@@ -80,8 +80,12 @@ export function buildSnapshot(i: SnapshotInput): SnapshotRequest {
     tasks: i.shown.map((t) => slim(t, notes)),
   });
   let b = body(i.includeNotes !== false);
-  if (size(b) > SNAPSHOT_MAX_BYTES) b = body(false);
-  if (size(b) > SNAPSHOT_MAX_BYTES) throw new Error("This view is too big to share. Filter the board to fewer tasks first.");
+  if (size(b) > SNAPSHOT_MAX_BYTES) {
+    const withoutNotes = i.includeNotes === false ? b : body(false);
+    if (size(withoutNotes) > SNAPSHOT_MAX_BYTES) throw new Error("This view is too big to share. Filter the board to fewer tasks first.");
+    if (i.includeNotes === true) throw new Error("This view is too big to share with task notes. Filter the board or uncheck Include task notes and try again.");
+    b = withoutNotes;
+  }
   const title = (i.title ?? "").trim().slice(0, TITLE_MAX) || snapshotTitle(i.board, i.filter, i.shown.length, i.total);
   return { kind: "board", title, share: i.projectId ? { workspaceId: i.workspaceId, projectId: i.projectId } : { workspaceId: i.workspaceId }, body: b };
 }

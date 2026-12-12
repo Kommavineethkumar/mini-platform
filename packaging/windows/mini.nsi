@@ -36,6 +36,8 @@ SetCompressor /SOLID lzma
 ; registration). It must equal AUMID in crates/mini-desktop/src/notifications/windows.rs and the macOS bundle id.
 !define AUMID "dev.mini.Mini"
 !define AUMID_KEY "Software\Classes\AppUserModelId\${AUMID}"
+; A mini://open?app=...&view=... link clicked in another program starts mini.exe with the address as its one argument.
+!define URL_KEY "Software\Classes\mini"
 !define WV2_CLIENT "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define WV2_URL "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 
@@ -127,6 +129,12 @@ Section "Mini" SecMain
   WriteRegStr HKCU "${AUMID_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${AUMID_KEY}" "IconUri" "$INSTDIR\mini.ico"
   WriteRegDWORD HKCU "${AUMID_KEY}" "ShowInSettings" 1
+
+  ; mini: links (per user, like the rest of this install). Mini reads only the address; the shell decides what opens.
+  WriteRegStr HKCU "${URL_KEY}" "" "URL:Mini link"
+  WriteRegStr HKCU "${URL_KEY}" "URL Protocol" ""
+  WriteRegStr HKCU "${URL_KEY}\DefaultIcon" "" "$INSTDIR\mini.ico"
+  WriteRegStr HKCU "${URL_KEY}\shell\open\command" "" '"$INSTDIR\mini.exe" "%1"'
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${APP}"
@@ -239,6 +247,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "Software\${APP}"
   DeleteRegKey HKCU "${AUMID_KEY}"
+  DeleteRegKey HKCU "${URL_KEY}"
   ; Background Mini (AK20): "Start Mini at login" lives in the per-user Run key.
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Mini"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'

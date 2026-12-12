@@ -31,6 +31,11 @@ export interface HostSchedule { id: string; nextAt: number | null; lastAt?: numb
 
 export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule };
 
+/** A routine deleted from its row, held for the toast's Undo. */
+export interface DeletedRoutine { routine: Routine; history: RunRecord[] }
+
+const savingRoutines = new Set<string>();
+
 export const api = {
   list: () => recipes.call("recipes.list.v1", {}).then((r) => r.recipes),
   /**
@@ -73,22 +78,27 @@ export const api = {
    * fails, the host's schedule goes back to what it was.
    */
   saveRoutine: async (row: Routine): Promise<HostSchedule> => {
-    // Rows carry their history and host entry for display; only the routine itself is stored.
-    const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
-    if (r.enabled) delete r.pausedReason;
-    const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
-      throw new Error("Could not check the saved routine. No schedule was changed.");
-    });
-    const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
-    if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
-    else delete r.nextSlot;
+    const id = row.id;
+    if (savingRoutines.has(id)) throw new Error("This routine is already being saved. Wait for it to finish, then try again.");
+    savingRoutines.add(id);
     try {
-      await mini.kv.set(KEY.routine + r.id, r);
-    } catch (e) {
-      await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
-      throw e;
-    }
-    return res.schedule;
+      // Rows carry their history and host entry for display; only the routine itself is stored.
+      const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
+      if (r.enabled) delete r.pausedReason;
+      const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
+        throw new Error("Could not check the saved routine. No schedule was changed.");
+      });
+      const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
+      if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
+      else delete r.nextSlot;
+      try {
+        await mini.kv.set(KEY.routine + r.id, r);
+      } catch (e) {
+        await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
+        throw e;
+      }
+      return res.schedule;
+    } finally { savingRoutines.delete(id); }
   },
 
   /**
@@ -109,6 +119,28 @@ export const api = {
   /** The pictures of the listed bots that have one, by bot id. Never rejects: a bot whose picture cannot be read keeps its seed face. */
   botPictures: (bots: BotInfo[], have?: Record<string, string>): Promise<Record<string, string>> =>
     readBotPictures(bots, (id) => mini.call(BOT_PICTURE_ACTION, { botId: id }), have ? { have } : {}),
+
+  /**
+   * Delete a routine from its row (flow AGT-64) and keep what Undo needs: the routine as stored and its whole history (the
+   * list shows only the latest runs). Nothing is kept if the delete fails.
+   */
+  deleteRoutine: async (row: RoutineRow): Promise<DeletedRoutine> => {
+    const { history: _h, host: _s, ...shown } = row;
+    const [stored, history] = await Promise.all([
+      mini.kv.get<Routine>(KEY.routine + row.id),
+      mini.kv.get<RunRecord[]>(KEY.history + row.id),
+    ]).catch(() => {
+      throw new Error("Mini could not read the routine and its history for Undo. Nothing was deleted. Try again.");
+    });
+    await api.removeRoutine(row.id);
+    return { routine: stored ?? shown, history: history ?? row.history };
+  },
+
+  /** Undo a delete: schedule the routine again as it was (paused stays paused) and put its history back. */
+  restoreRoutine: async (d: DeletedRoutine) => {
+    await api.saveRoutine({ ...d.routine, updatedAt: Date.now() });
+    if (d.history.length) await mini.kv.set(KEY.history + d.routine.id, d.history);
+  },
 
   removeRoutine: async (id: string) => {
     await mini.cap("schedule", "remove", { id });

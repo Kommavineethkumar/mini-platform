@@ -112,19 +112,26 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
   const [list, setList] = useState<PlaybookIndex[] | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [picked, setPicked] = useState<PlaybookIndex | undefined>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    c.playbooks.list().then((l) => live && setList(l), (e) => { if (live) { setList([]); setError(msg(e)); } });
+    setList(undefined);
+    setError(undefined);
+    c.playbooks.list().then((l) => live && setList(l), (e) => {
+      if (live) setError(msg(e) || "Could not read playbooks.");
+    });
     return () => { live = false; };
-  }, [c]);
+  }, [c, attempt]);
 
   if (!who.projectId) return <div class="pb-page"><Empty icon="book" title="Playbooks belong to a project" sub="Open the Agent in a project to use its playbooks." /></div>;
   if (picked) return <div class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
   return (
     <div class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
       <Section title="Playbooks" sub={`Methods saved on this device for ${who.projectName ?? "this project"}. Each run uses a pinned revision and your own access.`}>
-        <ErrorNote error={error} />
-        {list === undefined ? <Spinner /> : list.length === 0 ? (
+        {error ? <>
+          <ErrorNote error={error} />
+          <Button size="sm" onClick={() => setAttempt(attempt + 1)}>Retry playbooks</Button>
+        </> : list === undefined ? <Spinner /> : list.length === 0 ? (
           <Empty icon="book" title="No playbooks yet" sub={c.playbooks.canPublish(who) ? "Open a finished run and choose Save as playbook." : "Someone who can publish in this project can save a finished run as one."} />
         ) : (
           <ul class="pb-list" aria-label="Playbooks" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
@@ -195,7 +202,9 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
   useEffect(() => { libraryOpen.current = true; return () => { libraryOpen.current = false; }; }, []);
   const retirementInFlight = useRef(false);
   const [reload, refresh] = useState(0);
-  const [search, setSearch] = useState("");
+  const [search, paintSearch] = useState("");
+  const searchText = useRef("");
+  const setSearch = (text: string) => { searchText.current = text; paintSearch(text); };
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState<string[]>([]);
   const cursor = pages.at(-1);
@@ -357,7 +366,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         {archive ? "Refresh my retired revisions" : "Refresh shared playbooks"}
       </Button>
     </div>}>
-    <form aria-label="Search shared playbooks" onSubmit={(event) => { event.preventDefault(); if (!retiring) { setPages([]); setQuery(search.trim()); refresh((n) => n + 1); } }}>
+    <form aria-label="Search shared playbooks" onSubmit={(event) => { event.preventDefault(); if (!retiring) { setPages([]); setQuery(searchText.current.trim()); refresh((n) => n + 1); } }}>
       <label>Playbook title <input value={search} maxLength={120} disabled={retiring} onInput={(event) => setSearch(event.currentTarget.value)} /></label>
       <Button size="sm" disabled={retiring} type="submit">Search</Button>
       {query && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => { setPages([]); setSearch(""); setQuery(""); }}>Clear search</Button>}
@@ -512,6 +521,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const inputRevision = useRef(0);
+  const renderedInputRevision = inputRevision.current;
   const starting = useRef(false);
   const active = useRef(true);
   const scope = useRef(c.playbooks.libraryScopeKey()).current;
@@ -538,8 +548,9 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
     setReady(undefined); setProblems([]);
   };
 
+  const checkedSelection = () => !!rev && rev.id === index.id && rev.revision === revision && renderedInputRevision === inputRevision.current;
   const check = async () => {
-    if (!rev || busy) return;
+    if (!rev || busy || !checkedSelection()) return;
     if (!inScope()) { setError("The project changed. Open a playbook in the current project."); return; }
     setError(undefined); setReady(undefined); setBusy(true);
     const version = inputRevision.current;
@@ -551,7 +562,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
     finally { setBusy(false); }
   };
   const start = async () => {
-    if (!ready || busy || starting.current) return;
+    if (!ready || busy || starting.current || !checkedSelection()) return;
     if (!inScope()) { setError("The project changed. Open a playbook in the current project."); return; }
     const version = inputRevision.current;
     starting.current = true;
@@ -578,7 +589,14 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         {onBack && <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Playbooks</Button>}
         <div style={{ flex: 1, fontWeight: "var(--fw-semibold)" }}>{index.title}</div>
-        {!shared && <Select ariaLabel="Revision" value={String(revision)} options={revisions} onChange={(v) => setRevision(Number(v))} width={170} />}
+        {!shared && <Select ariaLabel="Revision" value={String(revision)} options={revisions} onChange={(v) => {
+          const next = Number(v);
+          if (next !== revision) {
+            inputRevision.current++;
+            setReady(undefined);
+            setRevision(next);
+          }
+        }} width={170} />}
       </div>
       <ErrorNote error={error} />
       {!rev ? (!error && <Spinner />) : (

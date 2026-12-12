@@ -60,7 +60,7 @@ describe("tokens", () => {
 describe("sidebar selection pills", () => {
   it("uses translucent glass selection pills on rows and pins without pitch-black ground fills", () => {
     const rowSel = rule(sidebar, ".sb-item.sel");
-    expect(rowSel).toContain("background: var(--sb-sel)");
+    expect(rowSel).toContain("background: var(--c-row-sel-c, var(--sb-sel))");
     expect(rowSel).toContain("box-shadow: var(--sb-selshadow)");
     const pinSel = rule(sidebar, '.app-btn.sb-pin[aria-pressed="true"]');
     expect(pinSel).toContain("background: var(--sb-sel)");

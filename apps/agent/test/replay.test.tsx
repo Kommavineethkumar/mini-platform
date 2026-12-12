@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { keepFiles, replayAt, replayScope, replayTurns } from "../src/core/replay";
 import { readSettings } from "../src/core/settings";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
@@ -207,6 +207,10 @@ describe("Replay: rewind to here", () => {
     expect(back!.branches).toBeUndefined();
     expect(back!.replayUndo).toBeUndefined();
     expect(document.querySelector(".mini-toasts")!.textContent).toContain("Rewind undone; 1 file written again.");
+    // The agent hears of both, with its next message.
+    expect(back?.fileNotes).toHaveLength(2);
+    expect(back?.fileNotes?.[0]).toContain("src/a.ts");
+    expect(back?.fileNotes?.[1]).toContain("written again as you left them: src/a.ts");
   });
 
   it("leaves a file changed since alone, and Undo does not overwrite one changed after the rewind", async () => {
@@ -220,6 +224,40 @@ describe("Replay: rewind to here", () => {
     const u = await c.undoRewind();
     expect(u.ok && u.files.changed).toEqual([]);
     expect(files.get("src/a.ts")).toBe("mine");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("Undo that cannot save the chat says why and leaves the rewind, the files and the agent's note as they were", async () => {
+    const { c, files, writes } = await setup();
+    await c.rewindToMessage("m2");
+    const notes = c.state.conv?.fileNotes;
+    const writesBefore = writes.length;
+    const modify = vi.spyOn(c.store, "modifyConversation").mockRejectedValueOnce(new Error("The chat could not be saved."));
+    expect(await c.undoRewind()).toEqual({ ok: false, error: "The chat could not be saved." });
+    modify.mockRestore();
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    expect(writes).toHaveLength(writesBefore);
+    expect(c.state.conv?.fileNotes).toEqual(notes);
+    expect(undoable(c.state)).toBeDefined();
+    const retry = await c.undoRewind();
+    expect(retry.ok).toBe(true);
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    expect(files.get("src/a.ts")).toBe("v2");
+  });
+
+  it("Undo still reports the files written again when only the agent's note cannot be saved", async () => {
+    const { c, files } = await setup();
+    await c.rewindToMessage("m2");
+    const real = c.store.modifyConversation.bind(c.store);
+    let calls = 0;
+    const modify = vi.spyOn(c.store, "modifyConversation").mockImplementation((...args) => {
+      if (++calls === 2) return Promise.reject(new Error("The chat could not be saved."));
+      return real(...args);
+    });
+    const u = await c.undoRewind();
+    modify.mockRestore();
+    expect(u.ok && u.files.changed).toEqual(["src/a.ts"]);
+    expect(files.get("src/a.ts")).toBe("v2");
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
   });
 
@@ -694,6 +732,29 @@ describe("Replay: from a row of the run inspector's trace", () => {
     expect(writes).toEqual([]);
     expect(files.get("src/a.ts")).toBe("v2");
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("does not jump to the old chat if the trace row closes during a pending replay open", async () => {
+    const { c, opened } = await inspect(undefined, "r1");
+    await settleUntil(() => !!traceStep("editor.write"));
+    const row = traceStep("editor.write");
+    if (!row) throw new Error("Missing trace row");
+    await click(row);
+    const conversation = await c.store.getConversation("conv_1");
+    let finish!: (value: typeof conversation) => void;
+    const read = vi.spyOn(c.store, "getConversation").mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    try {
+      await click(inEntry("See the world here"));
+      expect(read).toHaveBeenCalledOnce();
+      await click(row);
+      await act(async () => { finish(conversation); });
+      expect(opened).toEqual([]);
+      await click(row);
+      await click(inEntry("See the world here"));
+      await settleUntil(() => opened.length === 1);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("on the newest turn offers only the world view, and waits while a run of the chat goes", async () => {

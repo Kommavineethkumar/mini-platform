@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { signal } from "@preact/signals";
 
-const h = vi.hoisted(() => ({ marks: [] as [string, unknown][], loads: 0, take: null as string | null, jumps: [] as [string, string][] }));
+const h = vi.hoisted(() => ({ marks: [] as [string, unknown][], loads: 0, take: null as string | null, delayedTake: undefined as Promise<string | null> | undefined, jumps: [] as [string, string][] }));
 vi.mock("./highlights", async () => {
   const { signal, computed } = await import("@preact/signals");
   const gathered = signal(false);
@@ -18,7 +18,7 @@ vi.mock("./state", async () => {
   return { tabs, activeTab: computed(() => tabs.value.tabs.find((t) => t.id === tabs.value.activeId) ?? null) };
 });
 vi.mock("./pages", async () => ({ pages: (await import("@preact/signals")).signal({}) }));
-vi.mock("./webview", () => ({ wv: { marks: async (id: string, a: { take?: true }) => { if (a.take) return { key: h.take }; h.marks.push([id, a]); return {}; } } }));
+vi.mock("./webview", () => ({ wv: { marks: async (id: string, a: { take?: true }) => { if (a.take) return { key: h.delayedTake ? await h.delayedTake : h.take }; h.marks.push([id, a]); return {}; } } }));
 
 type Sig<T> = ReturnType<typeof signal<T>>;
 const { onMarkPressed, startHighlightsLive } = await import("./highlightsLive");
@@ -81,5 +81,30 @@ describe("Gathered highlights on the live page", () => {
     await onMarkPressed("w1", "t1");
     expect(h.jumps).toEqual([]);
     expect(hl.readerJump.value).toBeNull();
+  });
+
+  it.each(["disabled","reloaded"])("ignores a delayed mark press after the original page changes (%s)", async (change) => {
+    const url = "https://a.test/p";
+    hl.highlightStore.value = { [url]: { url, title:"A", items:[item("h1","Read this")], updatedAt:1 } };
+    tabs.value = { tabs:[tab("t1",url)], activeId:"t1" };
+    pages.value = { t1:{ wvId:"wv1", loading:false, loadCompletion:4 } };
+    hl.__gathered.value = true;
+    hl.readerJump.value = null;
+    h.jumps.length = 0;
+    let finish!: (id: string) => void;
+    h.delayedTake = new Promise<string>(resolve => { finish=resolve; });
+    try {
+      const open = onMarkPressed("wv1","t1");
+      if (change === "disabled") hl.__gathered.value = false;
+      else pages.value = { t1:{ wvId:"wv1", loading:false, loadCompletion:5 } };
+      finish("h1:0");
+      await open;
+      expect(h.jumps).toEqual([]);
+      expect(hl.readerJump.value).toBeNull();
+    } finally {
+      finish("h1:0");
+      h.delayedTake = undefined;
+      hl.__gathered.value = false;
+    }
   });
 });

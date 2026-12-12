@@ -82,11 +82,13 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
     busy: async id => !!h.state.sessions[id]?.running || ["running", "waiting"].includes((await h.store.getConversation(id))?.lastStatus ?? ""),
     run: async schedule => {
       const chat = await h.store.getConversation(schedule.chatId);
+      if (h.disposed) return;
       if (!chat) { await h.store.deleteSchedule(schedule.id); return; }
       // a bot's schedule is the host's (it goes through the bot's work gate in the worker), never fired from a view
       if (chat.bot) return;
       let text = schedule.prompt;
       const files = await loadFileCommands(h.platform, { mode: h.state.mode, task: "Scheduled commands", rules: withWorkspaceRules(chat.permissionRules, await readWorkspaceRules(h.platform.store)), scope: { ...h.runOptions(chat.id).context, project: chat.projectId ?? h.mini.context?.project } });
+      if (h.disposed) return;
       const expanded = expandSlashTemplate(text, files.commands);
       if (expanded) text = expanded.text;
       const goal = parseGoalCommand(text);
@@ -109,8 +111,10 @@ export async function startControllerScheduler(h: ScheduleHost): Promise<Schedul
       options.cause = { kind: "schedule", ref: schedule.id, text: schedule.expression };
       if (expanded?.template.mode) options.mode = stricterMode(options.mode, expanded.template.mode);
       if (expanded?.template.model) Object.assign(options, parseModelKey(expanded.template.model));
-      await (await loadEngine()).runTurn(h.platform, { text, conversationId: chat.id, mustExist: true, options });
-      if (h.state.conv?.id === chat.id) await h.reload(chat.id);
+      const engine = await loadEngine();
+      if (h.disposed) return;
+      await engine.runTurn(h.platform, { text, conversationId: chat.id, mustExist: true, options });
+      if (!h.disposed && h.state.conv?.id === chat.id) await h.reload(chat.id);
     },
     error: e => h.note(errMessage(e)),
   });

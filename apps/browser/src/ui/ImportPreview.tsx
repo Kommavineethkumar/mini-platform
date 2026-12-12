@@ -1,0 +1,99 @@
+// ONB-18: after the person picks a bookmarks file, show what is in it before anything is stored: its folder tree with how
+// many new bookmarks each holds, every folder ticked. Unticking a folder leaves it out with everything inside it; Import
+// brings in only what is still ticked, then the import button says what came in. The file was read on this device as
+// text (core/bookmarkImport.ts); nothing in it is opened, loaded or sent anywhere.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog } from "@mini/kit";
+import { IMPORT_MAX, LOOSE_KEY, flattenImportTree, importFolderTree, selectImport, type BookmarkImport, type ImportFolderNode } from "../core/bookmarkImport";
+import { occlude } from "../shell";
+
+const n = (k: number, w: string) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`;
+
+/** The line over the tree: how many new bookmarks, and what the file holds that will not come in whatever is ticked. */
+export function importPreviewLine(imp: BookmarkImport): string {
+  const parts = [`${n(imp.items.length, "new bookmark")}`];
+  if (imp.skipped.duplicate) parts.push(`${imp.skipped.duplicate.toLocaleString()} already here`);
+  if (imp.skipped.unsafe) parts.push(`${imp.skipped.unsafe.toLocaleString()} not web addresses, left out`);
+  return parts.join(" · ");
+}
+
+/** What Import would bring in for the ticks, in words for the footer. */
+export function importChoiceLine(chosen: BookmarkImport): string {
+  if (!chosen.items.length) return "Nothing ticked";
+  const over = chosen.skipped.overCap ? ` (the first ${IMPORT_MAX.toLocaleString()}; untick folders to choose which)` : "";
+  return `Imports ${n(chosen.items.length, "bookmark")}${over}`;
+}
+
+export function ImportPreviewDialog(props: { file: string; imp: BookmarkImport; onImport: (chosen: BookmarkImport) => void | Promise<void>; onClose: () => void }) {
+  // The page underneath steps aside while the dialog is up (as BookmarkDialog does through useOcclusion).
+  useEffect(() => occlude("bookmark-import"), []);
+  const tree = useMemo(() => importFolderTree(props.imp), [props.imp]);
+  const rows = useMemo(() => flattenImportTree(tree.folders), [tree]);
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
+  const chosen = useMemo(() => selectImport(props.imp, unticked), [props.imp, unticked]);
+  const currentUnticked = useRef(unticked);
+  const busy = useRef(false);
+  const retired = useRef(false);
+  useLayoutEffect(() => () => { retired.current = true; }, []);
+  const [working, setWorking] = useState(false);
+  const [importUnconfirmed, setImportUnconfirmed] = useState(false);
+  const toggle = (key: string, on: boolean) => {
+    if (retired.current || busy.current) return;
+    const next = new Set(currentUnticked.current);
+    if (on) next.delete(key); else next.add(key);
+    currentUnticked.current = next;
+    setUnticked(next);
+  };
+  // A folder inside an unticked one is left out with it: shown unticked and not tickable until its outer folder is.
+  const parentOff = (r: ImportFolderNode) => rows.some((p) => p.depth < r.depth && unticked.has(p.key) && r.key.startsWith(`${p.key}\u001f`));
+  const go = async () => {
+    if (retired.current || busy.current) return;
+    const selected = selectImport(props.imp, currentUnticked.current);
+    if (!selected.items.length) return;
+    busy.current = true;
+    setWorking(true);
+    setImportUnconfirmed(false);
+    try {
+      await props.onImport(selected);
+    } catch {
+      if (!retired.current) setImportUnconfirmed(true);
+    } finally {
+      busy.current = false;
+      if (!retired.current) setWorking(false);
+    }
+  };
+  const close = () => {
+    if (retired.current || busy.current) return;
+    retired.current = true;
+    props.onClose();
+  };
+  return (
+    <Dialog title={`Import from “${props.file}”`} sub="Read on this device. Untick a folder to leave it out." width={440} onClose={close}
+      footer={<>
+        <span class="imp-choice muted" role="status" aria-live="polite">{importChoiceLine(chosen)}</span>
+        <Button onClick={close} disabled={working}>Cancel</Button>
+        <Button kind="primary" onClick={go} disabled={working || !chosen.items.length}>{working ? "Importing…" : "Import"}</Button>
+      </>}>
+      <div class="imp-line">{importPreviewLine(props.imp)}</div>
+      {importUnconfirmed && <p role="alert">Couldn’t confirm the bookmark import. Your folder selection is still here. Try Import again to check what’s saved and add only what’s missing.</p>}
+      <ul class="imp-tree" aria-label="Folders in the file">
+        {rows.map((r) => {
+          const off = parentOff(r);
+          return (
+            <li key={r.key} style={{ paddingLeft: `calc(${r.depth} * var(--sp-4))` }}>
+              <Checkbox checked={!off && !unticked.has(r.key)} disabled={off || working} onChange={(on) => toggle(r.key, on)}
+                label={<>{r.name} <span class="muted imp-count">{r.total.toLocaleString()}</span></>} />
+            </li>
+          );
+        })}
+        {tree.loose > 0 && (
+          <li key="loose">
+            <Checkbox checked={!unticked.has(LOOSE_KEY)} disabled={working} onChange={(on) => toggle(LOOSE_KEY, on)}
+              label={<>Not in a folder <span class="muted imp-count">{tree.loose.toLocaleString()}</span></>} />
+          </li>
+        )}
+      </ul>
+      {rows.length > 0 && <div class="hint">A browser's own folders, like Bookmarks bar, come in unfiled; a folder inside a folder joins its outer one.</div>}
+    </Dialog>
+  );
+}

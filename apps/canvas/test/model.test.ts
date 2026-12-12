@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { between, validPos } from "../src/fractional";
 import {
   applyOp, buildTree, emptyHistory, moveOps, record, removeOps, reorder, stepHistory, transact, validShape, withContents,
-  type Doc, type DocOp, type Shape, type ShapeId,
+  type BoxShape as Shape, type Connector, type Doc, type DocOp, type ShapeId,
 } from "../src/model";
 import { Layout, hitTest } from "../src/spatial";
 
 const shape = (o: Partial<Shape> = {}): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 10, h: 10, rot: 0, fill: "accent", stroke: "accent", ...o });
+const must = <T,>(v: T | undefined): T => { if (v === undefined) throw new Error("missing"); return v; };
 const docOf = (entries: [ShapeId, Shape][]): Doc => new Map(entries);
 
 describe("fractional index", () => {
@@ -31,8 +32,8 @@ describe("applyOp", () => {
     expect(d1.get("a:1")).toEqual(shape());
     expect(applyOp(d1, { op: "create", id: "a:1", shape: shape({ x: 9 }) })).toBe(d1);
     const d2 = applyOp(d1, { op: "update", id: "a:1", patch: { x: 5 } });
-    expect(d2.get("a:1")!.x).toBe(5);
-    expect(d1.get("a:1")!.x).toBe(0); // pure
+    expect((d2.get("a:1") as Shape).x).toBe(5);
+    expect((d1.get("a:1") as Shape).x).toBe(0); // pure
     expect(applyOp(d2, { op: "update", id: "a:2", patch: { x: 5 } })).toBe(d2);
     const d3 = applyOp(d2, { op: "delete", id: "a:1" });
     expect(d3.has("a:1")).toBe(false);
@@ -40,10 +41,37 @@ describe("applyOp", () => {
     expect(applyOp(d3, { op: "update", id: "a:1", patch: { x: 1 } })).toBe(d3); // a late edit does not bring it back
   });
 
+  it("a connector keeps a field this build does not know, through an edit and its undo, and still refuses a box's", () => {
+    const wire: Connector = { kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 5, y: 5 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" };
+    const later = { ...wire, weight: 3 } as Connector;
+    expect(validShape("a:1", later)).toBeNull();
+    const edited = transact(new Map([["a:1", later]]), [{ op: "update", id: "a:1", patch: { route: "elbow" } }]);
+    expect(edited.doc.get("a:1")).toEqual({ ...later, route: "elbow" });
+    expect(applyOp(edited.doc, must(edited.inverse[0])).get("a:1")).toEqual(later);
+    for (const k of ["x", "y", "w", "h", "rot", "fill", "mind", "skip"]) expect(validShape("a:1", { ...wire, [k]: 1 })).toBe(`a connector has no ${k}`);
+    expect(validShape("a:1", { ...wire, line: "dotted" })).toBe("unknown line style");
+    // A box has always kept what it does not know.
+    expect(validShape("a:2", { ...shape(), weight: 3 })).toBeNull();
+  });
+
+  it("an update whose value is undefined removes that key, and its inverse puts the key back or leaves it absent", () => {
+    const wire: Connector = { kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 5, y: 5 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent" };
+    const dashed: Connector = { ...wire, line: "dashed" };
+    const cleared = transact(new Map([["a:1", dashed]]), [{ op: "update", id: "a:1", patch: { line: undefined } }]);
+    expect(Object.keys(must(cleared.doc.get("a:1")))).not.toContain("line");
+    expect(validShape("a:1", cleared.doc.get("a:1"))).toBeNull();
+    expect(applyOp(cleared.doc, must(cleared.inverse[0])).get("a:1")).toEqual(dashed);
+    const set = transact(new Map([["a:1", wire]]), [{ op: "update", id: "a:1", patch: { line: "thick" } }]);
+    const back = must(applyOp(set.doc, must(set.inverse[0])).get("a:1"));
+    expect(Object.keys(back)).toEqual(Object.keys(wire)); // absent again, not `line: undefined`
+  });
+
   it("refuses malformed shapes from the room", () => {
     expect(validShape("a:1", shape())).toBeNull();
     expect(validShape("nope", shape())).toMatch(/id/);
-    expect(validShape("a:1", { ...shape(), kind: "star" })).toMatch(/kind/);
+    // A kind this build does not know is kept (see "a kind this build does not know"); one that is not a name is refused.
+    expect(validShape("a:1", { ...shape(), kind: "star" })).toBeNull();
+    expect(validShape("a:1", { ...shape(), kind: 7 })).toMatch(/kind/);
     expect(validShape("a:1", { ...shape(), parent: { id: "root", pos: "" } })).toMatch(/parent/);
     expect(validShape("a:1", { ...shape(), x: Number.NaN })).toMatch(/geometry/);
     expect(validShape("a:1", { ...shape(), fill: "#ff0000" })).toMatch(/fill/);
@@ -93,12 +121,12 @@ describe("undo and redo", () => {
   it("folds the parts of one drag into one step", () => {
     let doc: Doc = docOf([["a:1", shape()]]), h = emptyHistory();
     for (const [i, dx] of [10, 20, 5].entries()) {
-      const r = transact(doc, [{ op: "update", id: "a:1", patch: { x: doc.get("a:1")!.x + dx } }]);
+      const r = transact(doc, [{ op: "update", id: "a:1", patch: { x: (doc.get("a:1") as Shape).x + dx } }]);
       doc = r.doc; h = record(h, r.inverse, i > 0);
     }
-    expect(doc.get("a:1")!.x).toBe(35);
+    expect((doc.get("a:1") as Shape).x).toBe(35);
     expect(h.undo).toHaveLength(1);
-    expect(stepHistory(h, doc, "undo")!.doc.get("a:1")!.x).toBe(0);
+    expect((stepHistory(h, doc, "undo")!.doc.get("a:1") as Shape).x).toBe(0);
   });
 });
 
@@ -111,6 +139,25 @@ describe("tree and z-order", () => {
       ["a:4", shape({ parent: { id: "root", pos: "k" } })], // a tie: broken by id
     ]);
     expect(buildTree(doc).order).toEqual(["a:2", "a:3", "a:1", "a:4"]);
+  });
+
+  it("reorders a temporarily root-level shape without clearing its missing teammate frame", () => {
+    const nested = "child:1" as ShapeId, frame = "peer:1" as ShapeId, neighbour = "other:1" as ShapeId;
+    const doc = docOf([
+      [nested, shape({ x: 20, y: 30, parent: { id: frame, pos: "V" } })],
+      [neighbour, shape({ parent: { id: "root", pos: "W" } })],
+    ]);
+    const tree = buildTree(doc);
+    expect(tree.parents.get(nested)).toBe("root");
+
+    const moved = transact(doc, reorder(doc, tree, [nested], "front")).doc;
+    expect(buildTree(moved).children.get("root")).toEqual([neighbour, nested]);
+    expect(moved.get(nested)).toMatchObject({ parent: { id: frame }, x: 20, y: 30 });
+    expect(moved.get(neighbour)).toEqual(doc.get(neighbour));
+
+    const frameReturns = new Map(moved);
+    frameReturns.set(frame, shape({ kind: "frame", x: 100, y: 100 }));
+    expect(buildTree(frameReturns).parents.get(nested)).toBe(frame);
   });
 
   it("bring to front and send to back write only positions, keeping their own order", () => {
@@ -143,7 +190,7 @@ describe("tree and z-order", () => {
     ]);
     const t = buildTree(doc);
     expect(withContents(t, ["a:1"])).toEqual(["a:1", "a:2"]);
-    expect(removeOps(t, ["a:1"]).map((o) => o.id)).toEqual(["a:2", "a:1"]);
+    expect(removeOps(doc, t, ["a:1"]).map((o) => o.id)).toEqual(["a:2", "a:1"]);
     // A drop writes the new parent and the position in its space together.
     const drop = moveOps(new Layout(doc), ["a:3"], -260, -260, true);
     expect(drop).toEqual([{ op: "update", id: "a:3", patch: { parent: { id: "a:1", pos: expect.any(String) }, x: 40, y: 40 } }]);
@@ -242,5 +289,29 @@ describe("coordinates relative to the parent frame", () => {
     expect(origin(resized, "n:1")).toEqual([310, 270]);
     resized.update(applyOp(resized.doc, { op: "update", id: "f:1", patch: { x: 0, y: 0 } }));
     expect(origin(resized, "n:1")).toEqual([210, 170]);
+  });
+});
+
+describe("a kind this build does not know", () => {
+  const ok = { id: "root", pos: "V" };
+  it("is accepted on its envelope alone: an id, a non-empty kind and a parent", () => {
+    expect(validShape("a:1", { kind: "sparkle", parent: ok })).toBeNull();
+    expect(validShape("a:1", { kind: "sparkle", parent: { id: "f:1", pos: "V" }, x: "left", fill: 7, anything: [null] })).toBeNull();
+    // A name every object has is a kind like any other, not one of ours.
+    for (const kind of ["constructor", "toString", "__proto__", "hasOwnProperty"]) expect(validShape("a:1", { kind, parent: ok })).toBeNull();
+  });
+  it.each([null, [], "x", {}, { kind: 5, parent: ok }, { kind: "", parent: ok }, { parent: ok }])("still refuses %j as it did", (v) => {
+    expect(validShape("a:1", v)).toBe(v && typeof v === "object" && !Array.isArray(v) ? "unknown shape kind" : "a shape is an object");
+  });
+  it.each([{ kind: "sparkle" }, { kind: "sparkle", parent: null }, { kind: "sparkle", parent: { id: "bad id", pos: "V" } }, { kind: "sparkle", parent: { id: "root", pos: "" } }, { kind: "sparkle", parent: { id: "root" } }])("still refuses %j for its parent", (v) => {
+    expect(validShape("a:1", v)).toBe("the parent is {id, pos}");
+  });
+  it("is refused under an id that is not a shape's", () => {
+    expect(validShape("not an id", { kind: "sparkle", parent: ok })).toBe("a shape id is <client>:<counter>");
+  });
+  it("leaves a known kind every check it had", () => {
+    expect(validShape("a:1", shape({ fill: "plaid" as never }))).toBe("unknown fill");
+    expect(validShape("a:1", shape({ w: -1 }))).toBe("the geometry is not numbers");
+    expect(validShape("a:1", { kind: "connector", parent: ok, from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "neutral", x: 4 })).toBe("a connector has no x");
   });
 });

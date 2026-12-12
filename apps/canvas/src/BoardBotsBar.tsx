@@ -6,10 +6,13 @@ import { Button, ErrorNote, IconButton } from "@mini/kit";
 import { MAX_PURPOSE, botLabel, botUnavailable, suggestBots, tagQuery, type BoardBot, type MyBot } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
 
-export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly: boolean }) {
+export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView; readOnly: boolean; canEdit?(): boolean }) {
   const [adding, setAdding] = useState(false);
   const [pick, setPick] = useState("");
   const [purpose, setPurpose] = useState("");
+  const [composing, setComposing] = useState(false);
+  const liveComposition = useRef(false);
+  const compose = (next: boolean) => { liveComposition.current = next; setComposing(next); };
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const currentReadOnly = useRef(readOnly);
@@ -18,11 +21,12 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
   const editing = useRef(false);
   const bot = useRef<HTMLSelectElement>(null);
   const reason = useRef<HTMLInputElement>(null);
-  const open = () => { if (currentReadOnly.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
-  const close = () => { editing.current = false; setAdding(false); setProblem(null); };
+  const canWrite = () => !currentReadOnly.current && (canEdit?.() ?? true);
+  const open = () => { if (!canWrite() || writing.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
+  const close = () => { compose(false); editing.current = false; setAdding(false); setProblem(null); };
   const chosen = view.mine?.find((b) => b.id === pick) ?? view.mine?.find((b) => !botUnavailable(b));
   const add = async () => {
-    if (currentReadOnly.current || !editing.current || writing.current) return;
+    if (!canWrite() || !editing.current || writing.current || liveComposition.current) return;
     const selected = view.mine?.find(b => b.id === bot.current?.value);
     if (!selected || botUnavailable(selected)) return;
     const submittedPurpose = reason.current?.value ?? "";
@@ -30,11 +34,20 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
     setPending(true); setProblem(null);
     try {
       const why = await view.add(selected, submittedPurpose);
+      if (!canWrite()) return;
       if (why) { setProblem(why); return; }
       setPurpose(""); close();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      if (canWrite()) setProblem(error instanceof Error ? error.message : String(error));
     } finally { writing.current = false; setPending(false); }
+  };
+  const remove = async (key: string) => {
+    if (!canWrite() || writing.current) return;
+    writing.current = true;
+    setPending(true); setProblem(null);
+    try { await view.remove(key); }
+    catch (error) { if (canWrite()) setProblem(error instanceof Error ? error.message : String(error)); }
+    finally { writing.current = false; setPending(false); }
   };
   return (
     <section class="fb-bots" aria-label="Bots on this board">
@@ -43,10 +56,10 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
         {view.bots.map((b) => (
           <span key={b.key} class="fb-bot" title={`Type @${botLabel(b)} in a comment to tag it`}>
             @{botLabel(b)}
-            {!readOnly && <IconButton icon="x" label={`Remove ${botLabel(b)} from this board`} disabled={pending} onClick={() => { if (!currentReadOnly.current && !writing.current) void view.remove(b.key); }} />}
+            {!readOnly && <IconButton icon="x" label={`Remove ${botLabel(b)} from this board`} disabled={pending} onClick={() => void remove(b.key)} />}
           </span>
         ))}
-        {!readOnly && !adding && <Button size="sm" kind="ghost" icon="plus" onClick={open}>Add a bot</Button>}
+        {!readOnly && !adding && <Button size="sm" kind="ghost" icon="plus" disabled={pending} onClick={open}>Add a bot</Button>}
       </div>
       {!readOnly && adding && (
         <form class="fb-bots-add" aria-label="Add a bot to this board" onSubmit={(e) => { e.preventDefault(); void add(); }}>
@@ -63,14 +76,16 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
             </label>
             <label class="chat-input">For (optional)
               <input ref={reason} type="text" readOnly={pending} value={purpose} maxLength={MAX_PURPOSE} placeholder="design crits"
+                onCompositionStart={() => compose(true)} onCompositionEnd={(e) => { setPurpose(e.currentTarget.value); compose(false); }}
                 onInput={(e) => setPurpose((e.currentTarget as HTMLInputElement).value)} />
             </label>
           </>}
-          <ErrorNote error={view.mineError ?? problem} />
+          <ErrorNote error={view.mineError} />
           <Button size="sm" kind="ghost" disabled={pending} onClick={() => { if (!writing.current) close(); }}>Cancel</Button>
-          <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending}>{pending ? "Adding…" : "Add"}</Button>
+          <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending || composing}>{pending ? "Adding…" : "Add"}</Button>
         </form>
       )}
+      {!readOnly && <ErrorNote error={problem} />}
       <p class="chat-note">{readOnly
         ? "Your access to this canvas is view only, so you can't tag bots here."
         : view.bots.length

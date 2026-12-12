@@ -1,0 +1,85 @@
+// Flow BRW-22: the layer shows the page picture and draws the dragged region; the card asks what to do with it.
+import { signal } from "@preact/signals";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const regionLasso = signal<unknown>(null);
+const finishRegion = vi.fn(async () => {});
+const askAboutRegion = vi.fn(async () => {});
+const copyRegion = vi.fn(async () => {});
+const cancelRegionLasso = vi.fn(() => { regionLasso.value = null; });
+const dropStaleRegion = vi.fn();
+const occlude = vi.fn(() => () => {});
+const activeTab = signal<{ id: string } | null>({ id: "t1" });
+const tabs = signal({ tabs: [] });
+vi.mock("../regionLasso", () => ({ regionLasso, finishRegion, askAboutRegion, copyRegion, cancelRegionLasso, dropStaleRegion }));
+vi.mock("../shell", () => ({ occlude }));
+vi.mock("../state", () => ({ activeTab, tabs }));
+
+const { RegionLasso } = await import("./RegionLasso");
+const bounds = { x: 0, y: 80, w: 1000, h: 600 };
+const page = { mediaType: "image/png", data: "UEFHRQ==" };
+let root: HTMLDivElement;
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); for (const f of [finishRegion, askAboutRegion, copyRegion, cancelRegionLasso, dropStaleRegion, occlude]) f.mockClear(); activeTab.value = { id: "t1" }; });
+afterEach(() => { render(null, root); root.remove(); regionLasso.value = null; });
+const show = async () => { await act(async () => { render(h(RegionLasso, {}), root); }); };
+const pointer = (type: string, x: number, y: number) => new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 });
+
+describe("Lasso a region layer (BRW-22)", () => {
+  it("covers the page with its picture, holds the occlusion and turns a drag into a region", async () => {
+    regionLasso.value = { phase: "picking", tabId: "t1", url: "https://h.example/", bounds, page };
+    await show();
+    const layer = root.querySelector<HTMLElement>(".region-layer") as HTMLElement;
+    expect(layer.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,UEFHRQ==");
+    expect(layer.textContent).toContain("Drag to lasso · Esc cancels");
+    expect(occlude).toHaveBeenCalledWith("Lasso a region");
+    await act(async () => { layer.dispatchEvent(pointer("pointerdown", 120, 308)); });
+    await act(async () => { layer.dispatchEvent(pointer("pointermove", 740, 512)); });
+    expect(root.querySelector(".region-rect")).not.toBeNull();
+    await act(async () => { layer.dispatchEvent(pointer("pointerup", 740, 512)); });
+    expect(finishRegion).toHaveBeenCalledWith({ x: 120, y: 308, w: 620, h: 204 });
+  });
+
+  it("asks what to do with the region: Ask about it, Copy image or Cancel", async () => {
+    regionLasso.value = { phase: "picked", tabId: "t1", url: "https://h.example/", bounds, page, rect: { x: 120, y: 308, w: 620, h: 204 }, share: "62×34%", picture: page };
+    await show();
+    const card = root.querySelector<HTMLElement>("[role=dialog]") as HTMLElement;
+    expect(card.textContent).toContain("Region selected");
+    expect(card.textContent).toContain("62×34%");
+    const press = async (name: string) => { const b = [...card.querySelectorAll("button")].find((x) => x.textContent?.includes(name)); await act(async () => { b?.click(); }); };
+    await press("Ask about it");
+    expect(askAboutRegion).toHaveBeenCalled();
+    await press("Copy image");
+    expect(copyRegion).toHaveBeenCalled();
+  });
+
+  it("Escape and another tab in front both cancel", async () => {
+    regionLasso.value = { phase: "picking", tabId: "t1", url: "https://h.example/", bounds, page };
+    await show();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    expect(cancelRegionLasso).toHaveBeenCalled();
+    regionLasso.value = { phase: "picking", tabId: "t1", url: "https://h.example/", bounds, page };
+    cancelRegionLasso.mockClear();
+    await act(async () => { activeTab.value = { id: "t2" }; });
+    expect(cancelRegionLasso).toHaveBeenCalled();
+  });
+});
+
+it("clears the lasso outline when a drag is cancelled and waits for a fresh drag", async () => {
+  regionLasso.value = { phase: "picking", tabId: "t1", url: "https://h.example/", bounds, page };
+  await show();
+  const layer = root.querySelector<HTMLElement>(".region-layer")!;
+  await act(async () => { layer.dispatchEvent(pointer("pointerdown", 120, 308)); });
+  await act(async () => { layer.dispatchEvent(pointer("pointermove", 740, 512)); });
+  expect(root.querySelector(".region-rect")).not.toBeNull();
+  await act(async () => { layer.dispatchEvent(pointer("pointercancel", 740, 512)); });
+  expect(root.querySelector(".region-rect")).toBeNull();
+  await act(async () => { layer.dispatchEvent(pointer("pointerup", 740, 512)); });
+  expect(finishRegion).not.toHaveBeenCalled();
+  await act(async () => {
+    layer.dispatchEvent(pointer("pointerdown", 200, 330));
+    layer.dispatchEvent(pointer("pointerup", 500, 640));
+  });
+  expect(finishRegion).toHaveBeenCalledExactlyOnceWith({ x: 200, y: 330, w: 300, h: 310 });
+});

@@ -133,6 +133,9 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   const [state, setState] = useState<{ data?: Received; error?: string }>({});
   const [instruction, showInstruction] = useState("");
   const instructionRef = useRef("");
+  const composing = useRef(false);
+  const [isComposing, showComposing] = useState(false);
+  const setComposing = (value: boolean) => { composing.current = value; showComposing(value); };
   const setInstruction = (value: string) => {
     instructionRef.current = value;
     showInstruction(value);
@@ -155,6 +158,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   };
   const [uncertainClose, setUncertainClose] = useState<string | null>(null);
   const operating = useRef(false);
+  const submittedReview = useRef<Received>();
   const viewIsCurrent = useRef<() => boolean>(() => false);
   const [attempt, setAttempt] = useState(0);
   useLayoutEffect(() => {
@@ -170,6 +174,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
       setState({ error: "The active project changed. Reopen the handoff from Portal." });
     });
     setModels(null); setChoice(""); setModelError("");
+    setComposing(false);
     setState({}); setMutationError(null); setCloseReview(null); setUncertainClose(null);
     void loadHandoffPreview(mini, params).then((data) => { if (current()) setState({ data }); },
       (e) => { if (current()) setState({ error: e instanceof Error ? e.message : "Could not open the accepted handoff." }); });
@@ -178,9 +183,10 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
 
   async function change(action: "prepare" | "cancel") {
     const data = state.data, current = viewIsCurrent.current;
-    if (!current() || operating.current || !data || mutationError !== null) return;
+    if (!current() || operating.current || !data || data === submittedReview.current || mutationError !== null) return;
     const text = instructionRef.current.trim();
-    if (action === "prepare" ? !text || !!data.preparation : data.preparation?.state !== "prepared") return;
+    if (action === "prepare" ? composing.current || !text || !!data.preparation : data.preparation?.state !== "prepared") return;
+    submittedReview.current = data;
     operating.current = true; setWorking(true);
     try {
       const ref = scopedRef(mini, params);
@@ -261,7 +267,8 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   async function startText() {
     const picked = choiceRef.current;
     const data = state.data, model = picked ? models?.[Number(picked)] : undefined, current = viewIsCurrent.current;
-    if (!current() || operating.current || !data || !model || mutationError !== null) return;
+    if (!current() || operating.current || !data || !model || data === submittedReview.current || mutationError !== null) return;
+    submittedReview.current = data;
     operating.current = true; setWorking(true); setModelError("");
     try {
       const preparation = await runHandoffText(mini, params, data, model, current);
@@ -324,9 +331,14 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
               </div>
             ) : (
               <>
-                <TextArea label="Next step to prepare" value={instruction} onInput={setInstruction} maxLength={2000} disabled={working || mutationError !== null}
-                  hint="Write the next step you want to take. Preparing saves it in Portal but does not start Agent." />
-                <Button kind="primary" disabled={working || mutationError !== null || !instruction.trim()} onClick={() => void change("prepare")}>{closedAttempt ? "Prepare separate step" : "Prepare next step"}</Button>
+                <div onCompositionStart={() => setComposing(true)} onCompositionEnd={(event) => {
+                  if (event.target instanceof HTMLTextAreaElement) setInstruction(event.target.value);
+                  setComposing(false);
+                }}>
+                  <TextArea label="Next step to prepare" value={instruction} onInput={setInstruction} maxLength={2000} disabled={working || mutationError !== null}
+                    hint="Write the next step you want to take. Preparing saves it in Portal but does not start Agent." />
+                </div>
+                <Button kind="primary" disabled={working || mutationError !== null || isComposing || !instruction.trim()} onClick={() => void change("prepare")}>{closedAttempt ? "Prepare separate step" : "Prepare next step"}</Button>
               </>
             )}
             {mutationError && <div role="alert">{mutationError} <Button disabled={working} onClick={() => uncertainClose || preparation?.state === "unconfirmed"

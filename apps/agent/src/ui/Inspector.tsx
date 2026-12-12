@@ -6,14 +6,18 @@ import { runTrace } from "./trace-export";
 import { downloadText } from "./export";
 import { ChildJobCards } from "./parts";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
-// context and permission rules), and the open bot's health.
+// context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
+// and the open bot's health.
 import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
-import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
+import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run } from "../core/types";
+import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
+import { DECISION_WORDS, healthOf, rulesThatMatched } from "./inspectorTabs";
+import { ledgerParams, markWords, useTrustMarks } from "./trustMark";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, GoalModelReview, InspectorTab, UiState } from "./controller";
 import { BotFace } from "./BotFace";
+import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
@@ -22,6 +26,8 @@ import { ConsumedContextView } from "./ContextReviewPanel";
 import { TaskGraphCard } from "./TaskGraphCard";
 import { GraphProgressPreview } from "./GraphProgressPreview";
 import { SavedAgentProgress } from "./SavedAgentProgress";
+import { IssuesTab } from "./IssuesTab";
+import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -31,9 +37,20 @@ const IMODE = { act: "Act", plan: "Plan", review: "Review" } as const;
 const empty = (text: string) => <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
 const head = (text: string) => <div class="cap">{text}</div>;
 
-function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; conv?: Conversation }) {
+const inspectorRunId = (s: UiState) =>
+  (s.session.conversationId === s.conv?.id ? s.session.runId : undefined) ?? s.conv?.lastRunId;
+const checkpointScope = (c: Controller) => {
+  const { account, workspace, org, project } = c.mini.context;
+  return JSON.stringify([account, workspace, org, project]);
+};
+
+type CheckpointActions = { current: () => boolean; claim: () => boolean; release: () => void; busy: boolean };
+
+function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?: Run; conv?: Conversation; actions: CheckpointActions }) {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   if (!run) return empty("No run yet. Send a message and its steps, cost and checkpoints show here.");
   const [label, kind] = RUN_STATUS[run.status] ?? [run.status, "neutral"];
   const tools = run.steps.filter((x) => x.kind === "tool");
@@ -48,14 +65,19 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
   ];
   const cps = (conv?.checkpoints ?? []).slice().reverse();
   const restore = async (id: string) => {
+    const current = () => mounted.current && actions.current();
+    if (!current() || !c.state.conv?.checkpoints?.some(cp => cp.id === id) || !actions.claim()) return;
     setBusy(id);
+    setNote("");
     try {
       const r = await c.restoreCheckpointFiles(id);
-      setNote(r.errors.length ? `Restored ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Restored ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed restoring.");
+      if (current()) setNote(r.errors.length ? `Restored ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Restored ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed restoring.");
     } catch (e) {
-      setNote(errText(e));
+      if (current()) setNote(errText(e));
+    } finally {
+      actions.release();
+      if (mounted.current) setBusy("");
     }
-    setBusy("");
   };
   return (
     <>
@@ -94,7 +116,7 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
               <li key={cp.id}>
                 <Icon name="history" size={12} />
                 <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted">· {cp.files.length} file{cp.files.length === 1 ? "" : "s"} · {ago(cp.createdAt)}</span></span>
-                {cp.files.length > 0 && <Button size="sm" kind="ghost" disabled={!!busy || s.session.running} label={`Restore files of checkpoint ${cp.label}`} onClick={() => void restore(cp.id)}>{busy === cp.id ? "Restoring…" : "Restore files"}</Button>}
+                {cp.files.length > 0 && <Button size="sm" kind="ghost" disabled={actions.busy || s.session.running} label={`Restore files of checkpoint ${cp.label}`} onClick={() => void restore(cp.id)}>{busy === cp.id ? "Restoring…" : "Restore files"}</Button>}
               </li>
             ))}
           </ul>
@@ -106,18 +128,29 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
 }
 
 function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
-  const [review, setReview] = useState<GoalModelReview>();
+  const [review, paintReview] = useState<GoalModelReview>();
+  const currentReview = useRef<GoalModelReview>();
   const changePending = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => () => { mounted.current = false; currentReview.current = undefined; }, []);
+  const setReview = (next?: GoalModelReview) => {
+    currentReview.current = next;
+    paintReview(next);
+  };
   const reviewChange = async () => {
-    if (changePending.current) return;
+    if (!mounted.current || currentReview.current || changePending.current) return;
     changePending.current = true;
-    try { setReview(await c.previewGoalModelChange()); } catch (e) { c.set({ error: errText(e) }); }
+    try {
+      const next = await c.previewGoalModelChange();
+      if (mounted.current) setReview(next);
+    } catch (e) { if (mounted.current) c.set({ error: errText(e) }); }
     finally { changePending.current = false; }
   };
+  const cancelChange = () => { if (currentReview.current === review) setReview(); };
   const confirmChange = () => {
-    if (!review || changePending.current) return;
+    if (!review || currentReview.current !== review || changePending.current) return;
     changePending.current = true;
-    setReview(undefined);
+    setReview();
     void c.goalCommand("resume", review).finally(() => { changePending.current = false; });
   };
   const kind = goal.status === "complete" ? "ok" : goal.status === "blocked" ? "danger" : goal.status === "active" ? "agent" : "neutral";
@@ -153,8 +186,8 @@ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
         </>}
         <Button size="sm" kind="ghost" onClick={() => void c.goalCommand("clear")}>Clear</Button>
       </div>
-      {review && <Dialog title="Review goal model change" onClose={() => setReview(undefined)}
-        footer={<><Button onClick={() => setReview(undefined)}>Cancel</Button><Button kind="primary" onClick={confirmChange}>Resume with reviewed model</Button></>}>
+      {review && <Dialog title="Review goal model change" onClose={cancelChange}
+        footer={<><Button onClick={cancelChange}>Cancel</Button><Button kind="primary" onClick={confirmChange}>Resume with reviewed model</Button></>}>
         <p>Previous: {review.fromLabel}</p>
         <p>Next: {review.toLabel}</p>
         <p>The first turn is read-only, keeps this goal's limits and won't fall back to another model. Billing isn't verified here.</p>
@@ -257,9 +290,11 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   );
 }
 
-function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; conv?: Conversation }) {
+function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?: Run; conv?: Conversation; actions: CheckpointActions }) {
   const [busy, setBusy] = useState("");
-  const [notes, setNotes] = useState<Record<string, { text: string; conflict?: boolean }>>({});
+  const [notes, setNotes] = useState<Record<string, { text: string; conflict?: RewindReviewedFile }>>({});
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // A file can be put back when the run's checkpoint kept it.
   const cp = run ? conv?.checkpoints?.find((x) => x.runId === run.id) : undefined;
   const [net, setNet] = useState<import("../core/types").StepDiff[] | null>(null);
@@ -274,20 +309,25 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
     return () => { alive = false; };
   }, [c, run?.id, cp?.files]);
   const kept = (path: string) => !!cp?.files.some((f) => f.path === path || (f.id && `notes/${f.id}` === path));
-  const revert = async (path: string, force = false) => {
-    if (!cp) return;
+  const revert = async (path: string, reviewed?: RewindReviewedFile) => {
+    const currentCheckpoint = c.state.conv?.checkpoints?.find(x => x.id === cp?.id && x.runId === run?.id);
+    if (!cp || !mounted.current || !actions.current() ||
+        !currentCheckpoint?.files.some(f => f.path === path || (f.id && `notes/${f.id}` === path)) || !actions.claim()) return;
     setBusy(path);
-    let note: { text: string; conflict?: boolean };
+    let note: { text: string; conflict?: RewindReviewedFile };
     try {
-      const r = await c.restoreCheckpointFiles(cp.id, { paths: [path], ...(force ? { force: true } : {}) });
-      const conflict = !force && (r.conflicts ?? []).some((x) => x.reason === "modified_since_run");
-      note = conflict ? { text: "This file was changed after the run. Reverting it overwrites that change.", conflict: true }
+      const r = await c.restoreCheckpointFiles(cp.id, { paths: [path], ...(reviewed ? { reviewed: [reviewed] } : {}) });
+      const conflict = reviewed ? undefined : r.reviewedFiles?.find(file => file.path === path);
+      note = conflict ? { text: "This file was changed after the run. Reverting it overwrites that change.", conflict }
         : { text: r.errors.length ? r.errors.join(" ") : r.restored ? "Reverted to how it was before the run." : r.steps?.find((x) => x.op === "skip")?.reason ?? "Nothing needed reverting." };
     } catch (e) {
       note = { text: errText(e) };
     }
-    setNotes((n) => ({ ...n, [path]: note }));
-    setBusy("");
+    actions.release();
+    if (mounted.current) {
+      if (actions.current()) setNotes((n) => ({ ...n, [path]: note }));
+      setBusy("");
+    }
   };
   const diffs = (run?.steps ?? []).filter((x) => x.diff);
   const seen = new Set(diffs.map((x) => x.diff!.path));
@@ -314,8 +354,8 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
                 {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{note.text}</span>}
                 {!note && <span style={{ flex: 1 }} />}
                 {note?.conflict
-                  ? <Button size="sm" kind="ghost" disabled={!!busy || s.session.running} label={`Revert ${path} anyway`} onClick={() => void revert(path, true)}>Revert anyway</Button>
-                  : <Button size="sm" kind="ghost" icon="history" disabled={!!busy || s.session.running} label={`Revert ${path}`} onClick={() => void revert(path)}>{busy === path ? "Reverting…" : "Revert"}</Button>}
+                  ? <Button size="sm" kind="ghost" disabled={actions.busy || s.session.running} label={`Revert ${path} anyway`} onClick={() => void revert(path, note.conflict)}>Revert anyway</Button>
+                  : <Button size="sm" kind="ghost" icon="history" disabled={actions.busy || s.session.running} label={`Revert ${path}`} onClick={() => void revert(path)}>{busy === path ? "Reverting…" : "Revert"}</Button>}
               </div>
             )}
           </div>
@@ -483,15 +523,103 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
   );
 }
 
+const DECISION_PILL = { allow: "ok", ask: "neutral", deny: "danger" } as const;
+
+/** AGT-17: the permission rules that decide this run's recorded calls (ui/inspectorTabs.ts), its task yeses and lasting yeses. Read-only. */
+function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; conv?: Conversation }) {
+  const fail = (e: unknown) => c.set({ error: errText(e) });
+  useEffect(() => { void c.refreshWorkspaceRules().catch(fail); }, [c]);
+  const marks = useTrustMarks(c.mini?.activity, run?.id, run?.steps ?? []);
+  if (!run) return empty("No run yet. The rules that applied to its steps show here.");
+  const r = rulesThatMatched(run.steps, conv?.permissionRules, s.workspaceRules);
+  const lines = new Map<string, { mark: import("./trustMark").TrustMark; n: number }>();
+  for (const m of marks.values()) {
+    const l = lines.get(m.line);
+    if (l) l.n++;
+    else lines.set(m.line, { mark: m, n: 1 });
+  }
+  const nothing = !r.matched.length && !r.recordedDenials.length && !run.grantsUsed.length && !lines.size;
+  return (
+    <>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Rules that applied in this run: the rules this {conv?.bot ? "bot" : "chat"} holds now, checked against the {r.checked} call{r.checked === 1 ? "" : "s"} the run recorded. Nothing is run again.</div>
+      {nothing && empty(r.checked ? "No rule of this chat or workspace decided any of its calls. They followed the mode." : "This run made no calls a rule could apply to.")}
+      {r.matched.length > 0 && (
+        <ul class="ag-rule-list ag-rules-applied" aria-label="Rules that applied" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {r.matched.map((m) => (
+            <li key={m.rule.id}>
+              <Pill kind={DECISION_PILL[m.rule.decision]}>{DECISION_WORDS[m.rule.decision]}</Pill>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>
+                <code>{m.rule.actionPattern}{m.rule.inputPrefix ? ` (${m.rule.inputPrefix}…)` : ""}{m.rule.host ? ` @ ${m.rule.host}` : ""}</code>
+                <span class="muted"> · {m.steps.length} call{m.steps.length === 1 ? "" : "s"}: {m.actions.join(", ")} · {m.from === "workspace" ? "every chat" : conv?.bot ? "this bot" : "this chat"}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {r.recordedDenials.length > 0 && (
+        <div>
+          {head("Stopped by a rule")}
+          <ul aria-label="Calls a rule stopped" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+            {r.recordedDenials.map((d) => <li key={d.stepId} style={{ overflowWrap: "anywhere" }}>{d.text}</li>)}
+          </ul>
+        </div>
+      )}
+      {run.grantsUsed.length > 0 && (
+        <div>
+          {head("Allowed for this task")}
+          <div style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.grantsUsed.map((a) => a.replace(/\.v\d+$/, "")).join(", ")}</div>
+        </div>
+      )}
+      {lines.size > 0 && (
+        <div>
+          {head("Your lasting yeses")}
+          <ul aria-label="Trust lines this run used" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+            {[...lines.values()].map(({ mark, n }) => (
+              <li key={mark.line} style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
+                <span style={{ flex: 1 }}>{markWords(mark)} · {n} call{n === 1 ? "" : "s"}</span>
+                <Button size="sm" kind="ghost" onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>Open in Settings</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+        {r.siteUnknown > 0 && <div>{r.siteUnknown} call{r.siteUnknown === 1 ? " names" : "s name"} no site, so rules for a site were not checked against {r.siteUnknown === 1 ? "it" : "them"}.</div>}
+        <div>A rule changed since the run shows as it is now. Mini's own rules are applied by Mini and are not listed here. Add or remove this chat's rules under Context.</div>
+      </div>
+    </>
+  );
+}
+
+/** AGT-17: the agent's health from what this view already holds (ui/inspectorTabs.ts). Nothing is probed. */
+function HealthTab({ s, run, conv }: { s: UiState; run?: Run; conv?: Conversation }) {
+  const model = conv?.bot && conv.botModel ? conv.botModel : s.model;
+  const fallbackModel = (conv?.bot && conv.botFallbackModel) || s.fallbackModel;
+  const h = healthOf({ model, fallbackModel, models: s.models, providers: s.modelProviders, modelsLoaded: s.modelsLoaded, modelsError: s.modelsError, run, slots: s.slots, queuedHere: conv ? (s.queuedMessages[conv.id]?.length ?? 0) : 0, running: s.session.running });
+  return (
+    <>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+        <b style={{ flex: 1 }}>Agent</b>
+        <Pill kind={h.ok ? "ok" : "danger"}>{h.ok ? "Healthy" : "Needs a look"}</Pill>
+      </div>
+      <dl class="ag-health" aria-label="Health" style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+        {h.rows.map((r) => (<><dt class="muted">{r.label}</dt><dd style={{ margin: 0, overflowWrap: "anywhere", color: r.bad ? "var(--danger-ink)" : undefined }}>{r.value}</dd></>))}
+      </dl>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>From what this window already knows; nothing is sent to check.{conv?.bot ? " The bot's own record is under Bot." : ""}</div>
+    </>
+  );
+}
+
 function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const h = conv.botHealth;
+  const health = botHealth(botStanding(s, conv));
   const fail = (e: unknown) => c.set({ error: errText(e) });
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <BotFace s={s} bot={conv} size="md" />
         <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{conv.title}</b>
-        <Pill kind={h?.circuitOpen ? "danger" : "ok"}>{h?.circuitOpen ? "Stopped itself" : "Healthy"}</Pill>
+        <Pill kind={health.tone || "neutral"}>{health.label}</Pill>
       </div>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{conv.botRole || "Assistant"}</div>
       {h ? (
@@ -570,30 +698,53 @@ function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; l
 
 /** The inspector: a column beside the thread, or (`sheet`) a panel over it on a narrow screen. */
 export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: boolean }) {
+  const visit = useRef(0);
+  const restorePending = useRef(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
   if (!s.inspectorOpen) return null;
   const conv = s.conv;
-  const runId = (s.session.conversationId === conv?.id ? s.session.runId : undefined) ?? conv?.lastRunId;
+  const runId = inspectorRunId(s);
   const run = runId ? s.runs[runId] : undefined;
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  // The tab is there whenever the controller has run health, on or off: the off tab carries the Clear action.
+  const hasHealth = typeof c.healthOn === "function";
+  const open = s.health?.on === false ? 0 : (s.health?.issues.filter((i) => i.group === "open").length ?? 0);
+  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
+  const visitId = visit.current;
+  const close = () => { visit.current++; c.toggleInspector(false); };
+  const scope = checkpointScope(c);
+  const reviewKey = JSON.stringify([conv?.id, runId, scope]);
+  const current = () => visit.current === visitId && c.state.inspectorOpen && c.state.inspectorTab === tab
+    && c.state.conv?.id === conv?.id && inspectorRunId(c.state) === runId && checkpointScope(c) === scope;
+  const actions: CheckpointActions = {
+    current,
+    claim() {
+      if (restorePending.current || !current() || c.state.session.running) return false;
+      restorePending.current = true;
+      setRestoreBusy(true);
+      return true;
+    },
+    release() { restorePending.current = false; setRestoreBusy(false); },
+    busy:restoreBusy,
+  };
   return (
     <>
-      {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={() => c.toggleInspector(false)} />}
-      <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); c.toggleInspector(false); } }}>
+      {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={close} />}
+      <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); close(); } }}>
         <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
-          <InspectorTabs tabs={tabs} tab={tab} onChange={(t) => c.toggleInspector(true, t)} />
-          <IconButton icon="x" size={13} label="Close inspector" onClick={() => c.toggleInspector(false)} />
+          <InspectorTabs tabs={tabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
+          <IconButton icon="x" size={13} label="Close inspector" onClick={close} />
         </div>
         <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
-          {tab === "run" ? <><RunTab c={c} s={s} run={run} conv={conv} /><ChildJobCards run={run} c={c} /></> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
+          {tab === "run" ? <><RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /><ChildJobCards run={run} c={c} /></> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
             // One place for what changed: the repository as git sees it (staged, unstaged, against the base), then the edits of this run.
             <>
               {c.mini.git ? <ChangesPane c={c} s={s} /> : null}
               {c.mini.git && <div class="ag-changes-sep" aria-hidden="true" />}
-              <FilesTab c={c} s={s} run={run} conv={conv} />
+              <FilesTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} />
             </>
-          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
+          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : tab === "rules" ? <RulesTab c={c} s={s} run={run} conv={conv} /> : tab === "health" ? <HealthTab s={s} run={run} conv={conv} /> : tab === "issues" ? <IssuesTab c={c} s={s} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
         </div>
       </aside>
     </>

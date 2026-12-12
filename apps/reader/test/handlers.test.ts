@@ -80,6 +80,40 @@ describe("agent actions on a real PDF", async () => {
     await expect(h["reader.text.v1"]({ path: ".ssh/key.pdf" })).rejects.toThrow(/Credential/);
   });
 
+  it("refuses to answer for a different PDF when the requested open is superseded", async () => {
+    const f = fake(structured);
+    f.session.openPath = async (path) => {
+      f.session.state = { ...f.state, path: String(path), status: "loading", generation: 2 };
+      await Promise.resolve();
+      f.session.state = { ...f.state, path: "replacement.pdf", generation: 3 };
+      return f.session.state;
+    };
+    await expect(f.h["reader.open.v1"]({ path: "requested.pdf", page: 1 })).rejects.toThrow(/open PDF changed/i);
+    expect(f.calls).toEqual([]);
+  });
+
+  it("does not mix a citation's source and deep link with the replacement PDF's metadata", async () => {
+    const f = fake(structured);
+    f.session.ensureModel = async () => {
+      f.session.state = { ...f.state, path: "replacement.pdf", title: "Replacement", generation: 2 };
+      return structured;
+    };
+    await expect(f.h["reader.cite.v1"]({ path: f.state.path, page: 1 })).rejects.toThrow(/open PDF changed/i);
+  });
+
+  it("does not move the currently open PDF to a passage in a replaced PDF", async () => {
+    const f = fake(structured);
+    f.session.ensureModel = async () => {
+      f.session.state = { ...f.state, generation: 2 }; // even reopening the same path makes a new PDF instance
+      return structured;
+    };
+    const [block] = structured.blocks;
+    if (!block) throw new Error("Expected a passage in the structured PDF");
+    await expect(f.h["reader.goto.v1"]({ blockId: block.id })).rejects.toThrow(/open PDF changed/i);
+    expect(f.calls).toEqual([]);
+    expect(f.ui.gotoBlock).not.toHaveBeenCalled();
+  });
+
   it("explains a scanned PDF instead of returning empty text", async () => {
     const { h } = fake(null);
     await expect(h["reader.text.v1"]({})).rejects.toThrow(/no selectable text/);
@@ -98,6 +132,21 @@ describe("agent actions on a real PDF", async () => {
     await expect(h["reader.search.v1"]({ query: "  " })).rejects.toThrow(/word or phrase/);
     await expect(h["reader.goto.v1"]({})).rejects.toThrow(/page.*blockId/);
     await expect(h["reader.goto.v1"]({ blockId: "nope" })).rejects.toThrow(/not in this PDF/);
+  });
+
+  it("refuses a page the PDF does not have, saying how many it has, instead of moving to another page", async () => {
+    const { h, calls } = fake(structured);
+    const n = structured.pages.length;
+    await expect(h["reader.goto.v1"]({ page: n + 1 })).rejects.toThrow(new RegExp(`has ${n} page.*page ${n + 1} is not one of them`));
+    await expect(h["reader.goto.v1"]({ page: 0 })).rejects.toThrow(/page 0 is not one of them/);
+    await expect(h["reader.cite.v1"]({ page: n + 5 })).rejects.toThrow(/is not one of them/);
+    await expect(h["reader.open.v1"]({ path: "other/y.pdf", page: n + 1 })).rejects.toThrow(/is not one of them/);
+    expect(calls).toContainEqual(["open", "other/y.pdf", 1]);
+    await expect(h["reader.text.v1"]({ fromPage: n + 1 })).rejects.toThrow(/is not one of them/);
+    await expect(h["reader.text.v1"]({ toPage: n + 1 })).rejects.toThrow(/is not one of them/);
+    expect(calls.filter((c) => (c as unknown[])[0] === "goto")).toEqual([]);
+    const three = { ...structured, pages: [...structured.pages, ...structured.pages, ...structured.pages] };
+    await expect(fake(three).h["reader.text.v1"]({ fromPage: 3, toPage: 2 })).rejects.toThrow(/`toPage` \(2\) comes before `fromPage` \(3\)/);
   });
 
   it("the topbar actions drive the view", async () => {

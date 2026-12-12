@@ -1,4 +1,11 @@
-import { expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { expect, it, vi } from "vitest";
+import { act } from "preact/test-utils";
+import { h, render } from "preact";
+import { mini } from "@mini/sdk";
+import { TaskProposals } from "../src/TaskProposals";
+import type { ProposalReceiptStore } from "../src/proposalPending";
+import type { ProposalTools } from "../src/portal";
 import { mergeFields, mergeText } from "../../../sdk/js/src/collab";
 it("merges independent field changes and disjoint line edits", () => {
   expect(
@@ -20,4 +27,45 @@ it("never overwrites overlapping changes silently", () => {
   expect(
     mergeFields({ title: "old" }, { title: "mine" }, { title: "theirs" }),
   ).toEqual({ ok: false, fields: ["title"] });
+});
+
+it("does not submit compared edits if the board becomes read-only while keeping their local receipt", async () => {
+  const left = { id: "p1", createdBy: { id: "one", name: "One" }, createdAt: 1 };
+  const right = { id: "p2", createdBy: { id: "two", name: "Two" }, createdAt: 2 };
+  const revision = "a".repeat(64);
+  const apply = vi.fn<ProposalTools["apply"]>().mockResolvedValue({ applied: false });
+  const tools = {
+    list: vi.fn().mockResolvedValue({ proposals: [left, right], applyReceipts: true }),
+    preview: vi.fn().mockResolvedValue({ taskId: "task", left, right, mergeRevision: revision, safePatch: { title: "Reviewed title" }, conflicts: [] }),
+    apply, receipt: vi.fn(), current: vi.fn(),
+  } satisfies ProposalTools;
+  let keep!: (saved: boolean) => void;
+  const kept = new Promise<boolean>(resolve => { keep = resolve; });
+  const receiptStore = { read: vi.fn().mockResolvedValue(undefined), save: vi.fn().mockReturnValue(kept), clear: vi.fn().mockResolvedValue(true) } satisfies ProposalReceiptStore;
+  const context = vi.spyOn(mini, "context", "get").mockReturnValue({ workspace: "acct/workspace" });
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (writable: boolean) => act(() => render(h(TaskProposals, { id: "task", tools, writable, receiptStore, onClose() {}, onApplied() {} }), root));
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label} button`);
+    return found;
+  };
+  try {
+    await show(true);
+    await vi.waitFor(() => expect(root.querySelectorAll("select")[0]?.options.length).toBe(3));
+    const [first, second] = root.querySelectorAll("select");
+    if (!first || !second) throw new Error("Missing proposal selectors");
+    await act(() => {
+      first.value = "p1"; first.dispatchEvent(new Event("change", { bubbles: true }));
+      second.value = "p2"; second.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(() => button("Compare").click());
+    await vi.waitFor(() => expect(button("Apply compared edits").disabled).toBe(false));
+    await act(() => button("Apply compared edits").click());
+    expect(receiptStore.save).toHaveBeenCalledTimes(1);
+    await show(false);
+    await act(async () => { keep(true); await kept; });
+    expect(apply).not.toHaveBeenCalled();
+    expect(receiptStore.clear).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mergeRevision: revision }));
+  } finally { keep(false); await act(() => render(null, root)); root.remove(); context.mockRestore(); }
 });

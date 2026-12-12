@@ -2,37 +2,48 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, ComponentType } from "preact";
 import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast, textPx } from "@mini/kit";
-import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
+import type { ApprovalRequest, Actor, Decision, MiniEvent, QuestionAnswer } from "@mini/types";
 import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
-  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
+  appById, confirmDlg, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
 } from "../state/store";
 import { phoneFocusBack } from "../state/phoneShellStore";
 import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { labBar, labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
-import { CUE_SHORTCUT } from "./cueSheetCommands";
+import { labBar, labCommons, labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze, labZoomOut } from "../state/labSignals";
+import { AGENT_APP, labById, labOn, readLab } from "../state/labs";
+import { CUE_GO, CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { PIN_KEY } from "./palette/pins";
 import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
+import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
+import { askGoToFor, askGoToPress } from "./tideAskGoTo";
+import { moreWaiting, moreWaitingText, requestToastOrder } from "./tideToastOrder";
 import { watchLapsedRequests } from "../state/requestLapsed";
+import { watchAnsweredRequests } from "../state/requestAnswered";
+import { restoreSettled } from "../state/tideSettledKeep";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, ownAddressesOf, placeIsSite, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { stainLabOn } from "../state/stainLab";
+import { StainHint } from "../pages/common/StainHint";
+import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
-import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
-import { DEFAULT_KEYS, formatChord } from "../state/shortcutsModel";
-import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainSwapControls } from "./ApprovalCard";
+import { activeBindings, shortcutOs } from "../state/shortcuts";
+import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord } from "../state/shortcutsModel";
+import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
+import { loadCommands } from "./commandsLoader";
+import { lassoPrefs } from "../state/lasso";
+import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -93,22 +104,32 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   // The Requests page already lists them: no toasts on top of it.
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
   const snoozes = tide ? snoozedRequests.value : null;
+  const stainLab = stainLabOn.value;
   const pending = pendingRequests.value;
-  const shown = pending
+  const toastable = pending
     .filter((r) => {
       if (r.id === open || held.has(r.id) || (!snoozes && gone.has(r.id))) return false;
       // Requests wait for an answer: age never takes the toast away, only an answer or a snooze does (so a request
       // that was never snoozed is still raised after the freshness window, and after a reload that forgot its snooze).
       if (snoozes) return snoozeState(r.id, now, snoozes) !== "snoozed";
       return now - asMs(r.createdAt) < FRESH_MS;
-    })
-    .slice(-3);
+    });
+  // Tide: the three that have waited longest, the longest-waiting in front, so the one nearest to lapsing never drops
+  // out of the toasts; the front one says how many more wait (frame/tideToastOrder.ts). Without Tide, the newest three.
+  const shown = requestToastOrder(toastable, cells);
+  const front = shown.at(-1);
+  const more = cells && front ? moreWaitingText(moreWaiting(pending, held, front.id)) : "";
   // Under Tide each toast's Approve is guarded from the moment it shows, and again when another request takes its place.
   const cardOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : cardFor(r));
-  const rows = shown.map((r) => [r, cardOf(r)] as const);
-  if (cells) noteShown(rows.map(([r, card], i) => [r.id, card, rows.length - 1 - i] as const), now);
+  const audience = glanceAudience.value;
+  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
+  // Tide: Go to the pane the request belongs to, when it is on screen and not in focus (frame/tideAskGoTo.ts). Its coming
+  // or going starts the Approve guard again, as a change of place does.
+  const goOf = (r: ApprovalRequest) => (cells ? askGoToFor(r, !wordsOf(r).reduced) : null);
+  const rows = shown.map((r) => [r, cardOf(r), goOf(r)] as const);
+  if (cells) noteShown(rows.map(([r, card, go], i) => [r.id, card, `${rows.length - 1 - i}${go ? " go" : ""}`] as const), now);
   return rows
-    .map(([r, card]) => {
+    .map(([r, card, go]) => {
       const decide = async (d: Decision) => {
         try { await decideShown(r, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
         catch (e) { const no = decideRefusal(e); if (no) toast(no.text, { icon: "warn" }); else failToast(e); }
@@ -119,9 +140,12 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       // under Tide, only when it also shows those cells.
       const question = r.kind === "question";
       // Glance-safe (Labs): while anyone else may be looking the notice says only who asks and what kind, and is never answered in place.
-      const seen = glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, glanceAudience.value);
+      const seen = wordsOf(r);
       // Tide: the four cells in the toast (never while someone else may be looking); a yes in place only beside them.
       const line = cells && !seen.reduced ? toastLine(card) : undefined;
+      // Labs Stain: a request that carries a value a page showed says so, by site, before its card is opened (never while
+      // someone else may be looking). Words only: it changes none of the toast's buttons.
+      const stain = !seen.reduced && r.kind !== "question" ? requestStainHint(r, stainLab) : undefined;
       const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line);
       // The guard shows: Approve is disabled until it may act (TRUST-SPEC 5.10), so a press is never taken and dropped.
       // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
@@ -139,12 +163,14 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
         : [];
       // Tide: how soon it expires, once that is near (not while someone else may be looking: the reduced line stays as it is).
       const soon = cells && !seen.reduced ? expiryText(now, r.expiresAt) : undefined;
-      const line2 = [sub, tide ? waitText(now - asMs(r.createdAt)) : "", soon ?? ""].filter(Boolean).join(" · ");
+      // Tide: only the press moves focus; nothing is answered and the toast stays (frame/tideAskGoTo.ts).
+      const goTo = go ? [{ label: go.label, kind: "ghost" as const, run: () => { askGoToPress(r.id); } }] : [];
+      const line2 = [sub, tide ? waitText(now - asMs(r.createdAt)) : "", soon ?? "", r === front ? more : ""].filter(Boolean).join(" · ");
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: seen.text, sub: line2,
-        actions: tide ? [...snooze, ...answer] : answer,
-        ...(line ? { detail: <TideCells line={line} /> } : {}),
+        actions: [...goTo, ...(tide ? [...snooze, ...answer] : answer)],
+        ...(line || stain ? { detail: <>{line && <TideCells line={line} />}{stain && <StainHint text={stain} class="toast-stain" />}</> } : {}),
         ...(tide ? { dismissible: false } : {}),
       } satisfies StackToast;
     });
@@ -165,10 +191,18 @@ export function Toasts() {
     // Tide: an app's notice says which app it came from, in words and the app's hue (frame/tideSource.tsx). Mini's own
     // carry none, and a notice cut down for someone else's eyes already names the app.
     const sub = tide && !seen.reduced ? sourceSub(t, noticeSourceMark(t, (id) => names.get(id)?.manifest.name)) : undefined;
+    // Tide: a notice from an app whose pane is open here but not focused offers Go to that pane (frame/tideGoTo.ts). Only
+    // the press moves focus; the toast stays with its own action.
+    // When that pane is closed or the app is not open here, it offers Open beside instead, only with a free column.
+    const go = tide ? goToFor(t) : null;
+    const side = tide && !go ? besideFor(t) : null;
+    const own = t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : [];
+    const goTo = go && go.label !== t.action ? [{ label: go.label, kind: "ghost" as const, run: () => { goToPress(t); } }]
+      : side && side.label !== t.action ? [{ label: side.label, kind: "ghost" as const, run: () => { besidePress(t); } }] : [];
     return {
       id: t.id, text: seen.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
       ...(sub ? { sub } : {}),
-      actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
+      actions: own.length || goTo.length ? [...goTo, ...own] : undefined,
       // Requests are never timed: they stay until answered or dismissed.
       ...(tide && t.ttl ? { duration: t.ttl } : {}),
     };
@@ -202,6 +236,10 @@ export function Toasts() {
   useEffect(() => { if (!tide) clearShown(); }, [tide]);
   // Tide: a request this window showed as waiting that lapses unanswered leaves one plain notice (state/requestLapsed.ts).
   useEffect(() => (tide ? watchLapsedRequests() : undefined), [tide]);
+  // Tide: one answered on the phone or by the organization leaves one plain notice too (state/requestAnswered.ts).
+  useEffect(() => (tide ? watchAnsweredRequests() : undefined), [tide]);
+  // Tide: after a reload, the island's settled lines come back, read again from the host (state/tideSettledKeep.ts).
+  useEffect(() => (tide ? restoreSettled() : undefined), [tide]);
   void now; void snoozedRequests.value; // the clock moving, or a snooze ending, draws the requests again
   // Requests stay in front of plain notices (the last item is the front of the stack).
   const drawnAt = Date.now();
@@ -240,19 +278,23 @@ export function Toasts() {
 }
 
 // ---------------------------------------------------------------- shortcuts sheet (Mod+/)
-/** A shortcut written the platform's way (`sc`: ⌘K on a Mac, Ctrl+K elsewhere), separate keys, or words. */
-type Keys = { sc: string } | string[] | string;
 const sc = (s: string): Keys => ({ sc: s });
 /** In the palette: ⌘K, then type. Commands reached this way have no chord of their own (no collision to manage). */
 const inPalette = (typed: string): string => `${formatShortcut("Mod+K")}, then type “${typed}”`;
-/** The sheet's rows by group. Exported for the chord-collision test. */
+/**
+ * The sheet's hand-written table, by group. A row whose chord is one of the shell's default keys names that command on the sheet
+ * (its group and key come from the registry, state/shortcutsSheetModel.ts); every other row is listed as written here, since no
+ * command carries it. Exported for the chord-collision tests.
+ */
 export const SHORTCUTS: [string, [string, Keys][]][] = [
   ["General", [["Command palette", sc("Mod+K")], ["All apps", sc("Mod+Shift+A")], ["Settings", sc("Mod+,")], ["Keyboard shortcuts", sc("Mod+/")], ["Next workspace", sc("Ctrl+Shift+]")], ["Previous workspace", sc("Ctrl+Shift+[")], ["Switch workspace", "Two-finger swipe on the sidebar"], ["Close dialog or menu", sc("Esc")]]],
   ["Layout", [["Toggle sidebar", sc("Mod+\\")], ["Focus mode (hide sidebar)", sc("Mod+Shift+\\")], ["Peek at hidden sidebar", sc("Mod+Alt+\\")], ["One pane", sc("Mod+1")], ["Two panes", sc("Mod+2")], ["Three panes", sc("Mod+3")], ["Close view", sc("Mod+W")], ["Edit layout", sc("Mod+Shift+E")], ["Appearance & layout", sc("Mod+Shift+L")]]],
   ["Workspace", [["Search this workspace", inPalette("what you are looking for")], ["Switch to a workspace by name", inPalette("its name")], ["Launch a recipe", inPalette("recipe")], ["Save this workspace as a recipe", inPalette("save recipe")]]],
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
-  ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
+  ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"], ...ARRANGE_CHORDS.map((c): [string, Keys] => [c.does, sc(c.chord)])]],
 ];
+/** Said under the Ctrl+Alt rows: they are a fixed accessibility spec, so Settings › Shortcuts does not list them (docs/design/collaborative-sdk-and-accessibility.md § 6.2). */
+export const ARRANGE_FIXED_NOTE = "The Ctrl+Alt keys are fixed. They cannot be changed in Settings.";
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
 export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
 /** Pinned results (SRC-15) live in the window's bar, so they are listed while "The bar knows the pane" (labs.bar) is on. */
@@ -262,33 +304,70 @@ export const CUE_SHEET_ROWS: [string, Keys][] = [["Cue sheet: open, then next cu
 /** The sheet's rows, with `palette` added to the Palette group. */
 const withPaletteRows = (palette: [string, Keys][]): [string, [string, Keys][]][] =>
   palette.length ? SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, g === "Palette" ? [...rows, ...palette] : rows]) : SHORTCUTS;
-/** The groups whose rows name `query` (case-insensitive); groups with no match drop out. Exported for tests. */
+/** The hand-written groups whose rows name `query` (case-insensitive); groups with no match drop out. Exported for tests. */
 export function findShortcuts(query: string, palette: [string, Keys][] = []): [string, [string, Keys][]][] {
   const q = query.trim().toLowerCase();
   const all = withPaletteRows(palette);
   if (!q) return all;
   return all.map(([g, rows]): [string, [string, Keys][]] => [g, rows.filter(([n]) => n.toLowerCase().includes(q))]).filter(([, rows]) => rows.length > 0);
 }
+/** Keys the shell handles only while their lab (or Lasso) is on: the sheet lists them only then, as Frame.tsx runs them only then. */
+const LAB_KEYED: Readonly<Record<string, () => boolean>> = {
+  "lasso.capture": () => lassoPrefs.value.enabled, "zoomout.toggle": () => labZoomOut.value, "commons.toggle": () => labCommons.value, [CUE_GO]: () => labCueSheet.value,
+};
+type Registry = { titles: ReadonlyMap<string, RegistryEntry>; carried: { cmd: string; chord: string }[] };
+/** Before the command list has loaded, the shell's own keyed commands (state/shortcutsModel.ts) name the rows. */
+const BASE_REGISTRY: Registry = { titles: new Map(EXTRA_COMMANDS.map((c) => [c.name, { title: c.title, keywords: c.keywords }])), carried: [] };
+/** The command registry: the bar's commands (frame/commands.ts, loaded on first open) and the shell's keyed ones, by name. */
+function useRegistry(): Registry {
+  const [reg, setReg] = useState<Registry>(BASE_REGISTRY);
+  useEffect(() => {
+    let live = true;
+    loadCommands().then((m) => {
+      if (!live) return;
+      const titles = new Map(BASE_REGISTRY.titles);
+      for (const c of m.PALETTE_COMMANDS) if (!titles.has(c.name)) titles.set(c.name, { title: c.title, keywords: c.keywords });
+      const carried = m.PALETTE_COMMANDS.flatMap((c) => (c.shortcut && !(c.name in DEFAULT_KEYS) && safeAvailable(c.available) ? [{ cmd: c.name, chord: c.shortcut }] : []));
+      setReg({ titles, carried });
+    }, () => { /* the list did not load: the shell's own titles stand */ });
+    return () => { live = false; };
+  }, []);
+  return reg;
+}
+const safeAvailable = (f: () => boolean): boolean => { try { return f(); } catch { return false; } };
+
+/** A key drawn the platform's way. */
+const keyCap = (chord: string): ComponentChildren => <Kbd>{formatChord(chord, shortcutOs)}</Kbd>;
+function rowKeys(r: SheetRow): ComponentChildren {
+  if (r.noKey) return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
+  if (r.chords.length) return r.chords.map((c, i) => <>{i > 0 && <span class="muted" aria-hidden="true"> · </span>}{keyCap(c)}</>);
+  const k = r.keys;
+  if (Array.isArray(k)) return k.map((p) => <Kbd>{p}</Kbd>);
+  if (k && typeof k === "object") return <Kbd>{formatShortcut(k.sc)}</Kbd>;
+  return <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>;
+}
+
 export function ShortcutsSheet() {
   const [query, setQuery] = useState("");
-  const groups = findShortcuts(query, [...(labBar.value ? PIN_ROWS : []), ...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])]);
-  void activeBindings.value; // keys the person moved show where they are now (Settings › Shortcuts)
-  /** A default key as it is now: moved, removed, or still the default. */
-  const keyNow = (k: string): ComponentChildren => {
-    const cmd = Object.keys(DEFAULT_KEYS).find((c) => DEFAULT_KEYS[c] === k);
-    if (!cmd) return <Kbd>{formatShortcut(k)}</Kbd>;
-    const cur = keyFor(cmd);
-    return cur ? <Kbd>{formatChord(cur, shortcutOs)}</Kbd> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No key</span>;
-  };
+  const reg = useRegistry();
+  const lab = [...(labBar.value ? PIN_ROWS : []), ...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])];
+  // Groups follow the command registry: keys the person moved show where they are now, keys they added show too (Settings › Shortcuts).
+  const all = buildSheet({
+    os: shortcutOs, bindings: activeBindings.value, registry: reg.titles, carried: reg.carried, hand: withPaletteRows(lab),
+    shown: (cmd) => LAB_KEYED[cmd]?.() ?? true, appName: (id) => appById.value.get(id)?.manifest.name,
+  });
+  const groups = filterSheet(all, query, shortcutOs);
   return (
     <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
       footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>
-      <Field ariaLabel="Find a binding" placeholder="Find a binding" icon="search" value={query} onInput={setQuery} autoFocus />
+      <Field ariaLabel="Find a binding" placeholder="Find a binding: a name or keys" icon="search" value={query} onInput={setQuery} autoFocus />
       {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
         {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
-          ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? keyNow(k.sc) : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
+          ...rows.flatMap((r) => [<span key={`${g}${r.name}`}>{r.name}</span>, <span key={`${g}${r.name}k`} class="k">{rowKeys(r)}</span>]),
+          ...(g === "Arrange" && rows.some((r) => !!r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) && r.keys.sc.startsWith("Ctrl+Alt+"))
+            ? [<p key="arrange-fixed" class="muted" style={{ gridColumn: "1 / -1", margin: 0, fontSize: "var(--fs-sm)" }}>{ARRANGE_FIXED_NOTE}</p>] : []),
         ])}
       </div>
     </Dialog>
@@ -384,6 +463,31 @@ const placeOf = (r: ApprovalRequest): string | undefined => {
 };
 
 /**
+ * Whether the Stain lab (the Agent's `labsStain`) is on, read only while `wanted` (a card with "Marked:" lines) and the Agent
+ * is here, and again when the Agent's settings change. Off until read, and off when the host can't be asked.
+ */
+function useStainLab(wanted: boolean): boolean {
+  const here = appById.value.has(AGENT_APP);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    setOn(false);
+    const lab = labById("stain");
+    if (!wanted || !here || !lab) return;
+    let live = true;
+    const pull = () => { readLab(lab).then((v) => { if (live) setOn(v); }, () => { /* the host is away: stays as it was */ }); };
+    pull();
+    const tap = (ev: MiniEvent) => {
+      if (ev.appId !== AGENT_APP || ev.type !== "app.settings") return;
+      if (ev.settings && typeof ev.settings === "object") setOn(labOn((ev.settings as Record<string, unknown>).labsStain));
+      else pull();
+    };
+    eventTaps.add(tap);
+    return () => { live = false; eventTaps.delete(tap); };
+  }, [wanted, here]);
+  return on;
+}
+
+/**
  * Every request but a question, as one approval card (TRUST-SPEC.md 5): the four cells, the preview, and the buttons the
  * matrix allows for the action's kind and risk. Esc closes without deciding; the request keeps waiting.
  *
@@ -405,16 +509,28 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   // A guest's Always is a pane scope (TRUST-HOST.md Part 5): the pane is its place, and it binds to no folder or site.
   const place = placeOf(r) ?? base.guest?.pane;
   const card = useMemo(() => refused.reduce(narrowForRefusal, { ...base, offers: base.offers.filter((o) => o.id !== "always" || !!place) }), [base, place, refused]);
-  const armed = useClickGuard(card);
+  // "See what Stain kept" (Labs Stain): the sheet opens over the card and decides nothing. As it closes, the grant buttons
+  // wait the guard again, so a quick second press on the sheet's own buttons never lands on Allow under it.
+  const [keptClosed, setKeptClosed] = useState(0);
+  const stainLab = useStainLab(!!card.stain?.values?.length);
+  const kept: StainKeptLink | undefined = stainLab ? { onClose: () => setKeptClosed((n) => n + 1) } : undefined;
+  const armed = useClickGuard(card, keptClosed);
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
+  // A Stain swap changes the send, so the card's key, and this runs again: where the person is working on the marked values
+  // ("Send to my address instead", Undo swap), the focus stays there and never moves to a button that decides. As the card
+  // first opens it goes where it always has, even when the dialog's own first focus landed on a swap button.
+  const focusedOnce = useRef(false);
   useEffect(() => {
+    const again = focusedOnce.current;
+    focusedOnce.current = true;
     const q = (sel: string) => document.querySelector<HTMLElement>(`.mini-dialog ${sel}`);
-    const first = setTimeout(() => { if (card.risk === "high") q(".trust-deny")?.focus(); }, 0);
+    const swapping = () => again && !!document.activeElement?.closest(".ac-stain-values, .ac-swap-choice");
+    const first = setTimeout(() => { if (card.risk === "high" && !swapping()) q(".trust-deny")?.focus(); }, 0);
     const later = setTimeout(() => {
       if (card.risk === "high") return;
       const a = document.activeElement as HTMLElement | null;
-      if (!a?.closest(".trust-offer, .ac-sheet, details")) q(".trust-primary")?.focus();
+      if (!a?.closest(".trust-offer, .ac-sheet, .mini-sheet, .ac-kept-layer, details") && !swapping()) q(".trust-primary")?.focus();
     }, CLICK_GUARD_MS + 30);
     return () => { clearTimeout(first); clearTimeout(later); };
   }, [key]);
@@ -438,16 +554,17 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   // "Send to my address instead" (Labs Stain): a swap or its undo rewrites the waiting send; the card then shows it as it is
   // now, and Allow once covers only that (the host binds it to the new input, `decideShown` passes the swaps it showed).
   const [swapErr, setSwapErr] = useState("");
-  const rewrite = async (call: () => Promise<unknown>) => {
+  // True once the send is rewritten, false when the host refused it (the line under the values says why).
+  const rewrite = async (call: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true); setSwapErr("");
-    try { await call(); await refreshRequests(); }
-    catch (e) { setSwapErr(swapRefusalText(e, explain)); }
+    try { await call(); await refreshRequests(); return true; }
+    catch (e) { setSwapErr(swapRefusalText(e, explain)); return false; }
     finally { setBusy(false); }
   };
   const swap: StainSwapControls = {
     own: ownAddressesOf(contexts.value), swapped: stainSwapsOf(r), canSwap: swapsOnMiniCard(r), busy, error: swapErr || undefined,
-    onSwap: (from, to) => void rewrite(() => api.stainSwap(r.id, from, to)),
-    onUndo: () => void rewrite(() => api.stainUnswap(r.id)),
+    onSwap: (from, to) => rewrite(() => api.stainSwap(r.id, from, to)),
+    onUndo: () => rewrite(() => api.stainUnswap(r.id)),
   };
   const org = r.routedTo.startsWith("org:");
   const raw = r.detail && (typeof r.detail === "string" ? r.detail : JSON.stringify(redactSecrets(r.detail), null, 2));
@@ -459,7 +576,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         <span style={{ flex: 1 }} />
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
       </>}>
-      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap}
+      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
           onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>

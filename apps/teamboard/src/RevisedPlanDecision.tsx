@@ -16,8 +16,20 @@ export function RevisedPlanDecision({scope,original,plan,current,decide,children
 }) {
   const active = useRef(true), lock = useRef(false);
   const [phase,setPhase] = useState<"busy"|"ready"|"pending"|"unmatched"|"error"|"recorded">("busy");
-  const [draft,setDraft] = useState<RevisedPlanChoice["decision"]>();
-  const [note,setNote] = useState("");
+  const [review,showReview] = useState<{ decision: RevisedPlanChoice["decision"] }>();
+  const exactReview = useRef<typeof review>();
+  const [composing, paintComposing] = useState(false);
+  const composingNow = useRef(false);
+  const setComposing = (value: boolean) => { composingNow.current = value; paintComposing(value); };
+  const setDraft = (decision?: RevisedPlanChoice["decision"]) => {
+    setComposing(false);
+    exactReview.current = decision ? { decision } : undefined;
+    showReview(exactReview.current);
+  };
+  const draft = review?.decision;
+  const [note,showNote] = useState("");
+  const currentNote = useRef("");
+  const setNote = (next: string) => { currentNote.current = next; showNote(next); };
   const [receipt,setReceipt] = useState<RevisedPlanChoice>();
   const here = () => active.current && current();
   const keyFor = async () => `teamboard.revised-plan-decision:${await digest([
@@ -49,8 +61,13 @@ export function RevisedPlanDecision({scope,original,plan,current,decide,children
           if (here()) setPhase(other ? "pending" : "error");
           return;
         }
-        if (!here()) return;
         saved = candidate; hasPending = true;
+        if (!here()) {
+          // The decision never reached Portal: discard only our exact, unused local check.
+          const cleared = await mini.kv.compareExchange?.(key,candidate,undefined,scope.workspace) === true;
+          if (here()) setPhase(cleared ? "ready" : "pending");
+          return;
+        }
       }
       const result = await decide(input);
       if (!here()) return;
@@ -92,15 +109,22 @@ export function RevisedPlanDecision({scope,original,plan,current,decide,children
     {phase === "ready" && draft && <>
       <p class="gate-p">This decision applies only to version {plan.version}. It does not mark the card Done or start Agent.</p>
       {draft === "changes-requested" && <>
-        <label>Feedback on version {plan.version} <textarea aria-label={plan.version === 3 ? "Version 3 plan feedback" : "Revised plan feedback"} value={note} onInput={event => setNote(event.currentTarget.value)} /></label>
+        <label>Feedback on version {plan.version} <textarea aria-label={plan.version === 3 ? "Version 3 plan feedback" : "Revised plan feedback"} value={note}
+          onCompositionStart={() => { if (exactReview.current === review) setComposing(true); }}
+          onCompositionEnd={event => {
+            if (!lock.current && exactReview.current === review) { setNote(event.currentTarget.value); setComposing(false); }
+          }}
+          onInput={event => { if (!lock.current && exactReview.current === review) setNote(event.currentTarget.value); }} /></label>
         <p class="gate-p">The author can read this feedback. It does not create another revision.</p>
       </>}
-      <Button disabled={draft === "changes-requested" && !clean} onClick={() => {
+      <Button disabled={draft === "changes-requested" && (composing || !clean)} onClick={() => {
+        if (!review || exactReview.current !== review || composingNow.current) return;
+        const latest = planFeedback(currentNote.current);
         if (draft === "signed-off") void check(false,{decision:draft});
-        else if (clean) void check(false,{decision:draft,feedback:clean});
+        else if (latest) void check(false,{decision:draft,feedback:latest});
       }}>{plan.version === 3 ? (draft === "signed-off" ? "Confirm version 3 sign-off" : "Confirm version 3 changes") :
         (draft === "signed-off" ? "Confirm revised plan sign-off" : "Confirm revised plan changes")}</Button>
-      <Button onClick={() => {setDraft(undefined);setNote("");}}>Cancel revised decision</Button>
+      <Button onClick={() => { if (!lock.current && exactReview.current === review) { setDraft(); setNote(""); } }}>Cancel revised decision</Button>
     </>}
   </section>;
 }

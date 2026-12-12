@@ -1,0 +1,33 @@
+{
+  "schema": "mini.app/v1",
+  "id": "__ID__",
+  "name": "__TITLE__",
+  "version": "0.1.0",
+  "publisher": { "id": "__PUBLISHER_ID__", "name": "__PUBLISHER_NAME__" },
+  "description": "__TITLE__: a Mini service written as one plain script. It has no screen; it does its work in the background on a schedule, and you can also call it.",
+  "icon": "icon.svg",
+  "category": "other",
+  "kind": "__KIND__",
+  "entry": { "worker": "worker.js" },
+  "actions": [
+    {
+      "id": "__NS__.run.v1",
+      "title": "Run the job",
+      "description": "Does the service's work once and counts the runs.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "runs": { "type": "integer" }, "at": { "type": "integer" } }, "required": ["runs", "at"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    }
+  ],
+  "capabilities": [
+    { "id": "storage.kv", "reason": "Count how many times the job ran" }
+  ],
+  "background": {
+    "triggers": [
+      { "id": "hourly", "on": "schedule", "action": "__NS__.run.v1", "schedule": { "every": "1h" } }
+    ]
+  },
+  "roles": ["desktop", "server"],
+  "minHost": "0.1.0"
+}

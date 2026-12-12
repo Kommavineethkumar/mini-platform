@@ -7,12 +7,12 @@
 }
 .lib-grid .lib-card {
   padding: var(--lb-pad-top) var(--lb-pad-x) var(--sp-25);
-  border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
   --lb-aw-a: light-dark(hsl(var(--h) 62% 55%), hsl(var(--h) 45% 40%));
   --lb-aw-b: light-dark(hsl(var(--h) 70% 90%), hsl(var(--h) 25% 24%));
 }
 /* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
-.lib-grid .lib-open::after { border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg); }
+.lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
 /* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. */
 .lib-grid[role="list"] { --lb-card-min: 220px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
@@ -22,7 +22,7 @@
   position: absolute;
   inset: 0 0 auto 0;
   height: var(--lb-aw-height);
-  border-radius: var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
   background: repeating-linear-gradient(90deg, var(--lb-aw-a) 0 var(--lb-aw-stripe), var(--lb-aw-b) var(--lb-aw-stripe) calc(var(--lb-aw-stripe) * 2));
   pointer-events: none;
 }
@@ -42,10 +42,11 @@
   --pub-card-line-on: var(--accent);
   display: flex; flex-direction: column; gap: var(--sp-15);
 }
-.pub-scopes .pub-card { border: var(--bw) solid var(--pub-card-line); border-radius: var(--r-md); }
+.pub-scopes .pub-card { border: var(--bw) solid var(--pub-card-line); border-radius: var(--c-card-r, var(--r-md)); }
 .pub-scopes .pub-card[aria-checked="true"] { border-color: var(--pub-card-line-on); background: var(--sel); }
 .pub-scopes .pub-card[aria-disabled="true"] { opacity: var(--op-disabled); }
 .pub-list { display: flex; flex-direction: column; gap: var(--sp-05); }
+.pub-trail { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 /* "Change it by pointing" opened this app's settings for a part (AppSettings.tsx lightAppSetting): the section or row lights up the
    way a Settings row found by search does (settingsUi.css .set-flash). */
@@ -73,8 +74,8 @@
   position: relative;
   display: flex; flex-direction: column; gap: var(--sp-15);
   padding: var(--sp-25);
-  border-radius: var(--r-lg);
-  background: var(--raised);
+  border-radius: var(--c-card-r, var(--r-lg));
+  background: var(--c-card-c, var(--raised));
   border: var(--bw) solid var(--line);
   transition: background var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease);
 }
@@ -238,3 +239,82 @@
 .lib-block q { font-style: italic; }
 .lib-block-sheet { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--danger-wash); }
 .lib-block-sheet[data-kind="yanked"] { background: var(--warn-wash); }
+
+/* The Updates list (LIB-07): the app's name opens its details, drawn as text, not as a button. */
+.lib-upd-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.lib-upd-name:hover { text-decoration: underline; }
+
+/* LIB-27: one line per catalogue source while one is offline (CatalogSources.tsx). */
+.lib-sources ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.lib-sources li { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
+.lib-sources li[data-state="saved"], .lib-sources li[data-state="none"] { background: var(--warn-wash); }
+.lib-sources b { font-weight: var(--fw-semibold); }
+
+/* LIB-05: the package a drop carried, by name and size, under the drop area of Install from file. */
+.pkg-picked { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+
+/* LIB-05: the ⋯ menu sits after Search in the Library's bar. */
+.lib-more { display: inline-flex; flex: none; }
+
+/* LIB-08: an update's progress, its failure with Retry, and the "updated" mark after it, on a Library card and an Updates row. */
+.upd-status { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-sm); }
+.upd-status[data-state="failed"] .upd-still { color: var(--muted); }
+.upd-retry { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; cursor: pointer; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); }
+.upd-retry:hover { box-shadow: inset 0 0 0 var(--bw) var(--danger-ink); }
+.upd-retry:disabled { opacity: var(--op-disabled); cursor: default; }
+
+/* LIB-14: an add-on card's foot ("Adds to Editor") and the details' diagram of the host app with the parts the add-on fills. */
+.lib-adds { font-size: var(--fs-sm); color: var(--muted); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.lib-host { margin: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.lib-host-h { font-size: var(--fs-sm); }
+.lib-host-box { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.lib-host-slots { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.lib-slot { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
+.lib-host-body { min-height: var(--sp-10); display: grid; place-items: center; font-size: var(--fs-sm); border-radius: var(--r-md); background: var(--raised); }
+
+/* LIB-16: the Themes shelf. Each preview is drawn in its pack's own colours (the --tp-* values are set from the pack's data). */
+.tp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-4); }
+.tp-item { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); }
+.tp-txt { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
+.tp-txt b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.tp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.tp-why { font-size: var(--fs-sm); }
+.tp-win { display: flex; height: 112px; border-radius: var(--r-lg); overflow: hidden; background: var(--tp-ground); box-shadow: inset 0 0 0 1px var(--tp-hair, var(--hair)); }
+.tp-win.tp-none { display: grid; place-items: center; background: var(--wash); font-size: var(--fs-sm); }
+.tp-side { flex: none; width: 30%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); background: var(--tp-side); }
+.tp-win.rail .tp-side { width: var(--sp-8); }
+.tp-dot { display: block; height: var(--sp-15); border-radius: var(--r-pill); background: var(--tp-muted); opacity: .45; }
+.tp-main { flex: 1; min-width: 0; padding: var(--sp-25); }
+.tp-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-md); background: var(--tp-raised); box-shadow: inset 0 0 0 1px var(--tp-hair, var(--hair)); font-size: var(--fs-sm); color: var(--tp-muted); }
+.tp-card b { color: var(--tp-ink); font-weight: var(--fw-semibold); }
+.tp-btn { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--tp-accent); color: var(--tp-on-accent); font-weight: var(--fw-semibold); }
+.tp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+
+/* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Remove… when it was not opened at all. */
+.lib-use { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); white-space: normal; }
+.lib-use-bar { flex: none; width: var(--sp-12); height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.lib-use-fill { display: block; height: 100%; background: var(--accent); }
+
+/* "Change it by pointing" opened this app's settings for a part (AppSettings.tsx, appPartFilter.ts): the part's name over only its
+   rows, then Show all settings, in the look of Settings' own part list (pages/settings/partFilter.css). */
+.app-part { display: flex; flex-direction: column; gap: var(--sp-15); }
+.app-part-h { display: flex; flex-direction: column; min-width: 0; }
+.app-part-n { font-weight: var(--fw-semibold); font-size: var(--fs-body); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-part-c { font-size: var(--fs-meta); color: var(--muted); }
+.app-part-all { align-self: flex-start; gap: var(--sp-15); }
+
+/* After Show all settings, the part's rows stay marked on the whole page (AppSettings.tsx): Settings' own dot before each marked
+   row's title (pages/settings/partFilter.css `.set-part-dot`), and its line naming them, here with Show only these and Hide marks. */
+.app-part-mark { margin-inline-end: var(--sp-15); }
+.app-part-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); }
+.app-part-marks .set-part-note { flex: 1 1 auto; min-width: 0; }

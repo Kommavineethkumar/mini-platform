@@ -13,8 +13,111 @@ import { describe, expect, it, vi } from "vitest";
 import type { CompleteRequest, ModelChunk, Run } from "../src/core/types";
 import { claimGraph, editIdleGraph, GRAPH_STALE_MS, K_GRAPH, observeGraphProgress, parseGraph, parkGraphForHandoff, retryNode, returnGraphToReview, type TaskGraph } from "../src/core/task-graph";
 import { Inspector } from "../src/ui/Inspector";
+import { GraphProgressSenderReview } from "../src/ui/GraphProgressSenderReview";
 import { Controller } from "../src/ui/controller";
 import { TaskGraphCard } from "../src/ui/TaskGraphCard";
+import { SavedAgentProgress } from "../src/ui/SavedAgentProgress";
+
+it("checks the checkpoint ID edited just before the saved-status submit", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const read = vi.fn().mockRejectedValue(new Error("Fixture checkpoint unavailable"));
+  const c = { mini: { on: () => () => {} }, canPreviewTaskGraphProgress: () => true,
+    readSavedAgentProgress: read } as unknown as Controller;
+  const first = `agp_${"a".repeat(32)}`, second = `agp_${"b".repeat(32)}`;
+  try {
+    await act(() => render(<SavedAgentProgress c={c} />, root));
+    const form = need(root.querySelector("form"), "checkpoint form");
+    const field = need(root.querySelector("input"), "checkpoint input");
+    const change = (id: string) => {
+      field.value = id;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => change(first));
+    await act(() => { change(second); submit(); submit(); });
+    expect(read.mock.calls).toEqual([[second]]);
+    await act(() => { change("invalid"); submit(); });
+    expect(read.mock.calls).toEqual([[second]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("retires the old Agent checkpoint revocation control as soon as the ID changes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const read = vi.fn().mockRejectedValue(new Error("Fixture checkpoint unavailable"));
+  const revocation = vi.fn().mockResolvedValue(true);
+  const c = { mini: { on: () => () => {} }, canPreviewTaskGraphProgress: () => true,
+    readSavedAgentProgress: read, checkAgentProgressRevocation: revocation } as unknown as Controller;
+  const first = `agp_${"a".repeat(32)}`, second = `agp_${"b".repeat(32)}`;
+  const revokeCheck = () => [...root.querySelectorAll("button")].find(b => b.textContent === "If you shared it, check revocation");
+  try {
+    await act(() => render(<SavedAgentProgress c={c} />, root));
+    const form = need(root.querySelector("form"), "checkpoint form");
+    const field = need(root.querySelector("input"), "checkpoint input");
+    const change = (id: string) => {
+      field.value = id;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => { change(first); submit(); });
+    await vi.waitFor(() => expect(revokeCheck()?.disabled).toBe(false));
+    const old = need(revokeCheck(), "old revocation check");
+    await act(() => { change(second); old.click(); });
+    expect(revocation).not.toHaveBeenCalled();
+    await act(() => { submit(); });
+    await vi.waitFor(() => expect(revokeCheck()?.disabled).toBe(false));
+    await act(() => need(revokeCheck(), "new revocation check").click());
+    expect(revocation.mock.calls.map(([id]) => id)).toEqual([second]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("does not fall back to copying progress checkpoint instructions after the workspace changes", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  let onContext!: () => void;
+  let reject!: (error: Error) => void;
+  const writeText = vi.fn().mockImplementationOnce(() => new Promise((_resolve, no) => { reject = no; })).mockResolvedValue(undefined);
+  const fallback = vi.fn(() => true);
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const oldExec = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  const checkAgentProgressSend = vi.fn().mockResolvedValueOnce("agp_first").mockResolvedValueOnce("agp_second");
+  const c = {
+    mini: { on: (_event: string, fn: () => void) => { onContext = fn; return () => {}; } },
+    canPreviewTaskGraphProgress: () => true,
+    hasPendingAgentProgressSend: async () => true,
+    checkAgentProgressSend,
+  } as unknown as Controller;
+  const press = async (label: string) => {
+    const control = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    await vi.waitFor(() => expect(control()?.disabled).toBe(false));
+    await act(async () => { control()?.click(); });
+  };
+  try {
+    await act(() => render(<GraphProgressSenderReview c={c} />, root));
+    await press("Check sent progress");
+    await press("Copy checkpoint instructions");
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("agp_first"));
+    await act(async () => { onContext(); reject(new Error("Clipboard refused the old attempt")); });
+    expect(fallback).not.toHaveBeenCalled();
+    expect(root.textContent).not.toContain("Checkpoint instructions copied");
+    await press("Check sent progress");
+    expect(root.textContent).not.toContain("Checkpoint instructions copied");
+    await press("Copy checkpoint instructions");
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("agp_second"));
+    expect(root.textContent).toContain("Checkpoint instructions copied");
+  } finally {
+    render(null, root); root.remove();
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard); else Reflect.deleteProperty(navigator, "clipboard");
+    if (oldExec) Object.defineProperty(document, "execCommand", oldExec); else Reflect.deleteProperty(document, "execCommand");
+  }
+});
 
 type ProgressCapArgs = { expectedContext?: unknown; share: { requestKey: string; toUserId: string; observedAt: number; status: string }; requestKey?: string };
 
@@ -1041,8 +1144,8 @@ describe("task graph in the Agent app", () => {
     const scope = {account:"fixture-account",workspace:"fixture-account/ws",org:"fixture-org",project:"fixture-project"};
     const otherScope = { ...scope, project:"other-project" };
     const { c, mini, kv, requests, done } = await make(GRAPH, undefined, mini => { mini.context = scope; });
-    const pendingKey = (project: string) => "agent.progress.pending.v1:" + createHash("sha256")
-      .update(JSON.stringify([scope.account, scope.org, scope.workspace, project])).digest("hex");
+    const pendingKey = (project: string) => `agent.progress.pending.v1:${createHash("sha256")
+      .update(JSON.stringify([scope.account, scope.org, scope.workspace, project])).digest("hex")}`;
     const marker = { requestKey:"3".repeat(32), witness:"a".repeat(64) };
     const unrelated = { requestKey:"4".repeat(32), witness:"b".repeat(64) };
     kv.set(pendingKey(scope.project), marker);
@@ -1397,7 +1500,7 @@ describe("TaskGraphCard", () => {
     const m = mount(<TaskGraphCard graph={g} onDecide={onDecide} onRun={vi.fn()} onStop={vi.fn()} />);
     try {
       expect(m.root.textContent).toContain("Needs your decision");
-      act(() => m.buttons("Reject")[0]!.click());
+      act(() => m.buttons("Don’t allow")[0]?.click());
       expect(onDecide).toHaveBeenCalledWith("review", "reject");
     } finally { m.unmount(); }
     const onStop = vi.fn();

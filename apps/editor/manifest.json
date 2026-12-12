@@ -47,7 +47,7 @@
           },
           "review": {
             "type": "object",
-            "description": "A proposed change to show read-only (nothing is applied). Refused for another workspace or project; the same id twice shows once.",
+            "description": "A proposed change to show read-only (nothing is applied), or with kind rewind what an Agent Replay rewind would do to the file. Refused for another workspace or project; the same id twice shows once.",
             "properties": {
               "id": { "type": "string" },
               "stepId": { "type": "string", "description": "Optional Agent step identifier" },
@@ -57,7 +57,9 @@
               "sourceUrl": { "type": "string" },
               "excerpt": { "type": "string" },
               "project": { "type": "string" },
-              "workspace": { "type": "string" }
+              "workspace": { "type": "string" },
+              "kind": { "type": "string", "enum": ["rewind"], "description": "rewind: what a Replay rewind in Agent would do to the file, not a change waiting for approval" },
+              "where": { "type": "string", "description": "For a rewind, the point it goes back to (after turn 2)" }
             },
             "required": ["id", "runId", "path", "diff"]
           }
@@ -84,6 +86,7 @@
           "opened"
         ]
       },
+      "preview": { "kind": "text", "template": "Shows {path} in the Editor, in its own tab" },
       "sideEffect": "none",
       "handler": "ui"
     },
@@ -119,6 +122,10 @@
           },
           "size": {
             "type": "integer"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Hex SHA-256 of the content's UTF-8 bytes, for a guarded editor.write.v1 (expectedSha256)"
           }
         },
         "required": [
@@ -132,7 +139,7 @@
     {
       "id": "editor.write.v1",
       "title": "Write a workspace file",
-      "description": "Creates or replaces a text file inside the workspace folder.",
+      "description": "Creates or replaces a text file inside the workspace folder. With expectedSha256, only replaces a file that still holds the text read.",
       "input": {
         "type": "object",
         "properties": {
@@ -150,6 +157,11 @@
           "kinFrom": {
             "type": "string",
             "description": "Kin: from an agent run, Mini fills in the chat the run belongs to, kept as a made link on a file this call creates; leave it out. Ids only"
+          },
+          "expectedSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "description": "Write only while the file exists and its current text has this hex SHA-256 (editor.read.v1's sha256); otherwise nothing is written and the call fails with conflict"
           }
         },
         "required": [
@@ -172,6 +184,56 @@
           "bytes"
         ]
       },
+      "preview": { "kind": "text", "template": "Writes {path} straight to disk; no checkpoint is kept, but Undo in the bar can put back a file you wrote over for 10 minutes" },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.write.undo.v1",
+      "title": "Put a file back as it was before a write",
+      "description": "Puts back the text a file held before you wrote over it, from the copy the Editor keeps on this device for 10 minutes. Only while the file still holds what was written; otherwise it is left as it is. Bar Undo fills this in.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The kept copy, as the write's answer named it"
+          },
+          "path": {
+            "type": "string",
+            "description": "Path relative to the workspace folder"
+          },
+          "writtenHash": {
+            "type": "string",
+            "description": "A hash of the text the write left in the file"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "writtenHash"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer"
+          },
+          "restored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "bytes",
+          "restored"
+        ]
+      },
+      "preview": { "kind": "text", "template": "Puts {path} back as it was before your write from the bar, only while the file still holds what that write left there" },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -367,7 +429,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the files you had open in each workspace, and where you were in them"
+      "reason": "Remember the files you had open in each workspace, and where you were in them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
     },
     {
       "id": "shell.sidebar",

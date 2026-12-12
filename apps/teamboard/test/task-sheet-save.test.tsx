@@ -6,10 +6,12 @@ import { MiniApiError } from "@mini/sdk";
 import { boardApi, type PortalClient } from "../src/portal";
 import { personalApi } from "../src/personal";
 import { TaskSheet } from "../src/TaskSheet";
-import type { Task } from "../src/core";
+import type { Comment, Task } from "../src/core";
+const portal = vi.hoisted(() => ({ request: vi.fn() }));
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: {
-  context: { workspace: "local:fixture" }, ui: {}, on: () => () => {},
+  context: { workspace: "local:fixture" }, portal, ui: {}, on: () => () => {}, onActive: () => () => {},
   call: async () => ({}),
 } }));
 
@@ -17,6 +19,156 @@ const root = document.createElement("div");
 const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".mini-sheet button")]
   .find(b => b.textContent?.trim() === label);
 afterEach(() => { render(null, root); root.remove(); });
+
+it("blocks the Team Board comment button until the input method has finished", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = must(data.tasks[0]);
+  const addComment = vi.fn(api.addComment);
+  document.body.append(root);
+  await act(async () => {
+    render(<TaskSheet task={task} data={data} api={{ ...api, addComment }} today="2026-12-12" meId="me" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+  });
+  const input = root.querySelector<HTMLInputElement>('[aria-label="Write a comment"]') as HTMLInputElement;
+  const submit = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]') as HTMLButtonElement;
+  const fire = (name: string) => input.dispatchEvent(new Event(name, { bubbles: true }));
+  await act(() => { input.value = "Existing comment draft"; fire("input"); });
+  await act(() => { fire("compositionstart"); submit.click(); });
+  expect(addComment).not.toHaveBeenCalled();
+  expect(submit.disabled).toBe(true);
+  await act(() => { input.value = "確認が完了しました"; fire("compositionend"); });
+  await act(async () => submit.click());
+  expect(addComment).toHaveBeenCalledExactlyOnceWith(task.id, "確認が完了しました", undefined, undefined);
+});
+
+it("blocks an old comment action when the Team Board task sheet closes", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = must(data.tasks[0]);
+  const close = vi.fn();
+  const commented = vi.fn();
+  const addComment = vi.fn(api.addComment);
+  const stub = { ...api, addComment };
+  const show = () => act(async () => {
+    render(<TaskSheet task={task} data={data} api={stub} today="2026-12-08" meId="me" agents={[]}
+      onClose={close} onSaved={() => {}} onCommented={commented} onDeleted={() => {}} />, root);
+  });
+  const type = (value: string) => act(() => {
+    const input = root.querySelector<HTMLInputElement>('[aria-label="Write a comment"]') as HTMLInputElement;
+    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const submit = () => root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]') as HTMLButtonElement;
+  document.body.append(root);
+  await show();
+  await type("This should remain unsent");
+  const old = submit();
+  const closeButton = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]') as HTMLButtonElement;
+  await act(async () => { closeButton.click(); old.click(); closeButton.click(); });
+  expect(addComment).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+  await act(() => render(null, root));
+  await show();
+  await type("Fresh comment");
+  await act(async () => submit().click());
+  expect(addComment).toHaveBeenCalledExactlyOnceWith(task.id, "Fresh comment", undefined, undefined);
+  await vi.waitFor(() => expect(commented).toHaveBeenCalledOnce());
+});
+
+it("keeps Task Sheet edits through repeated Escape and an old Discard after Keep editing", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = must(data.tasks[0]);
+  const close = vi.fn();
+  const updateTask = vi.fn(api.updateTask);
+  document.body.append(root);
+  await act(async () => {
+    render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
+      onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+  });
+  const title = root.querySelector<HTMLInputElement>('input[aria-label="Task title"]') as HTMLInputElement;
+  await act(() => { title.value = "Do not lose this draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  const pressEscape = (repeat = false) => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, repeat }));
+  const oldSave = must(button("Save"));
+  await act(() => { must(button("Cancel")).click(); oldSave.click(); });
+  expect(updateTask).not.toHaveBeenCalled();
+  await act(() => { pressEscape(true); pressEscape(); });
+  expect(close).not.toHaveBeenCalled();
+  const oldDiscard = must(button("Discard"));
+  await act(() => { must(button("Keep editing")).click(); oldDiscard.click(); });
+  expect(close).not.toHaveBeenCalled();
+  expect(title.value).toBe("Do not lose this draft");
+  await act(() => must(button("Cancel")).click());
+  await act(() => must(button("Discard")).click());
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("reviews the latest Team Board task text before saving or closing", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = must(data.tasks[0]);
+  const close = vi.fn(), updateTask = vi.fn(api.updateTask);
+  document.body.append(root);
+  const show = () => act(() => render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
+    onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+  const type = (selector: string, value: string) => {
+    const el = root.querySelector<HTMLInputElement>(selector) as HTMLInputElement;
+    el.value = value; el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await show();
+  const oldClose = must(button("Close"));
+  await act(() => { type('[aria-label="Task title"]', "First draft"); oldClose.click(); });
+  expect(close).not.toHaveBeenCalled();
+  expect(button("Discard")).toBeDefined();
+  await act(() => must(button("Keep editing")).click());
+  const oldSave = must(button("Save"));
+  await act(async () => { type("#ts-notes", "The latest task notes"); oldSave.click(); });
+  expect(updateTask).not.toHaveBeenCalled();
+  await act(async () => must(button("Save")).click());
+  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { title: "First draft", notes: "The latest task notes" });
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+});
+
+it("lets only one Team Board approval action claim the selected task", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const base = await api.board();
+  const data = { ...base, board: { ...base.board, personal: false } };
+  const task = { ...must(data.tasks[0]), risk: "high" as const, approvalStatus: "pending" as const };
+  let resolve!: () => void;
+  const hold = new Promise<Task>(finish => { resolve = () => finish({ ...task, approvalStatus: "approved" }); });
+  const approveTask = vi.fn(() => hold), rejectTask = vi.fn(async () => ({ ...task, approvalStatus: "rejected" as const }));
+  const saved = vi.fn(), close = vi.fn();
+  document.body.append(root);
+  try {
+    await act(async () => render(<TaskSheet task={task} data={data} api={{ ...api, approveTask, rejectTask }} today="2026-12-12" meId="me" agents={[]} canApprove
+      onClose={close} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
+    const approve = must(button("Approve for Agent")), reject = must(button("Reject"));
+    await act(() => { approve.click(); reject.click(); approve.click(); });
+    expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id);
+    expect(rejectTask).not.toHaveBeenCalled();
+    expect(approve.disabled).toBe(true);
+    await act(() => must(button("Close")).click());
+    await act(async () => { resolve(); await hold; });
+    expect(saved).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+  } finally { resolve(); }
+});
 
 it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage reports %s", async outcome => {
   const store = new Map<string, unknown>();
@@ -130,4 +282,65 @@ it.skipIf(!process.env.MINI_TASK_SHEET_PORTAL)("keeps one exact shared edit pend
     expect((await other.board()).tasks.find(row => row.id === id)?.title).toBe("Exact shared edit");
   }
   expect(sent).toHaveBeenCalledTimes(1);
+});
+
+it("does not toggle the same Team Board reaction twice before its first reply", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const base = await api.board(), task = must(base.tasks[0]);
+  const data = { ...base, board: { ...base.board, personal: false } };
+  const comment: Comment = { id: "fixture-comment", taskId: task.id, author: task.createdBy, via: null, body: "Fixture", createdAt: 1 };
+  let settle!: () => void;
+  const held = new Promise<void>(resolve => { settle = resolve; });
+  portal.request.mockReset().mockReturnValueOnce(held).mockResolvedValue({});
+  document.body.append(root);
+  const react = () => must(root.querySelector<HTMLButtonElement>('[aria-label="React 👍"]'));
+  try {
+    await act(async () => render(<TaskSheet task={task} data={data} api={{ ...api, comments: async () => [comment] }} today="2026-12-12" meId="me" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+    await vi.waitFor(() => expect(react().disabled).toBe(false));
+    await act(() => { react().click(); react().click(); });
+    expect(portal.request).toHaveBeenCalledTimes(1);
+    expect(react().disabled).toBe(true);
+    await act(async () => { settle(); await held; });
+    await vi.waitFor(() => expect(react().disabled).toBe(false));
+    await act(async () => react().click());
+    expect(portal.request.mock.calls.map(([, method, path, body]) => [method, path, body])).toEqual(
+      Array.from({ length: 2 }, () => ["POST", `tasks/${task.id}/comments/fixture-comment/reactions`, { emoji: "👍" }]));
+  } finally { settle(); portal.request.mockReset(); }
+});
+
+it("does not save an earlier assignee when a teammate is selected immediately before Save", async () => {
+  const store = new Map<string, unknown>();
+  const baseApi = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const base = await baseApi.board();
+  const task = { ...must(base.tasks[0]), assignee: null, assigneeLabel: null };
+  const teammate = { id: "fixture-member", name: "Fixture teammate", email: "teammate@fixture.test", role: "member" };
+  const data = { ...base, board: { ...base.board, personal: false }, tasks: [task], people: [teammate] };
+  const updateTask = vi.fn(async () => ({ ...task, assignee: "user:fixture-member" as const }));
+  const onClose = vi.fn();
+  document.body.append(root);
+  await act(() => render(<TaskSheet task={task} data={data} api={{ ...baseApi, updateTask }} today="2026-12-12" meId="me" agents={[]}
+    onClose={onClose} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+  const title = must(root.querySelector<HTMLInputElement>('[aria-label="Task title"]'));
+  await act(() => { title.value = "New title and teammate"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  const save = must(button("Save"));
+  expect(save.disabled).toBe(false);
+  await act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Assignee: Unassigned"]')).click());
+  const option = must([...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(el => el.textContent?.trim() === teammate.name));
+  await act(async () => { option.click(); save.click(); });
+  expect(updateTask).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(root.querySelector('button[aria-label="Assignee: Fixture teammate"]')).not.toBeNull();
+  await act(async () => { must(button("Save")).click(); });
+  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, expect.objectContaining({
+    title: "New title and teammate", assignee: "user:fixture-member", base: expect.objectContaining({ id: task.id }),
+  }));
+  expect(onClose).toHaveBeenCalledTimes(1);
 });

@@ -53,7 +53,16 @@ export function interruptedChangeSet(cs: RunChangeSet | undefined, busy: boolean
 
 async function contextOf(d: ChangeSetDeps, run: Run): Promise<RunContext | undefined> {
   const conv = await d.store.getConversation(run.conversationId).catch(() => undefined);
-  return conv?.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined;
+  if (!conv) throw new Error("Mini could not confirm the chat for this change set.");
+  const original = run.skillsContext;
+  if (original) {
+    if ((conv.projectId && conv.projectId !== original.project) ||
+      (conv.projectWorkspace && original.workspace && conv.projectWorkspace !== original.workspace)) {
+      throw new Error("Open this change set in its original project before checking or changing files.");
+    }
+    return original;
+  }
+  return conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined;
 }
 
 async function load(d: ChangeSetDeps, runId: string): Promise<Run | undefined> {
@@ -91,7 +100,9 @@ export async function proposeRunChangeSet(d: ChangeSetDeps, runId: string): Prom
   if (!run) return { ok: false, error: "That run is no longer kept." };
   if (!run.dryRun) return { ok: false, run, error: "Only a dry run's proposed writes can be reviewed as a change set." };
   if (run.status === "running" || run.status === "waiting") return { ok: false, run, error: "Wait for the run to finish first." };
-  const ctx = await contextOf(d, run);
+  let ctx: RunContext | undefined;
+  try { ctx = await contextOf(d, run); }
+  catch (e) { return { ok: false, run, error: errText(e) }; }
   let cs = run.changeSet;
   if (!cs || (!cs.record && !cs.applyingSince)) {
     try {
@@ -115,14 +126,14 @@ export async function proposeRunChangeSet(d: ChangeSetDeps, runId: string): Prom
   return { ok: true, run: saved, shown: sent.shown, ...(sent.ok ? {} : { error: sent.error }) };
 }
 
-type Claimed = { ok: true; run: Run; cs: RunChangeSet } | { ok: false; run?: Run; error: string };
+type Claimed = { ok: true; run: Run; cs: RunChangeSet; ctx?: RunContext } | { ok: false; run?: Run; error: string };
 
 /**
  * Claim the change set of run `runId` for this window: re-read the run, check `check` against what is stored now (so a
  * window that lost the race sees the winner's result), and set `applyingSince` naming this window by compare-and-swap.
  * Refused while another window's claim is fresh; a stale one (its window is gone) is taken over.
  */
-async function claim(d: ChangeSetDeps, runId: string, check: (run: Run) => string | undefined): Promise<Claimed> {
+async function claim(d: ChangeSetDeps, runId: string, check: (run: Run) => string | undefined, files: boolean): Promise<Claimed> {
   const now = d.now ?? Date.now;
   for (let tries = 0; tries < 20; tries++) {
     const run = await load(d, runId);
@@ -131,9 +142,10 @@ async function claim(d: ChangeSetDeps, runId: string, check: (run: Run) => strin
     if (why) return { ok: false, run, error: why };
     const cs = run.changeSet!;
     if (changeSetClaim(cs, d.owner, now()) === "other") return { ok: false, run, error: HELD_ELSEWHERE };
+    const ctx = files ? await contextOf(d, run) : undefined;
     const t = now();
     const next: Run = { ...run, changeSet: { ...cs, applyingSince: t, applyingOwner: d.owner, applyingHeartbeat: t } };
-    if (await swapRun(d, run, next)) return { ok: true, run: next, cs: next.changeSet! };
+    if (await swapRun(d, run, next)) return { ok: true, run: next, cs: next.changeSet!, ctx };
   }
   return { ok: false, error: "The run record changed too often to claim its change set; try again." };
 }
@@ -145,7 +157,7 @@ async function claim(d: ChangeSetDeps, runId: string, check: (run: Run) => strin
  */
 async function guarded(
   d: ChangeSetDeps, runId: string, check: (run: Run) => string | undefined,
-  work: (run: Run, cs: RunChangeSet) => Promise<NonNullable<RunChangeSet["record"]>>,
+  work: (cs: RunChangeSet, ctx: RunContext | undefined) => Promise<NonNullable<RunChangeSet["record"]>>, files: boolean,
 ): Promise<ChangeSetActionResult> {
   if (d.busy.has(runId)) return { ok: false, ...(await load(d, runId).then((run) => (run ? { run } : {}))), error: "This change set is already being written." };
   d.busy.add(runId);
@@ -153,7 +165,7 @@ async function guarded(
   try {
     let claimed: Claimed;
     try {
-      claimed = await claim(d, runId, check);
+      claimed = await claim(d, runId, check, files);
     } catch (e) {
       return { ok: false, error: errText(e) };
     }
@@ -172,7 +184,7 @@ async function guarded(
     }, d.heartbeatMs ?? CLAIM_HEARTBEAT_MS);
     let record: NonNullable<RunChangeSet["record"]>;
     try {
-      record = await work(claimed.run, claimed.cs);
+      record = await work(claimed.cs, claimed.ctx);
     } catch (e) {
       return { ok: false, run: held, error: errText(e) };
     }
@@ -211,14 +223,14 @@ async function guarded(
 export async function decideRunChangeSet(d: ChangeSetDeps, runId: string, decision: "approved" | "rejected"): Promise<ChangeSetActionResult> {
   const check = (run: Run) => !run.changeSet ? "There is no change set to decide; review it first."
     : run.changeSet.record ? "This change set was already decided." : undefined;
-  return guarded(d, runId, check, async (run, cs) =>
-    decideChangeSet(d.platform, cs.proposal, decision, { ctx: await contextOf(d, run), now: d.now }));
+  return guarded(d, runId, check, (cs, ctx) =>
+    decideChangeSet(d.platform, cs.proposal, decision, { ctx, now: d.now }), decision === "approved");
 }
 
 /** Put back exactly the files this change set wrote, unless any of them changed since; then nothing is put back. */
 export async function revertRunChangeSet(d: ChangeSetDeps, runId: string): Promise<ChangeSetActionResult> {
   const check = (run: Run) => !run.changeSet?.record ? "There is no applied change set to revert."
     : !run.changeSet.record.written.length ? "Nothing this change set wrote is left to put back." : undefined;
-  return guarded(d, runId, check, async (run, cs) =>
-    revertChangeSet(d.platform, cs.record!, { ctx: await contextOf(d, run), now: d.now }));
+  return guarded(d, runId, check, (cs, ctx) =>
+    revertChangeSet(d.platform, cs.record!, { ctx, now: d.now }), true);
 }

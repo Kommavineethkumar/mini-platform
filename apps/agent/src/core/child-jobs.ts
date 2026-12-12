@@ -27,10 +27,11 @@ export class ChildJobs {
     if (!this.p.asyncChildren) throw new Error("async delegation unavailable here, use mode wait");
     if (this.depth >= 2) throw new Error("Child delegation depth limit is 2.");
     if ((roots.get(this.root) ?? 0) >= 4) throw new Error("At most 4 async children may run per root run.");
-    roots.set(this.root, (roots.get(this.root) ?? 0) + 1);
     const id = this.p.newId?.("child") ?? `child_${Date.now()}_${Math.random().toString(36).slice(2)}`;
     const job: ChildJob = { id, parentRunId: this.run.id, runId: "", state: "running", startedAt: Date.now(), delivered: false, ...(this.p.deadlineAt === undefined ? {} : { ownerDeadlineAt: this.p.deadlineAt }) };
-    (this.run.childJobs ??= []).push(job);
+    this.run.childJobs ??= [];
+    this.run.childJobs.push(job);
+    roots.set(this.root, (roots.get(this.root) ?? 0) + 1);
     const aborter = new AbortController();
     const disposers: (() => void)[] = [];
     let settled = false;
@@ -38,14 +39,19 @@ export class ChildJobs {
       if (settled) return;
       settled = true;
       aborter.abort();
-      for (const dispose of disposers) dispose();
+      for (const dispose of disposers) {
+        try { dispose(); } catch { /* A failed cleanup must not strand sibling resources or the slot. */ }
+      }
       const remaining = Math.max(0, (roots.get(this.root) ?? 1) - 1);
       if (remaining) roots.set(this.root, remaining); else roots.delete(this.root);
       job.endedAt = Date.now();
       this.tasks.delete(id);
       this.settlements.delete(id);
     };
-    this.settlements.set(id, () => { job.state = "stopped"; finalize(); });
+    // A stopped job can still be blocked in a host call. Release existing waiters as well as its slot.
+    const stopped = new Promise<void>((resolve) => {
+      this.settlements.set(id, () => { job.state = "stopped"; finalize(); resolve(); });
+    });
     const task = (async () => {
       try {
         await this.save();
@@ -79,8 +85,9 @@ export class ChildJobs {
         }
       }
     })();
-    this.tasks.set(id, task);
-    void task.catch(() => undefined);
+    const done = Promise.race([task, stopped]);
+    this.tasks.set(id, done);
+    void done.catch(() => undefined);
     return id;
   }
   private async boundRun(job: ChildJob) {
@@ -107,9 +114,11 @@ export class ChildJobs {
   async cancel(id: string) {
     const job = this.list([id])[0];
     if (!job) throw new Error(`Unknown child ${id}.`);
-    // Admission can precede onRun. Wait (bounded) until the child has an id before writing its key.
-    await this.boundRun(job);
-    if (job.state === "running" && job.runId) await this.p.store.set(K.stop(job.runId), true);
+    if (job.state !== "running") return;
+    if (job.runId) return this.p.store.set(K.stop(job.runId), true);
+    // No run can consume a stop key yet. Fence late admission and abort any setup in progress.
+    this.settlements.get(id)?.();
+    await this.save();
   }
   async send(id: string, text: string) {
     const job = this.list([id])[0];
@@ -133,8 +142,8 @@ export class ChildJobs {
         const id = "id" in i && typeof i.id === "string" ? i.id : undefined;
         if (tu.name === "agent_cancel") { if (!id) throw new Error("id is required"); await this.cancel(id); }
         if (tu.name === "agent_send") { if (!id || !("text" in i) || typeof i.text !== "string") throw new Error("id and text are required"); await this.send(id, i.text); }
-        const ids = "ids" in i && Array.isArray(i.ids) ? i.ids.filter((v): v is string => typeof v === "string") : undefined;
-        const jobs = tu.name === "agent_wait" ? await this.wait(ids, "timeoutMs" in i && typeof i.timeoutMs === "number" ? i.timeoutMs : undefined) : this.list(id ? [id] : undefined);
+        const ids = id !== undefined ? [id] : "ids" in i && Array.isArray(i.ids) ? i.ids.filter((v): v is string => typeof v === "string") : undefined;
+        const jobs = tu.name === "agent_wait" ? await this.wait(ids, "timeoutMs" in i && typeof i.timeoutMs === "number" ? i.timeoutMs : undefined) : this.list(ids);
         return { type: "tool_result", toolUseId: tu.id, content: JSON.stringify(jobs) };
       } catch (e) { return { type: "tool_result", toolUseId: tu.id, content: String(e), isError: true }; }
     }
@@ -153,16 +162,13 @@ export class ChildJobs {
       if (signal?.aborted || (canContinue && !(await canContinue()))) stopping = true;
     }
     if (!running().length) return;
-    // Cancel before waiting for onRun: admission itself can be stuck in a host call.
-    if (this.p.deadlineAt !== undefined) {
-      await Promise.all(running().filter((j) => j.runId).map((j) => this.p.store.set(K.stop(j.runId), true).catch(() => undefined)));
-      for (const job of running()) this.settlements.get(job.id)?.();
-      await this.save();
-      return;
-    }
+    // A pending admission has no stop key. Abort it locally and persist the batch once below.
+    for (const job of running()) if (!job.runId) this.settlements.get(job.id)?.();
     await Promise.all(running().map((j) => this.cancel(j.id).catch(() => undefined)));
-    const grace = Date.now() + 30_000;
-    while (running().length && Date.now() < grace) await this.wait(undefined, 500);
+    if (this.p.deadlineAt === undefined) {
+      const grace = Date.now() + 30_000;
+      while (running().length && Date.now() < grace) await this.wait(undefined, 500);
+    }
     for (const job of running()) this.settlements.get(job.id)?.();
     await this.save();
   }

@@ -1,14 +1,15 @@
-// Appearance: look (and, with the Materials lab, the Material tray), theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
+// Appearance: look (and, with the Materials lab, the Material tray), theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar (its Search entry, Relay chip and Voice button, and its island).
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, ErrorNote, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Toggle, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range } from "@mini/kit";
 import { apps as installedApps, motionPref, themePref, type ThemePref } from "../../state";
 import { switchTheme } from "../../state/themeWipeShell";
 import { reduceTransparency } from "../../state/glass";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
-import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
-import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarLayout, type DetachedSidebarScope } from "../../state/sidebar";
+import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency, topbarRelayChip, topbarSearchEntry, topbarVoiceButton } from "../../state/store";
+import { detachedSidebarScope, resetRowShow, rowShow, setDetachedSidebarScope, setRowShow, setSidebarLayout, sidebarLayout, type DetachedSidebarScope } from "../../state/sidebar";
+import { DEFAULT_ROW_SHOW, ROW_PROPS, sameRowShow } from "../../state/rowFacts";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
@@ -19,9 +20,11 @@ import { AccessibilityGroup } from "./AccessibilityPreview";
 import { ThemePackSetting } from "./ThemePacks";
 import { GlassHereSetting, LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 import { Loading } from "../common/ui";
-import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
+import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { AutoLookSettings } from "../../frame/AutoLookSettings";
 import { AppLooksSettings } from "./AppLooks";
+import { appLooks } from "../../state/appLooks";
+import { autoPref } from "../../state/autoLook";
 import { frameHasTopBar, frameOptionNote, frameSupports, NO_TOP_BAR_NOTE, type SidebarOption } from "../../frame/frames/capabilities";
 import { packById, themePackPref } from "../../state/themePack";
 import { labMaterials } from "../../state/labSignals";
@@ -37,6 +40,17 @@ export function MaterialSetting() {
     <Setting id="material" title="Material" sub="Paper, slate or linen for Mini's sidebar, top band and pane heads, in every window. Apps keep their own colours."
       help={`Each material has a light and a dark face, and Theme picks which. Theme from a photo is read on this device and never uploaded; only the colours taken from it are kept, once every text on them passes a contrast check. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
       control={<div class="mt-set"><MaterialTray place="settings" /></div>} />
+  );
+}
+
+/** Row details: one box per property a sidebar row may draw (state/rowFacts.ts), and a way back to the defaults once one differs. */
+function RowDetails() {
+  const show = rowShow.value;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", alignItems: "flex-start" }}>
+      {ROW_PROPS.map((p) => <Checkbox key={p.id} label={p.label} sub={p.hint} checked={show[p.id]} onChange={(on) => setRowShow(p.id, on)} />)}
+      {!sameRowShow(show, DEFAULT_ROW_SHOW) && <Button onClick={resetRowShow}>Reset</Button>}
+    </div>
   );
 }
 
@@ -77,6 +91,11 @@ export function Appearance(props: PageProps) {
   const windows = document.documentElement.classList.contains("mini-windows");
   const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");
 
+  // Simple first: a "More options" opens by itself once something it holds was changed from its default.
+  const autoOn = autoPref.value.enabled || autoPref.value.rules.length > 0;
+  const appLooksSet = Object.keys(appLooks.value).length > 0;
+  const sidebarExtrasSet = !sidebarHoverReveal.value || sidebarTint.value !== "clear" || sidebarTransparency.value !== null || detachedSidebarScope.value !== "app" || !sameRowShow(rowShow.value, DEFAULT_ROW_SHOW);
+
   if (cs.loading && !cs.data) return <><SectionHead title="Appearance" sub="How Mini looks" /><Loading rows={3} /></>;
   return (
     <>
@@ -85,7 +104,7 @@ export function Appearance(props: PageProps) {
         <LookSetting />
         <GlassHereSetting />
         <MaterialSetting />
-        <Setting id="theme" title="Theme" sub="Light, dark, or follow your Mac."
+        <Setting id="theme" title="Theme" sub="Light, dark, or follow your system."
           control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={switchTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
         {!a11yLab && <>
           <Setting id="motion" title="Motion" sub={pref === "system" ? `Follows your system: ${motion === "reduced" ? "Reduced" : "Full"} now.` : pref === "off" ? "Nothing animates." : "Reduced keeps fades, drops movement."} help="Reduced keeps fades and drops movement, pulses and shimmer. Off makes every change instant. Mini starts from your system's Reduce motion setting."
@@ -95,16 +114,13 @@ export function Appearance(props: PageProps) {
         </>}
         <Setting id="font" title="Font" sub="The typeface Mini's text is set in, on this device." help="Mini uses your system's font by default. You can switch to Google Sans, which comes with Mini, or to one of the well-known fonts installed on this device. Code keeps its own monospaced font."
           control={<Select<TextFont> ariaLabel="Font" value={textFont} onChange={setTextFont} options={fonts} width={220} />} />
-        <ThemePackSetting />
-        <Setting id="accent" title="Accent color" sub="Buttons, selection and focus rings." help={`System follows your Mac's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
+        <Setting id="accent" title="Accent color" sub="Buttons, selection and focus rings." help={`System follows your system's accent colour. Each colour is tuned for light and dark so text on it stays readable. Also in the Look panel (${formatShortcut("Mod+Shift+L")}).`}
           control={<Select<Accent> popup ariaLabel="Accent color" width={180} value={accentPref.value} onChange={setAccent} options={ACCENTS.map((a) => ({ value: a.id, label: a.label }))} />} />
         <Setting id="density" title="Density" sub="Compact tightens controls for a mouse." help="Compact makes buttons, rows and fields a little smaller under a mouse or trackpad. With touch, targets stay finger-sized."
           control={<Segmented<Density> label="Density" value={densityPref.value} onChange={setDensity} items={DENSITIES.map((d) => ({ value: d.id, label: d.label }))} />} />
         {!a11yLab && <>
           <Setting id="transparency" title="Reduce transparency" sub="Menus, the palette and glass turn solid." help="System follows your system's Reduce transparency. On always turns them solid. Off keeps the glass even when your system's Reduce transparency is on."
             control={<Segmented<Transparency> label="Reduce transparency" value={transparencyPref.value} onChange={setTransparency} items={[{ value: "system", label: "System" }, { value: "reduced", label: "On" }, { value: "full", label: "Off" }]} />} />
-          {windows && <Setting id="window-backdrop" title="Window backdrop" sub={backdropNote(backdropState.value, backdropPref.value) ?? "What shows behind the sidebar. Takes effect the next time Mini starts."} help="Mica needs Windows 11; Acrylic lags while the window is moved or resized."
-            control={<Segmented<WindowBackdrop> label="Window backdrop" value={backdropPref.value} onChange={setWindowBackdrop} items={[{ value: "none", label: "None" }, { value: "mica", label: "Mica" }, { value: "acrylic", label: "Acrylic" }]} />} />}
           <Setting id="contrast" title="Increase contrast" sub="Stronger borders and secondary text." help="Hairlines, borders and secondary text get stronger, glass turns solid and focus rings get thicker. On also when your system's Increase contrast is on."
             control={<Segmented<Contrast> label="Increase contrast" value={contrastPref.value} onChange={setContrast} items={[{ value: "system", label: "System" }, { value: "more", label: "On" }]} />} />
           {targetsPref.value !== "default" && <Setting id="targets" title="Bigger targets" sub="Finger-sized buttons and rows, even with a mouse."
@@ -112,27 +128,48 @@ export function Appearance(props: PageProps) {
           {colorFilterPref.value !== "none" && <Setting id="color-filter" title="Colour filter" sub="Draw all of Mini, apps included, in greyscale."
             control={<Segmented<ColorFilter> label="Colour filter" value={colorFilterPref.value} onChange={setColorFilter} items={[{ value: "none", label: "Off" }, { value: "greyscale", label: "Greyscale" }]} />} />}
         </>}
+        {/* Last in the card: its "More options" (your own packs, save a pack as a file) follows it and closes the card. */}
+        <ThemePackSetting />
       </SettingGroup>
       {a11yLab && <AccessibilityGroup />}
       <LiquidGlassGroup />
-      <AutoLookSettings />
-      <AppLooksSettings />
+      <MoreOptions groups name="look-more" summary="More options · change the look automatically, a look for one app" open={autoOn || appLooksSet}>
+        <AutoLookSettings />
+        <AppLooksSettings />
+      </MoreOptions>
       <SettingGroup title="Sidebar" sub={sidebarNote}>
-        {can("layout") && <Setting id="sidebar-layout" title="Sidebar layout" sub="Thread, Browser, Day or Stacks." help="Thread puts your stacks on today's timeline, with Day, Stacks and Tabs one tap apart, and follows the open app and your split panes; Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
+        {can("layout") && <Setting id="sidebar-layout" title="Sidebar layout" sub="How the sidebar lists your apps, tabs and day." help="Thread puts your stacks on today's timeline, with Day, Stacks and Tabs one tap apart, and follows the open app and your split panes; Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
           control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />}
         {can("collapse") && <Setting id="sidebar" title="Sidebar" sub="Collapse it to a rail for more room."
           control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />}
+        {/* Windows only, and always there on Windows: it used to show only with the "Accessibility that previews" lab off. */}
+        {windows && <Setting id="window-backdrop" title="Window backdrop" sub={backdropNote(backdropState.value, backdropPref.value) ?? "What shows behind the sidebar. Takes effect the next time Mini starts."} help="Mica needs Windows 11; Acrylic lags while the window is moved or resized."
+          control={<Segmented<WindowBackdrop> label="Window backdrop" value={backdropPref.value} onChange={setWindowBackdrop} items={[{ value: "none", label: "None" }, { value: "mica", label: "Mica" }, { value: "acrylic", label: "Acrylic" }]} />} />}
+        <MoreOptions name="sidebar-more" summary="More options · show on hover, colour, separate windows, what each row shows" open={sidebarExtrasSet}>
         {can("hoverReveal") && <Setting id="sidebar-hover" title="Sidebar hover reveal" sub="Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe."
           control={<Segmented<"on" | "off"> label="Sidebar hover reveal" value={sidebarHoverReveal.value ? "on" : "off"} onChange={(v) => { sidebarHoverReveal.value = v === "on"; }} items={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />} />}
         {can("colour") && <Setting id="sidebar-color" title="Sidebar color" sub="Tint the glass."
           control={<Select ariaLabel="Sidebar color" width={180} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />}
         {vibrantMac && can("transparency") && <Setting id="sidebar-transparency" title="Sidebar transparency" sub="0% is opaque; 100% removes the overlay." help="The native material may remain opaque, especially with Reduce Transparency turned on in macOS."
           control={<Range ariaLabel="Sidebar transparency" min={0} max={100} step={1} value={transparency} onInput={setSidebarTransparency} format={(v) => `${v}%`} />} />}
-        <Setting id="detached-sidebar" title="Detached window sidebar" sub="What a detached window's sidebar shows."
-          control={<Segmented<DetachedSidebarScope> label="Detached window sidebar" value={detachedSidebarScope.value} onChange={setDetachedSidebarScope} items={[{ value: "app", label: "Current app only" }, { value: "workspace", label: "Full workspace" }]} />} />
+        <Setting id="detached-sidebar" title="Sidebar in separate windows" sub="What the sidebar shows in a window you moved out of the main one (a detached window)."
+          control={<Segmented<DetachedSidebarScope> label="Sidebar in separate windows" value={detachedSidebarScope.value} onChange={setDetachedSidebarScope} items={[{ value: "app", label: "Current app only" }, { value: "workspace", label: "Full workspace" }]} />} />
+        <Setting id="sidebar-rows" title="What each row shows" sub="The details drawn on each sidebar row (row details)."
+          help="Applies to the rows of every sidebar layout and to the collapsed rail. A page asking for permission always shows."
+          control={<RowDetails />} />
+        </MoreOptions>
       </SettingGroup>
       <SettingGroup title="Top bar" id={topBar ? undefined : "island"} sub={topBar ? undefined : NO_TOP_BAR_NOTE}>
-        {topBar && <Setting id="island" title="Top-bar island" sub={island.text}
+        {/* SET-09: the band's own entries, each shown or hidden at once (kept on this device). */}
+        {topBar && <>
+          <Setting id="topbar-search" title="Search entry" sub={`Shows Search and ${formatShortcut("Mod+K")} in the top bar.`} help={`It opens the same bar as ${formatShortcut("Mod+K")} and the sidebar's search.`}
+            control={<Toggle label="Search entry" on={topbarSearchEntry.value} onChange={(v) => { topbarSearchEntry.value = v; }} />} />
+          <Setting id="topbar-relay" title="Relay chip" sub="Connected Mini Relay sessions at a glance." help="Hidden, Mini Relay is still in the top bar's Controls menu while it runs."
+            control={<Toggle label="Relay chip" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />
+          <Setting id="topbar-voice" title="Voice button" sub="Starts Voice from the top bar." help="Hidden, the talk shortcut in Settings › Voice still starts Voice, and the top bar still says when the microphone is in use."
+            control={<Toggle label="Voice button" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
+        </>}
+        {topBar && <Setting id="island" title="Live activity in the top bar" sub={island.text}
           control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Get Island"}</Button>} />}
       </SettingGroup>
       <ErrorNote error={cs.error} />

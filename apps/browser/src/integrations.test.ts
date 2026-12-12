@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 
-const tabs = signal<{ tabs: { id: string; url: string; title: string; private?: boolean }[] }>({ tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] });
+const tabs = signal<{ tabs: { id: string; url: string; title: string; private?: boolean; agent?: boolean }[] }>({ tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] });
 const pages = signal<Record<string, { wvId?: string; loading?: boolean; loadStart?: number; loadCompletion?: number }>>({});
 const scope = { account: "fixture", workspace: "fixture/engineering", project: "fixture/project" };
 const send = vi.fn(), openView = vi.fn(), call = vi.fn(), evalIn = vi.fn(), quietToast = vi.fn();
@@ -25,13 +25,50 @@ it("attaches page context when asking the Agent", async () => {
 });
 it("keeps selection whitespace and its source when clipping to Notes", async () => {
   await sharePageAction("a", "noteSelection", "function test() {\n  return 1;\n}");
-  expect(send).toHaveBeenCalledWith({ intent: "create.note", data: { title: "Source", text: "Source\nhttps://source.example/\n\nfunction test() {\n  return 1;\n}", kinFrom: "a" } });
+  expect(send).toHaveBeenCalledWith({ intent: "create.note", data: { title: "Source", text: "Source\nhttps://source.example/\n\nfunction test() {\n  return 1;\n}", kinFrom: "a", kinPage: "https://source.example/" } });
 });
 it("names the tab a page was saved from by its id only, so the note can cite it (Kin)", async () => {
   await sharePageAction("a", "notePage");
   const data = send.mock.calls[0]?.[0].data;
   expect(data.kinFrom).toBe("a");
-  expect(Object.keys(data).sort()).toEqual(["kinFrom", "text", "title"]);
+  expect(Object.keys(data).sort()).toEqual(["kinFrom", "kinPage", "text", "title"]);
+});
+it("names the page the tab shows beside its id, as origin and path only (Kin)", async () => {
+  tabs.value = { tabs: [{ id: "a", url: "https://user:pw@www.Source.example:8443/docs/a?token=secret#part", title: "Source" }] };
+  await sharePageAction("a", "notePage");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data.kinFrom).toBe("a");
+  expect(data).not.toHaveProperty("kinPage");
+  tabs.value = { tabs: [{ id: "a", url: "https://www.Source.example:8443/docs/a?token=secret#part", title: "Source" }] };
+  send.mockClear();
+  await sharePageAction("a", "noteSelection", "a quote");
+  expect(send.mock.calls[0]?.[0].data.kinPage).toBe("https://www.source.example:8443/docs/a");
+});
+it("names no page for a tab that is not on the web, and still names the tab (Kin)", async () => {
+  tabs.value = { tabs: [{ id: "a", url: "file:///Users/me/a.html", title: "Source" }] };
+  await sharePageAction("a", "notePage");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data.kinFrom).toBe("a");
+  expect(data).not.toHaveProperty("kinPage");
+});
+it("names the tab a selection was saved from too, never its address in place of the id (Kin)", async () => {
+  await sharePageAction("a", "noteSelection", "a quote");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data.kinFrom).toBe("a");
+  expect(data.kinFrom).not.toContain("source.example");
+});
+it("saves a tab an agent drives with no link to it (Kin)", async () => {
+  tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source", agent: true }] };
+  await sharePageAction("a", "notePage");
+  const data = send.mock.calls[0]?.[0].data;
+  expect(data).toEqual({ title: "Source", text: "Source\nhttps://source.example/\n\nPage text" });
+  expect(data).not.toHaveProperty("kinFrom");
+  expect(data).not.toHaveProperty("kinPage");
+});
+it("never names the tab or its page when asking the Agent (only a note cites it)", async () => {
+  await sharePageAction("a", "askSelection", "a quote");
+  expect(send.mock.calls[0]?.[0].data).not.toHaveProperty("kinFrom");
+  expect(send.mock.calls[0]?.[0].data).not.toHaveProperty("kinPage");
 });
 it("never hands a private tab, or its id, to Notes", async () => {
   tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source", private: true }] };

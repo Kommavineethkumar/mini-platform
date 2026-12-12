@@ -73,7 +73,7 @@ export function segments(body: string): Segment[] {
 export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
   const before = text.slice(0, caret);
   const at = before.lastIndexOf("@");
-  if (at < 0 || (at > 0 && !/\s/.test(before[at - 1]!))) return null;
+  if (at < 0 || (at > 0 && !/\s/.test(before.charAt(at - 1)))) return null;
   const query = before.slice(at + 1);
   return /[\s@{}]/.test(query) || query.length > 40 ? null : { start: at, query };
 }
@@ -91,11 +91,20 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The composer shows `@Name` for each person picked from the list; what is sent names them by address. */
 export function encodeMentions(text: string, picked: readonly Person[]): string {
-  let out = text;
-  for (const p of [...picked].sort((a, b) => b.name.length - a.name.length)) {
-    out = out.replace(new RegExp(`(^|\\s)@${escape(p.name)}(?=$|[\\s.,!?;:)])`, "g"), (_, lead: string) => `${lead}${mentionToken(p.address)}`);
+  const byName = new Map<string, Address | null>();
+  for (const { name, address } of picked) {
+    if (!name) continue;
+    const earlier = byName.get(name);
+    byName.set(name, earlier === undefined || earlier === address ? address : null);
   }
-  return out;
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escape);
+  if (!names.length) return text;
+  // A saved draft records names, not occurrence positions. Preserve an ambiguous label as text instead of pinging
+  // one teammate for both; matching the longest label in one pass also keeps its shorter prefix from pinging anyone.
+  return text.replace(new RegExp(`(^|\\s)@(${names.join("|")})(?=$|[\\s.,!?;:)])`, "g"), (match, lead: string, name: string) => {
+    const address = byName.get(name);
+    return address ? `${lead}${mentionToken(address)}` : match;
+  });
 }
 
 // ---- the list
@@ -108,7 +117,7 @@ export function upsert(list: readonly ChatMessage[], m: ChatMessage): ChatMessag
   const key = rowKey(m);
   const at = list.findIndex((x) => rowKey(x) === key);
   // a late "pending" never hides the stored message that already replaced it
-  if (at >= 0 && !list[at]!.pending && m.pending) return list as ChatMessage[];
+  if (at >= 0 && !list[at]?.pending && m.pending) return list as ChatMessage[];
   const next = at >= 0 ? list.map((x, i) => (i === at ? m : x)) : [...list, m];
   return next.sort((a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || (!a.pending && !b.pending ? a.seq - b.seq : a.at - b.at));
 }

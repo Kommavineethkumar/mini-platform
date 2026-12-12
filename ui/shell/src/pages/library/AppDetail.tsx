@@ -2,22 +2,27 @@
 // touch" on, the permissions are the same map the install review shows (portal.html#touch: "approvers read the same map
 // on a listing"), lit for what this version asks for, with an update's new and wider access marked. It only shows: a
 // listing grants nothing, and switching things off stays in the install or update review.
+import type { ComponentChildren } from "preact";
 import type { ContextsTree } from "@mini/types";
 import { Button, KV, Pill, Sheet, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { capabilityInfo } from "../common/capabilities";
+import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
 import { labLibBlocked, labTouch } from "../../state/labs";
 import { apps as appsSignal } from "../../state";
+import { appById } from "../../state/store";
+import { openApp as openShellApp } from "../../state/launcher";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips } from "../common/ui";
 import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
-import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
+import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, sourceFrom, sourceText, worksWith, type RichEntry } from "./logic";
 import { AddOnWarningNote } from "./AddOnLoad";
+import { AddOnDiagram } from "./AddOnParts";
+import { ThemePreview, entryPack } from "./ThemeShelf";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 
@@ -52,14 +57,15 @@ export function AppDetail(props: {
   const installedCopy = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
   const block = labLibBlocked.value && installedCopy?.source !== "dev" ? blockLine(e, installedCopy) : undefined;
   const blockWords = block && !(blockedHere && e.blocked) ? block : undefined;
-  const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
+  const themePack = entryPack(e);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
   const inside = manifest ? insideApp(manifest) : [];
   // The host's catalogue gives what a listing asks for inside its manifest (an entry of its own `capabilities` is a
   // Portal's); without reading it there, the map would never be drawn for any app in a running Mini.
-  const declared = (manifest as { capabilities?: unknown } | undefined)?.capabilities;
-  const asked: typeof caps | undefined = e.capabilities ?? (Array.isArray(declared) ? (declared as typeof caps).filter((c) => c && typeof c.id === "string") : undefined);
+  const asked = askedCapabilities(e);
+  const homepage = homepageOf(e);
+  const caps = asked ?? [];
   const lab = labTouch.value && Boolean(asked);
   // The installed copy's own asks, from the shell's app list, so an update can say what it no longer asks for.
   const installedApp = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
@@ -71,10 +77,14 @@ export function AppDetail(props: {
   // With the map on, the line above it says what an update adds, so "What is new" does not say it again.
   const asksMore = (e.permissionsAdded?.length ?? 0) > 0 && diff.length === 0;
   const updateNotes = e.updateAvailable && Boolean(e.whatsNew || asksMore);
+  // LIB-02: once installed, the primary button opens it (when it is on and has a screen); an update keeps Update first.
+  const shellApp = e.installed ? appById.value.get(e.packageId) : undefined;
+  const openable = Boolean(shellApp?.enabled && shellApp.manifest.views?.length) && !e.updateAvailable;
   return (
     <Sheet title={e.name} sub={entryByline(e, props.tree)} width={440} onClose={props.onClose}
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
+        {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
         {!e.installed && !blockedHere && !block && <Button kind="primary" onClick={props.onGet}>Install</Button>}
       </>}>
@@ -103,9 +113,14 @@ export function AppDetail(props: {
       <KV keyWidth={110} rows={[
         ["Publisher", e.publisher],
         ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
-        ["From", e.source === "local" ? "Built into Mini" : "A connected portal"],
+        ["From", sourceText(e.source)],
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
+        ...(homepage ? [["Website", <a data-testid="listing-homepage" href={homepage} target="_blank" rel="noopener noreferrer">{new URL(homepage).host}</a>] satisfies [string, ComponentChildren]] : []),
       ]} />
+      {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
+      {themePack && <div data-testid="theme-detail"><Cap>Preview</Cap><div class="tp-pair">{(["light", "dark"] as const).map((m) => <ThemePreview pack={themePack} mode={m} />)}</div></div>}
+      {/* LIB-14: an add-on's host app, drawn with the parts the add-on fills. */}
+      <AddOnDiagram entry={e} all={props.all ?? []} />
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div data-testid="works-with">
           <Cap>Works with</Cap>
@@ -144,10 +159,13 @@ export function AppDetail(props: {
         <div>
           <Cap>What it can do</Cap>
           {caps.length === 0
-            ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
-            : <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{asked ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
+            : <>
+              <p data-testid="capability-summary" style={{ margin: "var(--sp-1) 0 0", fontSize: textPx(12.5) }}>{capabilitySummary(caps)}</p>
+              <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
                 {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
-              </ul>}
+              </ul>
+            </>}
         </div>
       )}
       <div>

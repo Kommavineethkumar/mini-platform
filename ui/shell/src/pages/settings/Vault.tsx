@@ -32,7 +32,7 @@ function Unlock({ initialized, onDone }: { initialized: boolean; onDone: () => v
   return (
     <SettingGroup id="vault-items">
       <div style={{ padding: "var(--sp-35) 0", display: "flex", flexDirection: "column", gap: "var(--sp-3)", maxWidth: 440, width: "100%", margin: "0 auto" }}>
-        <Empty icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this Mac's own key."} />
+        <Empty icon="lock" title={initialized ? "The vault is locked" : "Set up your vault"} sub={initialized ? "Enter your passphrase to see and use your items." : "Choose a passphrase, or leave it empty to use this computer's own key."} />
         <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={go} placeholder={initialized ? "Passphrase" : "Optional"} autoFocus />
         <ErrorNote error={act.error} />
         <Button kind="primary" onClick={go} disabled={act.busy}>{act.busy ? "Working..." : initialized ? "Unlock" : "Create vault"}</Button>
@@ -66,7 +66,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
         <Segmented<VaultKind> label="Item kind" value={kind} onChange={(k) => { setKind(k); setSel(undefined); }} items={KINDS.map((k) => ({ value: k.value, label: k.plural }))} />
         {items.error && !items.data ? <ErrorState error={items.error} cause={items.cause} onRetry={items.reload} title="Mini cannot list the vault’s items" safe="Nothing in the vault was changed." />
           : items.loading && !items.data ? <Loading rows={3} />
-          : shown.length === 0 ? <Empty icon="key" title={q ? "No match" : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`} sub={q ? "Try another search." : "Add one and Mini keeps it encrypted on this Mac."} action={!q && <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button>} />
+          : shown.length === 0 ? <Empty icon="key" title={q ? "No match" : `No ${KINDS.find((k) => k.value === kind)!.plural.toLowerCase()} yet`} sub={q ? "Try another search." : "Add one and Mini keeps it encrypted on this computer."} action={!q && <Button onClick={() => setForm({ init: emptyItem(kind) })}>New item</Button>} />
           : shown.map((i) => (
             <button type="button" class="row" onClick={() => setSel(i.id)} aria-current={current?.id === i.id ? "true" : undefined}
               style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", border: 0, textAlign: "left", background: current?.id === i.id ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)", gap: "var(--sp-25)" }}>
@@ -84,7 +84,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
       </div>
       {form && <ItemDialog id={form.id} init={form.init} onClose={() => setForm(undefined)} onSaved={(m) => { setForm(undefined); setSel(m?.id); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
       {del && (
-        <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this Mac." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
+        <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this computer." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
           onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
           <div style={{ fontSize: "var(--fs-body)" }}>Anything that uses it, like a model provider, stops working until you add a new key.</div>
         </ConfirmDialog>

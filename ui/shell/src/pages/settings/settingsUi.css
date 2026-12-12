@@ -1,5 +1,5 @@
 /* Settings building blocks (SettingsUi.tsx): one card per group, one-line rows, an optional "?" tip, and the highlight a search result leaves. Tokens only. */
-.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: var(--sp-05) var(--sp-4); }
+.set-group { background: var(--c-group-c, var(--raised)); border-radius: var(--c-group-r, var(--r-xl)); box-shadow: var(--c-group-sh, var(--card-shadow)); padding: var(--sp-05) var(--sp-4); }
 .set-group[data-flush] { padding: 0; }
 .set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
 /* A group that only says why it has no options here (Appearance, Top bar in a theme frame): the same room under the note as over it. */
@@ -32,6 +32,17 @@
 @keyframes set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
 :root[data-motion="reduced"] .set-row.set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
 @media (forced-colors: active) { .set-row.set-flash { outline: 2px solid Highlight; } }
+/* A setting your organisation sets (Setting's `lock`, flow SET-35): the lock line under the words, and the control kept in view
+   but dimmed and out of reach (a disabled fieldset), so the value it holds still reads. */
+.set-lock { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); }
+.set-lock-ctl { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); opacity: .55; }
+/* Your packs under Appearance › Theme pack (ThemePacks.tsx, flow SET-11): a small heading, then a row a theme.json can be
+   dropped on (dashed until a file is held over it, then lit with the accent), then one row per pack. */
+.set-packs { border-top: 1px solid var(--hair); padding: var(--sp-2) 0 var(--sp-1); }
+.set-packs-h { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); padding-bottom: var(--sp-1); }
+.set-pack-drop { margin: var(--sp-1) 0; padding: 0 var(--sp-25); border-radius: var(--r-md); outline: 1.5px dashed var(--hair3); outline-offset: -2px; transition: background-color var(--dur-fast) var(--ease); }
+.set-pack-drop.over { background: color-mix(in srgb, var(--sys-accent) 10%, transparent); outline-color: var(--sys-accent); }
+@media (forced-colors: active) { .set-pack-drop.over { outline-color: Highlight; } }
 /* The section list says when it has more than it shows (index.tsx useNavScrollCue): the cut edge fades out. */
 .set-layout > nav[data-more="below"] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); }
 .set-layout > nav[data-more="above"] { -webkit-mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); }
@@ -58,6 +69,11 @@
 .set-layout details > summary:hover, .set-disc > summary:hover { color: var(--ink); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .set-layout details > summary:focus-visible, .set-disc > summary:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+/* "More options" (SettingsUi MoreOptions): whole cards inside keep the page's spacing; inside a card it is one more row,
+   with the card's hairline above it. */
+.set-disc-groups { display: flex; flex-direction: column; gap: var(--sp-5); margin-top: var(--sp-3); }
+.set-group > .set-disc { border-top: 1px solid var(--hair); }
+.set-group > .set-disc:first-child { border-top: 0; }
 /* A narrow Settings (a half or third pane; styles.css puts the section list on top and each control under its words): every
    control starts at the left edge under its words, and a control wider than the pane (Sidebar layout's six choices) tightens,
    then scrolls inside the row instead of pushing the page wider than its pane. */
@@ -75,3 +91,16 @@
 :root[data-density="compact"][data-pointer="fine"] .set-group-head:last-child { padding-bottom: var(--sp-25); }
 :root[data-density="compact"][data-pointer="fine"] .set-layout > nav .row { min-height: max(28px, var(--row)); }
 :root[data-density="compact"][data-pointer="fine"] .set-sub { gap: var(--sp-2); }
+
+/* The page head the layout draws: the side-list item's name, then its tabs when it owns several sections. A section's own
+   head (SectionHead) leaves its title out here and keeps its one line of help, which sits right under the title when there
+   are no tabs between them. */
+.set-head { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.set-head > h1 { margin: 0; }
+.set-head:not([data-tabs]) { margin-bottom: calc(var(--sp-05) - var(--sp-5)); }
+.set-tabs { min-width: 0; }
+/* Sections that still open with kit Section's heading (Shortcuts, Hand-off): the layout has already named the page. */
+.set-head + section > div:first-child > h3:first-child { display: none; }
+/* The less-used tabs come last, after a short divider. */
+.set-tabs .mini-tabs > button:has(> .set-tab-adv) { position: relative; overflow: visible; margin-left: var(--sp-3); }
+.set-tabs .mini-tabs > button:has(> .set-tab-adv)::before { content: ""; position: absolute; left: calc(-1 * var(--sp-4)); top: 28%; bottom: 28%; width: var(--bw); background: var(--hair3); pointer-events: none; }

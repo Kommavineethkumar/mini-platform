@@ -42,6 +42,7 @@ describe("vault widget", () => {
       expect(checkWidgetData(d)).toBeNull();
       expect(d.value).toBe("Locked");
       expect(d.glance).toEqual({ text: "Locked", icon: "lock", tint: "warn" });
+      expect(d.caption).toBe("Unlock it in Mini Settings → Vault");
       expect(JSON.stringify(d)).not.toMatch(/\d+ items?/);
     }
     expect(vaultGlance({ locked: false, items: "nope" }).value).toBe(0);

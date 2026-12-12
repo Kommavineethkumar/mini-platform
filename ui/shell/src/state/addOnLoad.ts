@@ -9,6 +9,7 @@
 // rows leave `extends` out. The pure part (hostLoad, addOnWarning, monitorParams) is tested in addOnLoad.test.ts.
 import { signal } from "@preact/signals";
 import type { ShellApp } from "../api/client";
+import { keepPluginCommands, recordPluginCommands } from "./contributions";
 
 /** Three or more add-on frames open at once in one host app show the warning (D32). */
 export const ADDON_WARN_AT = 3;
@@ -74,12 +75,24 @@ export function monitorParams(load: HostLoad, hostName: string): { addOns: { hos
 export const addOnHosts = signal<ReadonlyMap<string, readonly string[]>>(new Map());
 const readVersion = new Map<string, string>();
 const reading = new Map<string, Promise<void>>();
+/** A failed read waits this long before the next apps change tries it again, so a host that is down is not asked on every change. */
+export const READ_RETRY_MS = 15_000;
+const failedAt = new Map<string, number>();
+/** Add-on ids whose last read failed and has not been retried yet (the palette just shows them without a contributed name). */
+export const addOnReadFailed = signal<ReadonlySet<string>>(new Set());
+function setFailed(id: string, on: boolean): void {
+  const cur = addOnReadFailed.peek();
+  if (cur.has(id) === on) return;
+  const next = new Set(cur);
+  if (on) next.add(id); else next.delete(id);
+  addOnReadFailed.value = next;
+}
 
 /**
- * Read `extends` of every installed add-on not yet read at its installed version (the slim app rows leave it out), and drop
- * apps that are gone. `load` is the local host's `GET /apps/{id}`. A read that fails leaves that add-on out until next time.
+ * Read `extends` (and the palette commands in `contributes`, state/contributions.ts) of every installed add-on not yet read at
+ * its installed version (the slim app rows leave them out), and drop apps that are gone. `load` is the local host's `GET /apps/{id}`. A read that fails leaves that add-on out (and in addOnReadFailed) and is not tried again for READ_RETRY_MS.
  */
-export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: string) => Promise<{ manifest: unknown }>): Promise<void> {
+export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: string) => Promise<{ manifest: unknown }>, now: number = Date.now()): Promise<void> {
   const plugins = list.filter((a) => kindOf(a) === "plugin");
   const ids = new Set(plugins.map((a) => a.id));
   const cur = addOnHosts.peek();
@@ -88,14 +101,23 @@ export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: st
     for (const id of readVersion.keys()) if (!ids.has(id)) readVersion.delete(id);
     addOnHosts.value = kept;
   }
+  keepPluginCommands(ids);
+  const installed = new Set(plugins.map((a) => `${a.id}@${a.version}`));
+  for (const key of failedAt.keys()) if (!installed.has(key)) failedAt.delete(key);
+  for (const id of addOnReadFailed.peek()) if (!ids.has(id)) setFailed(id, false);
   await Promise.all(plugins.filter((a) => readVersion.get(a.id) !== a.version).map((a) => {
     const key = `${a.id}@${a.version}`;
+    const failed = failedAt.get(key);
+    if (failed !== undefined && now - failed < READ_RETRY_MS) return undefined;
     let p = reading.get(key);
     if (!p) {
       p = load(a.id).then((full) => {
+        failedAt.delete(key);
+        setFailed(a.id, false);
         readVersion.set(a.id, a.version);
         addOnHosts.value = new Map([...addOnHosts.peek(), [a.id, hostsOfManifest(full.manifest)]]);
-      }, () => { /* left out until the next refresh */ }).finally(() => { reading.delete(key); });
+        recordPluginCommands(a.id, full.manifest);
+      }, () => { failedAt.set(key, now); setFailed(a.id, true); }).finally(() => { reading.delete(key); });
       reading.set(key, p);
     }
     return p;
@@ -105,6 +127,9 @@ export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: st
 /** Tests only. */
 export function resetAddOnHostsForTest(): void {
   addOnHosts.value = new Map();
+  keepPluginCommands(new Set());
   readVersion.clear();
   reading.clear();
+  failedAt.clear();
+  addOnReadFailed.value = new Set();
 }

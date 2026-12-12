@@ -85,6 +85,8 @@ const m = vi.hoisted(() => {
 vi.mock("@mini/sdk", () => ({ mini: m.mini }));
 
 import { mount } from "../src/ui/App";
+import { PairEntry } from "../src/ui/PairEntry";
+import type { LinkSource } from "../src/client";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
@@ -371,6 +373,31 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(byLabel("Pairing QR code")).toBeTruthy();
   });
 
+  it("starts phone pairing only once on fast repeat clicks", async () => {
+    await openPairing();
+    const start = btn("Start Direct Link Pairing");
+    await act(async () => { start.click(); start.click(); });
+    await vi.waitFor(() => expect(btn("Stop Sharing")).toBeTruthy());
+    expect(starts()).toHaveLength(1);
+    await click(btn("Stop Sharing"));
+    await vi.waitFor(() => expect(btn("Start Direct Link Pairing")).toBeTruthy());
+    await click(btn("Start Direct Link Pairing"));
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("retires the old pairing window controls before the close repaint", async () => {
+    const dialog = await openPairing();
+    const old = btn("Start Direct Link Pairing");
+    const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+    expect(close).not.toBeNull();
+    await act(async () => { close?.click(); old.click(); });
+    expect(starts()).toHaveLength(0);
+    await click(byLabel("Pair a phone"));
+    await vi.waitFor(() => expect(btn("Start Direct Link Pairing")).toBeTruthy());
+    await click(btn("Start Direct Link Pairing"));
+    expect(starts()).toHaveLength(1);
+  });
+
   it("offers connected portals with phone addresses and shows the selected relay QR and devices", async () => {
     m.state.pairing.localPortalRunning = true;
     m.state.pairing.availablePortals = [
@@ -454,6 +481,20 @@ describe("desktop Touch Bar and Control Deck", () => {
     // A control's details replace the strip, Touch Bar style.
     await click(btn("Search notes…"));
     expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();
+  });
+
+  it("marks a stained request in the strip's Needs you row, named by the Stain hint (Labs Stain)", async () => {
+    const HINT = "Carries a value from harbourferries.example";
+    m.mini.view.slot = "dock";
+    const ask = { id: "rq3", kind: "action", summary: "Send the claim", risk: "medium" as const, actor: { kind: "agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
+    m.state.snap = snapshot({ requests: [{ ...ask, stainHint: HINT }] });
+    await mountDesktop();
+    await click(btn("1 Need You"));
+    const mark = host.querySelector(".req-row .req-stain-mark");
+    expect(mark?.getAttribute("role")).toBe("img");
+    expect(mark?.getAttribute("aria-label")).toBe(HINT);
+    expect(host.querySelector(".req-row")?.getAttribute("aria-label")).toBe(`Send the claim. ${HINT}`);
+    expect([...host.querySelectorAll(".req-row button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
   });
 
   it.each([true, false])("requires context support for actions on an older Host (missing route: %s)", async (missingRemote) => {
@@ -568,6 +609,26 @@ describe("phone remote over a relay pairing link", () => {
     document.head.append(meta);
   });
   afterEach(() => { meta.remove(); });
+
+  it("exchanges a manually entered pairing code at most once before the screen redraws", async () => {
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    const pair = vi.fn((_code: string) => wait);
+    const source = { pair } as unknown as LinkSource;
+    await act(() => render(<PairEntry source={source} />, host));
+    const first = host.querySelector<HTMLInputElement>(".code-cells input");
+    if (!first) throw new Error("Missing pairing code input");
+    const fill = () => {
+      first.value = "ABCD2345";
+      first.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    try {
+      await act(() => { fill(); fill(); });
+      expect(pair.mock.calls).toEqual([["ABCD-2345"]]);
+    } finally {
+      await act(async () => { finish(); await wait; });
+    }
+  });
 
   it("exchanges #pair=CODE, strips it from the URL, streams snapshots and sends commands", async () => {
     const { env, loc, store, requests, setSnap } = linkEnv("#pair=K7QX29MF");
@@ -701,6 +762,29 @@ describe("phone remote over a relay pairing link", () => {
       await phoneWith({ ...base, apps: base.apps.map((a) => (a.id === "dev.mini.remote" ? remote : a)) });
       expect(host.querySelector(".m-body .req-agent-id")).toBeNull();
       expect(host.textContent).not.toContain("agent/dev.mini.agent");
+      expect(cardButtons()).toEqual(["Review"]);
+    });
+
+    it("says a send carries a value a page showed, by site, under the cells, with the same buttons (Labs Stain)", async () => {
+      const HINT = "Carries a value from harbourferries.example";
+      await phoneWith(snapshot({ requests: [{ ...sendReq, stainHint: HINT }] }));
+      const line = host.querySelector(".m-body .req .req-stain");
+      expect(line?.textContent).toBe(HINT);
+      expect(line?.querySelector(".req-stain-mark")?.getAttribute("aria-hidden")).toBe("true");
+      expect(line?.querySelector("button")).toBeNull();
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+      // Without the host's hint (the lab off, or nothing a page showed): no line.
+      await phoneWith(snapshot({ requests: [sendReq] }));
+      expect(host.querySelector(".m-body .req-stain")).toBeNull();
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+    });
+
+    it("hides the Stain hint with the other details when details are off (Labs Stain)", async () => {
+      const remote = { ...REMOTE_APP, settingsValues: { ...REMOTE_APP.settingsValues, requestDetails: false } };
+      const base = snapshot({ requests: [{ ...sendReq, stainHint: "Carries a value from harbourferries.example" }] });
+      await phoneWith({ ...base, apps: base.apps.map((a) => (a.id === "dev.mini.remote" ? remote : a)) });
+      expect(host.querySelector(".m-body .req-stain")).toBeNull();
+      expect(host.textContent).not.toContain("harbourferries.example");
       expect(cardButtons()).toEqual(["Review"]);
     });
 

@@ -19,7 +19,7 @@ describe("built-in theme packs", () => {
   });
   it("each keep to their own file: a pack is checked when it is read, once", async () => {
     const { BUILTIN_PACKS } = await import("./themePack");
-    expect(BUILTIN_PACKS).toHaveLength(9);
+    expect(BUILTIN_PACKS).toHaveLength(10);
     expect(() => BUILTIN_PACKS[0]).toThrow(/themes\/night\/theme\.json/);
     expect(BUILTIN_PACKS[1]?.id).toBe("shapes");
     expect(BUILTIN_PACKS[1]).toBe(BUILTIN_PACKS[1]);

@@ -2,7 +2,8 @@
 // through the Portal; in a personal workspace the same room lives in `mini.kv` and never leaves the device.
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
-import { buildTree, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import type { PresentState } from "./slides";
 import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
 
 export const CANVAS_ROOM = "canvas";
@@ -43,6 +44,15 @@ export function readRoom(room: Source): { doc: Map<ShapeId, Shape>; stale: Map<S
   const doc = new Map<ShapeId, Shape>(), stale = new Map<ShapeId, Shape>();
   for (const id of tree.order) {
     const s = stored.get(id)!, parent = tree.parents.get(id)!, space = parent === "root" ? IDENTITY : world.get(parent)!;
+    // A connector is newer than canvas coordinates, so it is never stale; and nothing sits inside one, so it has no space.
+    if (isConnector(s)) { doc.set(id, s); continue; }
+    // A kind this build does not know is handed back as stored and never converted: it is not ours to rewrite. One with
+    // a usable box still gives what sits in it a space.
+    if (isOpaque(s)) {
+      if (isPlaceholderBox(s)) world.set(id, multiply(space, localMatrix(s as unknown as Parameters<typeof localMatrix>[0])));
+      doc.set(id, s);
+      continue;
+    }
     if (parent !== "root" && absolute.has(id)) {
       world.set(id, localMatrix(s));
       doc.set(id, { ...s, ...placeIn(space, localMatrix(s), s) });
@@ -82,15 +92,15 @@ export function matchesShape(a: Shape, b: Shape, fields?: Partial<Shape>): boole
 
 /** Capture a delete's revision before any writes start. A restore, like a create, must never replace
  *  a live entry. Ordinary edits retain three-way merging for changes to independent fields. */
-export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room: Pick<CanvasRoom, "get">): CanvasWrite[] {
+export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, room?: Pick<CanvasRoom, "get"> | false): CanvasWrite[] {
   const ops: CanvasWrite[] = [];
   for (const id of new Set(ids)) {
     const was = before.get(id), now = after.get(id);
     if (now && !was) ops.push({ op: "set", id, value: now, ifSeq: 0 });
     else if (now && was && now !== was) ops.push({ op: "set", id, value: now, base: was });
     else if (!now && was) {
-      const seen = room.get(id);
-      if (seen?.pending) throw new Error("This shape is still saving. Wait for it to finish before deleting it.");
+      const seen = room && room.get(id);
+      if (seen && seen.pending) throw new Error("This shape is still saving. Wait for it to finish before deleting it.");
       if (!seen || !matchesShape(was, seen.value)) throw new Error("This shape changed. Review it before deleting it.");
       ops.push({ op: "del", id, ifSeq: seen.seq });
     }
@@ -107,8 +117,36 @@ export function liveDrag(peer: Pick<CollabPeer, "live">): LiveDrag | null {
   return { ids: d.ids, dx: d.dx!, dy: d.dy! };
 }
 
-/** How full the room is: a warning from 90 % of the portal's entry cap, and no new shapes at the cap. */
-export function capacity(count: number): { state: "ok" | "near" | "full"; max: number } {
-  const max = COLLAB_LIMITS.roomEntries;
-  return { state: count >= max ? "full" : count >= max * 0.9 ? "near" : "ok", max };
+/**
+ * Where a peer's presentation stands, when its presence carries a well-formed one: that person is presenting. A slide
+ * of `null` is a show with nothing to show (an empty deck). A build that does not know the field never reads it.
+ */
+export function livePresent(peer: Pick<CollabPeer, "live">): PresentState | null {
+  const p = (peer.live as { present?: unknown } | undefined)?.present as Partial<PresentState> | null | undefined;
+  if (!p || typeof p !== "object" || !(p.slide === null || isShapeId(p.slide))) return null;
+  if (typeof p.index !== "number" || !Number.isInteger(p.index) || p.index < 0) return null;
+  return { slide: p.slide, index: p.index };
 }
+
+/**
+ * This person's `live`. Presence replaces it whole (`setPresence({ live })`), so everything it carries is sent
+ * together: an in-flight drag and a running presentation. Null when there is neither, which withdraws it.
+ */
+export function liveOf(parts: { drag?: LiveDrag | null | undefined; present?: PresentState | null | undefined }): Record<string, unknown> | null {
+  const { drag, present } = parts;
+  if (!drag && !present) return null;
+  return { ...(drag ? { drag } : {}), ...(present ? { present: { slide: present.slide, index: present.index } } : {}) };
+}
+
+/**
+ * Most shapes and connectors a canvas holds. Each is one room entry, and the portal counts arrangement values against
+ * the same cap: the `coords` marker every written canvas carries takes one.
+ */
+export const ROOM_MAX = COLLAB_LIMITS.roomEntries - 1;
+/** How full the room is, by its shapes and connectors: a warning from 90 % of what it holds, and nothing new at the cap. */
+export function capacity(count: number): { state: "ok" | "near" | "full"; max: number } {
+  const max = ROOM_MAX;
+  return { state: count >= max ? "full" : count >= Math.floor(max * 0.9) ? "near" : "ok", max };
+}
+/** What the app says when a change would not fit. One wording, wherever the change came from. */
+export const fullMessage = (max: number = ROOM_MAX) => `This canvas is full: it holds ${max} shapes and connectors. Delete some to add more.`;

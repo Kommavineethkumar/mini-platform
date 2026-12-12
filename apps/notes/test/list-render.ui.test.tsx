@@ -63,6 +63,16 @@ const rows = () => [...host.querySelectorAll<HTMLElement>(".list .item")];
 const rowWorkSince = (mark: [number, number]) => [rowWork.previewOf.mock.calls.length - mark[0], rowWork.ago.mock.calls.length - mark[1]];
 const mark = (): [number, number] => [rowWork.previewOf.mock.calls.length, rowWork.ago.mock.calls.length];
 
+it("exposes a named pin in the control for a pinned note only", async () => {
+  const [first, second] = notes;
+  if (!first || !second) throw new Error("Expected two notes for the pin comparison");
+  apiMocks.list.mockResolvedValue([{ ...first, pinned: true }, second]);
+  await mount();
+  const find = (name: string) => rows().find((row) => row.querySelector(".title")?.textContent === name);
+  expect(find("Note 1")?.querySelector('[role="img"][aria-label="Pinned"]')).toBeInstanceOf(HTMLElement);
+  expect(find("Note 2")?.querySelector('[role="img"][aria-label="Pinned"]')).toBeNull();
+});
+
 describe("the note list while the open note is typed in", () => {
   it("does no per-row work for a keystroke, and no list, search or trash requests", async () => {
     await mount();
@@ -241,12 +251,16 @@ describe("an open search while notes are saved", () => {
     const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
     expect(retry).toBeDefined();
     apiMocks.search.mockResolvedValueOnce([hit(3)]);
-    await act(() => { retry!.click(); });
+    await act(() => { retry?.click(); });
     await advance(); await tick();
     expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
     expect([apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length]).toEqual(before);
     expect(titles()).toEqual(["Note 3"]);
     expect(host.textContent).not.toContain("Search temporarily unavailable");
+    await act(() => { retry?.click(); });
+    await advance(); await tick();
+    expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
+    expect(titles()).toEqual(["Note 3"]);
   });
 
   it("drops a late answer that belongs to the workspace the person has left", async () => {

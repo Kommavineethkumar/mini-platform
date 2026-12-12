@@ -73,6 +73,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/messages/conversations/{id}/read", post(messages_read))
         .route("/messages/conversations/{id}/members", post(messages_members))
         .route("/messages/mailbox", get(messages_mailbox))
+        .route("/messages/me", get(messages_me))
         .route("/apps", get(list_apps))
         .route("/apps/install", post(install))
         .route("/apps/install/confirm", post(install_confirm))
@@ -86,10 +87,12 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/org-config", get(app_org_config))
         .route("/apps/{id}/token", post(app_token))
         .route("/catalog", get(catalog))
+        .route("/catalog/programs", get(catalog_programs))
         .route("/catalog/{id}/listing/{*file}", get(listing_file))
         .route("/updates", get(updates_list))
         .route("/app-update", get(app_update_status))
         .route("/app-update/check", post(app_update_check))
+        .route("/app-update/download", post(app_update_download))
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
@@ -139,6 +142,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/trust/keep", post(keep_trust))
         .route("/trust/export", get(export_trust))
         .route("/trust/stain-stats", get(stain_stats))
+        .route("/trust/stain-origins", get(stain_origins_list))
+        .route("/trust/stain-origins/forget", post(stain_origins_forget))
         .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
@@ -261,7 +266,7 @@ fn status_json(s: &S, c: &Caller) -> Result<Value, ApiError> {
 
 fn capability_availability(s: &S) -> Value {
     let mut ids: std::collections::BTreeSet<String> = s.caps.keys().cloned().collect();
-    ids.extend(["host.webview", "host.pty", "host.process", "engine.chromium"].into_iter().map(str::to_string));
+    ids.extend(["host.webview", "host.pty", "host.process", "host.desktop", "engine.chromium"].into_iter().map(str::to_string));
     let mobile = s.role == "mobile";
     let mut availability = serde_json::Map::new();
     for id in ids {
@@ -477,7 +482,7 @@ async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>)
 // ---------------------------------------------------------------- accounts
 
 async fn list_accounts(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    c.need_sc()?; // the CLI lists and disconnects accounts because a headless server has no window
     ok(Value::Array(s.store.account_list()?.iter().map(portal::account_json).collect()))
 }
 
@@ -493,7 +498,7 @@ async fn refresh_account(State(s): State<S>, c: Caller, Path(id): Path<String>) 
 }
 
 async fn delete_account(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    c.need_sc()?; // see `list_accounts`: the CLI needs this on a headless server
     portal::disconnect(&s, &id).await?;
     ok(json!({}))
 }
@@ -566,7 +571,7 @@ async fn collab_room(
     collab_forward(&s, &c, method, (kind, scope, room, None), q, req).await
 }
 
-/// Room ops/presence and narrowly scoped first-party Browser and Canvas actions.
+/// Room ops/presence and narrowly scoped first-party Browser, Canvas and Notes actions.
 async fn collab_action(
     State(s): State<S>,
     c: Caller,
@@ -590,12 +595,21 @@ async fn collab_action(
         && room == "canvas-workshop";
     let canvas_action = canvas && ((method == Method::POST && action == "workshop-close")
         || (method == Method::GET && action == "workshop-ballot-receipt"));
+    let notes_initialize = c.kind == TokenKind::App
+        && c.app_id.as_deref() == Some("dev.mini.notes")
+        && matches!(kind.as_str(), "workspace" | "project")
+        && room == "notes.brief"
+        && method == Method::POST
+        && action == "notes-brief-initialize-v1";
     let generic = method == Method::POST && matches!(action.as_str(), "ops" | "presence");
-    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action {
+    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action && !notes_initialize {
         return Err(err(ErrorCode::NotFound, "No such endpoint."));
     }
     if canvas_action && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
         return Err(err(ErrorCode::InvalidInput, "The Canvas workspace and account must be explicit."));
+    }
+    if notes_initialize && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
+        return Err(err(ErrorCode::InvalidInput, "The Notes brief account and organization must be explicit."));
     }
     if walkthrough_receipt && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
         return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organization must be explicit."));
@@ -713,6 +727,10 @@ fn messages_scope(s: &S, c: &Caller, account: &str, org: &str) -> Result<(), Api
     if ctx.account.as_deref() == Some(account) && ctx.org.as_deref() == Some(org) {
         return Ok(());
     }
+    // A personal workspace has no account of its own: its messages are on the host's personal portal.
+    if ctx.account.is_none() && account == mini_store::PERSONAL_ACCOUNT_ID {
+        return Ok(());
+    }
     Err(forbidden("This app may use team messages only in the organization it is open in."))
 }
 
@@ -754,6 +772,17 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, t
     };
     let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
     Ok(passthrough(r))
+}
+
+/// `GET /api/v1/messages/me?account=&org=`: the account and organization a messages call from here goes to, and who the
+/// person is there. A personal workspace has no team scope to read this from, so its bots learn their owner here.
+async fn messages_me(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    messages_caller(&s, &c)?;
+    let text = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
+    let (acct, org) = portal::messages_target(&s, text("account"), text("org"))?;
+    messages_scope(&s, &c, &acct.id, &org)?;
+    let personal = acct.id == mini_store::PERSONAL_ACCOUNT_ID;
+    Ok(Json(json!({ "account": acct.id, "org": org, "personal": personal, "self": { "id": acct.user["id"], "name": acct.user["name"] } })))
 }
 
 /// `GET|POST /api/v1/messages/conversations?account=&org=&kind=`
@@ -1225,6 +1254,18 @@ async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<V
     })
 }
 
+/// Which of the programs a catalogue entry says it needs (`?names=python3,npx`) are on this computer, found the way the
+/// programs Mini starts are (the shell's search path, not the bare one of an app opened from the desktop).
+async fn catalog_programs(c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let names: Vec<&str> = q.get("names").map(|n| n.split(',').filter(|n| !n.is_empty()).collect()).unwrap_or_default();
+    if names.len() > crate::listing::NEEDS_MAX || names.iter().any(|n| !crate::listing::program_name_ok(n)) {
+        return Err(err(ErrorCode::InvalidInput, "names must be up to 8 program names in lower case, separated by commas."));
+    }
+    let found: serde_json::Map<String, Value> = names.into_iter().map(|n| (n.to_string(), json!(crate::acp_registration::find_executable(n).is_some()))).collect();
+    ok(json!({ "programs": found }))
+}
+
 /// `GET /api/v1/catalog/{packageId}/listing/screenshots/{name}`: a screenshot from the package (bundled catalogue first, then the
 /// installed copy). Public like the app icon, so an `<img>` can load it; only files the listing rules allow are served.
 async fn listing_file(State(s): State<S>, Path((id, file)): Path<(String, String)>) -> Response {
@@ -1264,6 +1305,13 @@ async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
 async fn app_update_check(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(app_update::check(&s, true).await?)
+}
+
+/// `POST /api/v1/app-update/download`: fetch the newer Mini, check it against the release key and hold it ready. Returns at once with
+/// the stage `downloading`; the end arrives as an `app.update.stage` event.
+async fn app_update_download(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::app_update_stage::download(&s).await?)
 }
 
 /// `GET /api/v1/updates`: the updates on offer for the installed apps (with the permissions each adds and the policy in force)
@@ -1936,6 +1984,45 @@ async fn stain_stats(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     ok(off_worker(move || Ok(crate::stain_stats::summary(&s, mini_contract::now_ms())?)).await?)
 }
 
+/// `GET /api/v1/trust/stain-origins` (Labs "Stain", Settings › Labs › Stain): what the host's origin index keeps, one
+/// entry for each token and site and for each site's overflow, a card or routing number masked (stain_origins.rs
+/// `Index::kept`): `{ entries: [{id, kind, display, site, seenAt, overflowed}], more }`. Shell only, never an app, an
+/// agent run, a guest or the command line; `not_found` with the lab off.
+async fn stain_origins_list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || {
+        let (entries, more) = crate::stain_origins::list(&s)?;
+        Ok(json!({ "entries": entries, "more": more }))
+    })
+    .await?)
+}
+
+/// `POST /api/v1/trust/stain-origins/forget {id} | {all: true}` (Labs "Stain"): the person forgets one entry the list gave,
+/// in every run that kept it, or everything, and the host's database is written to match → `{forgotten}`. Logs
+/// `trust.stain_forgotten` with counts only. Shell only, as the list; `not_found` with the lab off or for an id that names
+/// nothing kept (`reason: "not_kept"`), `invalid_input` (`reason: "bad_request"`) unless the body is exactly one of the two.
+async fn stain_origins_forget(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let bad = || ApiError(MiniError::invalid("Send {id} or {all: true}.").with_detail(json!({ "reason": "bad_request" })));
+    let o = b.as_object().ok_or_else(bad)?;
+    let id = match (o.get("id"), o.get("all")) {
+        (Some(Value::String(id)), None) if !id.is_empty() && id.len() <= 64 => Some(id.clone()),
+        (None, Some(Value::Bool(true))) => None,
+        _ => return Err(bad()),
+    };
+    if o.len() != 1 {
+        return Err(bad());
+    }
+    ok(off_worker(move || {
+        let all = id.is_none();
+        let n = crate::stain_origins::forget_kept(&s, id.as_deref())?;
+        let summary = if all { "Forgot everything Stain kept from web pages" } else { "Forgot one thing Stain kept from a web page" };
+        s.log(&Actor::User, None, "trust.stain_forgotten", None, summary, "ok", json!({ "all": all, "count": n }), None, None);
+        Ok(json!({ "forgotten": n }))
+    })
+    .await?)
+}
+
 /// Renew and keep (TRUST-HOST.md Part 6): only the person, in the shell. A remote (phone) session and a surface token are
 /// refused, as for the leash answers.
 fn need_ledger(c: &Caller) -> Result<(), ApiError> {
@@ -2126,11 +2213,13 @@ struct DecideBody {
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    // The person decides: the shell, or the command line with no agent named. An agent identity is refused before the
+    // request is read, so it learns nothing about a request it may not see.
+    let via = c.need_decider(b.via.as_deref())?;
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
-    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref(), b.seen_swaps)?))
+    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", via, b.seen_swaps)?))
 }
 
 /// `POST /api/v1/requests/{id}/stain-swap {from, to}` (Labs Stain, "Send to my address instead" on Mini's own card): the
@@ -2861,9 +2950,11 @@ async fn login_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<St
     ok(json!({"sessionId":session["id"],"instruction":login.instruction}))
 }
 
-async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+/// `?quiet=1` is the shell refreshing quota on its own: a failure is answered but not recorded.
+async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(crate::agent_autoreg::check_and_record(&s, &id).await?)
+    let quiet = q.get("quiet").is_some_and(|v| v == "1");
+    ok(crate::agent_autoreg::check_and_record(&s, &id, quiet).await?)
 }
 
 /// Coding agents on this machine and env-key providers, joined with their registrations. No side effects.
@@ -3218,6 +3309,132 @@ mod tests {
         assert!(r(200, None).headers().get("retry-after").is_none());
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn notes_first_brief_converges_through_two_hosts() {
+        notes_first_brief_fixture(None).await;
+    }
+
+    /// Stage an up-to-date Notes .minipkg as dev.mini.notes.minipkg and a Shell build as shell/ in MINI_NOTES_BROWSER_STAGE.
+    /// MINI_NOTES_BROWSER_STAGE=/path/to/stage cargo test --offline --locked -p mini-host --lib notes_first_brief_packaged_in_browser -- --ignored --nocapture
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "requires staged Notes and Shell, Node, Playwright and an installed Chrome"]
+    async fn notes_first_brief_packaged_in_browser() {
+        let stage = std::path::PathBuf::from(std::env::var_os("MINI_NOTES_BROWSER_STAGE").expect("set MINI_NOTES_BROWSER_STAGE"));
+        assert!(stage.is_absolute() && stage.join("shell/index.html").is_file() && stage.join("dev.mini.notes.minipkg").is_file());
+        notes_first_brief_fixture(Some(stage)).await;
+    }
+
+    async fn notes_first_brief_fixture(browser_stage: Option<std::path::PathBuf>) {
+        async fn call(base: &str, method: &str, path: &str, token: &str, body: Option<Value>) -> portal::PortalResponse {
+            let body = body.map(|v| (serde_json::to_vec(&v).unwrap(), "application/json".to_owned()));
+            portal::request(method, format!("{base}{path}"), (!token.is_empty()).then(|| token.to_owned()), body).await.unwrap()
+        }
+        fn ok(response: portal::PortalResponse) -> Value {
+            assert_eq!(response.status, 200);
+            response.json()
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let portal_state = mini_portal::open_state(&dir.path().join("portal"), None, Some(false)).unwrap();
+        let code = portal_state.store.write(|tx| mini_portal::setup_code::issue(tx)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let portal_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, mini_portal::http::router(portal_state)).await.unwrap() });
+        let api = format!("{portal_url}/portal/v1");
+        let password = "notes integration fixture only";
+        let owner = ok(call(&api, "POST", "/auth/register", "", Some(json!({
+            "email": "owner@notes.test", "name": "Owner", "password": password, "setupCode": code,
+        }))).await);
+        let owner_token = owner["token"].as_str().unwrap();
+        let org = ok(call(&api, "POST", "/orgs", owner_token, Some(json!({"name": "Notes test", "slug": "notes-brief-test"}))).await);
+        let org = org["org"]["id"].as_str().unwrap();
+        let ws = ok(call(&api, "POST", &format!("/orgs/{org}/workspaces"), owner_token, Some(json!({"name": "Notes workspace"}))).await);
+        let ws = ws["workspace"]["id"].as_str().unwrap();
+        let project = ok(call(&api, "POST", &format!("/workspaces/{ws}/projects"), owner_token, Some(json!({"name": "Launch"}))).await);
+        let project = project["project"]["id"].as_str().unwrap();
+
+        let mut clients = Vec::new();
+        for name in ["alpha", "beta"] {
+            let email = format!("{name}@notes.test");
+            let invite = ok(call(&api, "POST", &format!("/orgs/{org}/invites"), owner_token,
+                Some(json!({"email": email, "role": "member", "workspaceIds": [ws]}))).await);
+            let who = ok(call(&api, "POST", "/auth/register", "", Some(json!({
+                "email": email, "name": name, "password": password, "inviteToken": invite["token"],
+            }))).await);
+            let actor = who["user"]["id"].as_str().unwrap().to_owned();
+            let host = crate::HostBuilder::new(dir.path().join(name)).detect_agents(false).memory_keystore()
+                .capabilities(crate::default_capabilities()).port(0).role("server").dev(browser_stage.is_some())
+                .ui_dir(browser_stage.as_ref().map(|p| p.join("shell"))).build().unwrap().serve().await.unwrap();
+            let base = format!("{}/api/v1", host.url());
+            let account = ok(call(&base, "POST", "/accounts", &host.shell_token, Some(json!({
+                "portalUrl": portal_url, "email": email, "password": password,
+            }))).await);
+            let account = account["id"].as_str().unwrap();
+            if let Some(stage) = &browser_stage {
+                let ws_id = format!("{account}/{ws}");
+                ok(call(&base, "PUT", "/contexts/active", &host.shell_token, Some(json!({
+                    "account": account, "org": org, "workspace": ws_id, "project": project,
+                }))).await);
+                let install = ok(call(&base, "POST", "/apps/install", &host.shell_token, Some(json!({
+                    "source": {"kind": "file", "path": stage.join("dev.mini.notes.minipkg")},
+                }))).await);
+                if install["status"] == "review" {
+                    let grants: Vec<_> = install["review"]["capabilities"].as_array().unwrap().iter()
+                        .filter(|c| c["autoGranted"] != true).map(|c| c["id"].clone()).collect();
+                    ok(call(&base, "POST", "/apps/install/confirm", &host.shell_token, Some(json!({
+                        "reviewId": install["review"]["id"], "grants": grants,
+                    }))).await);
+                }
+            }
+            let (token, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.notes"), None, json!({}), None).unwrap();
+            let path = format!("/collab/project/{project}/notes.brief");
+            let query = format!("account={account}&org={org}");
+            let read = format!("{path}?{query}");
+            let write = format!("{path}/notes-brief-initialize-v1?{query}");
+            assert_eq!(ok(call(&base, "GET", &read, &token, None).await)["head"], 0);
+            clients.push((name, actor, host, base, token, read, write));
+        }
+
+        if browser_stage.is_some() {
+            let urls: Vec<_> = clients.iter().map(|client| client.2.url()).collect();
+            let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let status = tokio::process::Command::new("node").arg(repo.join("tools/e2e/notes-first-brief.browser.mjs"))
+                .args(urls).status().await.unwrap();
+            for (_, _, host, _, _, _, _) in clients { host.stop().await.unwrap(); }
+            server.abort();
+            assert!(status.success());
+            return;
+        }
+        let a = &clients[0];
+        let b = &clients[1];
+        let first_brief = |name: &str| json!({"sections": [
+            {"id": format!("s_{name}_1"), "heading": "Goal", "body": format!("Reviewed by {name}")},
+            {"id": format!("s_{name}_2"), "heading": "Next", "body": "Check the notes"},
+        ]});
+        // Each already read an empty room, and these two app requests travel through independent Hosts.
+        let (left, right) = tokio::join!(
+            call(&a.3, "POST", &a.6, &a.4, Some(first_brief(a.0))),
+            call(&b.3, "POST", &b.6, &b.4, Some(first_brief(b.0))),
+        );
+        let (winner, loser, refused) = match (left.status, right.status) {
+            (200, 409) => (a, b, right),
+            (409, 200) => (b, a, left),
+            statuses => panic!("expected one success and one conflict, got {statuses:?}"),
+        };
+        assert_eq!(refused.json()["error"]["detail"]["code"], "notes_brief_initialized");
+        let doc = ok(call(&winner.3, "GET", &winner.5, &winner.4, None).await);
+        let peer = ok(call(&loser.3, "GET", &loser.5, &loser.4, None).await);
+        assert_eq!(doc["entries"], peer["entries"]);
+        let id = format!("s_{}_1", winner.0);
+        let id2 = format!("s_{}_2", winner.0);
+        assert_eq!(doc["entries"].as_object().unwrap().len(), 2);
+        assert_eq!(doc["entries"][&id]["by"], winner.1);
+        assert_eq!(doc["entries"][&id]["value"]["body"], format!("Reviewed by {}", winner.0));
+        assert_eq!(doc["arrangement"]["order"]["value"], json!([id, id2]));
+        for (_, _, host, _, _, _, _) in clients { host.stop().await.unwrap(); }
+        server.abort();
+    }
+
     /// A portal that signs anyone in, has one workspace with one project, and echoes what reaches its collab routes.
     async fn echo_portal() -> String {
         use axum::http::Uri;
@@ -3321,6 +3538,22 @@ mod tests {
         assert_eq!(v["body"], fence);
         assert_eq!(call("GET", close, canvas, None).await.0, 404);
 
+        let (notes, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.notes"), None, json!({}), None).unwrap();
+        let (notes_runner, _) = host.state.mint_token(TokenKind::AgentRun, Some("dev.mini.notes"), None, json!({}), None).unwrap();
+        let brief = "/collab/project/prj_1/notes.brief/notes-brief-initialize-v1";
+        let sections = json!({"sections":[{"id":"first","heading":"First","body":"Reviewed text"}]});
+        let (status, v) = call("POST", format!("{brief}?{identity}"), notes.clone(), Some(sections.clone())).await;
+        assert_eq!(status, 200, "{v}");
+        assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.notes/notes.brief/notes-brief-initialize-v1");
+        assert_eq!(v["body"], sections);
+        assert_eq!(v["auth"], "Bearer ptok");
+        for wrong in [notes_runner, app.clone(), shell.clone()] {
+            assert_eq!(call("POST", format!("{brief}?{identity}&app_id=dev.mini.notes"), wrong, Some(sections.clone())).await.0, 404);
+        }
+        assert_eq!(call("POST", brief.into(), notes.clone(), Some(sections.clone())).await.0, 400);
+        assert_eq!(call("GET", format!("{brief}?{identity}"), notes.clone(), None).await.0, 404);
+        assert_eq!(call("POST", format!("{}?{identity}", brief.replace("notes.brief", "another-room")), notes, Some(sections)).await.0, 404);
+
         let (browser, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.browser"), None, json!({}), None).unwrap();
         let action = "/collab/project/prj_1/walkthrough-review/walkthrough-end";
         let end = json!({"expectedEpoch":5,"expectedHead":4,"started":12,"session":"s_resume"});
@@ -3417,6 +3650,37 @@ mod tests {
         assert_eq!(call("GET", "/collab/workspace/ws_1/main?org=org_2".into(), app.clone(), None).await.0, 404);
         assert_eq!(call("GET", "/collab/org/org_1/main".into(), app.clone(), None).await.0, 400);
         assert_eq!(call("POST", "/collab/workspace/ws_1/main/nope".into(), app, Some(json!({}))).await.0, 404);
+        host.shutdown.shutdown();
+    }
+
+    /// The CLI lists and disconnects accounts (a headless server has no window); connecting stays with the shell.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_cli_token_lists_and_disconnects_accounts_but_cannot_connect_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let base = format!("{}/api/v1", host.url());
+        let call = |method: &'static str, path: &str, token: String, body: Option<Value>| {
+            let url = format!("{base}{path}");
+            async move {
+                let body = body.map(|b| (serde_json::to_vec(&b).unwrap(), "application/json".to_string()));
+                let r = portal::request(method, url, Some(token), body).await.unwrap();
+                (r.status, serde_json::from_slice::<Value>(&r.body).unwrap_or(Value::Null))
+            }
+        };
+        let cli = host.state.cli_token.clone();
+        let (app, _) = host.state.mint_token(TokenKind::App, Some("dev.acme.board"), None, json!({}), None).unwrap();
+
+        let (status, v) = call("GET", "/accounts", cli.clone(), None).await;
+        assert_eq!((status, &v), (200, &json!([])));
+        // an unknown id is the handler's not-found, not the token check's 403
+        let (status, v) = call("DELETE", "/accounts/acct_nope", cli.clone(), None).await;
+        assert_eq!(status, 404, "{v}");
+        // connecting stays with the shell
+        let (status, _) = call("POST", "/accounts", cli, Some(json!({"portalUrl": "http://127.0.0.1:1", "email": "a@b.test", "password": "x"}))).await;
+        assert_eq!(status, 403);
+        // an app gets neither
+        assert_eq!(call("GET", "/accounts", app.clone(), None).await.0, 403);
+        assert_eq!(call("DELETE", "/accounts/acct_nope", app, None).await.0, 403);
         host.shutdown.shutdown();
     }
 

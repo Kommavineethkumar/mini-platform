@@ -1,0 +1,142 @@
+// @vitest-environment happy-dom
+// The viewport hook on its own: where the board is scrolled to and how far it is zoomed, the
+// clamp on zoom, the debounce between the painted viewport and the rendered one, and the wheel.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Shape, ShapeId } from "../src/model";
+import { Layout } from "../src/spatial";
+import { HOME, useViewport, VP_DEBOUNCE_MS, type ViewportApi, type ViewportHost, ZOOM_MAX, ZOOM_MIN } from "../src/useViewport";
+import { rect } from "./fixtures/boards";
+
+let api: ViewportApi;
+let host: HTMLElement;
+let layout: Layout;
+let painted = 0;
+const stage = { clientWidth: 800, clientHeight: 600 } as HTMLDivElement;
+
+function Probe() {
+  const h: ViewportHost = {
+    stageRef: { current: stage },
+    layout: () => layout,
+    invalidate: () => { painted++; },
+    local: (e) => ({ x: e.clientX, y: e.clientY }),
+  };
+  api = useViewport(h);
+  return null;
+}
+
+const unmount = () => act(() => render(null, host));
+const wheel = (o: Partial<WheelEvent>) => {
+  const e = { deltaX: 0, deltaY: 0, clientX: 0, clientY: 0, ctrlKey: false, metaKey: false, preventDefault: vi.fn(), ...o };
+  act(() => api.onWheel(e as unknown as WheelEvent));
+  return e;
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  layout = new Layout(new Map<ShapeId, Shape>());
+  painted = 0;
+  host = document.createElement("div");
+  document.body.append(host);
+  act(() => render(<Probe />, host));
+});
+afterEach(() => { unmount(); host.remove(); vi.useRealTimers(); });
+
+describe("useViewport", () => {
+  it("starts at HOME and names its limits", () => {
+    expect(api.vp).toEqual(HOME);
+    expect(api.vpRef.current).toEqual(HOME);
+    expect([ZOOM_MIN, ZOOM_MAX, VP_DEBOUNCE_MS, HOME]).toEqual([0.1, 8, 100, { x: -40, y: -40, zoom: 1 }]);
+  });
+
+  it("clamps zoom to 0.1..8", () => {
+    act(() => api.setViewport({ x: 0, y: 0, zoom: 50 }, true));
+    expect(api.vpRef.current.zoom).toBe(8);
+    act(() => api.setViewport({ x: 0, y: 0, zoom: 0.001 }, true));
+    expect(api.vpRef.current.zoom).toBe(0.1);
+  });
+
+  it("updates the ref now and the state after 100 ms, asking for a paint at once", () => {
+    act(() => api.setViewport({ x: 5, y: 6, zoom: 2 }));
+    expect(api.vpRef.current).toEqual({ x: 5, y: 6, zoom: 2 });
+    expect(painted).toBe(1);
+    expect(api.vp).toEqual(HOME);
+    act(() => { vi.advanceTimersByTime(99); });
+    expect(api.vp).toEqual(HOME);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(api.vp).toEqual({ x: 5, y: 6, zoom: 2 });
+  });
+
+  it("an immediate change cancels a pending debounced one", () => {
+    act(() => api.setViewport({ x: 5, y: 6, zoom: 2 }));
+    act(() => api.setViewport({ x: 7, y: 8, zoom: 1 }, true));
+    expect(api.vp).toEqual({ x: 7, y: 8, zoom: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("zoomAt keeps the point under the cursor fixed", () => {
+    act(() => api.setViewport({ x: 0, y: 0, zoom: 1 }, true));
+    act(() => api.zoomAt({ x: 100, y: 50 }, 2, true));
+    expect(api.vpRef.current).toEqual({ x: 50, y: 25, zoom: 2 });
+  });
+
+  it("zoomBy zooms about the middle of the stage, at once", () => {
+    act(() => api.setViewport({ x: 0, y: 0, zoom: 1 }, true));
+    act(() => api.zoomBy(2));
+    expect(api.vp).toEqual({ x: 200, y: 150, zoom: 2 });
+  });
+
+  it("fit on an empty board goes HOME at once; on one 100x100 rect in an 800x600 stage it centres at zoom 1", () => {
+    act(() => api.setViewport({ x: 9, y: 9, zoom: 3 }, true));
+    act(() => api.fit());
+    expect(api.vp).toEqual(HOME);
+    layout = new Layout(new Map<ShapeId, Shape>([["a:1" as ShapeId, rect({ w: 100, h: 100 })]]));
+    act(() => api.fit());
+    expect(api.vp).toEqual({ x: -350, y: -250, zoom: 1 });
+  });
+
+  it("fits safely when a shared board contains only an unsupported shape without drawable bounds", () => {
+    const id = "peer:1" as ShapeId;
+    layout = new Layout(new Map<ShapeId, Shape>([[id, {
+      kind: "future-sparkle", parent: { id: "root", pos: "V" }, sparkle: "newer teammate shape",
+    } as unknown as Shape]]));
+    expect(layout.doc.size).toBe(1);
+    expect(layout.bounds(id)).toBeUndefined();
+
+    act(() => api.setViewport({ x: 25, y: 25, zoom: 2 }, true));
+    act(() => api.fit());
+    expect(api.vp).toEqual(HOME);
+    expect(api.vpRef.current).toEqual(HOME);
+    wheel({ deltaX: 10, deltaY: 20 });
+    expect(api.vpRef.current).toEqual({ x: -30, y: -20, zoom: 1 });
+    expect(layout.doc.has(id)).toBe(true);
+  });
+
+  it("fit never zooms in past 1 and zooms out to show a wide board with 40 px a side", () => {
+    layout = new Layout(new Map<ShapeId, Shape>([["a:1" as ShapeId, rect({ w: 7200, h: 100 })]]));
+    act(() => api.fit());
+    expect(api.vp.zoom).toBeCloseTo(0.1, 10);
+    expect(api.vp.x).toBeCloseTo(3600 - 400 / 0.1, 6);
+  });
+
+  it("wheel: plain pans by delta/zoom, ctrl zooms by exp(-deltaY*0.01)", () => {
+    act(() => api.setViewport({ x: 0, y: 0, zoom: 2 }, true));
+    const e = wheel({ deltaX: 20, deltaY: 40 });
+    expect(e.preventDefault).toHaveBeenCalledTimes(1);
+    expect(api.vpRef.current).toEqual({ x: 10, y: 20, zoom: 2 });
+    wheel({ ctrlKey: true, deltaY: -100 });
+    expect(api.vpRef.current.zoom).toBeCloseTo(2 * Math.E, 10);
+    act(() => api.setViewport({ x: 0, y: 0, zoom: 1 }, true));
+    wheel({ metaKey: true, deltaY: -100, clientX: 100, clientY: 50 });
+    expect(api.vpRef.current.x).toBeCloseTo(100 - 100 / Math.E, 10);
+    expect(api.vpRef.current.y).toBeCloseTo(50 - 50 / Math.E, 10);
+  });
+
+  it("unmount leaves no timer behind", () => {
+    act(() => api.setViewport({ x: 1, y: 1, zoom: 1 }));
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

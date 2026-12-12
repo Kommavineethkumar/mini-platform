@@ -49,7 +49,8 @@ export function FrameSlot({ item }: { item: ViewItem }) {
       requestPlace(450);
     };
   }, [item.id]);
-  return <div ref={ref} class="fl-slot" data-frame-slot={item.id} />;
+  const native = appById.value.get(item.appId)?.manifest.capabilities?.some((c) => c.id === "host.webview");
+  return <div ref={ref} class="fl-slot" data-frame-slot={item.id} data-native-page={native ? "" : undefined} />;
 }
 
 /** The placeholder a frame should cover: the most recent one that is on screen. */
@@ -228,7 +229,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       const s = pickSlot(id);
       let geom: Host["geom"];
       let radius: string | undefined;
-      let clip = "";
+      let clip = "", offstage = false;
       let covered = false, lifted = false;
       if (s) {
         const at0 = seams ? clearSeams(placeIn(s.box, layer), seams.boxes, seams.width) : placeIn(s.box, layer);
@@ -254,13 +255,15 @@ function startLayer(layerEl: HTMLDivElement): () => void {
             if (main === undefined) main = stageBox(layer);
             const c = clipTo(at, main);
             const shown = c?.box ?? at;
+            // Native page surfaces do not inherit the host's CSS clip. Park fully clipped panes.
+            offstage = !hasArea(shown);
             const cut = c ? { top: shown.y > at.y + 0.5, bottom: shown.y + shown.h < at.y + at.h - 0.5 } : undefined;
             radius = radiusOf(s.el, sheet ? { at: shown, box: sheet.box, radius: sheet.radius } : undefined, cut);
             if (c) clip = `inset(${c.inset} round ${radius})`;
           } else radius = radiusOf(s.el);
         }
       }
-      const visible = !!geom;
+      const visible = !!geom && !offstage;
       if (visible) vis.add(id);
       let fallback: { x: number; y: number; w: number; h: number } | null = null;
       if (!geom && !host.geom) {

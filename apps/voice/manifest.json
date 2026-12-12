@@ -261,7 +261,7 @@
     {
       "key": "provider",
       "type": "string",
-      "title": "Transcription provider",
+      "title": "Speech recognition",
       "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
       "default": ""
     },
@@ -292,6 +292,24 @@
       "title": "Say what it is doing",
       "description": "A short line such as \"On it.\" while the agent works. Needs spoken replies.",
       "default": true
+    },
+    {
+      "key": "narration",
+      "type": "enum",
+      "title": "How much to say",
+      "description": "line: one short line when your words go to the Agent. steps: that, and a short line for each step the Agent takes (needs the Labs switch Narrate each step).",
+      "options": [
+        "line",
+        "steps"
+      ],
+      "default": "line"
+    },
+    {
+      "key": "labsNarrateSteps",
+      "type": "boolean",
+      "title": "Labs: Narrate each step",
+      "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Labs.",
+      "default": false
     },
     {
       "key": "noiseGate",

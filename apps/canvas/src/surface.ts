@@ -3,7 +3,7 @@
 // (`surface.take`) and tells it the object's text (`surface.state`); the canvas keeps the sticky as an ordinary text shape,
 // follows the object (surfaceSteps in @mini/types/oneSurface) and shows where else it lives. Only on a board on this device:
 // a team board would carry the note's words to the team. Pure: no DOM, no host.
-import { edgePos, type Doc, type Shape, type ShapeId, type Tree } from "./model";
+import { edgePos, isBox, type Doc, type Shape, type ShapeId, type Tree } from "./model";
 import { TEXT_SIZE } from "./render";
 
 export const NOTES_APP = "dev.mini.notes";
@@ -45,9 +45,10 @@ export const stickyHeight = (text: string, h = STICKY_H): number => Math.max(h, 
 
 /** A new sticky for `text`, centred on canvas point `at`, at the top level of the board and in front of everything. */
 export function stickyShape(doc: Doc, tree: Tree, at: { x: number; y: number }, text: string): Shape {
+  const h = stickyHeight(text);
   return {
     kind: "text", parent: { id: "root", pos: edgePos(doc, tree, "root", "front") },
-    x: Math.round(at.x - STICKY_W / 2), y: Math.round(at.y - STICKY_H / 2), w: STICKY_W, h: stickyHeight(text), rot: 0,
+    x: Math.round(at.x - STICKY_W / 2), y: Math.round(at.y - h / 2), w: STICKY_W, h, rot: 0,
     fill: "progress", stroke: "progress", text,
   };
 }
@@ -55,7 +56,7 @@ export function stickyShape(doc: Doc, tree: Tree, at: { x: number; y: number }, 
 /** The text a linked shape shows, or undefined when it is not on the board (or holds no text). */
 export const textOfShape = (doc: Doc, id: string): string | undefined => {
   const s = doc.get(id as ShapeId);
-  return s && s.kind === "text" ? s.text ?? "" : undefined;
+  return isBox(s) && s.kind === "text" ? s.text ?? "" : undefined;
 };
 
 /** "A", "A and B", "A, B and C". */

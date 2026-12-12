@@ -36,16 +36,16 @@ body { background: transparent; }
 .w { display: inline-block; white-space: pre; animation: vi-word 220ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 14ms); }
 @keyframes vi-word { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
-.vi-btn { height: 26px; padding: 0 10px; border: 0; border-radius: var(--r-sm); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 12px; line-height: 1; font-family: inherit; color: #f2f3f7; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
-  cursor: pointer; transition: background-color 120ms ease; -webkit-tap-highlight-color: transparent; }
+.vi-btn { height: 26px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: 12px; line-height: 1; font-family: inherit; color: #f2f3f7; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14);
+  cursor: pointer; transition: background-color var(--t-swap, 0ms); -webkit-tap-highlight-color: transparent; }
 .vi-btn:hover { background: rgba(255, 255, 255, .17); }
 .vi-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .vi-btn[aria-pressed="true"] { background: rgba(255, 112, 107, .22); color: #ffb4b0; box-shadow: none; }
 .vi-primary, .vi-primary:hover { background: #f2f3f7; color: #111113; box-shadow: none; }
 .vi-primary:hover { opacity: .92; }
 
-.vi-toggle { position: absolute; top: 10px; right: 14px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); display: grid; place-items: center; cursor: pointer; background: transparent;
-  color: rgba(242, 243, 247, .86); transition: background-color 120ms ease, color 120ms ease; }
+.vi-toggle { position: absolute; top: 10px; right: 14px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; cursor: pointer; background: transparent;
+  color: rgba(242, 243, 247, .86); transition: background-color var(--t-swap, 0ms), color var(--t-swap, 0ms); }
 .vi-toggle:hover { color: #f2f3f7; background: rgba(255, 255, 255, .12); }
 .vi-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
@@ -57,7 +57,7 @@ body { background: transparent; }
 .vi[data-soft] .vi-st-words { color: rgba(244, 244, 246, .6); font-weight: 400; }
 .vi[data-face="error"] .vi-st-words { color: #ffb4b0; font-size: clamp(16px, 2.2vw, 20px); font-weight: 500; }
 .vi-st-btns { position: absolute; left: 0; right: 0; bottom: 52px; display: flex; justify-content: center; gap: 10px; }
-.vi-big { height: 36px; padding: 0 18px; border-radius: var(--r-md); font-size: 13px; font-weight: 500; color: #f4f4f6; background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
+.vi-big { height: 36px; padding: 0 18px; border-radius: var(--c-btn-r, var(--r-md)); font-size: 13px; font-weight: 500; color: #f4f4f6; background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
 .vi-big:hover { background: rgba(255, 255, 255, .15); }
 .vi-big[aria-pressed="true"] { background: rgba(255, 112, 107, .2); color: #ffb4b0; box-shadow: none; }
 .vi-big.vi-primary, .vi-big.vi-primary:hover { background: #f4f4f6; color: #111113; box-shadow: none; }
@@ -90,18 +90,18 @@ body { background: transparent; }
   display: flex;
   align-items: center;
   height: 30px;
-  border-radius: 15px;
-  background: var(--raised);
+  border-radius: var(--c-card-r, 15px);
+  background: var(--c-card-c, var(--raised));
   border: 1px solid var(--hair2);
-  box-shadow: var(--pill-shadow);
+  box-shadow: var(--c-card-sh, var(--pill-shadow));
   min-width: 0;
   /* The shell may give the pill less room than it asked for (a narrow window): it then fits that box and its title ends
      in an ellipsis. The percentage keeps this out of .dock-in's own width, which stays the width the pill wants. */
   max-width: min(100%, 100vw);
   box-sizing: border-box;
 }
-.pill { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: 14px; background: transparent; color: inherit; font: inherit; font-size: 12.5px; display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; flex: 1; cursor: default; }
-button.pill:hover { background: var(--hover); }
+.pill { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: var(--c-row-r, 14px); background: transparent; color: inherit; font: inherit; font-size: 12.5px; display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; flex: 1; cursor: default; }
+button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pill:focus-visible, .vbtn:focus-visible, .act:focus-visible, .x:focus-visible, .row-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pill .d-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: 600; }
 .pill.idle .d-title { font-weight: 500; }
@@ -124,7 +124,7 @@ button.pill:hover { background: var(--hover); }
 .d-n { font-family: var(--mono, inherit); font-size: 11px; font-variant-numeric: tabular-nums; }
 .vbtn { position: relative; height: 28px; border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--ink2); font: inherit; font-size: 12px; font-weight: 500; border-radius: 0 14px 14px 0; flex: none; cursor: pointer; }
 .vbtn::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: var(--hair); }
-.vbtn:hover { background: var(--hover); color: var(--ink); }
+.vbtn:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 /* Under Liquid Glass the pill is one of the band's glass capsules (data-glass, Dock.tsx): as tall as they are, with
    their hairline edge in the theme's ink (solid under Increase Contrast), no surface or shadow of its own (the glass
    draws both), and its resting words in the full ink at the title's weight, as the shell writes its own pill. */
@@ -148,10 +148,10 @@ button.pill:hover { background: var(--hover); }
   box-sizing: border-box;
   max-height: 392px;
   overflow: auto;
-  border-radius: var(--r-xl);
+  border-radius: var(--c-pop-r, var(--c-card-r, var(--r-xl)));
   background: var(--pop, var(--raised));
   border: 1px solid var(--hair2);
-  box-shadow: var(--pop-shadow);
+  box-shadow: var(--c-pop-sh, var(--pop-shadow));
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -161,11 +161,11 @@ button.pill:hover { background: var(--hover); }
   transform-origin: top center;
 }
 @keyframes d-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
-.dock .row { height: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 4px; border-radius: var(--r-md); transition: background 120ms linear; }
-.dock .row:hover { background: var(--hover); }
+.dock .row { height: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 4px; border-radius: var(--c-row-r, var(--r-md)); transition: background var(--t-swap, 0ms); }
+.dock .row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row[data-stale] { opacity: .6; }
-.row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 6px; border-radius: var(--r-sm); text-align: left; color: inherit; font: inherit; cursor: default; }
-.row-main:hover { background: var(--hover); }
+.row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 6px; border-radius: var(--c-row-r, var(--r-sm)); text-align: left; color: inherit; font: inherit; cursor: default; }
+.row-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .row-app { font-size: 11px; color: var(--muted); }
 .row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -174,10 +174,10 @@ button.pill:hover { background: var(--hover); }
 .row[data-ended] .row-end { color: var(--muted); }
 .row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 34px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
 .row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
-.act { height: 24px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.act { height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
 .act:hover { background: var(--hover); }
 .act:disabled { opacity: .45; pointer-events: none; }
-.x { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
+.x { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
 .x:hover { background: var(--hover); color: var(--ink); }
 .row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: 12px; color: var(--muted); }
 .row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 34px; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -193,7 +193,7 @@ button.pill:hover { background: var(--hover); }
 .ih { box-sizing: border-box; height: 100%; overflow: auto; padding: 24px; display: flex; flex-direction: column; gap: 14px; max-width: 560px; margin: 0 auto; background-color: var(--ground); background-image: none; color: var(--ink); }
 .ih h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
 .ih .lead { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); font-size: 12.5px; color: var(--muted); }
+.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); font-size: 12.5px; color: var(--muted); }
 .ih .note > span { flex: 1; min-width: 0; }
 .ih .note strong { color: var(--ink); font-weight: 600; }
 .ih .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
@@ -201,4 +201,9 @@ button.pill:hover { background: var(--hover); }
 @media (forced-colors: active) {
   .pill-wrap, .card, .act, .ih .note { border: 1px solid CanvasText; box-shadow: none; }
   .d-rec { box-shadow: none; }
+}
+
+/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .act:hover { background: var(--sel-strong); }
 }

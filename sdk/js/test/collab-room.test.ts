@@ -1,5 +1,6 @@
 // Design § 8, specs 4-13: guards, merge, conflicts, optimistic writes, scope changes.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { personalCollabScope } from "@mini/types";
 import { createCollabRoom } from "../src/collab";
 import { bindReadOnly } from "../src/collabUi";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, isCollabPermissionError, isMiniError } from "../src/errors";
@@ -284,6 +285,37 @@ describe("mini.collab", () => {
     mini.collab.setMode("personal");
     await tick();
     expect(shell.fromApp.find((m) => m.type === "collab.mode")).toMatchObject({ mini: 1, mode: "personal" });
+  });
+
+  it("keeps explicit team rooms separate from personal mode and closes them when the actor changes", async () => {
+    const team = teamScope("member");
+    const personal = personalCollabScope(team.workspaceId);
+    const shell = makeShell({ init: { context: { account: team.account, org: team.orgId, workspace: team.workspaceId, project: team.projectId }, collab: personal } });
+    shells.push(shell);
+    const mini = createMini({ bridge: shell.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root: null });
+    await mini.ready();
+    const d = fakeCollabDriver();
+    const opts = { scope: "team" as const, driver: d.factory, presenceMs: 0 };
+    await expect(mini.collab.room("board", opts)).rejects.toMatchObject({ collabCode: "collab_offline" });
+    shell.send({ type: "collab.scope", scope: personal, teamScope: { ...team, projectId: "other" } });
+    await tick();
+    expect(mini.collab.teamScope?.()).toBeUndefined();
+    shell.send({ type: "collab.scope", scope: personal, teamScope: team });
+    await tick();
+    const room = await mini.collab.room<Card>("board", opts);
+    const copy = await mini.collab.room("personal-copy", { scope: "personal", driver: fakeCollabDriver().factory, presenceMs: 0 });
+    try {
+      expect(room.scope).toEqual(team);
+      expect(mini.collab.scope().kind).toBe("personal");
+      expect(copy.scope.kind).toBe("personal");
+      shell.send({ type: "collab.scope", scope: personal, teamScope: { ...teamScope("viewer"), self: team.self } });
+      await tick();
+      expect(room.readOnly).toBe(true);
+      shell.send({ type: "collab.scope", scope: personal, teamScope: { ...team, self: { id: "other-user", name: "Other" } } });
+      await tick();
+      expect(room.status).toBe("closed");
+      expect(copy.status).not.toBe("closed");
+    } finally { room.close(); copy.close(); }
   });
 
   it("without init.collab: a local workspace is personal; a team context is read-only until the shell answers", async () => {

@@ -87,6 +87,37 @@ describe("ReaderSession", () => {
     expect(s.state.status).toBe("idle");
   });
 
+  it.each(["workspace read fails", "file picker read fails", "file picker read succeeds"] as const)(
+    "keeps the current PDF when an older open finishes: %s", async (outcome) => {
+      let finish!: () => void;
+      const currentBytes = Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64"));
+      h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+      const session = new ReaderSession();
+      let old: ReturnType<ReaderSession["openPath"]>;
+      if (outcome === "workspace read fails") {
+        const read = vi.mocked(openWorkspaceBytes).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+          finish = () => reject(new Error("The original workspace PDF could not be read."));
+        }));
+        old = session.openPath("old.pdf");
+        await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      } else {
+        const read = new Promise<ArrayBuffer>((resolve, reject) => {
+          finish = () => outcome === "file picker read succeeds" ? resolve(new Uint8Array([1, 2, 3]).buffer) : reject(new Error("Old file unavailable"));
+        });
+        old = session.openFile({ name: "old.pdf", arrayBuffer: () => read } as File);
+      }
+      await session.openBytes(currentBytes, "current.pdf");
+      expect(session.state).toMatchObject({ name: "current.pdf", status: "ready" });
+      const reopened = h.openPdf.mock.calls.length;
+      finish();
+      await old;
+      expect(session.state).toMatchObject({ name: "current.pdf", status: "ready", error: "" });
+      expect(session.wholeBytes()).toBe(currentBytes);
+      expect(h.openPdf).toHaveBeenCalledTimes(reopened);
+      session.close();
+    },
+  );
+
   it("explains a file that is too big for host.fs and a file that is not there", async () => {
     h.files.set("${workspace}/big.pdf", "A".repeat(14_000_000)); // 10.5 MB once decoded
     const s = new ReaderSession();
@@ -476,7 +507,7 @@ describe("ReaderSession: what the Properties sheet reads", () => {
 
   it("properties() reads the info dictionary", async () => {
     const s = await openDoc(propsDoc({ getMetadata: async () => ({ info: { Title: "  On\u0000Reading ", Author: "Ann", PDFFormatVersion: "1.7", CreationDate: "D:2024" } }) }));
-    expect(await s.properties()).toEqual({ title: "On Reading", author: "Ann", subject: "", keywords: "", creator: "", producer: "", created: new Date(Date.UTC(2024, 0, 1)), modified: null, pdfVersion: "1.7" });
+    expect(await s.properties()).toEqual({ title: "On Reading", author: "Ann", subject: "", keywords: "", creator: "", producer: "", created: new Date(Date.UTC(2024, 0, 1)), modified: null, pdfVersion: "1.7", createdCalendar: "2024" });
   });
 
   it("properties() is all-empty when the metadata cannot be read", async () => {
@@ -729,8 +760,34 @@ describe("ReaderSession: closing documents never overlaps the next open", () => 
     await s.openBytes(bytes(), "first.pdf");
     const [a, b, c] = [s.openBytes(bytes(), "a.pdf"), s.openBytes(bytes(), "b.pdf"), s.openBytes(bytes(), "c.pdf")];
     await Promise.all([a, b, c]);
+    expect(e.opens).toBe(2); // One initial document and only the final replacement.
     expect(e.refused).toBe(0);
     expect(s.state).toMatchObject({ status: "ready", name: "c.pdf" });
+  });
+
+  it("does not give a queued Reader password to a replacement PDF", async () => {
+    const s = new ReaderSession();
+    h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false));
+    h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+    const locked = bytes(), replacement = bytes();
+    expect((await s.openBytes(locked, "locked.pdf")).status).toBe("password");
+    const old = s.submitPassword("synthetic-old-password");
+    const next = s.openBytes(replacement, "replacement.pdf");
+    await Promise.all([old, next]);
+    expect(h.openPdf.mock.calls.map(([, password]) => password)).toEqual([undefined, undefined]);
+    expect(h.openPdf.mock.calls[1]?.[0]).toBe(replacement);
+    expect(s.state).toMatchObject({ status: "ready", name: "replacement.pdf" });
+    s.close();
+  });
+
+  it("does not start parsing a queued PDF after it closes", async () => {
+    const s = new ReaderSession();
+    h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+    const queued = s.openBytes(bytes(), "closed.pdf");
+    s.close();
+    await queued;
+    expect(h.openPdf).not.toHaveBeenCalled();
+    expect(s.state.status).toBe("idle");
   });
 
   it("an open while a stale load is being discarded waits for that discard", async () => {

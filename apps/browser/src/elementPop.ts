@@ -8,13 +8,16 @@
 //   ISOLATE  finds the chosen element by its path and pins it over the page. Until it is found nothing is hidden, so a page that
 //            no longer has that element (or a link followed inside the window) simply shows whole.
 //
+// The picker is its own step (`pickElement`): pointing a part out to the Agent (designPick.ts) runs the same one with its own hint,
+// and the two share one `picking` flag, so only one pick runs at a time.
+//
 // Loaded on demand (Main.tsx, viewHandoff.ts); the window flag and the path check every view needs live in elementView.ts.
 import { evalIn, pages } from "./pages";
 import { tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
 import { openBrowserView } from "./mini";
 import { isWebUrl } from "./core/url";
-import { elementView, validSelector } from "./elementView";
+import { elementView, ID_PATH_STEP, MAX_SELECTOR, validSelector } from "./elementView";
 
 // The picker's own tests reach the shared pieces through this module.
 export { elementView, MAX_SELECTOR, validSelector } from "./elementView";
@@ -32,14 +35,17 @@ export function parsePickReply(raw: unknown): PickReply {
   return validSelector(r.selector) ? { state: "picked", selector: r.selector } : { state: "cancelled" };
 }
 
-/** Start picking in the page. Answers true once the picker is up (also when one already is). */
-export const PICK_SCRIPT = `(function(){
+/** The hint the pop-out picker shows while the person chooses. */
+const POP_TIP = "Click the part to pop out · ↑ wider · Esc to cancel";
+
+/** Start picking in the page, showing `tip`. Answers true once the picker is up (also when one already is). */
+export const pickScript = (tip: string): string => `(function(){
   if (window.__miniPopPick) return true;
   var st = window.__miniPopPick = { done: false };
   var box = document.createElement("div");
   box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;border:2px solid #3b82f6;background:rgba(59,130,246,.16);border-radius:4px;left:0;top:0;width:0;height:0;will-change:transform,width,height;transition:transform .06s,width .06s,height .06s";
   var tip = document.createElement("div");
-  tip.textContent = "Click the part to pop out \\u00b7 \\u2191 wider \\u00b7 Esc to cancel";
+  tip.textContent = ${JSON.stringify(tip)};
   tip.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;left:50%;top:12px;transform:translateX(-50%);padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.3 system-ui,sans-serif";
   var root = document.documentElement;
   root.appendChild(box); root.appendChild(tip);
@@ -59,7 +65,9 @@ export const PICK_SCRIPT = `(function(){
     while (el && el.nodeType === 1 && el !== root) {
       if (el.id) {
         var byId = "#" + CSS.escape(el.id);
-        try { if (document.querySelectorAll(byId).length === 1) { parts.unshift(byId); break; } } catch (e) {}
+        if (byId.length <= ${MAX_SELECTOR} && ${ID_PATH_STEP}.test(byId)) {
+          try { if (document.querySelectorAll(byId).length === 1) { parts.unshift(byId); break; } } catch (e) {}
+        }
       }
       var tag = el.localName, n = 1, s = el;
       while ((s = s.previousElementSibling)) if (s.localName === tag) n++;
@@ -92,6 +100,9 @@ export const PICK_SCRIPT = `(function(){
   st.cancel = function(){ if (!st.done) end(null); };
   return true;
 })()`;
+
+/** The pop-out picker. */
+export const PICK_SCRIPT = pickScript(POP_TIP);
 
 /** Read the pick. A finished pick is forgotten by the page once read. */
 export const PICK_POLL_SCRIPT = `(function(){
@@ -192,34 +203,48 @@ export function resetElementPopForTests() { shown.clear(); elementView.value = f
 
 // ---------------------------------------------------------------- picking, in the window the person is looking at
 
+export type PickOutcome = { state: "picked"; selector: string; url: string } | { state: "cancelled" } | { state: "unavailable" };
 export type PopOutcome = "opened" | "cancelled" | "unavailable";
+/** One pick at a time, whoever asked for it: popping a part out and pointing one out never run together. */
 let picking = false;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
- * Let the person pick an element on `tabId`'s page, then open it in a window of its own.
- * "unavailable": the tab is private, an agent's, not a website, or its page cannot be scripted here (the browser preview).
+ * Let the person pick an element on `tabId`'s page. `picked` carries the element's path and the tab's address as it was then.
+ * "unavailable": the tab is private, an agent's, not a website, its page cannot be scripted here (the browser preview), or
+ * another pick is still running.
  */
-export async function popOutElement(tabId: string, opts: { timeoutMs?: number; pollMs?: number } = {}): Promise<PopOutcome> {
+export async function pickElement(tabId: string, opts: { tip?: string; timeoutMs?: number; pollMs?: number } = {}): Promise<PickOutcome> {
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
-  if (!tab || tab.private || tab.agent || !isWebUrl(tab.url) || picking) return "unavailable";
+  if (!tab || tab.private || tab.agent || !isWebUrl(tab.url) || picking) return { state: "unavailable" };
   picking = true;
   try {
-    try { await evalIn(tabId, PICK_SCRIPT); } catch { return "unavailable"; }
+    try { await evalIn(tabId, opts.tip === undefined ? PICK_SCRIPT : pickScript(opts.tip)); } catch { return { state: "unavailable" }; }
     const until = Date.now() + (opts.timeoutMs ?? PICK_TIMEOUT_MS);
     while (Date.now() < until) {
       await sleep(opts.pollMs ?? PICK_POLL_MS);
       let reply: PickReply;
-      try { reply = parsePickReply(await evalIn(tabId, PICK_POLL_SCRIPT)); } catch { return "cancelled"; } // the page went away
+      try { reply = parsePickReply(await evalIn(tabId, PICK_POLL_SCRIPT)); } catch { return { state: "cancelled" }; } // the page went away
       if (reply.state === "picking") continue;
-      if (reply.state === "cancelled") return "cancelled";
-      // The address as it is now (the person may have moved within the site since the tab record was written).
-      const url = tabs.peek().tabs.find((t) => t.id === tabId)?.url ?? tab.url;
-      openBrowserView({ view: "main", slot: "window", newInstance: true, params: { url, popElement: reply.selector } });
-      return "opened";
+      if (reply.state === "cancelled") return { state: "cancelled" };
+      // The reply can arrive after the tab closed. Do not reopen the old address from a stale pick.
+      const current = tabs.peek().tabs.find((t) => t.id === tabId);
+      if (!current || current.private || current.agent || !isWebUrl(current.url)) return { state: "cancelled" };
+      return { state: "picked", selector: reply.selector, url: current.url };
     }
     await evalIn(tabId, PICK_CANCEL_SCRIPT).catch(() => {});
-    return "cancelled";
+    return { state: "cancelled" };
   } finally { picking = false; }
+}
+
+/**
+ * Let the person pick an element on `tabId`'s page, then open it in a window of its own.
+ * "unavailable": as `pickElement` says.
+ */
+export async function popOutElement(tabId: string, opts: { timeoutMs?: number; pollMs?: number } = {}): Promise<PopOutcome> {
+  const pick = await pickElement(tabId, opts);
+  if (pick.state !== "picked") return pick.state;
+  openBrowserView({ view: "main", slot: "window", newInstance: true, params: { url: pick.url, popElement: pick.selector } });
+  return "opened";
 }

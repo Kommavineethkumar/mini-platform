@@ -1,28 +1,66 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
-import { can } from "../perms";
+import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
+import { can, canOpenSection } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { Device } from "../types";
 
 export function Devices() {
   const s = useSession();
+  return <ScopedDevices key={JSON.stringify([s.account, s.me.user.id, s.org.id, s.role])} s={s} />;
+}
+
+function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const org = bare(s.org.id);
+  const [scope] = useState(() => new AbortController());
+  useLayoutEffect(() => () => scope.abort(), [scope]);
   const res = useResource(() => api.devices(org), [org]);
   const [f, setF] = useState<"all" | "pending" | "revoked">("all");
+  const pendingDevices = useRef(new Set<string>());
+  const [pending, setPending] = useState<string[]>([]);
   const manage = can(s.role, "members.manage");
+  const canAct = () => manage && !scope.signal.aborted && api.getAccount() === s.account;
   const all = res.data ?? [];
+  const latest = useRef(all);
+  latest.current = all;
   const waiting = all.filter((d) => d.status === "pending");
   const rows = f === "all" ? all : all.filter((d) => d.status === f);
-  const refresh = async () => { await res.reload(); await s.refreshBadges(); };
+  const refresh = async () => { await res.reload(); if (!scope.signal.aborted) await s.refreshBadges(); };
   const owner = (d: Device) => d.ownerName || s.nameOf(d.userId);
+  // PTL-38: a decided device links to its audit entries (device.approve / device.revoke name the device as their target).
+  const seesAudit = canOpenSection("audit", s.role, s.isOperator);
+  const auditLink = (d: Device) => seesAudit && d.status !== "pending"
+    ? <Button size="sm" kind="ghost" label={`See the audit entry for ${d.name}`} onClick={() => s.go("audit", { action: "device", target: d.id, range: "all" })}>See audit</Button> : null;
 
-  const approve = (d: Device) => run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), refresh);
+  const withDeviceAction = async (d: Device, action: () => Promise<unknown>) => {
+    if (!canAct() || pendingDevices.current.has(d.id)) return;
+    const current = latest.current.find(row => row.id === d.id);
+    if (!current || current.status !== d.status || current.name !== d.name || current.userId !== d.userId || owner(current) !== owner(d)) {
+      toast("This device changed. Review its current status before trying again.", "error");
+      return;
+    }
+    pendingDevices.current.add(d.id);
+    setPending([...pendingDevices.current]);
+    try { await action(); }
+    finally {
+      pendingDevices.current.delete(d.id);
+      if (!scope.signal.aborted) setPending([...pendingDevices.current]);
+    }
+  };
+  const approve = (d: Device) => withDeviceAction(d, () =>
+    run({ done: `${d.name} approved`, signal: scope.signal }, () => api.approveDevice(org, d.id), refresh));
   const revoke = async (d: Device) => {
-    if (!(await confirmDialog({ title: `Revoke ${d.name}?`, body: `${owner(d)} is signed out of ${s.org.name} on this device. Their other devices are not affected.`, confirmLabel: "Revoke device" }))) return;
-    await run({ done: `${d.name} revoked` }, () => api.revokeDevice(org, d.id), refresh);
+    if (!canAct() || pendingDevices.current.has(d.id)) return;
+    const deny = d.status === "pending";
+    if (!(await confirmDialog({
+      title: `${deny ? "Deny" : "Revoke"} ${d.name}?`,
+      body: deny ? `This device will stay blocked from signing in to ${s.org.name}.`
+        : `${owner(d)} will be signed out of ${s.org.name} on this device. Their other devices are not affected.`,
+      confirmLabel: deny ? "Deny device" : "Revoke device", signal: scope.signal,
+    }))) return;
+    await withDeviceAction(d, () => run({ done: `${d.name} ${deny ? "denied" : "revoked"}`, signal: scope.signal }, () => api.revokeDevice(org, d.id), refresh));
   };
 
   return (
@@ -41,7 +79,8 @@ export function Devices() {
                 { key: "v", title: "Mini", width: 80, render: (d) => <span class="mono">{d.miniVersion}</span> },
                 { key: "s", title: "Status", width: 120, render: (d) => <StatusPill status={d.status} /> },
                 { key: "seen", title: "Seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
-                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" onClick={() => revoke(d)}>Revoke</Button> : <Button size="sm" onClick={() => approve(d)}>Approve again</Button> }] : []),
+                ...(seesAudit ? [{ key: "audit", title: "", width: 100, align: "right" as const, render: auditLink }] : []),
+                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : <Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve again</Button> }] : []),
               ]} />
             )}
           </Async>
@@ -55,7 +94,7 @@ export function Devices() {
                   <Card key={d.id} style={{ padding: "var(--sp-3)", display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
                     <Icon name="laptop" size={16} color="var(--muted)" />
                     <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{d.name}</div><div class="muted" style={{ fontSize: 11.5 }}>{owner(d)} · {d.os}</div></div>
-                    {manage && <Button size="sm" kind="primary" onClick={() => approve(d)}>Approve</Button>}
+                    {manage && <Button size="sm" kind="primary" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button>}
                   </Card>
                 ))}
               </div>

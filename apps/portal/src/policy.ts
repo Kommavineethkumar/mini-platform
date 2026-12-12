@@ -3,20 +3,30 @@
 
 export type PolicyArea = "agent" | "browser" | "data" | "models" | "devices" | "publishing" | "dashboard" | "background" | "topbar" | "services" | "notifications" | "apps";
 
-export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
-  { id: "agent", label: "Agent", blurb: "Which agent modes members may use, who decides high-risk actions, and where agents may act." },
-  { id: "browser", label: "Browser", blurb: "Rules for the Browser app on members' devices." },
-  { id: "data", label: "Data and sync", blurb: "Retention, export and sync for organisation data." },
-  { id: "models", label: "Models", blurb: "Which model providers members may use in organisation workspaces." },
-  { id: "devices", label: "Devices", blurb: "Minimum version, encryption and approval of new devices." },
-  { id: "publishing", label: "Publishing", blurb: "Who may publish apps and who may approve organisation-wide listings. The portal enforces this one itself." },
-  { id: "dashboard", label: "Dashboard", blurb: "Where members land and whether the Dashboard may show approvals inline." },
-  { id: "background", label: "Background", blurb: "Whether Mini may keep running with no window open and start when members sign in to their computer." },
-  { id: "topbar", label: "Top bar", blurb: "Whether apps may show alerts in the top bar when something happens (a command finished, a routine failed). Members can still mute any app or turn on Do Not Disturb." },
-  { id: "services", label: "Services", blurb: "Whether services and background work from outside Mini's own apps may run on members' devices." },
-  { id: "notifications", label: "Notifications", blurb: "What native notifications on members' computers may show. They show only the app and a short line unless a member turns on details." },
-  { id: "apps", label: "Apps", blurb: "How apps on members' devices update, and which version of an app to stay on." },
+export type PolicyGroup = "ai" | "apps" | "devices" | "look";
+
+export const AREAS: { id: PolicyArea; label: string; group: PolicyGroup; blurb: string }[] = [
+  { id: "agent", label: "Agent", group: "ai", blurb: "Which agent modes members may use, who decides high-risk actions, and where agents may act." },
+  { id: "browser", label: "Browser", group: "apps", blurb: "Rules for the Browser app on members' devices." },
+  { id: "data", label: "Data and sync", group: "devices", blurb: "Retention, export and sync for organisation data." },
+  { id: "models", label: "Models", group: "ai", blurb: "Which model providers members may use in organisation workspaces." },
+  { id: "devices", label: "Devices", group: "devices", blurb: "Minimum version, encryption and approval of new devices." },
+  { id: "publishing", label: "Publishing", group: "apps", blurb: "Who may publish apps and who may approve organisation-wide listings. The portal enforces this one itself." },
+  { id: "dashboard", label: "Dashboard", group: "look", blurb: "Where members land and whether the Dashboard may show approvals inline." },
+  { id: "background", label: "Background", group: "devices", blurb: "Whether Mini may keep running with no window open and start when members sign in to their computer." },
+  { id: "topbar", label: "Top bar", group: "look", blurb: "Whether apps may show alerts in the top bar when something happens (a command finished, a routine failed). Members can still mute any app or turn on Do Not Disturb." },
+  { id: "services", label: "Services", group: "ai", blurb: "Whether services and background work from outside Mini's own apps may run on members' devices." },
+  { id: "notifications", label: "Notifications", group: "look", blurb: "What native notifications on members' computers may show. They show only the app and a short line unless a member turns on details." },
+  { id: "apps", label: "Apps", group: "apps", blurb: "How apps on members' devices update, and which version of an app to stay on." },
 ];
+
+/** The policy areas under four plain headings, for the list beside the editor. Every area is in exactly one group (a test checks). */
+export const AREA_GROUPS: { id: PolicyGroup; label: string; areas: typeof AREAS }[] = ([
+  { id: "ai", label: "Agent and AI" },
+  { id: "apps", label: "Apps and publishing" },
+  { id: "devices", label: "Devices and data" },
+  { id: "look", label: "Look and alerts" },
+] as const).map((g) => ({ ...g, areas: AREAS.filter((a) => a.group === g.id) }));
 
 /** Who acts on a key. `none` is shown as "Not enforced yet". Mirrors `ENFORCEMENT` in crates/mini-host/src/policy.rs (a test compares them). */
 export type Enforcer = "host" | "app" | "portal" | "warn" | "none";
@@ -28,7 +38,7 @@ export const ENFORCEMENT: Record<string, Enforcer> = {
   "data.retention.history.maxDays": "host", "data.retention.history.minDays": "host",
   "models.allowedProviders": "host", "models.allowOwnKeys": "host", "models.defaultModel": "host", "models.maxTokensPerRun": "host",
   "devices.minVersion": "warn", "devices.blockAfterDays": "none", "devices.requireEncryption": "none", "devices.approval": "portal",
-  "devices.allowDeveloperMode": "host",
+  "devices.allowDeveloperMode": "host", "devices.allowDesktopControl": "host",
   "dashboard.startPage": "app", "dashboard.inlineApprovals": "app",
   "dashboard.audience.person": "host", "dashboard.audience.locked": "host", "dashboard.audience.presenting": "host", "dashboard.audience.team": "host",
   "dashboard.proactive": "host", "topbar.proactive": "host",
@@ -174,6 +184,7 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "number", key: "blockAfterDays", title: "Block out-of-date devices after", min: 1, max: 365, unit: "days", default: 14 },
     { kind: "toggle", key: "requireEncryption", title: "Disk encryption", sub: "Required for organisation workspaces.", default: false },
     { kind: "toggle", key: "allowDeveloperMode", title: "Developer mode", sub: "Members may turn on developer mode (Inspect Element for web pages and for Mini's own app views). Off locks it off for everyone and refuses every inspector.", default: true },
+    { kind: "toggle", key: "allowDesktopControl", title: "Control of other programs", sub: "Members may let apps read a window of another program and press its buttons, asking each time. Off refuses it for everyone.", default: true },
     { kind: "select", key: "approval", title: "Approve new devices", sub: "Automatically: a new device signs in at once. If compliant: at once when it runs at least the minimum version above, otherwise an admin approves it. An admin approves each one: always.", options: [{ value: "auto", label: "Automatically" }, { value: "if_compliant", label: "If compliant" }, { value: "manual", label: "An admin approves each one" }], default: "if_compliant" },
   ],
   dashboard: [

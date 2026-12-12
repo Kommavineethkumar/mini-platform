@@ -4,6 +4,7 @@ import type { AppKind, CapabilityRequest, CatalogEntry, ContextsTree, Extends, I
 import { HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
+import { capabilityInfo } from "../common/capabilities";
 
 export type LibTab = "apps" | "installed" | "updates";
 
@@ -14,6 +15,8 @@ export type RichEntry = CatalogEntry & {
   extends?: Extends[] | null;
   summary?: string | null;
   keywords?: string[];
+  /** The publisher's own listing text, as the packer wrote it (`listing/listing.json`); only the web address is read here. */
+  listing?: { homepage?: string | null; needs?: unknown } | null;
   screenshots?: Screenshot[];
   whatsNew?: string | null;
   installedVersion?: string | null;
@@ -30,12 +33,15 @@ export interface Screenshot { file: string; alt: string; surface?: string | null
 
 // ---------------------------------------------------------------- kinds (AK5)
 
-export type KindFilter = "all" | AppKind;
+/** `theme`: the theme packs alone (LIB-16), a narrower Packs; every other value is a kind. */
+export type KindFilter = "all" | AppKind | "theme";
 /** The chips above the catalogue. The design calls a `plugin` an add-on in the UI. */
 export const KIND_CHIPS: { value: KindFilter; label: string }[] = [
   { value: "all", label: "All" }, { value: "app", label: "Apps" }, { value: "plugin", label: "Add-ons" },
-  { value: "service", label: "Services" }, { value: "pack", label: "Packs" }, { value: "extension", label: "Extensions" },
+  { value: "service", label: "Services" }, { value: "pack", label: "Packs" }, { value: "theme", label: "Themes" }, { value: "extension", label: "Extensions" },
 ];
+/** A theme pack: a pack whose manifest says `pack.type: "theme"`. */
+export const isThemePack = (e: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }) => kindOf(e) === "pack" && e.manifest?.pack?.type === "theme";
 export const KIND_LABEL: Record<AppKind, string> = { app: "App", plugin: "Add-on", service: "Service", pack: "Pack", extension: "Extension" };
 export const kindOf = (e: { kind?: AppKind | null }): AppKind => e.kind ?? "app";
 /** What a pack carries, by `pack.type` in its manifest. A type this shell does not know is shown as a plain "Pack". */
@@ -44,10 +50,10 @@ export const kindLabel = (e: { kind?: AppKind | null; manifest?: { pack?: { type
   const kind = kindOf(e);
   return (kind === "pack" && PACK_TYPE_LABEL[e.manifest?.pack?.type ?? ""]) || KIND_LABEL[kind];
 };
-export const matchesKind = (e: { kind?: AppKind | null }, f: KindFilter) => f === "all" || kindOf(e) === f;
-export function kindCounts(entries: { kind?: AppKind | null }[]): Record<KindFilter, number> {
-  const c: Record<KindFilter, number> = { all: entries.length, app: 0, plugin: 0, service: 0, pack: 0, extension: 0 };
-  for (const e of entries) c[kindOf(e)]++;
+export const matchesKind = (e: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }, f: KindFilter) => f === "all" || (f === "theme" ? isThemePack(e) : kindOf(e) === f);
+export function kindCounts(entries: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }[]): Record<KindFilter, number> {
+  const c: Record<KindFilter, number> = { all: entries.length, app: 0, plugin: 0, service: 0, pack: 0, extension: 0, theme: 0 };
+  for (const e of entries) { c[kindOf(e)]++; if (isThemePack(e)) c.theme++; }
   return c;
 }
 
@@ -72,6 +78,46 @@ export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manif
   if (m.settings?.length) out.push(`${m.settings.length} ${m.settings.length === 1 ? "setting" : "settings"}`);
   for (const r of m.extends ?? []) out.push(`Adds to ${r.app} (${r.point})`);
   return out;
+}
+
+/** The programs a listing says the app runs on this computer (`needs` in listing.json): plain program names only, whatever else a catalogue sent. */
+export function programsOf(e: { listing?: { needs?: unknown } | null }): string[] {
+  const raw = e.listing?.needs;
+  return Array.isArray(raw) ? [...new Set(raw.filter((n): n is string => typeof n === "string" && /^[a-z0-9][a-z0-9._+-]{0,63}$/.test(n)))].slice(0, 8) : [];
+}
+
+/** The publisher's website, only when it is an ordinary web address: a listing is the publisher's text and must not become a script or file link. */
+export function homepageOf(e: { listing?: { homepage?: unknown } | null }): string | undefined {
+  const raw = e.listing?.homepage;
+  if (typeof raw !== "string") return undefined;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a listing asks for: its own `capabilities` (a Portal's), else the ones declared inside its manifest (the host's catalogue). */
+export function askedCapabilities(e: { capabilities?: CapabilityRequest[] | null; manifest?: unknown }): CapabilityRequest[] | undefined {
+  if (e.capabilities) return e.capabilities;
+  const declared = (e.manifest as { capabilities?: unknown } | null | undefined)?.capabilities;
+  return Array.isArray(declared) ? declared.filter((c): c is CapabilityRequest => Boolean(c) && typeof (c as { id?: unknown }).id === "string") : undefined;
+}
+
+/**
+ * The "will be able to" line on a Library card: the titles of the first `max` things the app asks for, those that can reach
+ * beyond the app (sensitive ones) first, then in the order the app declares them. Undefined when the entry lists none, so a
+ * card never claims "nothing" for an app whose permissions are not shown yet.
+ */
+export function canSummary(e: { capabilities?: CapabilityRequest[] | null; manifest?: unknown }, max = 3): string | undefined {
+  const asked = askedCapabilities(e);
+  if (!asked?.length) return undefined;
+  const infos = asked.map((c) => capabilityInfo(c.id, c));
+  const titles: string[] = [];
+  for (const i of [...infos.filter((x) => x.sensitive), ...infos.filter((x) => !x.sensitive)]) if (!titles.includes(i.title)) titles.push(i.title);
+  const rest = titles.length - max;
+  return `Will be able to: ${titles.slice(0, max).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.`;
 }
 
 export const catalogKey = (e: Pick<CatalogEntry, "packageId" | "source">) => `${e.source}:${e.packageId}`;

@@ -29,9 +29,22 @@ export const SUGGESTION_LIMITS = {
 export type SuggestionSource = "app" | "usage";
 /** `add`: an installed widget the person can place. `build`: no widget fits yet, or (with `steps`) no app does; "Build one" opens the Builder prefilled. */
 export type SuggestionKind = "add" | "build";
-/** What the person can do with a card. */
-export type SuggestionOp = "add" | "build" | "notNow" | "neverApp" | "neverUsage";
-export const SUGGESTION_OPS: readonly SuggestionOp[] = ["add", "build", "notNow", "neverApp", "neverUsage"];
+/** What the person can do with a card. `neverThis`: never this one suggestion again (the others stay). */
+export type SuggestionOp = "add" | "build" | "notNow" | "neverApp" | "neverUsage" | "neverThis";
+export const SUGGESTION_OPS: readonly SuggestionOp[] = ["add", "build", "notNow", "neverApp", "neverUsage", "neverThis"];
+
+/**
+ * The one "Don't suggest" button's menu (Portal flow LIB-21): "This one" always, then the wider choice the card's source allows,
+ * "From my usage" for a usage card (which also switches the counters off) or "From <app>" for an app's own card.
+ */
+export function dontSuggestChoices(c: Pick<SuggestionCard, "source" | "appName">): { op: SuggestionOp; label: string; sub: string }[] {
+  return [
+    { op: "neverThis", label: "This one", sub: "Never this suggestion again" },
+    c.source === "usage"
+      ? { op: "neverUsage", label: "From my usage", sub: "No suggestions from how you use Mini, and its counters are cleared" }
+      : { op: "neverApp", label: `From ${c.appName}`, sub: `No widget suggestions from ${c.appName}` },
+  ];
+}
 
 /** One action a suggested app would bring together, by its titles. */
 export interface SuggestionStep { appName: string; actionTitle: string }

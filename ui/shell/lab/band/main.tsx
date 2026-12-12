@@ -4,12 +4,14 @@ import { render } from "preact";
 import "@mini/kit";
 import "../../src/styles.css";
 import "../../src/sidebar.css";
+import { bootstrap } from "../../src/api/client";
 import { Frame } from "../../src/frame/Frame";
 import * as store from "../../src/state/store";
 import * as toolbar from "../../src/state/toolbar";
 import { parseToolbarState } from "@mini/types/toolbar";
 
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, category: "tool", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [] } });
+await bootstrap();
 store.apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.notes", "Notes")] as never;
 (window as any).__lab = { store, toolbar, parseToolbarState };
 render(<Frame />, document.getElementById("root")!);

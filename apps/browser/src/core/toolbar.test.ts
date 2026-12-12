@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { EXT_HOLE_ITEM, LENS_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 function must<T>(x: T | null | undefined): T {
@@ -32,6 +32,10 @@ describe("toolbarState", () => {
   it("a blank tab has no pill text; a built-in page names itself", () => {
     expect(toolbarState({ ...base, url: "mini://newtab", web: false }).text).toBe("");
     expect(toolbarState({ ...base, url: "mini://history", web: false }).security).toBe("internal");
+  });
+  it.each(["auto", "always", "never"] as const)("shares the %s tab preference with the shell", (tabStrip) => {
+    expect(parseToolbarState(toolbarState({ ...base, tabStrip }))?.tabStrip).toBe(tabStrip);
+    expect(parseToolbarState({ ...toolbarState(base), tabStrip: "both" })?.tabStrip).toBeUndefined();
   });
   it("reports whether the app is hiding its own bar, so the shell can tell it was heard", () => {
     expect(toolbarState(base).hosted).toBeUndefined();
@@ -87,12 +91,38 @@ describe("toolbarState", () => {
   });
 });
 
+describe("toolbarMenu, Lasso a region (BRW-22)", () => {
+  it("offers Lasso a region only for a page the person may picture", () => {
+    expect(toolbarMenu({ ...base, lassoRegion: true }).some((m) => m.id === "menu:lassoRegion")).toBe(true);
+    expect(toolbarMenu(base).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+    expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+  });
+});
+
 describe("toolbarItems", () => {
   const byId = (i: ToolbarInput) => Object.fromEntries(toolbarItems(i).map((x) => [x.id, x]));
-  it("puts Bookmark in the band and Reader, Downloads and Engine in the menu by default", () => {
+  it("BRW-31: offers a saved login in the band only while a sign-in field has focus, and survives the shell's check", () => {
+    expect(byId(base)[LOGIN_OFFER_ITEM]).toBeUndefined();
+    const withOffer = { ...base, loginOffer: { host: "northwind.example" } };
+    expect(byId(withOffer)[LOGIN_OFFER_ITEM]).toMatchObject({ icon: "key", default: "band", text: "Use saved login" });
+    expect(byId(withOffer)[LOGIN_OFFER_ITEM]?.title).toContain("northwind.example");
+    const s = toolbarState(withOffer);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("keeps bookmarks and downloads visible with tab commands in More", () => {
     const it = byId(base);
-    expect(it.bookmark?.default).toBe("band");
-    expect([it.reader?.default, it.downloads?.default, it.engine?.default]).toEqual(["menu", "menu", "menu"]);
+    expect(toolbarItems(base).filter(x => x.default === "band" && x.live !== false).map(x => x.id))
+      .toEqual(["bookmark", "downloads"]);
+    expect([it["menu:newTab"]?.default, it.closeTab?.default, it.reader?.default]).toEqual(["menu", "menu", "menu"]);
+    expect(byId({ ...base, reader: "ready" }).reader?.default).toBe("band");
+    for (const kind of ["personal", "project", "private", "agent"]) {
+      expect(byId({ ...base, identity: { kind, label: kind, detail: kind } }).identity?.default).toBe(kind === "personal" ? "menu" : "band");
+    }
+    expect(it["menu:newTab"]?.shortcut).toBe("Mod+T");
+    expect(it.closeTab?.shortcut).toBe("Mod+W");
+    expect(byId({ ...base, tabId: null }).closeTab?.disabled).toBe(true);
+    expect(it.engine?.default).toBe("menu");
+    expect(it.reader?.shortcut).toBe("Mod+Shift+R");
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
     expect(byId(base).zoom?.live).toBe(false);
@@ -102,7 +132,7 @@ describe("toolbarItems", () => {
     expect(byId({ ...base, reader: "loading" }).reader?.active).toBe(true);
   });
   it("a bookmark toggles its words and state; page-less tabs disable page items", () => {
-    expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Remove bookmark", active: true });
+    expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Edit bookmark", active: true });
     expect(byId({ ...base, web: false }).bookmark?.disabled).toBe(true);
   });
   it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {
@@ -137,7 +167,8 @@ describe("toolbarMenu", () => {
   const ids = (i: ToolbarInput) => toolbarMenu(i).map((m) => m.id);
   it("carries what the in-pane More menu had", () => {
     const m = ids(base);
-    for (const id of ["menu:newTab", "menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:share", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
+    expect(m).not.toContain("menu:newTab");
+    for (const id of ["menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:share", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
   });
   it("leaves out what does not apply", () => {
     expect(ids({ ...base, standalone: true })).not.toContain("menu:share");
@@ -146,6 +177,15 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
+  });
+  it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
+    expect(ids(base)).not.toContain("menu:designPick");
+    expect(ids({ ...base, designPick: false })).not.toContain("menu:designPick");
+    const on = toolbarMenu({ ...base, designPick: true });
+    expect(on.find((m) => m.id === "menu:designPick")).toEqual({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
+    expect(on.findIndex((m) => m.id === "menu:designPick")).toBe(on.findIndex((m) => m.id === "menu:popElement") + 1);
+    expect(ids({ ...base, designPick: true, web: false })).not.toContain("menu:designPick");
+    expect(ids({ ...base, designPick: true, standalone: true })).not.toContain("menu:designPick");
   });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);

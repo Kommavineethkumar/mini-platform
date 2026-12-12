@@ -11,7 +11,7 @@ describe("native page creation", () => {
       project: "local:project-123", engine,
     });
     expect(cap).toHaveBeenLastCalledWith("host.webview", "create", expect.objectContaining({
-      project: "local:project-123", engine, private: false, agent: false,
+      project: "local:project-123", engine, visible: false, private: false, agent: false,
     }));
   });
 });

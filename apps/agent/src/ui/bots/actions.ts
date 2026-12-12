@@ -2,6 +2,7 @@
 // test runs, the working memory a person may edit, saved test cases and the run ledger. Everything here goes through the
 // controller's public store, SDK handle and init info, so the controller itself stays as it is.
 import { readBotRuntime, type BotRuntimeState } from "../../core/bot-engine";
+import { type BotVersion, readBotHistory } from "../../core/bot-history";
 import { findBotRunEntry, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "../../core/bot-ledger";
 import { BotImportError, writeBotImport } from "../../core/bot-import";
 import { BOT_LIMITS } from "../../core/bot-limits";
@@ -9,9 +10,11 @@ import { BOT_IMPORT_FIELDS, BOT_PACK_SCHEMA, MAX_BOT_TEST_CASES, duplicateBotPac
 import { deleteBotMemoryEntry, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "../../core/bot-state";
 import { runBotSandboxTest } from "../../core/bot-test";
 import { stricterMode } from "../../core/guard";
+import type { RunStamp } from "../../core/run-health";
+import { readStamps } from "../../core/run-health-strip";
 import { readSettings } from "../../core/settings";
 import { parseModelKey } from "../../core/tools";
-import type { AgentPlatform, BotHealth, BotMemoryDoc, BotMemoryEntry, BotPackV2, BotRunEntry, BotTestCase, BotTestInput, BotTestOutput, Conversation, RunOptions } from "../../core/types";
+import type { AgentPlatform, BotHealth, BotMemoryDoc, BotMemoryEntry, BotPackV2, BotRunEntry, BotTestCase, BotTestInput, BotTestOutput, BotTrigger, Conversation, RunOptions } from "../../core/types";
 import { windowFor } from "../../platform/common";
 import { createUiPlatform } from "../../platform/ui";
 import type { Controller } from "../controller";
@@ -69,9 +72,17 @@ export const loadBots = async (c: Controller): Promise<Conversation[]> => {
 
 // ---------------------------------------------------------------- fleet
 
-/** Every bot that is not archived, as the fleet sees it: circuit, paused, open dead letters, triggers switched on. */
-export function loadFleet(c: Controller): Promise<BotRuntimeState[]> {
-  return readBotRuntime(c.store.kv);
+/** One bot on the fleet page: its runtime state, and its triggers, so the page can say when it runs next. */
+export interface FleetBot extends BotRuntimeState { triggers: BotTrigger[] }
+
+/**
+ * Every bot that is not archived, as the fleet sees it: circuit, paused, open dead letters, triggers switched on, and
+ * the triggers themselves (the "Next run" column reads its schedules from them). A record that cannot be read has none.
+ */
+export async function loadFleet(c: Controller): Promise<FleetBot[]> {
+  const [list, bots] = await Promise.all([readBotRuntime(c.store.kv), loadBots(c).catch(() => [] as Conversation[])]);
+  const triggers = new Map(bots.map((b) => [b.id, b.botTriggers ?? []]));
+  return list.map((b) => ({ ...b, triggers: triggers.get(b.id) ?? [] }));
 }
 
 // ---------------------------------------------------------------- packs
@@ -260,9 +271,18 @@ export async function runSandbox(c: Controller, conv: Conversation, input: Omit<
 }
 
 /** Store a bot's test cases (at most 20) under its claim, and in the open chat's copy. */
-export async function saveBotTestCases(c: Controller, botId: string, cases: BotTestCase[]): Promise<BotTestCase[]> {
+export async function saveBotTestCases(c: Controller, botId: string, cases: BotTestCase[], reviewed: readonly BotTestCase[]): Promise<BotTestCase[]> {
   const next = cases.slice(0, MAX_BOT_TEST_CASES);
-  await c.store.withBotLock(botId, () => c.store.updateConversation(botId, { botTestCases: next.length ? next : undefined }), true);
+  await c.store.withBotLock(botId, async () => {
+    const current = await c.store.getConversation(botId);
+    if (!current?.bot) throw new Error("This bot is no longer available.");
+    if (JSON.stringify(current.botTestCases ?? []) !== JSON.stringify(reviewed)) {
+      throw new Error("The saved test cases changed. Reopen Test Bench and review them before making this change.");
+    }
+    if (!await c.store.updateConversation(botId, { botTestCases: next.length ? next : undefined })) {
+      throw new Error("This bot is no longer available.");
+    }
+  }, true);
   patchOpen(c, botId, { botTestCases: next.length ? next : undefined });
   await refreshList(c);
   return next;
@@ -307,29 +327,39 @@ export function parseMemoryValue(text: string): unknown {
 }
 
 /** Set one key of a bot's working memory (`bot-mem:<id>`). Refused while the bot runs: its run would write over it. */
-export async function setBotMemory(c: Controller, botId: string, key: string, value: unknown, kind?: BotMemoryEntry["kind"]): Promise<BotMemoryDoc> {
+/**
+ * `slot` (Customs, round sixty-three) names which of a key's values the person edits, by the Room it is kept in ("" for the
+ * shared one); the value keeps that Room. Without it, the key's newest value, as before.
+ */
+export async function setBotMemory(c: Controller, botId: string, key: string, value: unknown, kind?: BotMemoryEntry["kind"], slot?: string): Promise<BotMemoryDoc> {
   assertIdle(c, botId);
   const k = key.trim();
   if (!k || k.length > 120) throw new Error("A memory key is 1 to 120 characters.");
   if (value === null || value === undefined) throw new Error("Enter a value, or delete the key.");
   if (bytes(value) > MAX_MEMORY_VALUE_BYTES) throw new Error(`One value holds at most ${MAX_MEMORY_VALUE_BYTES / 1024} KB.`);
-  return c.store.withBotLock(botId, () => setBotMemoryEntry(c.store.kv, botId, k, value, kind ? { kind } : {}), true);
+  return c.store.withBotLock(botId, () => setBotMemoryEntry(c.store.kv, botId, k, value, { ...(kind ? { kind } : {}), ...(slot !== undefined ? { slot } : {}) }), true);
 }
 
-export async function deleteBotMemory(c: Controller, botId: string, key: string): Promise<BotMemoryDoc> {
+/** Delete a key, or with `slot` only its value kept in that Room ("" the shared one); `expectedEntry` is what was shown. */
+export async function deleteBotMemory(c: Controller, botId: string, key: string, expectedEntry: string, slot?: string): Promise<BotMemoryDoc> {
   assertIdle(c, botId);
-  await c.store.withBotLock(botId, () => deleteBotMemoryEntry(c.store.kv, botId, key), true);
+  await c.store.withBotLock(botId, () => deleteBotMemoryEntry(c.store.kv, botId, key, undefined, expectedEntry, slot !== undefined ? { slot } : {}), true);
   return readBotMemory(c, botId);
 }
 
 // ---------------------------------------------------------------- run ledger
 
-export interface BotLedger { entries: BotRunEntry[]; health: BotHealth }
+export interface BotLedger { entries: BotRunEntry[]; health: BotHealth; stamps: ReadonlyMap<string, RunStamp>; versions: readonly BotVersion[] }
 
-/** A bot's run ledger, newest first (dry runs included), and its health rolled up from it. */
+/** A bot's run ledger, newest first (dry runs included), its health rolled up from it, and the stamps and versions that say which version ran each run. */
 export async function loadBotLedger(c: Controller, conv: Pick<Conversation, "id" | "botHealth">, limit = 50): Promise<BotLedger> {
   const all = await listBotRunLedger(c.store.kv, conv.id, { limit: 200, includeDryRun: true });
-  return { entries: all.slice(0, limit), health: rollupBotHealth(conv.botHealth, all.filter((e) => !e.dryRun)) };
+  // The stamps are only read while Run health is on (an older controller that cannot say counts as on).
+  const [stamps, versions] = await Promise.all([
+    c.healthOn?.() === false ? new Map<string, RunStamp>() : readStamps(c.store.kv, all.map((e) => e.runId)),
+    readBotHistory(c.store.kv, conv.id).catch(() => [] as BotVersion[]),
+  ]);
+  return { entries: all.slice(0, limit), health: rollupBotHealth(conv.botHealth, all.filter((e) => !e.dryRun)), stamps, versions };
 }
 
 /** What a past run was fired with, to put on the Test Bench: its trigger or event, its exact payload when kept, its prompt. */

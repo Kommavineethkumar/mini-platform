@@ -141,15 +141,16 @@ it("warns that a file's publisher is not verified and asks to Install anyway (LI
   expect(confirm).toHaveBeenCalledWith("rev_1", ["storage.kv", "host.pty", "net.fetch"]);
 });
 
-it("shows no file warning for a catalogue install or with the lab off", async () => {
+it("shows no file warning for a catalogue install, and keeps it for a file with the lab off (LIB-05 is core)", async () => {
   labTouch.value = true;
   await openWith({ ...review, source: "local" });
   expect(document.body.querySelector('[data-testid="file-warning"]')).toBeNull();
   act(() => render(null, root));
   labTouch.value = false;
   await openWith({ ...review, source: "file" });
-  expect(document.body.querySelector('[data-testid="file-warning"]')).toBeNull();
-  expect(button("Install anyway")).toBeUndefined();
+  expect(document.body.querySelector('[data-testid="file-warning"]')?.textContent).toContain("Mini can't check who made this file");
+  expect(document.body.textContent).toContain("From a file · publisher not verified");
+  expect(button("Install anyway")).toBeTruthy();
 });
 
 const upd: InstallReview = {
@@ -226,4 +227,20 @@ it("offers Open on the ready screen once the app is in the shell with a view to 
   expect(document.body.textContent).toContain("It reaches nothing outside itself.");
   expect(onDone).not.toHaveBeenCalled();
   apps.value = [];
+});
+
+it("puts a one-line summary of what the app uses above the permission lines", async () => {
+  await openReview();
+  const summary = document.body.querySelector('[data-testid="capability-summary"]');
+  expect(summary?.textContent).toBe("Asks to use its own storage, terminal, network.");
+});
+
+it("shows the package fingerprint the host computed, and nothing when it sent none", async () => {
+  const sha256 = "ab".repeat(32);
+  review.sha256 = sha256;
+  await openReview();
+  const line = document.body.querySelector<HTMLElement>('[data-testid="package-sha256"]');
+  expect(line?.textContent).toBe("Package fingerprint (SHA-256) abababababababab…");
+  expect(line?.title).toBe(sha256);
+  delete review.sha256;
 });

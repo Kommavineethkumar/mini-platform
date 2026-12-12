@@ -80,6 +80,62 @@ describe("a dry run in Notes' pane", () => {
     expect(apiMocks.update).not.toHaveBeenCalled();
   });
 
+  it.each(["", "  "])("warns when the proposed update clears all note text (%j)", async text => {
+    await mount();
+    const out = ask("notes.update.v1", { id: "n_1", text });
+    await tick();
+    expect(out?.label).toBe("“Ring buffers” would lose all its text");
+    expect(drawn()?.dataset.dry).toBe("update");
+    expect(drawn()?.querySelector(".bar-dry-row .title")?.textContent).toBe("Untitled");
+    expect(drawn()?.textContent).not.toContain("A queue that wraps");
+    expect(apiMocks.update).not.toHaveBeenCalled();
+  });
+
+  it("draws a note coming out of Trash from the Trash it holds, and says Undo could move it back", async () => {
+    apiMocks.trash.mockResolvedValue([{ id: "n_9", text: "Old plan\nfrom March", title: "Old plan", pinned: false, createdAt: 1, updatedAt: 1, trashedAt: 5 }]);
+    await mount();
+    const out = ask("notes.restore.v1", { id: "n_9" });
+    await tick();
+    expect(out?.label).toBe("“Old plan” would come back from Trash, as it was");
+    expect(drawn()?.dataset.dry).toBe("restore");
+    expect(drawn()?.querySelector(".bar-dry-row .title")?.textContent).toBe("Old plan");
+    expect(drawn()?.querySelector(".bar-dry-row .when")?.textContent).toBe("from Trash");
+    expect(drawn()?.querySelector(".bar-dry-undo")?.textContent).toBe("For 10 minutes, Undo in the bar can move it back to Trash, if it has not changed since.");
+    expect(must(drawn(), "drawing").querySelector("button")).toBeNull();
+    expect(apiMocks.restore).not.toHaveBeenCalled();
+  });
+
+  it("draws the bar's undo of a text change, and says when the note changed since", async () => {
+    await mount();
+    // No History open: it says what it would do, and where to see the version.
+    let out = ask("notes.revisions.restore.v1", { id: "n_1", revisionId: "r_1", expectedUpdatedAt: 3 });
+    await tick();
+    expect(out?.label).toBe("“Ring buffers” would go back to an earlier version");
+    expect(drawn()?.dataset.dry).toBe("revert");
+    expect(drawn()?.textContent).toContain("Open History on this note to see that version.");
+    expect(drawn()?.querySelector(".bar-dry-undo")?.textContent).toContain("The text it replaces is kept as a version");
+    // The undo was made when the note read as of time 2; it has been edited since (time 3).
+    out = ask("notes.revisions.restore.v1", { id: "n_1", revisionId: "r_1", expectedUpdatedAt: 2 });
+    await tick();
+    expect(out?.label).toBe("“Ring buffers” changed since, so it would be left as it is");
+    expect(drawn()?.querySelector(".bar-dry-undo")).toBeNull();
+    expect(apiMocks.restoreRevision).not.toHaveBeenCalled();
+    expect(apiMocks.revisions).not.toHaveBeenCalled();
+  });
+
+  it("says whether Undo could take a change back", async () => {
+    await mount();
+    ask("notes.create.v1", { text: "Plan the week" });
+    await tick();
+    expect(drawn()?.querySelector(".bar-dry-undo")?.textContent).toBe("For 10 minutes, Undo in the bar can move it to Trash, if it has not changed since.");
+    ask("notes.update.v1", { id: "n_3", pinned: false });
+    await tick();
+    expect(drawn()?.querySelector(".bar-dry-undo")?.textContent).toBe("Undo in the bar can't take back a change that pins or unpins a note.");
+    ask("notes.search.v1", { query: "ring" });
+    await tick();
+    expect(drawn()?.querySelector(".bar-dry-undo")).toBeNull();
+  });
+
   it("answers nothing drawn for an action it does not dry-run, and stops listening when it goes", async () => {
     await mount();
     expect(ask("notes.delete.v1", { id: "n_1" })).toBeNull();

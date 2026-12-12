@@ -53,7 +53,7 @@ export function NetworkToolbar({ data, filter, onFilter, query, onQuery }: { dat
           <Icon name="search" size={13} />
           <input type="search" value={query} placeholder="Search people and bots" aria-label="Search people and bots" spellcheck={false}
             onInput={(e) => onQuery((e.currentTarget as HTMLInputElement).value)}
-            onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); onQuery(""); } }} />
+            onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && query) { e.preventDefault(); e.stopPropagation(); onQuery(""); } }} />
         </label>
         <button type="button" class="net-tbtn" aria-haspopup="menu" aria-expanded={!!menu} aria-pressed={!!team}
           onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>

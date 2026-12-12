@@ -221,3 +221,76 @@ it("keeps one Agent recipe save with the run that started it", async () => {
     await pending;
   }
 });
+
+it("retries reading an Agent run instead of calling it deleted", async () => {
+  const { c, id } = await setup();
+  const fixture = run("run_retry", id, { title: "Recovered Agent run" });
+  const get = vi.spyOn(c.store, "getRun").mockRejectedValueOnce(new Error("Synthetic run read unavailable"))
+    .mockResolvedValueOnce(fixture).mockResolvedValue(undefined);
+  const resume = vi.spyOn(c, "resumeInterrupted");
+  const stop = vi.spyOn(c, "requestStop");
+  await act(() => render(<RunView c={c} runId={fixture.id} />, root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not read this run"));
+  expect(root.textContent).not.toContain("This run is gone");
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry run details");
+  if (!retry) throw new Error("Missing read-only Retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain(fixture.title));
+  expect(get.mock.calls).toEqual([[fixture.id], [fixture.id]]);
+  expect(resume).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+  await act(() => render(<RunView c={c} runId="really-missing" />, root));
+  await vi.waitFor(() => expect(root.textContent).toContain("This run is gone"));
+  expect(root.textContent).not.toContain("Could not read this run");
+});
+
+it("retries only the exact Agent run Activity read when its receipt is unavailable", async () => {
+  const { c, id } = await setup();
+  const activity = vi.spyOn(c.mini.activity, "list");
+  activity.mockRejectedValueOnce(new Error("Synthetic Activity read unavailable"));
+  activity.mockResolvedValue([
+    { id: "this-event", task: "activity-retry", at: 5, summary: "Recovered fixture event", result: "ok" },
+    { id: "other-event", task: "other-run", at: 6, summary: "Other run must stay hidden", result: "ok" },
+  ] as never);
+  await started(c, run("activity-retry", id));
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not load this run’s activity"));
+  expect(root.textContent).toContain("Tidy my notes");
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry run activity");
+  if (!retry) throw new Error("Missing Activity Retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Recovered fixture event"));
+  expect(root.textContent).not.toContain("Other run must stay hidden");
+  expect(activity.mock.calls).toEqual([[{ actor: "agent:activity-retry", limit: 100 }], [{ actor: "agent:activity-retry", limit: 100 }]]);
+});
+
+it("serializes competing recovery choices in the Agent Run details", async () => {
+  const { c, id } = await setup();
+  const original = run("interrupted-original", id, { title: "First interrupted run", status: "interrupted" });
+  const next = run("interrupted-next", id, { title: "Next interrupted run", status: "interrupted" });
+  await c.store.saveRun(next);
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const resume = vi.spyOn(c, "resumeInterrupted").mockReturnValue(held);
+  const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+  const button = (label: string) => {
+    const el = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!el) throw new Error(`Missing ${label}`);
+    return el;
+  };
+  try {
+    await started(c, original);
+    const retry = button("Resume");
+    const forget = button("Discard");
+    await act(() => { retry.click(); forget.click(); retry.click(); });
+    expect(resume).toHaveBeenCalledExactlyOnceWith(original.id);
+    expect(discard).not.toHaveBeenCalled();
+    expect(button("Resuming…").disabled).toBe(true);
+    expect(button("Discard").disabled).toBe(true);
+    await act(() => render(<RunView c={c} runId={next.id} />, root));
+    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe(next.title));
+    await act(() => button("Discard").click());
+    expect(discard).toHaveBeenCalledExactlyOnceWith(next.id);
+    await act(async () => { finish(); await held; });
+    expect(resume).toHaveBeenCalledTimes(1);
+  } finally { finish(); }
+});

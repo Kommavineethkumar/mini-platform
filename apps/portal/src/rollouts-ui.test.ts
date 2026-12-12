@@ -297,6 +297,159 @@ it("keeps a stale pilot draft visible for copying but does not submit it twice",
   expect(posts).toBe(1);
 });
 
+it.each([true, false])("recovers a lost pilot reply only when the latest saved report matches the review (%s)", async same => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let check: Record<string, unknown> = { revision: 3 };
+  let writes = 0;
+  fx.request.mockImplementation(async (_account, method, _path, body) => {
+    if (method === "POST") {
+      writes++;
+      check = { ...body, revision: 4, note: same ? body.note : "A different reviewer’s observation." };
+      throw { code: "unavailable", status: 503, message: "Response lost." };
+    }
+    return { rollouts: [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check }],
+    }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  await act(async () => button("Submit pilot check").click());
+  expect(writes).toBe(1);
+  await vi.waitFor(() => expect(fx.request.mock.calls.filter(([, method]) => method === "GET")).toHaveLength(2));
+  if (same) {
+    await vi.waitFor(() => expect(root.textContent).toContain("The latest saved pilot report matches these details."));
+    expect(root.querySelector("form")).toBeNull();
+  } else {
+    expect(root.textContent).not.toContain("matches these details");
+    expect(button("Submit pilot check").disabled).toBe(true);
+    expect(root.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]')?.value).toContain("Publishing was not available");
+  }
+});
+
+it("retries an unverified pilot report as a read only, even after two immediate clicks", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let check: Record<string, unknown> = { revision: 3 };
+  let writes = 0, reads = 0;
+  fx.request.mockImplementation(async (_account, method, _path, body) => {
+    if (method === "POST") {
+      writes++;
+      check = { ...body, revision: 4 };
+      throw { code: "unavailable", status: 503, message: "Response lost." };
+    }
+    if (++reads === 2) throw { code: "unavailable", status: 503, message: "No connection." };
+    return { rollouts: [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check }],
+    }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  await act(async () => button("Submit pilot check").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t verify"));
+  expect(button("Submit pilot check").disabled).toBe(true);
+  await act(() => {
+    const checkSaved = button("Check saved report");
+    checkSaved.click();
+    checkSaved.click();
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("The latest saved pilot report matches these details."));
+  expect(reads).toBe(3);
+  expect(writes).toBe(1);
+});
+
+it("retires a Portal pilot report and refresh immediately after Close", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  const onClose = vi.fn();
+  fx.request.mockImplementation(async (_account, method) => {
+    if (method === "POST") return { rollout: { id: "rollout", orgId: "org-1", pilots: [{ workspaceId: "fixture-ws", check: { revision: 4 } }] } };
+    return { rollouts: [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0", portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }],
+    }] };
+  });
+  const open = async () => {
+    await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+      workspaceName: "Pilot team", onClose }), root));
+    await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+    await act(() => button("Start pilot check").click());
+    await fillPilot("0.1.1-beta.1");
+  };
+  await open();
+  const submit = button("Submit pilot check"), refresh = button("Refresh pilot checks"), close = button("Close");
+  const before = fx.request.mock.calls.length;
+  await act(() => { close.click(); submit.click(); refresh.click(); close.click(); });
+  expect(fx.request.mock.calls).toHaveLength(before);
+  expect(onClose).toHaveBeenCalledOnce();
+  await act(() => render(null, root));
+  await open();
+  await act(async () => button("Submit pilot check").click());
+  expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+});
+
+it("freezes the old Portal pilot report as soon as a refresh starts", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  const payload = { rollouts: [{ id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+    portalRequirement: "canvasWorkshopPublicationV1", pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }] }] };
+  let resolve!: (v: typeof payload) => void;
+  const paused = new Promise<typeof payload>(r => { resolve = r; });
+  let reads = 0;
+  fx.request.mockImplementation(async (_account, method, _route, body) => {
+    if (method === "POST") return { rollout: { id: "rollout", orgId: "org-1", pilots: [{ workspaceId: "fixture-ws", check: { ...body, revision: 4 } }] } };
+    return ++reads === 2 ? paused : payload;
+  });
+  try {
+    await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+      workspaceName: "Pilot team", onClose: vi.fn() }), root));
+    await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+    await act(() => button("Start pilot check").click());
+    await fillPilot("0.1.1-beta.1");
+    const refresh = button("Refresh pilot checks"), submit = button("Submit pilot check");
+    await act(() => { refresh.click(); submit.click(); refresh.click(); });
+    expect(reads).toBe(2);
+    expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+    await act(async () => { resolve(payload); await paused; });
+    await vi.waitFor(() => expect(button("Submit pilot check").disabled).toBe(false));
+    await act(async () => button("Submit pilot check").click());
+    expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  } finally { resolve(payload); }
+});
+
+it("does not report a Portal pilot note or version before composition finishes", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  fx.request.mockImplementation(async (_account, method, _route, body) => {
+    if (method === "POST") return { rollout: { id: "rollout", orgId: "org-1", pilots: [{ workspaceId: "fixture-ws", check: { ...body, revision: 4 } }] } };
+    return { rollouts: [{ id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1", pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }] }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  const version = root.querySelector<HTMLInputElement>('[aria-label="Observed Portal version"]') as HTMLInputElement;
+  const note = root.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]') as HTMLTextAreaElement;
+  const fire = (el: HTMLElement, name: string) => el.dispatchEvent(new Event(name, { bubbles: true }));
+  const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  await act(() => { fire(version, "compositionstart"); button("Submit pilot check").click(); });
+  expect(writes()).toHaveLength(0);
+  await act(() => { version.value = "0.1.1-beta.2"; fire(version, "compositionend"); });
+  await act(() => { fire(note, "compositionstart"); button("Submit pilot check").click(); });
+  expect(writes()).toHaveLength(0);
+  await act(() => { note.value = "パイロットは未対応"; fire(note, "compositionend"); });
+  await act(async () => button("Submit pilot check").click());
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0]?.[3]).toMatchObject({ note: "パイロットは未対応", portalObservation: { portalVersion: "0.1.1-beta.2" } });
+});
+
 it("reports the pilot observation and note just entered before the form repaints", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   const reports: unknown[] = [];
@@ -336,6 +489,46 @@ it("reports the pilot observation and note just entered before the form repaints
     portalObservation: { capability: "canvasWorkshopPublicationV1", status: "supported", portalVersion: "0.1.1-beta.2" },
   }]);
   await vi.waitFor(() => expect(root.textContent).toContain("Pilot check saved."));
+});
+
+it.each([false, true])("does not probe from a replaced pilot draft, even for the same rollout (%s)", async same => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  fx.request.mockImplementation(async (_account, _method, route) => route === "/me"
+    ? { user: { id: "tester" }, orgs: [{ id: "org-1", workspaces: [{ id: "fixture-ws" }] }], workshopPublication: 1 }
+    : { rollouts: ["canvasWorkshopPublicationV1", "browserPacketRevisionsV1"].map((capability, i) => ({
+      id: `rollout-${i}`, orgId: "org-1", subject: { id: `fixture.app-${i}` }, toVersion: "2.0.0",
+      portalRequirement: capability, pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }],
+    })) });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  const starters = () => [...root.querySelectorAll("button")].filter(b => b.textContent === "Start pilot check");
+  await vi.waitFor(() => expect(starters()).toHaveLength(2));
+  await act(() => starters()[0]?.click());
+  const obsolete = button("Check connected Portal");
+  await act(() => { starters()[same ? 0 : 1]?.click(); obsolete.click(); });
+  const calls = () => fx.request.mock.calls.filter(([, , route]) => route === "/me").length;
+  expect(calls()).toBe(0);
+  await act(async () => button("Check connected Portal").click());
+  expect(calls()).toBe(1);
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain(same ? "advertises this workflow" : "did not advertise"));
+});
+
+it("distinguishes unavailable Pilot checks from a supported workspace with no pilots", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let available = false;
+  fx.request.mockImplementation(async (_account, method) => {
+    expect(method).toBe("GET");
+    if (!available) throw { status: 404, code: "not_found", message: "Unknown route" };
+    return { rollouts: [] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot checks aren’t available on this Portal"));
+  expect(root.textContent).not.toContain("No Portal-dependent pilot checks for this workspace");
+  available = true;
+  await act(async () => button("Refresh pilot checks").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("No Portal-dependent pilot checks for this workspace"));
+  expect(root.textContent).not.toContain("Pilot checks aren’t available on this Portal");
 });
 
 it("checks capability read-only and distinguishes no advertisement from an unverifiable workspace", async () => {
@@ -429,6 +622,25 @@ if (process.env.MINI_P89_REPORT_PORTAL) it("reports an unsupported workflow as a
   await act(async () => { button("Submit pilot check").click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Pilot check saved."));
   expect(posts).toBe(1);
+});
+
+it("does not promote a rollout from a confirmation canceled before repaint", async () => {
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return { rollout: { id: "fixture", orgId: "org-1", stage: "broad", toVersion: "2.0.0" } };
+    if (path !== "/orgs/org-1/rollouts") return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.app" }, toVersion: "2.0.0",
+      stage: "pilot", readyToPromote: true, promotionReview: "reviewed", pilots: [] }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(() => button("Review promotion…").click());
+  const stale = button("Release to the rest", dialog());
+  const cancel = button("Cancel", dialog());
+  const reopen = button("Review promotion…");
+  await act(async () => { cancel.click(); stale.click(); reopen.click(); stale.click(); });
+  expect(posts()).toHaveLength(0);
+  await act(async () => button("Release to the rest", dialog()).click());
+  expect(posts()).toHaveLength(1);
 });
 
 it("requires a fresh promotion review when a pilot replaces even a passing report", async () => {

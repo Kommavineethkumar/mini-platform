@@ -41,6 +41,8 @@ export interface BotVersion {
   settings: BotVersionSettings;
   /** Set on a version made by Restore: the `at` of the version that was put back. */
   restoredFrom?: number;
+  /** Its number: one more than the newest before it, never reused. Absent on a version kept before numbers existed. */
+  n?: number;
 }
 
 /** What Restore writes to the bot's record: every kept setting, named with no value where the version had none. */
@@ -125,8 +127,88 @@ export function versionChangesLine(changed: readonly string[]): string {
   return changed.length === 1 ? `Changed the ${last}` : `Changed the ${changed.slice(0, -1).join(", ")} and ${last}`;
 }
 
+/** A setting's value as lines a person reads, each one standing alone so a list can say which ones came and went. */
+const MODE_WORDS: Record<string, string> = { ask: "Asks before acting", full: "Full access", read: "Read only" };
+const one = (v: string | undefined): string[] => (v?.trim() ? [v] : []);
+const lookLines = (look: BotIdentity["look"]): string[] => [
+  ...(look?.glyph ? [`Drawn as “${look.glyph}”`] : []),
+  ...(typeof look?.hue === "number" ? [`Colour ${look.hue}°`] : []),
+  ...(look?.seed ? ["A shuffled pattern"] : []),
+];
+function partLines(v: BotVersion): [label: string, lines: string[]][] {
+  const s = v.settings;
+  const i = s.botIdentity;
+  const limit = (n: number | undefined, words: (n: number) => string) => (typeof n === "number" ? [words(n)] : []);
+  return [
+    ["name", one(v.title)],
+    ["tagline", one(i?.tagline)],
+    ["about text", one(i?.about)],
+    ["avatar", lookLines(i?.look)],
+    ["first words", [...(i?.greeting?.trim() ? [`Greets with “${i.greeting}”`] : []), ...(i?.starters ?? []).map((x) => `Suggests “${x}”`)]],
+    ["role", one(s.botRole)],
+    ["instructions", one(s.botInstructions)],
+    ["tone", one(s.botPersona)],
+    ["model", one(s.botModel)],
+    ["access", s.botMode ? [MODE_WORDS[s.botMode] ?? s.botMode] : []],
+    ["skills", [...(s.botSkills ?? [])]],
+    ["fallback model", one(s.botFallbackModel)],
+    ["check-in model", one(s.botTriageModel)],
+    ["thinking", one(s.botThinking)],
+    ["limits", [
+      ...limit(s.botMaxSteps, (n) => `At most ${n} steps a run`),
+      ...limit(s.botTokenBudget, (n) => `At most ${n.toLocaleString("en-US")} tokens a run`),
+      ...limit(s.botMaxRunsPerHour, (n) => `At most ${n} runs an hour`),
+      ...limit(s.botCircuitThreshold, (n) => `Stops after ${n} failures in a row`),
+    ]],
+    ["apps it may use", [...(s.botAllowedActions ?? [])]],
+  ];
+}
+
+/** One changed part of a bot between two versions: the lines it lost and the lines it gained, in a person's words. */
+export interface VersionChange {
+  label: string;
+  removed: string[];
+  added: string[];
+}
+
+/**
+ * What changed between a version and the one before it, part by part, as Removed and Added lines. A part whose lines
+ * are the same but in another order (two skills swapped) has neither, and reads as reordered. Nothing for the oldest.
+ */
+export function versionDiff(older: BotVersion | undefined, newer: BotVersion): VersionChange[] {
+  if (!older) return [];
+  const changed = new Set(versionChanges(older, newer));
+  const was = new Map(partLines(older));
+  return partLines(newer).filter(([label]) => changed.has(label)).map(([label, now]) => {
+    const before = was.get(label) ?? [];
+    return { label, removed: before.filter((x) => !now.includes(x)), added: now.filter((x) => !before.includes(x)) };
+  });
+}
+
+/** Everything a version holds, part by part, for reading it on its own. Parts it had nothing for are left out. */
+export function versionFacts(v: BotVersion): [label: string, lines: string[]][] {
+  return partLines(v).filter(([, lines]) => lines.length > 0);
+}
+
 /** Whether two versions hold the same bot, whenever they were made. */
 export const sameBotVersion = (a: BotVersion, b: BotVersion) => JSON.stringify(parts(a)) === JSON.stringify(parts(b));
+
+/** Every kept version with its number: the stored one, or for a version kept before numbers existed one counted up from the oldest kept. Strictly increasing, newest first like the list. */
+export function numberedVersions(list: readonly BotVersion[]): Array<BotVersion & { n: number }> {
+  const out: Array<BotVersion & { n: number }> = [];
+  let next = 1;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const v = list[i];
+    if (!v) continue;
+    const n = typeof v.n === "number" && Number.isInteger(v.n) && v.n >= next ? v.n : next;
+    out.unshift({ ...v, n });
+    next = n + 1;
+  }
+  return out;
+}
+
+/** The number of the kept version saved at `at`, if it is still kept. */
+export const versionNumberAt = (list: readonly BotVersion[], at: number): number | undefined => numberedVersions(list).find((v) => v.at === at)?.n;
 
 /**
  * `list` (newest first) with `v` put on top, unless it is the same bot as the newest one. Cut to the newest ten, then
@@ -136,12 +218,16 @@ export const sameBotVersion = (a: BotVersion, b: BotVersion) => JSON.stringify(p
  * A version's moment is also its name (Restore picks one by it), so one that would not be later than the newest kept
  * is put a millisecond after it: two saves in the same millisecond, or a clock that stepped back, still give a list
  * in which every moment is its own and the newest is first.
+ *
+ * Every version carries a number, written with the save: one more than the newest's, so a number is never reused when
+ * old versions roll off. A list kept before numbers existed is numbered from its oldest version at its next save.
  */
 export function appendBotVersion(list: readonly BotVersion[], v: BotVersion, maxBytes = BOT_HISTORY_MAX_BYTES): BotVersion[] {
-  const newest = list[0];
-  if (newest && sameBotVersion(newest, v)) return [...list];
-  const top = newest && v.at <= newest.at ? { ...v, at: newest.at + 1 } : v;
-  const next = [top, ...list].slice(0, BOT_HISTORY_MAX);
+  const base = numberedVersions(list);
+  const newest = base[0];
+  if (newest && sameBotVersion(newest, v)) return base;
+  const top = { ...v, ...(newest && v.at <= newest.at ? { at: newest.at + 1 } : {}), n: (newest?.n ?? 0) + 1 };
+  const next = [top, ...base].slice(0, BOT_HISTORY_MAX);
   while (next.length && bytes(next) > maxBytes) next.pop();
   return next;
 }

@@ -81,6 +81,8 @@ export interface WorldFile {
   summary: string;
   /** The app that holds it, by its action's prefix (`editor`, `notes`). */
   app: string;
+  /** Its workspace path, for a file kept by path (not a note kept by id): Replay can ghost a rewind of it onto the Editor. */
+  path?: string;
 }
 
 /**
@@ -129,7 +131,14 @@ const isDelete = (action: string) => /\.delete\.v\d+$/.test(action);
 const OUTSIDE = new Set(["write_external", "send_publish", "credential"]);
 const WROTE = new Set(["write_local", "destructive"]);
 /** The app an action belongs to: everything before its verb and version (`mail` for `mail.send.v1`). */
-const appOf = (action: string | undefined) => (action ? action.split(".").slice(0, -2).join(".") : "");
+/**
+ * The app a step's action belongs to: the first part of its id (`capital` for `capital.hour.plan.v1`, `notes` for
+ * `notes.revisions.restore.v1`), as the undo hint's own-app check reads it, so an app's actions share one box and name.
+ */
+const appOf = (action: string | undefined) => {
+  const parts = action ? action.split(".") : [];
+  return parts.length >= 3 ? (parts[0] as string) : "";
+};
 const NAMES: Record<string, string> = {
   files: "Files", notes: "Notes", editor: "Editor", mail: "Mail", calendar: "Calendar", browser: "Browser", canvas: "Canvas", tasks: "Tasks", local_agent: "A local agent",
 };
@@ -168,12 +177,12 @@ function read(store: ReadOnlyStore, ref: string | undefined, cache?: WorldCache)
 }
 
 /** What a snapshot's write left behind: the full copy, else the inline one (kept only when it is whole). */
-async function afterText(store: ReadOnlyStore, f: FileSnapshot, cache?: WorldCache): Promise<string | undefined> {
+export async function afterText(store: ReadOnlyStore, f: FileSnapshot, cache?: WorldCache): Promise<string | undefined> {
   return (await read(store, f.afterRef, cache)) ?? f.afterContent;
 }
 
 /** What was there before a snapshot's write: the full copy, else a safe inline one. */
-async function beforeText(store: ReadOnlyStore, f: FileSnapshot, cache?: WorldCache): Promise<string | undefined> {
+export async function beforeText(store: ReadOnlyStore, f: FileSnapshot, cache?: WorldCache): Promise<string | undefined> {
   const full = await read(store, f.contentRef, cache);
   if (full !== undefined) return full;
   return isUnsafeSnapshot(f) ? undefined : f.beforeContent;
@@ -232,7 +241,8 @@ export function worldSteps(conv: Conversation, runs: Readonly<Record<string, Run
       const files = findCheckpointForItem(conv, runId)?.files ?? [];
       const at = assignSnapshots(steps, files);
       steps.forEach((s, i) => {
-        const changed = [...new Set(files.filter((_, j) => at[j] === i).map(snapshotLabel))];
+        // A change to a file that was there before, whose copies the person let go of, can no longer go back by files.
+        const changed = [...new Set(files.filter((f, j) => at[j] === i && !(f.letGoAt !== undefined && f.existed)).map(snapshotLabel))];
         const outside = s.status === "ok" && !s.simulated && (s.kind === "agent" ? !!s.risk && s.risk !== "read" : !!s.risk && OUTSIDE.has(s.risk));
         const undo = stepUndo(s, changed.length, outside);
         out.push({
@@ -331,7 +341,7 @@ export async function worldAt(
       diff = computeUnifiedDiff(label, then, now, DIFF_OPTS);
     }
     const f: Omit<WorldFile, "summary"> = {
-      label, app: appOf(first.snap.action), state, existedThen, existsNow, changedHere: !!lastDone && isHere(lastDone), laterChanges,
+      label, app: appOf(first.snap.action), ...(first.snap.path ? { path: first.snap.path } : {}), state, existedThen, existsNow, changedHere: !!lastDone && isHere(lastDone), laterChanges,
       ...(then !== undefined ? { then } : {}), ...(now !== undefined ? { now } : {}), ...(diff ? { diff } : {}),
     };
     files.push({ ...f, summary: summarise(f) });

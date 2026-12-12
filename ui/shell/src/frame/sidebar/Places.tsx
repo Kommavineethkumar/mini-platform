@@ -8,13 +8,17 @@
 // each opened on its own; removing one forgets it, with Undo for `PLACE_UNDO_MS`. Removing the first place unpins it, with
 // Undo when the app kept the place (the Browser keeps it a minute; placeUndo.ts). Notes offers more places in one note the
 // same way ("Queue notes, under Durable queues"), listed under the note and forgotten with the same Undo.
+// A small page with the spot marked (the hub's place tiles): for a Browser place whose spot the Browser said it keeps, the row
+// draws a page with a mark at how far down it the spot is (state/gravitySpots.ts, a coarse share the Browser posts in memory
+// only). It only shows; a place whose spot moved, or that the shell has no word for, draws no page.
 import { Icon } from "@mini/kit";
 import { buildArc, flatten, keyOf, type ArcModel } from "../../state/sidebarModel";
-import { appName, entries, now } from "../../state/sidebar";
+import { appName, sidebarLayoutEntries as entries, now } from "../../state/sidebar";
 import { MORE_PLACE_RESTORE, placeLabel, placesOf, placeStatus, type Place } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
 import { toast } from "../../state/store";
 import { announce } from "../../state/announce";
+import { markOf, whereOnPage } from "../../state/gravitySpots";
 import { EntryIcon, SectionHead, useOpen } from "./rows";
 import { sidebarCommand } from "./commands";
 import { offerPlaceUndo } from "./placeUndo";
@@ -52,14 +56,29 @@ export async function removePlace(p: Place): Promise<void> {
   });
 }
 
+/** A small page with the spot marked on it, `at` of the way down (0 to 1). Only shows. */
+export function SpotPage({ at }: { at: number }) {
+  return (
+    <span class="sb-place-page" aria-hidden="true" data-at={at} style={{ "--spot": `${at}` }}>
+      <i class="sb-place-mark" />
+    </span>
+  );
+}
+
 function PlaceRow({ p }: { p: Place }) {
   const status = placeStatus(p);
   const e = p.entry;
+  const at = markOf(p);
+  // Another place on the page already says where it is in its name ("Bulk API, halfway down"); the first one says it here.
+  const where = at !== null && !p.more ? `Your spot is ${whereOnPage(at)}` : null;
+  const label = where ? `${placeLabel(p)}, ${where.toLowerCase()}` : placeLabel(p);
+  const name = where ? `${p.name}\n${where}` : p.name;
   return (
     <div class={`sb-item sb-place${p.more ? " sb-place-more" : ""}${e.selected && !p.more ? " sel" : ""}`} data-entry={keyOf(e)} data-place={p.more ?? undefined} data-moved={p.moved ? "" : undefined}>
-      <button type="button" class="sb-r" aria-label={placeLabel(p)} title={p.away ? `${p.name}\nNow showing ${e.title}` : p.name} onClick={() => void openPlace(p)}>
+      <button type="button" class="sb-r" aria-label={label} title={p.away ? `${name}\nNow showing ${e.title}` : name} onClick={() => void openPlace(p)}>
         <EntryIcon e={e} />
         <span class="t">{p.name}</span>
+        {at !== null && <SpotPage at={at} />}
         {status && <span class="sb-right"><span class={`sb-meta sb-place-status${p.moved ? " moved" : ""}`}>{status}</span></span>}
       </button>
       {p.removable && (

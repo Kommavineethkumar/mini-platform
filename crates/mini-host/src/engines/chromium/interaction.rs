@@ -381,23 +381,50 @@ impl Chromium {
         }
     }
 
-    pub(super) fn navigation_event(self: &Arc<Self>, id: &str, loaded: bool) {
-        let previous = { self.tabs.lock().unwrap().get(id).cloned() };
+    /// Reports "navigated" for the page's address once its history has been read (the report carries back/forward).
+    pub(super) fn navigation_event(self: &Arc<Self>, id: &str) {
+        let mut previous = None;
+        self.update(id, |t| {
+            t.announcing += 1;
+            previous = Some(t.clone());
+        });
         let Some(previous) = previous else { return };
         let navigation = previous.auto.nav_started();
         let (me, id) = (self.clone(), id.to_owned());
         tokio::spawn(async move {
             me.refresh_history(&id).await;
+            let mut owed = false;
+            me.update(&id, |t| {
+                t.announcing = t.announcing.saturating_sub(1);
+                owed = t.announcing == 0 && std::mem::take(&mut t.owed);
+            });
             let t = { me.tabs.lock().unwrap().get(&id).cloned() };
-            if let Some(t) = t.filter(|t| t.url == previous.url && t.auto.nav_started() == navigation && (!loaded || !t.loading)) {
-                me.page_event(
-                    &t.app_id,
-                    &id,
-                    if loaded { "loaded" } else { "navigated" },
-                    json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward}),
-                );
+            let Some(t) = t else { return };
+            let state = json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward});
+            if t.url == previous.url && t.auto.nav_started() == navigation {
+                me.page_event(&t.app_id, &id, "navigated", state.clone());
+            }
+            if owed && !t.loading {
+                me.page_event(&t.app_id, &id, "loaded", state);
             }
         });
+    }
+
+    /// Reports the document's one "loaded". It follows the document's "navigated": a load can end while that report is
+    /// still waiting for the history, and an app that heard "loaded" first would act on the address the tab had before
+    /// (a redirect's source, say). So it is held until every pending "navigated" is out.
+    pub(super) fn loaded_event(self: &Arc<Self>, id: &str) {
+        let mut now = None;
+        self.update(id, |t| {
+            if t.announcing == 0 {
+                now = Some(t.clone());
+            } else {
+                t.owed = true;
+            }
+        });
+        if let Some(t) = now {
+            self.page_event(&t.app_id, id, "loaded", json!({"url":t.url,"title":t.title,"canGoBack":t.can_go_back,"canGoForward":t.can_go_forward}));
+        }
     }
 
     pub async fn inspect_mode(&self, id: &str, app: &str, args: &Value) -> MiniResult<String> {

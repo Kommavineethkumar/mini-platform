@@ -188,6 +188,25 @@ describe("Pinch to shorten: the chat's switch and level", () => {
     expect(m.handlers.size).toBe(0);
   });
 
+  it("renders every new chat at full length before effects or shortening can run", async () => {
+    const m = fakeMini({ labsZoom: true });
+    const c = { mini: m.mini };
+    const renders: ZoomLevel[] = [];
+    const Watch = ({ chat }: { chat: string }) => {
+      seen = useChatZoom(c as never, chat);
+      renders.push(seen.level);
+      return null;
+    };
+    const draw = (chat: string) => act(async () => { render(<Watch chat={chat} />, root); });
+    await draw("a");
+    await act(async () => { seen.setLevel("line"); });
+    renders.length = 0;
+    await draw("b");
+    expect(renders[0]).toBe("full");
+    await draw("a");
+    expect(seen.level).toBe("full");
+  });
+
   it("is absent with an SDK that has no condense", async () => {
     const m = fakeMini({ labsZoom: true });
     const c = { mini: { settings: m.mini.settings, on: m.mini.on } };

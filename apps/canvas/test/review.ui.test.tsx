@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ReviewPanel, type ReviewPanelProps } from "../src/ReviewPanel";
 import { newThread, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
-import type { Doc, DocOp, Shape, ShapeId } from "../src/model";
+import { emptyHistory, record, stepHistory, transact, validShape, type Connector, type Doc, type DocOp, type BoxShape as Shape, type ShapeId } from "../src/model";
 import type { FeedbackRoom } from "../src/panelHooks";
 
 const F = "c1:1" as ShapeId, R = "c1:2" as ShapeId, T = "c1:3" as ShapeId, LOOSE = "c1:4" as ShapeId;
@@ -19,6 +19,7 @@ const doc: Doc = new Map<ShapeId, Shape>([
   [T, shape({ kind: "text", text: "Good morning", fill: "none", stroke: "none" })],
   [LOOSE, shape({ parent: { id: "root", pos: "a1" }, fill: "ok" })],
 ]);
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 const ME = { id: "usr_me", name: "Me" };
 
 let host: HTMLElement | null = null;
@@ -39,6 +40,69 @@ function mount(o: Partial<ReviewPanelProps> = {}) {
   return { el, writes, room, props };
 }
 
+it("does not post an old shape comment after closing Inspect", async () => {
+  const onClose = vi.fn();
+  const { el, room, props } = mount({ onClose });
+  const comment = () => [...el.querySelectorAll("button")].find(b => b.textContent === "Comment");
+  await typeIn(input(el, "Comment on this rectangle"), "Unsent review comment");
+  const stale = comment();
+  const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]');
+  if (!stale || !close) throw new Error("Missing Inspect controls");
+  await act(async () => { close.click(); stale.click(); });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(room.update).not.toHaveBeenCalled();
+  await act(() => render(null, el));
+  await act(() => render(<ReviewPanel {...props} />, el));
+  await typeIn(input(el, "Comment on this rectangle"), "Reviewed after reopening");
+  await act(async () => { comment()?.click(); });
+  expect(room.update).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^t:/),
+    expect.objectContaining({ frame: F, shape: R, text: "Reviewed after reopening" }));
+});
+
+it("does not call the inspected shape comment list empty while offline", async () => {
+  const { el, room, props } = mount();
+  const offline = { ...props.comments, room, status: "offline" as const };
+  await act(() => render(<ReviewPanel {...props} comments={offline} />, el));
+  expect(el.textContent).toContain("Comments may be out of date");
+  expect(el.textContent).not.toContain("No comments pinned");
+  await act(() => render(<ReviewPanel {...props} comments={{ ...offline, status: "live" }} />, el));
+  expect(el.textContent).toContain("No comments pinned");
+  expect(el.textContent).not.toContain("Comments may be out of date");
+  expect(room.update).not.toHaveBeenCalled();
+});
+
+it("does not expose an old Inspect thread or composer while opening comments or after access is removed", async () => {
+  const thread: ThreadView = { id: "t:aaaaaaaaaaaa" as ThreadId,
+    value: newThread(F, ME, "Cached fixture comment", 1, R), replies: [], orphan: false };
+  const { el, room, props } = mount({ threads: [thread] });
+  for (const status of ["loading", "access-removed"] as const) {
+    await act(() => render(<ReviewPanel {...props} comments={{ ...props.comments, status }} />, el));
+    expect(el.textContent).toContain(status === "loading" ? "Loading comments" : "Comments are no longer available");
+    expect(el.textContent).not.toContain("Cached fixture comment");
+    expect(el.textContent).not.toContain("No comments pinned");
+    expect(el.querySelector('[aria-label="Comment on this rectangle"]')).toBeNull();
+  }
+  await act(() => render(<ReviewPanel {...props} comments={{ ...props.comments, status: "live" }} />, el));
+  expect(el.textContent).toContain("Cached fixture comment");
+  expect(el.querySelector('[aria-label="Comment on this rectangle"]')).not.toBeNull();
+  expect(room.update).not.toHaveBeenCalled();
+});
+
+it("distinguishes a queued Inspect comment decision from a settled resolution", async () => {
+  const id = "t:aaaaaaaaaaaa" as ThreadId;
+  const value = { ...newThread(F, ME, "Queued fixture thread", 1, R), resolved: { by: ME, at: 2 } };
+  const thread: ThreadView = { id, value, replies: [], orphan: false, pending: true };
+  const { el, room, props } = mount({ threads: [thread] });
+  expect(el.textContent).toContain("1 awaiting confirmation");
+  expect(el.textContent).not.toContain("Every thread here is resolved");
+  expect(el.querySelector(".review-threads li")?.textContent).toContain("Awaiting confirmation");
+  expect(el.querySelector(".review-threads li")?.hasAttribute("data-resolved")).toBe(false);
+  await act(() => render(<ReviewPanel {...props} threads={[{ id, value, replies: [], orphan: false }]} />, el));
+  expect(el.textContent).toContain("Every thread here is resolved");
+  expect(el.textContent).not.toContain("awaiting confirmation");
+  expect(room.update).not.toHaveBeenCalled();
+});
+
 const input = (el: HTMLElement, label: string) => {
   const found = el.querySelector<HTMLInputElement | HTMLTextAreaElement>(`input[aria-label="${label}"], textarea[aria-label="${label}"]`);
   if (!found) throw new Error(`no field ${label}`);
@@ -58,6 +122,42 @@ describe("Inspect", () => {
   it("asks for a selection when nothing is selected", () => {
     const { el } = mount({ selection: [] });
     expect(el.textContent).toContain("Select a shape to edit it here");
+  });
+
+  it("does not edit a shape or open its comments from stale Inspect controls after Close", async () => {
+    const note = newThread(F, ME, "Fixture thread", 1, R);
+    const onOpenComments = vi.fn();
+    const { el, writes, props } = mount({ onOpenComments,
+      threads: [{ id:"t:aaaaaaaaaaaa" as ThreadId, value:note, replies:[], orphan:false }] });
+    const width = input(el, "Width in pixels");
+    await typeIn(width, "245");
+    width.focus();
+    const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]');
+    const reply = [...el.querySelectorAll("button")].find(b => b.textContent === "Reply in Comments");
+    if (!close || !reply) throw new Error("Missing Inspect controls");
+    await act(async () => { close.click(); width.blur(); reply.click(); });
+    expect(writes).toEqual([]);
+    expect(onOpenComments).not.toHaveBeenCalled();
+    await act(() => render(null, el));
+    await act(() => render(<ReviewPanel {...props} />, el));
+    const fresh = input(el, "Width in pixels");
+    await typeIn(fresh, "255");
+    await key(fresh, "Enter");
+    expect(writes).toEqual([[{ op:"update", id:R, patch:{ w:255 } }]]);
+  });
+
+  it("retires Fill and Clip controls after Inspect closes", async () => {
+    const { el, writes, props } = mount({ selection: [F] });
+    const fill = () => must(el.querySelector<HTMLButtonElement>('[aria-label="Fill"] [data-fill="danger"]'));
+    const clip = () => must([...el.querySelectorAll("button")].find(button => button.textContent?.trim() === "Clip to frame"));
+    const close = must(el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]'));
+    const oldFill = fill(), oldClip = clip();
+    await act(() => { close.click(); oldFill.click(); oldClip.click(); });
+    expect(writes).toEqual([]);
+    await act(() => render(null, el));
+    await act(() => render(<ReviewPanel {...props} />, el));
+    await act(() => { fill().click(); clip().click(); });
+    expect(writes).toEqual([[{ op: "update", id: F, patch: { fill: "danger" } }], [{ op: "update", id: F, patch: { clip: true } }]]);
   });
 
   it("writes a typed width once on Enter, not again on the blur that follows", async () => {
@@ -103,6 +203,19 @@ describe("Inspect", () => {
     expect(h.value).toBe("50");
   });
 
+  it("keeps an escaped shape label edit private and saves a later deliberate edit", async () => {
+    const { el, writes } = mount({ selection: [T] });
+    const field = input(el, "Text");
+    field.focus();
+    await typeIn(field, "Local text to discard");
+    await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); field.blur(); });
+    expect(writes).toEqual([]);
+    expect(field.value).toBe("Good morning");
+    await typeIn(field, "Keep this label");
+    await blur(field);
+    expect(writes).toEqual([[{ op: "update", id: T, patch: { text: "Keep this label" } }]]);
+  });
+
   it("edits a text shape's words and every selected shape's colour", async () => {
     const { el, writes } = mount({ selection: [T] });
     const t = input(el, "Text");
@@ -113,7 +226,7 @@ describe("Inspect", () => {
     const two = mount({ selection: [R, LOOSE], frame: null });
     expect(two.el.querySelector('[aria-label="Fill, mixed"]')).not.toBeNull();
     const red = two.el.querySelector<HTMLButtonElement>('[aria-label="Fill"] [data-fill="danger"], [aria-label="Fill, mixed"] [data-fill="danger"]');
-    await act(async () => { red!.click(); });
+    await act(async () => { red?.click(); });
     expect(two.writes.at(-1)).toEqual([{ op: "update", id: R, patch: { fill: "danger" } }, { op: "update", id: LOOSE, patch: { fill: "danger" } }]);
   });
 
@@ -122,6 +235,28 @@ describe("Inspect", () => {
     expect(el.textContent).toContain("view only");
     expect((input(el, "Width in pixels") as HTMLInputElement).disabled).toBe(true);
     expect(el.querySelector('[aria-label^="Comment on this"]')).toBeNull();
+  });
+});
+
+describe("Inspect: a shape of a kind this build does not know", () => {
+  const U = "c1:9" as ShapeId;
+  const withUnknown = new Map<ShapeId, unknown>([...doc, [U, { kind: "sparkle", parent: { id: F, pos: "a9" }, x: 1, y: 2, w: 30, h: 40, rot: 0, fill: "plaid", stroke: "accent", text: 42 }]]) as Doc;
+
+  it("names it, says it cannot be edited, and offers no field", () => {
+    const { el } = mount({ doc: withUnknown, selection: [U] });
+    expect(el.querySelector(".review-title, header")?.textContent).toContain("sparkle");
+    expect(el.querySelector('[data-note="unknown-kind"]')?.textContent).toBe("Mini does not recognise this shape, so it cannot be edited here. It stays on the board unchanged.");
+    expect(el.querySelector('[aria-label="Width in pixels"]')).toBeNull();
+    expect(el.querySelector('[aria-label="Text"], [aria-label="Label"]')).toBeNull();
+    expect(el.querySelector('[aria-label="Fill"], [aria-label="Outline"]')).toBeNull();
+  });
+
+  it("a colour picked for a mixed selection is written to the known shapes only", async () => {
+    const { el, writes } = mount({ doc: withUnknown, selection: [R, U] });
+    expect(el.querySelector('[data-note="unknown-kind"]')?.textContent).toBe("1 selected shape is not recognised by Mini and is left unchanged.");
+    const red = el.querySelector<HTMLButtonElement>('[aria-label="Fill"] [data-fill="danger"]');
+    await act(async () => { must(red).click(); });
+    expect(writes.at(-1)).toEqual([{ op: "update", id: R, patch: { fill: "danger" } }]);
   });
 });
 
@@ -209,7 +344,7 @@ describe("comments pinned in Inspect", () => {
     expect(el.textContent).toContain("1 open thread");
     expect(el.textContent).toContain("Try a warmer greeting here");
     const reply = [...el.querySelectorAll("button")].find((b) => b.textContent === "Reply in Comments");
-    await act(async () => { reply!.click(); });
+    await act(async () => { reply?.click(); });
     expect(props.onOpenComments).toHaveBeenCalledWith(F);
     render(null, el);
     const loose = mount({ selection: [LOOSE], frame: null });
@@ -236,4 +371,114 @@ it.each([
   await typeIn(field, final);
   await blur(field);
   expect(writes).toEqual([[{ op: "update", id: selected, patch }]]);
+});
+
+describe("Inspect: line style", () => {
+  const C1 = "c1:11" as ShapeId, C2 = "c1:12" as ShapeId, C3 = "c1:13" as ShapeId;
+  const wire = (o: Partial<Connector> = {}): Connector => ({
+    kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 50, y: 50 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent", ...o,
+  });
+  const wires: Doc = new Map<ShapeId, Shape | Connector>([...(doc as Map<ShapeId, Shape>), [C1, wire()], [C2, wire({ line: "dashed" })], [C3, wire({ line: "thick" })]]);
+  const style = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="tablist"][aria-label^="Line style"]');
+  const choose = async (el: HTMLElement, label: string) => {
+    const b = [...must(style(el)).querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === label);
+    await act(async () => { must(b).click(); });
+  };
+  const keysOf = (d: Doc, id: ShapeId) => Object.keys(must(d.get(id)));
+
+  it("sets Dashed and then Plain on one connector; Plain stores no line key", async () => {
+    let cur: Doc = wires;
+    const { el, writes } = mount({ doc: cur, selection: [C1] });
+    expect([...must(style(el)).querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Plain", "Dashed", "Thick"]);
+    expect(must(must(style(el)).querySelector('[aria-selected="true"]')).textContent).toBe("Plain");
+    await choose(el, "Dashed");
+    expect(writes.at(-1)).toEqual([{ op: "update", id: C1, patch: { line: "dashed" } }]);
+    cur = transact(cur, must(writes.at(-1))).doc;
+    expect((cur.get(C1) as Connector).line).toBe("dashed");
+    render(null, el);
+    const again = mount({ doc: cur, selection: [C1] });
+    expect(must(must(style(again.el)).querySelector('[aria-selected="true"]')).textContent).toBe("Dashed");
+    await choose(again.el, "Plain");
+    cur = transact(cur, must(again.writes.at(-1))).doc;
+    expect(keysOf(cur, C1)).not.toContain("line");
+    expect(validShape(C1, cur.get(C1))).toBeNull();
+  });
+
+  it("sets Thick on several mixed connectors in one write; one Undo restores every one exactly", async () => {
+    const { el, writes } = mount({ doc: wires, selection: [C1, C2, C3], frame: null });
+    expect(must(style(el)).getAttribute("aria-label")).toBe("Line style, mixed");
+    expect(must(style(el)).querySelector('[aria-selected="true"]')).toBeNull();
+    expect(el.textContent).not.toContain("Route"); // Route, Start and End stay a one-connector control
+    await choose(el, "Thick");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toEqual([{ op: "update", id: C1, patch: { line: "thick" } }, { op: "update", id: C2, patch: { line: "thick" } }]);
+    const t = transact(wires, must(writes[0]));
+    for (const id of [C1, C2, C3]) expect((t.doc.get(id) as Connector).line).toBe("thick");
+    const undone = must(stepHistory(record(emptyHistory(), t.inverse), t.doc, "undo"));
+    expect(undone.doc.get(C1)).toEqual(wires.get(C1));
+    expect(undone.doc.get(C2)).toEqual(wires.get(C2));
+    expect(keysOf(undone.doc, C1)).toEqual(keysOf(wires, C1)); // absent again, not `line: undefined`
+    expect(undone.doc.get(C3)).toBe(wires.get(C3));
+  });
+
+  it("shows the shared style when the selected connectors agree", () => {
+    const { el } = mount({ doc: wires, selection: [C2, C2], frame: null });
+    expect(must(style(el)).getAttribute("aria-label")).toBe("Line style");
+  });
+
+  it("does not let a view-only member change it", async () => {
+    const { el, writes } = mount({ doc: wires, selection: [C1], readOnly: true, comments: { room: null, readOnly: true, full: false } });
+    await choose(el, "Thick");
+    expect(writes).toEqual([]);
+  });
+});
+
+it("keeps a refused width edit for an explicit retry without retrying on blur", async () => {
+  const onWrite = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const { el } = mount({ onWrite });
+  const width = input(el, "Width in pixels");
+  width.focus();
+  await typeIn(width, "275");
+  await key(width, "Enter");
+  expect(onWrite).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: R, patch: { w: 275 } }]);
+  expect(el.textContent).toContain("Width: Could not save.");
+  expect(width.value).toBe("275");
+  await blur(width);
+  expect(onWrite).toHaveBeenCalledTimes(1);
+  await key(width, "Enter");
+  expect(onWrite).toHaveBeenCalledTimes(2);
+  expect(onWrite).toHaveBeenLastCalledWith([{ op: "update", id: R, patch: { w: 275 } }]);
+  expect(el.textContent).not.toContain("Width: Could not save.");
+  onWrite.mockReturnValueOnce(false);
+  await typeIn(width, "300");
+  await key(width, "Enter");
+  expect(el.textContent).toContain("Width: Could not save.");
+  await key(width, "Escape");
+  expect(width.value).toBe("100");
+  expect(el.textContent).not.toContain("Width: Could not save.");
+});
+
+it("keeps a refused shape label until Retry or Escape", async () => {
+  const onWrite = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true).mockReturnValueOnce(false);
+  const { el } = mount({ selection: [T], onWrite });
+  const field = input(el, "Text");
+  const retry = () => [...el.querySelectorAll("button")].find(b => b.textContent === "Retry text edit");
+  await typeIn(field, "Review label");
+  await blur(field);
+  expect(field.value).toBe("Review label");
+  expect(retry()).toBeDefined();
+  expect(onWrite).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: T, patch: { text: "Review label" } }]);
+  await blur(field);
+  expect(onWrite).toHaveBeenCalledTimes(1);
+  await act(() => retry()?.click());
+  expect(onWrite).toHaveBeenCalledTimes(2);
+  expect(onWrite).toHaveBeenLastCalledWith([{ op: "update", id: T, patch: { text: "Review label" } }]);
+  expect(retry()).toBeUndefined();
+  await typeIn(field, "Discard me");
+  await blur(field);
+  expect(retry()).toBeDefined();
+  await key(field, "Escape");
+  expect(field.value).toBe("Good morning");
+  expect(retry()).toBeUndefined();
+  expect(onWrite).toHaveBeenCalledTimes(3);
 });

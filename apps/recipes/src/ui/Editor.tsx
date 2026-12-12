@@ -33,11 +33,15 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [icon, setIcon] = useState(base.icon);
   const [category, setCategory] = useState<Category>(base.category);
   const [mode, setMode] = useState<Mode>(base.mode);
+  const currentMode = useRef(mode);
   const [inputs, setInputs] = useState<(RecipeInput & { optionsText?: string })[]>(base.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })));
   const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
   const [prompt, setPrompt] = useState(base.prompt);
   const currentText = useRef({ title, description, prompt });
   const [picked, setPicked] = useState<string[]>(base.actions);
+  // Simple first: a new recipe is a title, a line and what the agent should do. Inputs, steps, actions,
+  // category and icon wait under "More options", open from the start when this recipe already uses them.
+  const [moreOpen] = useState(() => base.inputs.length > 0 || base.steps.length > 0 || base.actions.length > 0);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<symbol>();
   const review = useRef<symbol>();
@@ -48,6 +52,11 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     if (pending.current || retired.current) return;
     currentText.current[key] = value;
     ({ title: setTitle, description: setDescription, prompt: setPrompt })[key](value);
+  };
+  const changeMode = (next: Mode) => {
+    if (pending.current || retired.current) return;
+    currentMode.current = next;
+    setMode(next);
   };
   const begin = () => { pending.current = true; setBusy(true); };
   const end = () => { pending.current = false; setBusy(false); };
@@ -84,7 +93,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     });
     return validateRecipe({
       ...base,
-      ...currentText.current, icon, category, mode,
+      ...currentText.current, icon, category, mode: currentMode.current,
       inputs: inputs.map(({ optionsText, ...i }) => ({ ...i, ...(i.type === "choice" ? { options: (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) } : { options: undefined }) })),
       steps: parsedSteps,
       // The Bot trigger is allowed because a step uses it (the person does not pick it as an action).
@@ -118,6 +127,12 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     try { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); } catch (e) { setError(explain(e)); } finally { end(); }
   };
 
+  const addInput = () => setInputs(current => {
+    if (current.length >= 8) return current;
+    let next = current.length + 1;
+    while (current.some(input => input.name === `input${next}`)) next++;
+    return [...current, { name: `input${next}`, label: "", type: "text" }];
+  });
   const setInput = (i: number, patch: Partial<RecipeInput & { optionsText?: string }>) => setInputs((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const setStep = (i: number, patch: Partial<StepDraft>) => setSteps((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const stepActions = picked.filter((p) => !p.endsWith(".*") && p !== BOT_TRIGGER);
@@ -125,83 +140,89 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
 
   return (
     <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
-      footer={<><span class="rc-sub" style={{ flex: 1 }}>{`{{name}}`} inserts an input; {`{{today}}`}, {`{{steps.0.output.text}}`} work too.</span><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
+      footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
       <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} placeholder="Summarise this page into a note" />
       <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} placeholder="One line on what it does" />
-      <div class="rc-two">
-        <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
-        <div>
-          <div class="lbl">Icon</div>
-          <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
-            {ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} active={icon === n} onClick={() => setIcon(n)} />)}
-          </div>
-        </div>
-      </div>
+      <TextArea label="What should the agent do?" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
+      <div class="rc-sub" style={{ marginTop: "calc(-1 * var(--sp-2))" }}>{`{{name}}`} puts in an input; {`{{today}}`} and {`{{steps.0.output.text}}`} work too.</div>
       <div>
         <div class="lbl">Mode</div>
-        <Segmented<Mode> label="Mode" value={mode} onChange={setMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
+        <Segmented<Mode> label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{MODE_INFO[mode].sub}</div>
       </div>
-
-      <div class="rc-group">
-        <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={() => setInputs((c) => [...c, { name: `input${c.length + 1}`, label: "", type: "text" }])} disabled={inputs.length >= 8}>Add input</Button></div>
-        {inputs.length === 0 && <div class="rc-sub">No inputs: it runs as is.</div>}
-        {inputs.map((i, n) => (
-          <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-            <div class="rc-edit-row">
-              <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
-              <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
-              <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }]} />
-              <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter(row => row !== i))} />
+      <details class="rc-more" open={moreOpen || undefined}>
+        <summary>More options · inputs, steps, actions it may use, category and icon</summary>
+        <div class="rc-more-body">
+        <div class="rc-two">
+          <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
+          <div>
+            <div class="lbl">Icon</div>
+            <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
+              {ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} active={icon === n} onClick={() => setIcon(n)} />)}
             </div>
-            {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
-            <Checkbox checked={!!i.required} onChange={(v) => setInput(n, { required: v })} label="Required" />
           </div>
-        ))}
-      </div>
-
-      <div class="rc-group">
-        <span class="cap">Actions it may use</span>
-        <div class="rc-sub">Deselecting an action covered by a pattern limits that pattern to the currently known actions.</div>
-        <div class="rc-checks">
-          {byApp.map(([app, list]) => (
-            <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-              <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
-              {list.map((a) => <Checkbox key={a.id} checked={allowed(picked, a.id)} label={a.title} sub={`${a.id} · ${a.sideEffect}`} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...actions.map((x) => x.id), own.id, ...steps.map((x) => x.action)]))} />)}
+        </div>
+        <div class="rc-group">
+          <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={addInput} disabled={inputs.length >= 8}>Add input</Button></div>
+          {inputs.length === 0 && <div class="rc-sub">No inputs: it runs as is.</div>}
+          {inputs.map((i, n) => (
+            <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+              <div class="rc-edit-row">
+                <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
+                <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
+                <Select<InputType> label="Type" value={i.type} onChange={(v) => setInput(n, { type: v })} options={[{ value: "text", label: "Text" }, { value: "url", label: "Web address" }, { value: "choice", label: "Choice" }, { value: "path", label: "File path" }]} />
+                <IconButton icon="trash" label={`Remove input ${i.name}`} onClick={() => setInputs((c) => c.filter(row => row !== i))} />
+              </div>
+              {i.type === "choice" && <Field label="Options (comma separated)" value={i.optionsText ?? ""} onInput={(v) => setInput(n, { optionsText: v })} />}
+              <Checkbox checked={!!i.required} onChange={(v) => setInput(n, { required: v })} label="Required" />
             </div>
           ))}
-          {patterns.map((p) => <Checkbox key={p} checked label={p} sub="Pattern or an app that is not installed" onChange={() => setPicked((c) => c.filter((x) => x !== p))} />)}
         </div>
-      </div>
 
-      <div class="rc-group">
-        <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Steps (run first, in order)</span><Button size="sm" icon="agent" onClick={() => setSteps((c) => [...c, { action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } }])} disabled={steps.length >= 10}>Add Bot trigger</Button><Button size="sm" icon="plus" onClick={() => setSteps((c) => [...c, { action: stepActions[0] ?? "", label: "", input: "{}" }])} disabled={!stepActions.length || steps.length >= 10}>Add step</Button></div>
-        {steps.length === 0 && <div class="rc-sub">{stepActions.length ? "No steps: the agent does everything." : "Pick actions above to add steps."}</div>}
-        {steps.map((s, n) => s.bot ? (
-          <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }} role="group" aria-label={`Step ${n + 1}: trigger a Bot`}>
-            <div class="rc-step-row">
-              <BotPicker label={`Step ${n + 1}: Bot to trigger`} value={s.bot.botId} savedTitle={s.bot.botTitle} onChange={(id, title) => setBot(n, { botId: id, botTitle: title })} />
-              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
-            </div>
-            <Field label="Event" value={s.bot.event} onInput={(v) => setBot(n, { event: v })} placeholder={STEP_EVENT} mono />
-            <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
-            {inputs.length > 0 && <div class="rc-sub">Send these inputs with the event:</div>}
-            {inputs.map((i) => <Checkbox key={i.name} checked={s.bot!.send.includes(i.name)} label={i.label || i.name} sub={`{{${i.name}}}`} onChange={(v) => setBot(n, { send: v ? [...new Set([...s.bot!.send, i.name])] : s.bot!.send.filter((x) => x !== i.name) })} />)}
+        <div class="rc-group">
+          <span class="cap">Actions it may use</span>
+          <div class="rc-sub">Deselecting an action covered by a pattern limits that pattern to the currently known actions.</div>
+          <div class="rc-checks">
+            {byApp.map(([app, list]) => (
+              <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+                <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
+                {list.map((a) => <Checkbox key={a.id} checked={allowed(picked, a.id)} label={a.title} sub={`${a.id} · ${a.sideEffect}`} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...actions.map((x) => x.id), own.id, ...steps.map((x) => x.action)]))} />)}
+              </div>
+            ))}
+            {patterns.map((p) => <Checkbox key={p} checked label={p} sub="Pattern or an app that is not installed" onChange={() => setPicked((c) => c.filter((x) => x !== p))} />)}
           </div>
-        ) : (
-          <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-            <div class="rc-step-row">
-              <Select label={`Step ${n + 1}`} value={s.action} onChange={(v) => setStep(n, { action: v })} options={[...new Set([...stepActions, s.action])].filter(Boolean).map((a) => ({ value: a, label: a }))} />
-              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
-            </div>
-            <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
-            <TextArea label="Input (JSON, templates allowed)" value={s.input} onInput={(v) => setStep(n, { input: v })} rows={3} mono />
-            <Checkbox checked={!!s.ask} label="Ask me first, every run" sub="Run asks about this step before anything runs; a routine skips it." onChange={(v) => setStep(n, { ask: v })} />
-          </div>
-        ))}
-      </div>
+        </div>
 
-      <TextArea label="Prompt for the agent (optional)" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
+        <div class="rc-group">
+          <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Steps (run first, in order)</span><Button size="sm" icon="agent" onClick={() => setSteps((c) => [...c, { action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } }])} disabled={steps.length >= 10}>Add Bot trigger</Button><Button size="sm" icon="plus" onClick={() => setSteps((c) => [...c, { action: stepActions[0] ?? "", label: "", input: "{}" }])} disabled={!stepActions.length || steps.length >= 10}>Add step</Button></div>
+          {steps.length === 0 && <div class="rc-sub">{stepActions.length ? "No steps: the agent does everything." : "Pick actions above to add steps."}</div>}
+          {steps.map((s, n) => s.bot ? (
+            <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }} role="group" aria-label={`Step ${n + 1}: trigger a Bot`}>
+              <div class="rc-step-row">
+                <BotPicker label={`Step ${n + 1}: Bot to trigger`} value={s.bot.botId} savedTitle={s.bot.botTitle} onChange={(id, title) => setBot(n, { botId: id, botTitle: title })} />
+                <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
+              </div>
+              <Field label="Event" value={s.bot.event} onInput={(v) => setBot(n, { event: v })} placeholder={STEP_EVENT} mono />
+              <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
+              {inputs.length > 0 && <div class="rc-sub">Send these inputs with the event:</div>}
+              {inputs.map((i) => <Checkbox key={i.name} checked={s.bot!.send.includes(i.name)} label={i.label || i.name} sub={`{{${i.name}}}`} onChange={(v) => setBot(n, { send: v ? [...new Set([...s.bot!.send, i.name])] : s.bot!.send.filter((x) => x !== i.name) })} />)}
+            </div>
+          ) : (
+            <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+              <div class="rc-step-row">
+                <Select label={`Step ${n + 1}`} value={s.action} onChange={(v) => setStep(n, { action: v })} options={[...new Set([...stepActions, s.action])].filter(Boolean).map((a) => ({ value: a, label: a }))} />
+                <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter(row => row !== s))} /></div>
+              </div>
+              <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
+              <TextArea label="Input (JSON, templates allowed)" value={s.input} onInput={(v) => setStep(n, { input: v })} rows={3} mono />
+              <Checkbox checked={!!s.ask} label="Ask me first, every run" sub="Run asks about this step before anything runs; a routine skips it." onChange={(v) => setStep(n, { ask: v })} />
+            </div>
+          ))}
+        </div>
+
+        </div>
+      </details>
+
       {error && <div class="rc-err" role="alert">{error}</div>}
       {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
       {confirmDelete && deletable && (

@@ -324,10 +324,13 @@ pub enum StainValueKind {
     /// A payment card number, shown by its last four digits only (`•••• 4242`): the host keeps a hash of its digits, never
     /// the digits.
     Card,
+    /// A bank routing number: a US ABA routing number (`•••••• 021`) or a UK sort code (`••-34-56`), shown masked only:
+    /// the host keeps a hash of its digits, never the digits.
+    Routing,
 }
 
 /// One value the host matched: its kind, the token as the host keeps it (a card number as its last four digits,
-/// `•••• 4242`), the input path where it is (`to`, `body`, `recipients[1]`), and the site or sites (at most [`MAX_STAIN_FROM`]) whose page gave it to the run.
+/// `•••• 4242`, a routing number masked, `•••••• 021` or `••-34-56`), the input path where it is (`to`, `body`, `recipients[1]`), and the site or sites (at most [`MAX_STAIN_FROM`]) whose page gave it to the run.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StainValue {
     pub kind: StainValueKind,
@@ -558,7 +561,7 @@ mod tests {
         let old = Stain::parse_stored(&json!({ "from": ["a.example"], "foundBy": "host" })).unwrap();
         assert_eq!((old.values.is_none(), old.more), (true, None));
         assert!(serde_json::to_value(&old).unwrap().get("values").is_none());
-        for kind in ["link", "amount", "iban", "phone"] {
+        for kind in ["link", "amount", "iban", "phone", "card", "routing"] {
             assert!(Stain::parse_stored(&json!({ "from": ["a.example"], "values": [{ "kind": kind, "value": "x", "at": "body", "from": ["a.example"] }] })).is_ok());
         }
         let long = "x".repeat(MAX_STAIN_VALUE_CHARS + 1);

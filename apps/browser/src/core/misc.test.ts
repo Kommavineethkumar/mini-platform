@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { applyDownload, fileName, inProgress, statusLine, storable } from "./downloads";
 import { canPlace, claim, heartbeat, lostTabs, ownerOf, OWNER_TTL, release } from "./ownership";
 import { addPrompt, dropForTab, dropPrompt, forget, originLabel, parsePrompt, permissionPhrase, remember, remembered } from "./prompts";
-import { trickle } from "./progress";
+import { loadPercent } from "./progress";
 import { fallbackIcon, validIcon, MAX_ICON } from "./icon";
 import { fieldText, pageTitle, securityOf } from "./url";
 
@@ -60,6 +60,14 @@ describe("page ownership between Browser views", () => {
     expect(next.c).toBeUndefined(); // stale
     expect(next.d).toBeUndefined(); // tab closed
   });
+  it("does not renew a closed tab still in the local page teardown list", () => {
+    const now = 10_000;
+    const o = { gone: { instance: "A", at: now - 10, wvId: "old-page" }, open: { instance: "A", at: now - 10 } };
+    const next = heartbeat(o, ["gone", "open", "pending-gone"], "A", now, new Set(["open"]));
+    expect(next.open).toEqual({ instance: "A", at: now });
+    expect(next.gone).toBeUndefined();
+    expect(next["pending-gone"]).toBeUndefined();
+  });
   it("tells which of my tabs another view took", () => {
     const o = { a: { instance: "B", at: 9000 }, b: { instance: "A", at: 9000 } };
     expect(lostTabs(o, ["a", "b"], "A", 10_000)).toEqual(["a"]);
@@ -104,11 +112,12 @@ describe("page prompts", () => {
 });
 
 describe("progress, icons, addresses", () => {
-  it("the loading bar trickles toward 90 % and never completes by itself", () => {
-    expect(trickle(0)).toBeGreaterThan(0);
-    const v = [0, 500, 2000, 8000, 60_000].map(trickle);
-    expect(v).toEqual([...v].sort((a, b) => a - b));
-    expect(Math.max(...v)).toBeLessThanOrEqual(0.9);
+  it("keeps the loading indicator indeterminate until the engine reports progress", () => {
+    for (const value of [undefined, 0, -1, NaN, Infinity]) expect(loadPercent(value)).toBeUndefined();
+    expect(loadPercent(0.002)).toBe(1);
+    expect(loadPercent(0.62)).toBe(62);
+    expect(loadPercent(1)).toBe(100);
+    expect(loadPercent(2)).toBe(100);
   });
   it("fallback icons are small SVG data URLs; only small image data URLs count as real icons", () => {
     const u = fallbackIcon("https://github.com/x");

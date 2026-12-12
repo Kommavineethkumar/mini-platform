@@ -2,7 +2,7 @@
 // on its own. A filed chat is read-only: it shows what was said and never a way to send, retry or change anything.
 // A read that fails says so; it is never drawn as a bot with no past chats.
 import { Button, Dialog, EmptyPanel, IconButton, Spinner, useFieldId } from "@mini/kit";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { BotPastChat, BotPastChatSummary, ConvItem, Conversation, Run } from "../../core/types";
 import { stampText } from "../bot";
 import type { Controller, UiState } from "../controller";
@@ -95,7 +95,15 @@ function PastChatReader({ c, s, conv, past, onClose }: { c: Controller; s: UiSta
   );
 }
 
-export function PastChats({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
+type PastChatsProps = { c: Controller; s: UiState; conv: Conversation };
+
+export function PastChats(props: PastChatsProps) {
+  return <PastChatsForBot key={props.conv.id} {...props} />;
+}
+
+function PastChatsForBot({ c, s, conv }: PastChatsProps) {
+  const active = useRef(true);
+  useLayoutEffect(() => () => { active.current = false; }, []);
   const [failed, setFailed] = useState("");
   const [reading, setReading] = useState<BotPastChatSummary | undefined>();
   const [asking, setAsking] = useState<BotPastChatSummary | undefined>();
@@ -145,8 +153,9 @@ export function PastChats({ c, s, conv }: { c: Controller; s: UiState; conv: Con
         <Confirm title="Delete this past chat?" confirmLabel="Delete chat"
           body={`“${pastChatTitle(asking)}” is deleted with its runs and the file copies kept for it. This cannot be undone. ${conv.title.trim() || "The bot"} and its current chat stay as they are.`}
           onConfirm={async () => {
+            if (!active.current) return;
             await c.deleteBotPastChat(conv.id, asking.id);
-            setAsking(undefined);
+            if (active.current) setAsking(undefined);
           }}
           onCancel={() => setAsking(undefined)} />
       )}
