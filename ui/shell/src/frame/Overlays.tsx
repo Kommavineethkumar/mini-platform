@@ -25,6 +25,7 @@ import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, sn
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
+import { askGoToFor, askGoToPress } from "./tideAskGoTo";
 import { moreWaiting, moreWaitingText, requestToastOrder } from "./tideToastOrder";
 import { watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
@@ -120,10 +121,15 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   const more = cells && front ? moreWaitingText(moreWaiting(pending, held, front.id)) : "";
   // Under Tide each toast's Approve is guarded from the moment it shows, and again when another request takes its place.
   const cardOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : cardFor(r));
-  const rows = shown.map((r) => [r, cardOf(r)] as const);
-  if (cells) noteShown(rows.map(([r, card], i) => [r.id, card, rows.length - 1 - i] as const), now);
+  const audience = glanceAudience.value;
+  const wordsOf = (r: ApprovalRequest) => glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, audience);
+  // Tide: Go to the pane the request belongs to, when it is on screen and not in focus (frame/tideAskGoTo.ts). Its coming
+  // or going starts the Approve guard again, as a change of place does.
+  const goOf = (r: ApprovalRequest) => (cells ? askGoToFor(r, !wordsOf(r).reduced) : null);
+  const rows = shown.map((r) => [r, cardOf(r), goOf(r)] as const);
+  if (cells) noteShown(rows.map(([r, card, go], i) => [r.id, card, `${rows.length - 1 - i}${go ? " go" : ""}`] as const), now);
   return rows
-    .map(([r, card]) => {
+    .map(([r, card, go]) => {
       const decide = async (d: Decision) => {
         try { await decideShown(r, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check", private: true }); }
         catch (e) { const no = decideRefusal(e); if (no) toast(no.text, { icon: "warn" }); else failToast(e); }
@@ -134,7 +140,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       // under Tide, only when it also shows those cells.
       const question = r.kind === "question";
       // Glance-safe (Labs): while anyone else may be looking the notice says only who asks and what kind, and is never answered in place.
-      const seen = glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, glanceAudience.value);
+      const seen = wordsOf(r);
       // Tide: the four cells in the toast (never while someone else may be looking); a yes in place only beside them.
       const line = cells && !seen.reduced ? toastLine(card) : undefined;
       // Labs Stain: a request that carries a value a page showed says so, by site, before its card is opened (never while
@@ -157,11 +163,13 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
         : [];
       // Tide: how soon it expires, once that is near (not while someone else may be looking: the reduced line stays as it is).
       const soon = cells && !seen.reduced ? expiryText(now, r.expiresAt) : undefined;
+      // Tide: only the press moves focus; nothing is answered and the toast stays (frame/tideAskGoTo.ts).
+      const goTo = go ? [{ label: go.label, kind: "ghost" as const, run: () => { askGoToPress(r.id); } }] : [];
       const line2 = [sub, tide ? waitText(now - asMs(r.createdAt)) : "", soon ?? "", r === front ? more : ""].filter(Boolean).join(" · ");
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: seen.text, sub: line2,
-        actions: tide ? [...snooze, ...answer] : answer,
+        actions: [...goTo, ...(tide ? [...snooze, ...answer] : answer)],
         ...(line || stain ? { detail: <>{line && <TideCells line={line} />}{stain && <StainHint text={stain} class="toast-stain" />}</> } : {}),
         ...(tide ? { dismissible: false } : {}),
       } satisfies StackToast;
