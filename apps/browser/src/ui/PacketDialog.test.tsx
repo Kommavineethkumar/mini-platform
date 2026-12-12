@@ -942,6 +942,26 @@ it("P111 sends the exact saved draft once and keeps it private until the lost re
   expect(posts()).toHaveLength(1);
 });
 
+it("retries packet send discovery without opening or sending the packet", async () => {
+  versioned = true;
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  const address = { projectId: scope.projectId, packetId: "reserved-fixture-packet", submissionId: "r1.portal-issued-identifier", baseRevision: 0 };
+  const draft = await makePacketDraft(scope, "Private fixture packet", [{ url: "https://example.com/a", note: "Private draft" }]);
+  expect(await replacePacketDraft(client.kv, scope, undefined, draft)).toBe(true);
+  expect(await reservePacketDraftSend(client as unknown as Parameters<typeof reservePacketDraftSend>[0], scope, draft, address)).toBe(true);
+  const callsBefore = request.mock.calls.length;
+  discoveryError = new Error("Temporary identity read failure");
+  await act(async () => render(h(PacketSendChecks, { onClose: undefined }), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t load packet send checks."));
+  expect(root.textContent).not.toContain("No saved packet send to check here.");
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent === "Retry packet send checks"), "retry missing");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Check packet send"));
+  expect(request.mock.calls.slice(callsBefore).map(([, method, path]) => [method, path])).toEqual([["GET", "/me"], ["GET", "/me"]]);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(draft);
+  expect(root.textContent).not.toContain("Private draft");
+});
+
 it("P114 finds only the author's held packet without the composer and preserves newer private notes", async () => {
   versioned = true;
   await openDialog();
