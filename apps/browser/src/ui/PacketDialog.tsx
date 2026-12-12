@@ -56,6 +56,8 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const [title, setTitle] = useState("Research packet");
   const [base, setBase] = useState<ResearchPacket | null>(null);
   const [baseError, setBaseError] = useState<string | null>(null);
+  const [baseCanRetry, setBaseCanRetry] = useState(false);
+  const retryBase = useRef<() => void>(() => {});
   const [stale, setStale] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   const [excerpts, setExcerpts] = useState(true);
@@ -148,14 +150,34 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       setBaseError("Open the packet from Portal in its original account.");
       return;
     }
-    let live = true;
-    void loadPacketBase(mini.portal, revisionLink).then((packet) => {
-      if (!live || !isCurrent()) return;
-      setTitle(packet.title);
-      setPicked(packet.entries.map((entry, i) => pinPage({ ...entry, id: `s:${i}`, source: "saved" })));
-      setBase(packet);
-    }, (e) => { if (live && isCurrent()) setBaseError(messageOf(e)); });
-    return () => { live = false; };
+    let live = true, reading = false, retryable = false;
+    const load = async () => {
+      if (!live || reading || !isCurrent()) return;
+      reading = true;
+      try {
+        const packet = await loadPacketBase(mini.portal, revisionLink);
+        if (!live || !isCurrent()) return;
+        retryable = false;
+        setBaseCanRetry(false);
+        setBaseError(null);
+        setTitle(packet.title);
+        setPicked(packet.entries.map((entry, i) => pinPage({ ...entry, id: `s:${i}`, source: "saved" })));
+        setBase(packet);
+      } catch (e) {
+        if (!live || !isCurrent()) return;
+        const status = statusOf(e);
+        retryable = status === 408 || status === 429 || status >= 500;
+        setBaseCanRetry(retryable);
+        setBaseError(messageOf(e));
+      } finally { reading = false; }
+    };
+    const retry = () => { if (retryable) void load(); };
+    retryBase.current = retry;
+    void load();
+    return () => {
+      live = false;
+      if (retryBase.current === retry) retryBase.current = () => {};
+    };
   }, [account, revisionLink]);
 
   const target = choices?.find((c) => c.projectId === (revisionLink?.projectId ?? project));
@@ -676,7 +698,10 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       </div>}
       {!account && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Sign in to a Portal account (Portal app) to send a packet.</div>}
       {account && choices && !choices.length && !error && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>You are not in any Portal project yet.</div>}
-      {revisionLink && baseError && <div role="alert">{baseError}</div>}
+      {revisionLink && baseError && <div>
+        <p role="alert">{baseError}</p>
+        {baseCanRetry && <Button size="sm" onClick={() => retryBase.current()}>Retry loading this revision</Button>}
+      </div>}
       {revisionLink && !base && !baseError && <div role="status">Checking the packet you opened in Portal…</div>}
       {revisionLink && base && !target?.versionedPackets && <div role="status">
         This destination cannot accept packet revisions right now. Your draft is still here.{" "}

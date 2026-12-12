@@ -1544,3 +1544,19 @@ it("retries a failed private preparation check without dropping the Browser pack
     expect(stored.size).toBe(0);
   } finally { read.mockRestore(); }
 });
+
+it("retries the exact Browser packet revision without starting a new share", async () => {
+  failAction(Object.assign(new Error("Synthetic revision read unavailable"), { status: 503 }));
+  await openRevision();
+  await vi.waitFor(() => expect(root.textContent).toContain("Synthetic revision read unavailable"));
+  expect(preview()?.textContent ?? "").not.toContain("Original exact quote");
+  const before = request.mock.calls.length;
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry loading this revision"), "revision Retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  expect(request.mock.calls.slice(before).map(([,method,path]) => [method,path])).toEqual([
+    ["GET", "/me"], ["GET", "/snapshots/saved-revision-2"], ["GET", `/projects/p-1/research-packets/${revisionLink.packetId}`],
+  ]);
+  expect(posts()).toHaveLength(0);
+  expect(stored.size).toBe(0);
+});
