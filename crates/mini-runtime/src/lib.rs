@@ -470,7 +470,8 @@ impl Inner {
         // A thread's fair share of the calls the executor accepts at once.
         let cap = self.limits.max_outstanding.div_ceil(pool.len()).max(1) * LOAD_RUNNING;
         // Fast path: pick the single best thread without heap allocation or sorting.
-        let mut best: Option<((bool, bool, usize, usize), &PoolThread, mpsc::UnboundedSender<Job>)> = None;
+        type Candidate<'a> = ((bool, bool, usize, usize), &'a PoolThread, mpsc::UnboundedSender<Job>);
+        let mut best: Option<Candidate<'_>> = None;
         for t in pool {
             t.revive(self);
             let Some(tx) = t.sender() else { continue };

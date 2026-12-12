@@ -2181,7 +2181,7 @@ impl Backend for SqliteBackend {
 
     fn run_write_batch(
         &self,
-        jobs: &mut [Box<dyn FnMut(&mut dyn Tx) -> MiniResult<()> + Send>],
+        jobs: &mut [super::WriteJob],
     ) -> Vec<BatchJobOut> {
         let mut out = Vec::with_capacity(jobs.len());
         if jobs.is_empty() {
