@@ -1011,9 +1011,16 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
     if (replacing) {
       if (deferCommit) {
         if (replacing.wvId) {
+          const hidden = await hideView(replacing.wvId, replacing);
+          if (pageEpoch.get(tab.id) !== epoch || pages.value[tab.id]?.wvId !== replacing.wvId) {
+            await wv.close(id).catch(() => {});
+            return "failed";
+          }
+          if (!hidden && !isOff(replacing)) {
+            await wv.close(id).catch(() => {});
+            throw new Error("The current page could not be hidden.");
+          }
           wvToTab.delete(replacing.wvId);
-          sentVis.set(replacing.wvId, false);
-          await wv.hide(replacing.wvId).catch(() => {});
         }
         const timer = setTimeout(() => rollbackPending(tab.id, "The destination page timed out while loading."), 30_000);
         (timer as unknown as { unref?: () => void }).unref?.();
@@ -1244,6 +1251,33 @@ function wantedPageId() {
   return info && !info.failed && !info.askEngine ? info.wvId : undefined;
 }
 
+// A hide sent by a close or menu can still be in flight when the next tab requests a reveal.
+const pendingNativeHides = new Map<string, Promise<boolean>>();
+function hideView(id: string, info: PageInfo): Promise<boolean> {
+  const pending = pendingNativeHides.get(id);
+  if (pending) return pending;
+  sentVis.set(id, false);
+  const native = !isOff(info);
+  const hide = async () => {
+    // Retry a native hide once. Leave any further recovery to a later visibility change.
+    for (let attempt = 0; attempt < (native ? 2 : 1); attempt++) {
+      try {
+        await wv.hide(id);
+        return true;
+      } catch (error) {
+        if (!wvToTab.has(id) || (error instanceof MiniApiError && error.code === "not_found")) return true;
+      }
+    }
+    sentVis.delete(id);
+    return false;
+  };
+  const result = hide();
+  if (!native) return result;
+  pendingNativeHides.set(id, result);
+  void result.then(() => pendingNativeHides.delete(id));
+  return result;
+}
+
 let syncing = false, syncAgain = false;
 export function scheduleSync() { void sync(); }
 async function sync() {
@@ -1255,14 +1289,14 @@ async function sync() {
       const resize = layoutDirty;
       layoutDirty = false;
       const active = wantedPageId();
-      const tasks: Promise<void>[] = [];
-      const nativeHides: Promise<void>[] = [];
+      const tasks: Promise<unknown>[] = [];
       let syncActive: (() => Promise<void>) | undefined;
       for (const [tabId, info] of Object.entries(pages.value)) {
         const id = info.wvId;
         if (!id) continue;
         if (active === id) {
           syncActive = async () => {
+            const nativeHides = pendingNativeHides.size ? Promise.all(pendingNativeHides.values()) : null;
             let want = true;
             if (resize || sentVis.get(id) !== true) {
               const b = isOff(info) ? measureBox() : await measure();
@@ -1270,22 +1304,20 @@ async function sync() {
               if (b && b.w >= 2 && b.h >= 2) {
                 await place(id, b, isOff(info) ? dpr() : undefined);
                 // Size in parallel, but let native surfaces clear before revealing the still-wanted page.
-                if (nativeHides.length) await Promise.all(nativeHides);
+                if (nativeHides && (await nativeHides).includes(false)) return;
                 if (layoutDirty || pages.value[tabId]?.wvId !== id) return;
                 want = sentBounds.has(id) && wantedPageId() === id;
               } else want = false;
             }
             if (sentVis.get(id) === want) return;
-            sentVis.set(id, want);
-            await (want ? wv.show(id) : wv.hide(id)).catch(() => { sentVis.delete(id); });
+            if (!want) { await hideView(id, info); return; }
+            sentVis.set(id, true);
+            await wv.show(id).catch(() => { sentVis.delete(id); });
           };
           continue;
         }
         if (sentVis.get(id) === false) continue;
-        sentVis.set(id, false);
-        const hide = wv.hide(id).catch(() => { sentVis.delete(id); });
-        if (!isOff(info)) nativeHides.push(hide);
-        tasks.push(hide);
+        tasks.push(hideView(id, info));
       }
       if (syncActive) tasks.push(syncActive());
       if (tasks.length) await Promise.all(tasks);
@@ -1328,10 +1360,8 @@ function restartStream(wvId: string, attempt = 0) {
  * sync shows it again if it is still wanted; a page another view shows is left alone.
  */
 export function hidePageNow(tabId: string) {
-  const id = pages.value[tabId]?.wvId;
-  if (!id || sentVis.get(id) !== true) return;
-  sentVis.set(id, false);
-  void wv.hide(id).catch(() => {});
+  const info = pages.value[tabId];
+  if (info?.wvId && sentVis.get(info.wvId) === true) void hideView(info.wvId, info);
 }
 
 // ---------------------------------------------------------------- the Browser's own pop-ups over its native page
@@ -1367,12 +1397,12 @@ async function occludeOwnPage(on: boolean): Promise<void> {
     const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
     if (src) { pageStill.value = { tabId: act.id, src }; await nextFrame(); if (seq !== occSeq) return; }
   }
-  if (sentVis.get(id) !== false) { sentVis.set(id, false); await wv.hide(id).catch(() => { sentVis.delete(id); }); }
+  if (sentVis.get(id) !== false || pendingNativeHides.has(id)) await hideView(id, info);
 }
 
 /** Hide every native page (the view is going away or hidden). Best effort and synchronous in intent. */
 export function hideAllPages() {
-  for (const info of Object.values(pages.value)) if (info.wvId) { sentVis.set(info.wvId, false); void wv.hide(info.wvId).catch(() => {}); }
+  for (const info of Object.values(pages.value)) if (info.wvId) void hideView(info.wvId, info);
 }
 
 let ownersChannel: BroadcastChannel | undefined;

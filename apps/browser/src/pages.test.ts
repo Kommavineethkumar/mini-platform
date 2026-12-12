@@ -148,6 +148,64 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(wv.show.mock.calls).toEqual([[last === "c" ? "wv1" : "wv2"]]));
   });
 
+  async function prepareTabSwitch() {
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv2"));
+    wv.show.mockClear();
+    wv.hide.mockClear();
+  }
+
+  it("does not block a reveal on a page that the host already removed", async () => {
+    await prepareTabSwitch();
+    wv.hide.mockRejectedValueOnce(new MiniApiError("not_found", "That page is not open."));
+    await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    expect(wv.hide).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["close", "menu", "retry"])("waits for a pending %s hide before revealing the destination", async (reason) => {
+    await prepareTabSwitch();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    if (reason === "retry") wv.hide.mockRejectedValueOnce(new Error("temporarily unavailable"));
+    wv.hide.mockImplementationOnce(async () => { await pending; return {}; });
+    let release: (() => void) | undefined;
+    try {
+      if (reason === "close") P.hidePageNow("a");
+      if (reason === "menu") {
+        wv.capture.mockResolvedValueOnce(undefined);
+        release = (await import("./shell")).occlude("menu");
+        await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv2"));
+        release();
+        release = undefined;
+      }
+      await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+      await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv2"));
+      await flush();
+      expect(wv.show).not.toHaveBeenCalled();
+      expect(wv.hide).toHaveBeenCalledTimes(reason === "retry" ? 2 : 1);
+    } finally { finish(); release?.(); }
+    await vi.waitFor(() => expect(wv.show.mock.calls).toEqual([["wv1"]]));
+  });
+
+  it("keeps the next native page hidden after persistent failure and recovers on a later sync", async () => {
+    await prepareTabSwitch();
+    wv.hide.mockRejectedValue(new Error("host offline"));
+    try {
+      await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+      await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv2"));
+      await flush();
+      expect(wv.show).not.toHaveBeenCalled();
+      const attempts = wv.hide.mock.calls.length;
+      await flush();
+      expect(wv.hide).toHaveBeenCalledTimes(attempts);
+    } finally { wv.hide.mockResolvedValue({}); }
+    P.scheduleSync();
+    await vi.waitFor(() => expect(wv.show.mock.calls).toEqual([["wv1"]]));
+  });
+
   it("hides when the view is not visible or the app covers the page", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalled());
