@@ -255,7 +255,9 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [asking, setAsking] = useState<RoutineRow | null>(null);
-  const deleting = useRef(false);
+  const deleting = useRef<string>();
+  const toggling = useRef(new Set<string>());
+  const [togglePending, setTogglePending] = useState<ReadonlySet<string>>(() => new Set());
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
   if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<><Button icon="wand" onClick={onNew}>Browse recipes</Button><Button icon="agent" onClick={onHeartbeat}>Continue a chat</Button></>} />;
@@ -274,8 +276,8 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
     }
   };
   const remove = async (r: RoutineRow) => {
-    if (deleting.current) return;
-    deleting.current = true;
+    if (deleting.current || toggling.current.has(r.id)) return;
+    deleting.current = r.id;
     setBusy(r.id); setErr(null);
     try {
       const d = await api.deleteRoutine(r);
@@ -283,11 +285,16 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
       if (open === r.id) setOpen(null);
       onDeleted(d);
       await refresh();
-    } catch (e) { setAsking(null); setErr(explain(e)); } finally { deleting.current = false; setBusy(null); }
+    } catch (e) { setAsking(null); setErr(explain(e)); } finally { deleting.current = undefined; setBusy(null); }
   };
   const toggle = async (r: RoutineRow, on: boolean) => {
+    if (deleting.current === r.id || toggling.current.has(r.id)) return;
+    toggling.current.add(r.id);
+    setTogglePending(new Set(toggling.current));
     setErr(null);
-    try { await api.saveRoutine({ ...r, enabled: on, ...(on ? { pausedReason: undefined } : {}), updatedAt: Date.now() }); await refresh(); } catch (e) { setErr(explain(e)); }
+    try { await api.saveRoutine({ ...r, enabled: on, ...(on ? { pausedReason: undefined } : {}), updatedAt: Date.now() }); await refresh(); }
+    catch (e) { setErr(explain(e)); }
+    finally { toggling.current.delete(r.id); setTogglePending(new Set(toggling.current)); }
   };
 
   const otherBusy = busy;
@@ -296,6 +303,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
       {err && <ErrorNote error={err} />}
       {rows.map((r) => {
         const busy = runningRows.has(r.id) ? r.id : otherBusy;
+        const mutating = togglePending.has(r.id) || otherBusy === r.id;
         const hb = isHeartbeat(r);
         const recipe = hb ? undefined : recipes.find((x) => x.id === r.recipeId);
         const paused = !r.enabled ? (r.pausedReason ?? r.host?.pausedReason ?? null) : null;
@@ -321,7 +329,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
                 </div>
               </div>
               <StatusPill status={last?.status ?? r.host?.lastStatus} />
-              <Toggle on={r.enabled} label={r.enabled ? `Pause ${r.label}` : `Resume ${r.label}`} onChange={(v) => void toggle(r, v)} />
+              <Toggle on={r.enabled} disabled={mutating} label={r.enabled ? `Pause ${r.label}` : `Resume ${r.label}`} onChange={(v) => void toggle(r, v)} />
               <Button size="sm" icon={failed ? "refresh" : "play"} label={`${runLabel}: ${r.label}`} onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : runLabel}</Button>
               <IconButton icon="edit" label={`Edit ${r.label}`} onClick={() => onEdit(r)} disabled={!hb && !recipe} />
               <IconButton icon="more" label={`More for ${r.label}`} haspopup="menu" expanded={menu?.id === r.id}
@@ -333,10 +341,10 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
             {menu?.id === r.id && (
               <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${r.label}`} onClose={() => setMenu(null)}>
                 <MenuItem icon={failed ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r); }}>{runLabel}</MenuItem>
-                <MenuItem icon={r.enabled ? "pause" : "play"} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
+                <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
                 <MenuItem icon="edit" disabled={!hb && !recipe} onClick={() => { setMenu(null); onEdit(r); }}>Edit</MenuItem>
                 <MenuSep />
-                <MenuItem icon="trash" danger disabled={busy === r.id} onClick={() => { setMenu(null); setAsking(r); }}>Delete…</MenuItem>
+                <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>
               </Popover>
             )}
             {expanded && failed && (
@@ -367,7 +375,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
       {asking && (
         <Dialog title={`Delete “${asking.label}”?`} width={420} onClose={() => { if (!deleting.current) setAsking(null); }}
           sub="It stops running and its history is removed. Its recipe stays. You can undo this from the message that follows."
-          footer={<><Button onClick={() => setAsking(null)} disabled={busy === asking.id}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove(asking)} disabled={busy === asking.id}>{busy === asking.id ? "Deleting…" : "Delete routine"}</Button></>} />
+          footer={<><Button onClick={() => setAsking(null)} disabled={busy === asking.id}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove(asking)} disabled={busy === asking.id || togglePending.has(asking.id)}>{busy === asking.id ? "Deleting…" : "Delete routine"}</Button></>} />
       )}
     </div>
   );
