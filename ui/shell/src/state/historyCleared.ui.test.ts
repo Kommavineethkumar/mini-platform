@@ -4,15 +4,34 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const broadcast = vi.fn();
-vi.mock("../frame/bridge", async (real) => ({ ...(await real<typeof import("../frame/bridge")>()), broadcast: (...a: unknown[]) => broadcast(...a) }));
+const frames = vi.fn((_app: string): { appId: string; ready: boolean }[] => []);
+vi.mock("../frame/bridge", async (real) => ({
+  ...(await real<typeof import("../frame/bridge")>()),
+  broadcast: (...a: unknown[]) => broadcast(...a),
+  framesOf: (app: string) => frames(app),
+}));
+
+/** A stand-in BroadcastChannel: what each channel posted, and a way to deliver another window's message to listeners. */
+const posted: { name: string; data: unknown }[] = [];
+const open = new Set<FakeChannel>();
+class FakeChannel {
+  private readonly fns = new Set<(e: MessageEvent) => void>();
+  constructor(readonly name: string) { open.add(this); }
+  postMessage(data: unknown) { posted.push({ name: this.name, data }); }
+  addEventListener(_t: string, fn: (e: MessageEvent) => void) { this.fns.add(fn); }
+  removeEventListener(_t: string, fn: (e: MessageEvent) => void) { this.fns.delete(fn); }
+  close() { open.delete(this); }
+  deliver(data: unknown) { for (const fn of this.fns) fn({ data } as MessageEvent); }
+}
+vi.stubGlobal("BroadcastChannel", FakeChannel);
 
 const { api } = await import("../api/client");
 const { BROWSER_APP } = await import("./labs");
-const { HISTORY_CLEARED_COMMAND, clearBrowsingHistory, clearedArgs, tellBrowsersCleared } = await import("./historyCleared");
+const { HISTORY_CLEARED_CHANNEL, HISTORY_CLEARED_COMMAND, clearBrowsingHistory, clearedArgs, readClearedWord, relayClearedWord, startClearedRelay, tellBrowsersCleared } = await import("./historyCleared");
 
 const lookAgain = (on: unknown) => vi.spyOn(api, "settings").mockImplementation(async (id: string) => (id === BROWSER_APP ? { labsLookAgain: on } : {}));
 
-afterEach(() => { vi.restoreAllMocks(); broadcast.mockReset(); });
+afterEach(() => { vi.restoreAllMocks(); broadcast.mockReset(); frames.mockReset(); frames.mockReturnValue([]); posted.length = 0; });
 
 describe("clearedArgs", () => {
   it("is the range in times only, and nothing for an agent-only clear", () => {
@@ -63,5 +82,91 @@ describe("clearBrowsingHistory", () => {
     await expect(clearBrowsingHistory({})).rejects.toThrow("no");
     await new Promise((r) => setTimeout(r, 0));
     expect(broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe("other windows (a clear made where no Browser frame is open)", () => {
+  const word = (o: Record<string, unknown> = {}) => ({ kind: "cleared", id: "other-window", until: 50, ...o });
+  const readyBrowser = () => frames.mockImplementation((app: string) => (app === BROWSER_APP ? [{ appId: BROWSER_APP, ready: true }] : []));
+
+  it("reads another window's word as a range of times only, and nothing else", () => {
+    expect(readClearedWord(word({ since: 10, url: "https://example.com/" }), "me")).toEqual({ since: 10, until: 50 });
+    expect(readClearedWord(word(), "me")).toEqual({ until: 50 });
+    expect(readClearedWord(word(), "other-window")).toBeNull();
+    expect(readClearedWord(word({ since: 60 }), "me")).toBeNull();
+    expect(readClearedWord(word({ until: Number.NaN }), "me")).toBeNull();
+    expect(readClearedWord(word({ since: "10" }), "me")).toBeNull();
+    expect(readClearedWord(word({ kind: "used" }), "me")).toBeNull();
+    expect(readClearedWord(word({ id: "" }), "me")).toBeNull();
+    expect(readClearedWord(null, "me")).toBeNull();
+    expect(readClearedWord("cleared", "me")).toBeNull();
+  });
+
+  it("posts the range to the other windows when the clear is told, only while Look again is on", async () => {
+    lookAgain(true);
+    expect(await tellBrowsersCleared({ since: 10 }, 50)).toBe(true);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]?.name).toBe(HISTORY_CLEARED_CHANNEL);
+    const sent = posted[0]?.data as Record<string, unknown>;
+    expect(Object.keys(sent).sort()).toEqual(["id", "kind", "since", "until"]);
+    expect(sent).toMatchObject({ kind: "cleared", since: 10, until: 50 });
+    expect(open.size).toBe(0);
+    vi.restoreAllMocks();
+    lookAgain(false);
+    expect(await tellBrowsersCleared({}, 60)).toBe(false);
+    expect(await tellBrowsersCleared({ agentOnly: true }, 60)).toBe(false);
+    expect(posted).toHaveLength(1);
+  });
+
+  it("tells this window's Browser frames on another window's word, and never passes it on", async () => {
+    lookAgain(true);
+    readyBrowser();
+    expect(await relayClearedWord(word({ since: 10 }))).toBe(true);
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    const [msg, only] = broadcast.mock.calls[0] as [unknown, (c: { appId: string }) => boolean];
+    expect(msg).toEqual({ type: "command", name: HISTORY_CLEARED_COMMAND, args: { since: 10, until: 50 } });
+    expect(only({ appId: BROWSER_APP })).toBe(true);
+    expect(only({ appId: "dev.mini.notes" })).toBe(false);
+    expect(posted).toHaveLength(0);
+  });
+
+  it("does nothing with no ready Browser frame (without asking the host), with the switch off, or for a stray message", async () => {
+    const settings = lookAgain(true);
+    frames.mockReturnValue([{ appId: BROWSER_APP, ready: false }]);
+    expect(await relayClearedWord(word())).toBe(false);
+    expect(settings).not.toHaveBeenCalled();
+    readyBrowser();
+    expect(await relayClearedWord({ kind: "cleared", until: 50 })).toBe(false);
+    vi.restoreAllMocks();
+    lookAgain(false);
+    expect(await relayClearedWord(word())).toBe(false);
+    vi.restoreAllMocks();
+    vi.spyOn(api, "settings").mockRejectedValue(new Error("locked"));
+    expect(await relayClearedWord(word())).toBe(false);
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it("listens on the shared channel for the life of the window, ignores its own word, and stops", async () => {
+    lookAgain(true);
+    readyBrowser();
+    const stop = startClearedRelay();
+    expect(startClearedRelay()).toBeTypeOf("function");
+    expect(open.size).toBe(1);
+    const ch = [...open][0] as FakeChannel;
+    expect(ch.name).toBe(HISTORY_CLEARED_CHANNEL);
+    ch.deliver(word({ since: 5 }));
+    await vi.waitFor(() => expect(broadcast).toHaveBeenCalledTimes(1));
+    // This window's own clear goes out on the same channel, and its own word coming back is not taken for another's.
+    expect(await tellBrowsersCleared({ since: 7 }, 70)).toBe(true);
+    expect(broadcast).toHaveBeenCalledTimes(2);
+    expect(posted).toHaveLength(1);
+    ch.deliver(posted[0]?.data);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(broadcast).toHaveBeenCalledTimes(2);
+    stop();
+    expect(open.size).toBe(0);
+    ch.deliver(word());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(broadcast).toHaveBeenCalledTimes(2);
   });
 });
