@@ -17416,3 +17416,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retry failed annotation extraction on deliberate page Retry without automatically retrying or refetching successful empty results.
 
 **Verification:** 606f661c9; reproduced the missing annotation retry, then 171 focused tests, full Reader TypeScript and unchanged lint diagnostics. No live PDF.
+
+## Prompt 2029: Canvas followers can tell when the presenter has no slide
+
+**Status:** Verified on main (f3afc6502). Not deployed.
+
+**Prompt:** Keep following a live presenter without calling the previously viewed slide current. Announce that no slide is showing, then follow their next slide normally.
+
+**Verification:** f3afc6502; reproduced the stale title and count, then 82 focused tests and Canvas TypeScript passed, including a synthetic two-member session. No live Portal.
