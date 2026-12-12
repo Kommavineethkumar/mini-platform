@@ -67,6 +67,7 @@ export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, t
   return (
     <>
       {!inTrash && !railOn && kinds.length > 0 && (
+        // biome-ignore lint/a11y/useSemanticElements: the same labelled group as the tag filters below; a fieldset would restyle the chips
         <div class="tags kinds" role="group" aria-label="Filter by kind" data-mini-region="note-list/kinds" data-mini-region-label="Kind filters">
           <Chip pressed={kind === null} onClick={() => setKind(null)}>{ALL_KINDS_LABEL}</Chip>
           {kinds.map((k) => (

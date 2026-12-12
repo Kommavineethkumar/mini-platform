@@ -69,9 +69,6 @@ body { overflow: hidden; background: var(--ground); }
 .notes .bar .kind-toggle { gap: 5px; height: var(--hit); min-height: var(--hit); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
 .notes.compact .kind-toggle { width: 28px; min-width: 28px; padding: 0; justify-content: center; }
 .notes.compact .kind-label { display: none; }
-/* At phone width the bar holds Back, the three modes and five actions on one row only without the wide left pad. */
-.notes.compact .bar { padding-left: var(--sp-1); padding-right: var(--sp-1); }
-.notes.compact .bar .mini-seg { margin-right: 0; }
 .notes .hist-toggle.on { background: var(--sel); color: var(--ink); box-shadow: none; }
 .notes .history { flex: none; padding: var(--sp-25) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--wash); }
 .notes .history-load { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
@@ -109,6 +106,9 @@ body { overflow: hidden; background: var(--ground); }
 .notes .trash-title { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 
 .notes .bar .mini-seg { flex: none; margin-right: var(--sp-1); }
+/* At phone width the bar holds Back, the three modes and five actions on one row only without the wide left pad. */
+.notes.compact .bar { padding-left: var(--sp-1); padding-right: var(--sp-1); }
+.notes.compact .bar .mini-seg { margin-right: 0; }
 .notes .panes { flex: 1; min-height: 0; min-width: 0; display: flex; }
 .notes .panes textarea.body { min-width: 0; }
 .notes .panes.mode-split textarea.body { border-right: 1px solid var(--hair); }
