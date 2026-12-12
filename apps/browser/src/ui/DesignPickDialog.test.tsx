@@ -193,7 +193,8 @@ it("asks again before discarding a replacement draft", async () => {
   const replacement = { ...draftOf(part(1, "Keep these notes")), tabId: "t2" };
   await show(replacement);
   // The old confirmation must not be usable on another set of notes.
-  const visibleChoice = button("Cancel") ?? button("Discard notes")!;
+  const visibleChoice = button("Cancel") ?? button("Discard notes");
+  if (!visibleChoice) throw new Error("Expected a choice for the replacement draft");
   await act(() => { visibleChoice.click(); });
   expect(designDraft.value).toBe(replacement);
   expect(button("Discard notes")).toBeDefined();
