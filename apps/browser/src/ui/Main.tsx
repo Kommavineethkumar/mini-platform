@@ -1138,7 +1138,7 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span>Third-party cookies</span><Pill kind={settings.value.blockThirdPartyCookies ? "ok" : "warn"}>{settings.value.blockThirdPartyCookies ? "Blocked" : "Allowed"}</Pill></div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
-      {settings.value.labsXray && wvId && <XraySection wvId={wvId} />}
+      {settings.value.labsXray && wvId && <XraySection wvId={wvId} tabId={tab.id} agentTab={tab.agent} />}
       <TaskPermissions tab={tab} name={permissionName} />
       {remembered.length > 0 && (
         <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }}>

@@ -21,6 +21,7 @@ import { placeSeams, seamTabNote, watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { startXrayHold } from "./xrayHold";
 import { startXrayCuts } from "./xrayCuts";
+import { startXrayKeep } from "./xrayKeep";
 import { startAskArm } from "./askArm";
 import { startAskEarly } from "./askEarly";
 import { startHighlightsLive } from "./highlightsLive";
@@ -97,6 +98,7 @@ async function start() {
     startSiteLayout();
     startXrayHold();
     startXrayCuts();
+    startXrayKeep();
     startAskArm();
     startAskEarly({ run: (tabId, script) => evalIn(tabId, script), engine: (tabId, a) => anchorIn(tabId, a), urlOf: (tabId) => tabs.peek().tabs.find((t) => t.id === tabId)?.url });
     startHighlightsLive();
