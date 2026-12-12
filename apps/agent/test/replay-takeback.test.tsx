@@ -3,7 +3,7 @@
 // press only checks, the second puts back only that step's files with Undo, and the chat and other steps stay as they are.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
@@ -178,6 +178,38 @@ describe("Replay: take back this step", () => {
     expect(inPanel("Take back 1 file")).toBeFalsy();
     expect(writes).toEqual([]);
     expect(files.get("src/a.ts")).toBe("v2 and a hand edit");
+  });
+
+  it("never takes back a canceled step and accepts a fresh double-click only once", async () => {
+    const { c, files, writes } = await setup();
+    const takeBack = vi.spyOn(c, "replayTakeBackStep");
+    const undo = vi.spyOn(c, "replayUndoStep");
+    await show(c);
+    await open();
+    await pickStep(0, "Edit a.ts");
+    await click(inPanel("Take back this step"));
+    await settleUntil(() => !!inPanel("Take back 1 file"));
+    const old = must(inPanel("Take back 1 file"), "old confirmation");
+    const cancel = must(inPanel("Cancel"), "Cancel");
+    await act(() => { cancel.click(); old.click(); });
+    expect(takeBack).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    await click(inPanel("Take back this step"));
+    await settleUntil(() => !!inPanel("Take back 1 file"));
+    const fresh = must(inPanel("Take back 1 file"), "fresh confirmation");
+    await act(() => { fresh.click(); fresh.click(); });
+    expect(takeBack).toHaveBeenCalledTimes(1);
+    await settleUntil(() => !!inPanel("Undo"));
+    expect(files.get("src/a.ts")).toBe("v1");
+    expect(writes).toHaveLength(1);
+    const putBack = must(inPanel("Undo"), "Undo");
+    await act(() => { putBack.click(); putBack.click(); });
+    expect(undo).toHaveBeenCalledTimes(1);
+    await settleUntil(() => !!panel()?.textContent?.includes("Undone:"));
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(writes).toHaveLength(2);
+    expect(must(c.state.conv, "conv").items.map(i => i.id)).toEqual(["m1", "i1", "m2", "i2"]);
   });
 
   it("marks a step done outside Mini and offers nothing for it", async () => {
