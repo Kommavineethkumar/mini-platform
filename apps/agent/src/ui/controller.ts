@@ -833,6 +833,8 @@ export class Controller {
     const released = Promise.all([drafts, this.unsent.close({ retain, until })]).then(() => undefined);
     clearTimeout(this.bindRetry);
     this.disposed = true;
+    this.modelBarrier?.finish();
+    this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
     this.scheduler?.stop();
     this.mail?.stop();
@@ -938,13 +940,30 @@ export class Controller {
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
   private modelsLoading?: Promise<void>;
   private modelsRevision = 0;
+  private modelBarrier?: { ready: Promise<void>; finish: () => void };
 
   loadModels(): Promise<void> {
     if (this.disposed) return Promise.resolve();
     const revision = ++this.modelsRevision;
-    const p = this.fetchModels(revision).finally(() => { if (this.modelsLoading === p) this.modelsLoading = undefined; });
+    if (!this.modelBarrier) {
+      let finish!: () => void;
+      const ready = new Promise<void>(resolve => { finish = resolve; });
+      this.modelBarrier = { ready, finish };
+    }
+    const p = this.fetchModels(revision).finally(() => {
+      if (this.modelsLoading !== p) return;
+      this.modelsLoading = undefined;
+      this.modelBarrier?.finish();
+      this.modelBarrier = undefined;
+    });
     this.modelsLoading = p;
     return p;
+  }
+
+  /** Wait for the latest catalog, even if the request that first prompted the wait never returns. */
+  private waitForModelCatalog(): Promise<void> {
+    if (!this.modelsLoading) void this.loadModels();
+    return this.modelBarrier?.ready ?? Promise.resolve();
   }
 
   private async fetchModels(revision: number) {
@@ -1799,7 +1818,7 @@ export class Controller {
     }
     requireNavigation(navigation + 1, conv.id);
     if (!this.state.modelsLoaded) {
-      await (this.modelsLoading ?? this.loadModels());
+      await this.waitForModelCatalog();
       requireNavigation(navigation + 1, conv.id);
     }
     if (portal) {
@@ -2767,7 +2786,7 @@ export class Controller {
       // Sent while the model list is still loading: wait for it rather than claim no model is set up. If the person
       // switched chats meanwhile, the message is not sent into the other one; it stays in the composer it was typed in.
       const nav = this.navSeq;
-      await (this.modelsLoading ?? this.loadModels());
+      await this.waitForModelCatalog();
       if (this.disposed) return false;
       if (nav !== this.navSeq) { this.note("The chat changed before the message went out. It was not sent."); return false; }
     }

@@ -188,14 +188,16 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
     <span class="pick-model" style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} title={cur ? `${modelLabel(cur)} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
         {hero && <Spark />}
-        <span class="pick-label">{cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}</span>
+        <span class="pick-label">{cur ? modelLabel(cur) : s.modelsError ? "Models unavailable" : s.models.length ? "Model" : "No model"}</span>
         {hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>}
         <Icon name="down" size={hero ? 13 : 11} />
       </button>
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
           <ModelEffortSelector models={options} model={s.model} onModelChange={(id) => c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
-          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>No models yet. Effort applies once you add one.</div>}
+          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>
+            {s.modelsError ? "Could not check available models." : "No models yet. Effort applies once you add one."}
+          </div>}
           <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
           <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
@@ -794,6 +796,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   };
   const noModels = s.modelsLoaded && !s.models.length;
+  const modelCheckFailed = noModels && !!s.modelsError;
+  const retryingModels = useRef(false);
+  const [retryingModelCheck, setRetryingModelCheck] = useState(false);
+  const retryModelCheck = () => {
+    if (retryingModels.current || !modelCheckFailed) return;
+    retryingModels.current = true;
+    setRetryingModelCheck(true);
+    void c.loadModels().finally(() => { retryingModels.current = false; setRetryingModelCheck(false); });
+  };
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
   const kept = s.recovered?.[0];
   /** Every message leaves through here, typed or a starter chip, so each gets the same guards (a saved failed send
@@ -1202,6 +1213,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </div>
           )}
           {askOpen && <SteerAsk text={text} onPick={pickHow} onCancel={backToBox} />}
+          {modelCheckFailed && <div class="ag-slash-unknown" role="status">
+            <span>Could not check available models. You can still write a draft.</span>
+            <Button size="sm" kind="ghost" disabled={retryingModelCheck} onClick={retryModelCheck}>
+              {retryingModelCheck ? "Checking models…" : "Retry model check"}
+            </Button>
+          </div>}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
@@ -1209,9 +1226,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             ref={ta}
             rows={1}
             value={text}
-            disabled={noModels}
+            disabled={noModels && !modelCheckFailed}
             title={shades && running ? words.title : undefined}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
+            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
