@@ -385,9 +385,10 @@ export interface UiState {
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop
    * on tool results and replies, `sent` once the person sent them back out of this Room, with `back` (that press's time)
-   * for its Undo.
+   * for its Undo. For a stop on one note, `sent` once the person sent the copy they brought back to its own Room, with
+   * `undo` (the memory change log's id for that press) for its Undo.
    */
-  customs?: Record<string, { state: "bringing" | "brought" | "sent" | "failed"; text?: string; back?: number }>;
+  customs?: Record<string, { state: "bringing" | "brought" | "sent" | "failed"; text?: string; back?: number; undo?: string }>;
   /**
    * Customs (labs), the crossing: the customs note the person opened from a stop's "Ask in … instead", one at a time.
    * `text` starts as only their own question and is theirs to edit; `copied` once their press put it on the clipboard for

@@ -180,10 +180,13 @@ export interface SaveResult {
 export interface LogEntry {
   id: string;
   at: number;
-  op: "add" | "edit" | "supersede" | "forget" | "pin" | "accept" | "decline" | "fade" | "revive" | "expire" | "alias" | "retire" | "digest";
+  op: "add" | "edit" | "supersede" | "forget" | "pin" | "accept" | "decline" | "fade" | "revive" | "expire" | "alias" | "retire" | "digest" | "back";
   itemId: string;
   by: Author;
-  /** Kept only for edit, supersede, alias and retire, so they can be undone. Never for forget. */
+  /**
+   * Kept only for edit, supersede, alias, retire and back (Customs: a brought note sent back to its own Room, whose
+   * original stays there), so they can be undone. Never for forget.
+   */
   before?: MemoryItem;
   /** The Dream pass that made this change, so one pass can be undone as a whole. */
   run?: string;

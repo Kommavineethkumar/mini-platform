@@ -664,6 +664,50 @@ export class MemoryEngine {
     });
   }
 
+  /**
+   * Customs (labs): the copy in `ctx.room` the person brought across from the note `fromId` (kept in another Room), or
+   * none. Lets the chip and the Memory sheet offer "Send it back" after a reload. Reads only; never for a run or a tool.
+   */
+  async broughtCopy(fromId: string, ctx: MemoryContext): Promise<MemoryItem | undefined> {
+    if (!ctx.room || isHallway(ctx.room)) return undefined;
+    await this.migrate();
+    for (const loc of this.visibleLocs(ctx)) {
+      const hit = (await this.load(loc)).items.find((i) => i.brought?.itemId === fromId && i.room === ctx.room && (i.status === "active" || i.status === "dormant") && this.visible(i, ctx));
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
+  /**
+   * Customs (labs): the person sends a note they brought across back to its own Room. The copy leaves this Room
+   * (`ctx.room`), so no run here reads it again; the original stays where it always was, in the Room it came from. Only
+   * the person may, only for a copy they brought (`brought`) and only from the Room it was brought into. It only narrows
+   * what a run here reads. Recorded in the change log as `back` with the copy as it was, so Undo (`undo`) puts exactly
+   * that copy back. No action, tool or run calls this.
+   */
+  async sendBack(id: string, ctx: MemoryContext, who: Who): Promise<SaveResult> {
+    if (who.author !== "person") return { status: "refused", code: "invalid", reason: "Only the person can send a note back." };
+    if (!ctx.room || isHallway(ctx.room)) return { status: "refused", code: "invalid", reason: "This chat is not in a room." };
+    await this.migrate();
+    return this.serial(async () => {
+      for (const loc of this.visibleLocs(ctx)) {
+        const shard = await this.load(loc);
+        const item = shard.items.find((i) => i.id === id && this.visible(i, ctx));
+        if (!item) continue;
+        if (!item.brought || item.room !== ctx.room || (item.status !== "active" && item.status !== "dormant")) return { status: "refused", code: "invalid", reason: "That note was not brought into this room." };
+        const now = this.now();
+        const entry: LogEntry = { id: this.newId(), at: now, op: "back", itemId: item.id, by: "person", before: structuredClone(item) };
+        shard.items = shard.items.filter((i) => i.id !== item.id);
+        for (const i of shard.items) if (i.conflictWith?.includes(item.id)) i.conflictWith = i.conflictWith.filter((x) => x !== item.id);
+        shard.log.push(entry);
+        // No commit: a history never outlives a note, so the copy's lines leave it with the copy (`scrub`).
+        await this.store(loc, shard, { aboutMe: true });
+        return { status: "saved", item, undo: entry.id };
+      }
+      return { status: "refused", code: "invalid", reason: "That note is gone." };
+    });
+  }
+
   rank(query: string, pool: MemoryItem[], o: RecallOptions, limit: number): Hit[] {
     const now = this.now();
     // A digest stays out while the tasks in it still answer for themselves.
@@ -1143,6 +1187,13 @@ export class MemoryEngine {
           const at = shard.items.findIndex((i) => i.id === e.itemId);
           if (at >= 0) shard.items[at] = e.before;
           else shard.items.unshift(e.before);
+          shard.log = shard.log.filter((x) => x.id !== logId);
+        } else if (e.op === "back" && e.before) {
+          // Customs (labs): a brought note sent back comes back into the Room it was brought into, exactly as it was,
+          // unless that Room already holds it again (brought once more since).
+          const was = e.before;
+          const again = shard.items.some((i) => i.id === was.id || (i.room === was.room && i.brought?.itemId === was.brought?.itemId && (i.status === "active" || i.status === "dormant")));
+          if (!again) shard.items.unshift(was);
           shard.log = shard.log.filter((x) => x.id !== logId);
         } else continue;
         await this.store(loc, shard, { aboutMe: true });
