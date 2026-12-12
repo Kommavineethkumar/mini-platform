@@ -16998,3 +16998,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Compare the saved policy fields, not the object identity. Do not replace the local domain draft if the refreshed policy is unchanged; keep the existing behavior when the saved policy really changed.
 
 **Verification:** The old rendered form replaced the typed domain after a no-op refresh. One focused regression including the changed-policy control and strict Portal TypeScript passed; no permissions changed.
+
+## Prompt 1977: Do not open a different PDF by trimming its workspace path
+
+**Status:** Verified on main (99f7e56ab). Not deployed.
+
+**Prompt:** Reject an ambiguous workspace handoff before issuing a file read. A valid canonical prefixed path still identifies the exact intended file, including meaningful filename whitespace.
+
+**Verification:** The old mock opened a different sibling after trimming a leading space. All 87 focused cases and Reader TypeScript passed; no real PDF was opened.
