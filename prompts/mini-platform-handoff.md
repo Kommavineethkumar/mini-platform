@@ -16958,3 +16958,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a mention is off-board, verify the exact task and request the correct board. Keep it unread after an unsuccessful lookup or an unconfirmed route request. Opening the exact task from its board may mark it read once.
 
 **Verification:** The old code marked a mention read without finding the task. Four focused checks and full TypeScript passed again after the routing merge. No real cross-board navigation was executed.
+
+## Prompt 1972: Keep Browser engine settings from interrupting an Agent-driven tab
+
+**Status:** Verified on main (2f6a274cb). Not deployed.
+
+**Prompt:** Disable rule-clearing while the Agent is driving. Recheck the current tab ownership when applying any rule and again after a delayed save before reopening the tab.
+
+**Verification:** Two mounted mock regressions reproduced interruption before the fix. All 24 focused Browser tests and full TypeScript passed. No live Agent or native browser was used.
