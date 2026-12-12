@@ -16966,3 +16966,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Disable rule-clearing while the Agent is driving. Recheck the current tab ownership when applying any rule and again after a delayed save before reopening the tab.
 
 **Verification:** Two mounted mock regressions reproduced interruption before the fix. All 24 focused Browser tests and full TypeScript passed. No live Agent or native browser was used.
+
+## Prompt 1973: Keep an explicitly empty final CSV or TSV row in Files
+
+**Status:** Verified on main (ab067664b). Not deployed.
+
+**Prompt:** Treat an explicitly started record as a row even when its last value is empty and the file has no trailing newline. Keep empty files and extra newline handling unchanged.
+
+**Verification:** Both CSV and TSV cases failed before the fix. All 65 focused parser and worker tests plus Files TypeScript passed; the preview row limit was preserved.
