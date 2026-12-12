@@ -16842,3 +16842,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Update an untouched focused field when the same tab redirects, but preserve user edits, focus, and composition instead of replacing the draft. Leave click-away behavior unchanged.
 
 **Verification:** The stale untouched value reproduced before the fix; the edited-field control remained intact. Forty Omnibox tests and refreshed full Browser TypeScript passed. No native test.
+
+## Prompt 1958: Let Files retry a temporary preview read failure
+
+**Status:** Verified on main (c66800f65). Not deployed.
+
+**Prompt:** Reserve binary preview for the Host’s genuine UTF-8 decode refusal. Return other read failures to the existing Retry control for the same file.
+
+**Verification:** The actual worker-backed preview wrongly claimed the timed-out file was binary before the fix. Retry opened the same synthetic file; all 130 focused tests and Files TypeScript passed.
