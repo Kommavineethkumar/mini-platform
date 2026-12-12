@@ -33,7 +33,16 @@ export function SnippetPicker(props: {
   type Fill = { s: Snippet; values: Record<string, string> };
   const [filling, paintFilling] = useState<Fill | null>(null);
   const currentFill = useRef<Fill | null>(null);
-  const setFilling = (next: Fill | null) => { currentFill.current = next; paintFilling(next); };
+  const composingFill = useRef<HTMLInputElement | null>(null);
+  const setFilling = (next: Fill | null) => {
+    if (!next) composingFill.current = null;
+    currentFill.current = next;
+    paintFilling(next);
+  };
+  const updateFill = (reviewed: Snippet, name: string, value: string) => {
+    const current = currentFill.current;
+    if (current?.s === reviewed) setFilling({ ...current, values: { ...current.values, [name]: value } });
+  };
   const input = useRef<HTMLInputElement>(null);
   const results = useMemo(() => searchSnippets(props.snippets, q), [props.snippets, q]);
   useLayoutEffect(() => { if (!adding && !filling) input.current?.focus(); }, [adding, filling]);
@@ -46,7 +55,7 @@ export function SnippetPicker(props: {
     props.onPick(s.text, s.run);
   };
   const key = (e: KeyboardEvent) => {
-    if (settled.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (settled.current || composingFill.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
@@ -78,7 +87,7 @@ export function SnippetPicker(props: {
         <form class="snipform" onSubmit={(e) => {
           e.preventDefault();
           const current = currentFill.current;
-          if (!current || props.ended || settled.current) return;
+          if (!current || composingFill.current || props.ended || settled.current) return;
           settled.current = true;
           setFilling(null);
           props.onPick(expandSnippet(current.s.text, current.values), current.s.run);
@@ -87,10 +96,13 @@ export function SnippetPicker(props: {
           {Object.keys(filling.values).map((n, k) => (
             <label key={n} class="snipfield"><span>{n}</span>
               <input class="inp" autoFocus={k === 0} value={filling.values[n]} spellcheck={false}
-                onInput={(e) => {
-                  const current = currentFill.current;
-                  if (current) setFilling({ ...current, values: { ...current.values, [n]: e.currentTarget.value } });
-                }} /></label>
+                onCompositionStart={(e) => { if (currentFill.current?.s === filling.s) composingFill.current = e.currentTarget; }}
+                onCompositionEnd={(e) => {
+                  if (composingFill.current !== e.currentTarget) return;
+                  composingFill.current = null;
+                  updateFill(filling.s, n, e.currentTarget.value);
+                }}
+                onInput={(e) => updateFill(filling.s, n, e.currentTarget.value)} /></label>
           ))}
           <pre class="pastepre">{expandSnippet(filling.s.text, filling.values)}</pre>
           <div class="snipacts"><Button size="sm" onClick={() => setFilling(null)}>Back</Button><Button size="sm" kind="primary" type="submit">{filling.s.run ? "Run" : "Insert"}</Button></div>
