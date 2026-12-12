@@ -1,0 +1,133 @@
+// The notes list: search, tag chips, the rows (or what stands in for them) and the footer that opens Trash.
+//
+// Four pieces rather than one component: test/pointParts.test.ts reads App.tsx for the regions the part map names
+// (`note-list`, `note-list/header`, `note-list/items`), so the three elements that carry those marks stay in App.tsx and
+// these are what goes inside and between them. Every piece takes the same `NoteListProps`.
+import type { Dispatch, StateUpdater } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import type { CollabScope } from "@mini/types";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Skeleton, type CollabRoomState } from "@mini/kit";
+import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
+import type { Note, NoteView, SearchHit } from "../core";
+import { NoteRow } from "../NoteRow";
+import type { PurgeChoice, Ref, Sel } from "./types";
+
+type Hits = { query: string; list: SearchHit[]; error?: string };
+type Shown = NoteView & { snippet?: string };
+type Peer = CollabRoomState<Note, NotesArrangement, NotesRoom>["peers"][number];
+
+export interface NoteListProps {
+  /** Looking at Trash (a personal workspace only). */
+  inTrash: boolean;
+  notes: NoteView[] | null; trash: NoteView[] | null; shown: Shown[] | null; sections: { label: string; items: Shown[] }[];
+  sel: Sel; query: string; setQuery: (query: string) => void;
+  hits: Hits | null; setHits: (hits: Hits | null) => void; retryableSearch: Ref<Hits | undefined>; setSearchAttempt: Dispatch<StateUpdater<number>>;
+  tags: { tag: string; count: number }[]; tag: string | null; setTag: (tag: string | null) => void; pickTag: (tag: string) => void;
+  error: string | null; setError: (e: string | null) => void; listError: string | null; setListError: (e: string | null) => void; trashError: string | null;
+  load: () => Promise<void>; loadTrash: () => Promise<void>;
+  room: NotesRoom | null; scope: CollabScope | null; team: boolean; personalCopy: boolean; readOnly: boolean; compact: boolean;
+  workspace: Ref<string | undefined>;
+  sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>;
+  closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
+  peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
+}
+
+/** Inside the header of the notes: search, my sort (in a room) and New note. */
+export function NoteListHead({ query, setQuery, room, sortBy, toggleSort, readOnly, startNew }: NoteListProps) {
+  return (
+    <>
+    <div class="grow">
+      <Field value={query} onInput={setQuery} placeholder="Search notes" icon="search" />
+    </div>
+    {room && <IconButton icon="filter" label={sortBy() === "title" ? "Sort my view by most recent" : "Sort my view by title"} onClick={() => void toggleSort()} />}
+    <IconButton icon={readOnly ? "lock" : "plus"} label="New note" title={readOnly ? "View only: you can't add notes here" : undefined} onClick={startNew} disabled={readOnly} />
+    </>
+  );
+}
+
+/** Inside the header of Trash: the way back, and Empty Trash. */
+export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, trashError }: NoteListProps) {
+  const trashCount = trash?.length ?? 0;
+  return (
+    <>
+      <IconButton icon="left" label="Show all notes" onClick={closeTrash} />
+      <span class="grow trash-title"><Icon name="trash" size={13} /> Trash</span>
+      <Button size="sm" kind="danger" onClick={() => setConfirmPurge({ kind: "all", reviewed: (trash ?? []).map(({ id, trashedAt }) => ({ id, trashedAt })) })} disabled={!trashCount || purging || !!trashError}>Empty Trash</Button>
+    </>
+  );
+}
+
+/** Between the header and the rows: the tag chips, and whatever could not be read (with its retry). */
+export function NoteListNotices({ inTrash, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+  return (
+    <>
+      {!inTrash && tags.length > 0 && (
+        <div class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
+          {tags.map((t) => (
+            <Chip key={t.tag} pressed={tag === t.tag} count={t.count > 0 ? t.count : undefined} onClick={() => pickTag(t.tag)}>#{t.tag}</Chip>
+          ))}
+          {tag && <Chip icon="x" onClick={() => setTag(null)}>Clear filter</Chip>}
+        </div>
+      )}
+      {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(); }}>Try again</Button></div></div>}
+      {!inTrash && listError && <div class="pad">
+        <ErrorNote error={notes === null ? listError : `${listError} Showing your last confirmed notes.`} />
+        <Button size="sm" icon="refresh" onClick={() => { setListError(null); void load(); }}>Retry notes</Button>
+      </div>}
+      {!inTrash && hits?.query === query && hits.error && <div class="pad">
+        <ErrorNote error={hits.error} />
+        <Button size="sm" icon="refresh" onClick={() => {
+          if (retryableSearch.current !== hits || workspace.current !== mini.context?.workspace) return;
+          retryableSearch.current = undefined;
+          setHits(null);
+          setSearchAttempt(n => n + 1);
+        }}>Retry search</Button>
+      </div>}
+      {inTrash && trashError !== null && <div class="pad">
+        <ErrorNote error={`Could not verify Trash: ${trashError}`} />
+        <Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Retry Trash</Button>
+      </div>}
+    </>
+  );
+}
+
+/** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, readOnly, compact, startNew, tag, setTag, sections, sel, peerByNote, pickRow }: NoteListProps) {
+  return (
+    <>
+      {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
+        <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
+      ) : inTrash && shown.length === 0 ? (
+        <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
+      ) : !inTrash && notes?.length === 0 && !error && !listError ? (
+        <Empty icon="note" title="No notes yet" sub={team && !personalCopy ? `Notes here are shared with everyone in ${scopeName(scope!)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
+      ) : shown.length === 0 && query.trim() && !error && !listError ? (
+        <Empty icon="search" title="No matches" sub={tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
+      ) : shown.length === 0 && tag && !error && !listError ? (
+        <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
+      ) : (
+        sections.map((s) => (
+          <div key={s.label || "all"}>
+            {s.label && <div class="sec">{s.label}</div>}
+            {s.items.map((n) => (
+              <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
+            ))}
+          </div>
+        ))
+      )}
+    </>
+  );
+}
+
+/** Under the rows of a personal workspace: the way into Trash. */
+export function NoteListFoot({ inTrash, room, openTrash, trash }: NoteListProps) {
+  const trashCount = trash?.length ?? 0;
+  if (!(!inTrash && !room)) return null;
+  return (
+      <div class="list-foot" data-mini-region="note-list/footer" data-mini-region-label="Notes list footer">
+        <button type="button" class="btn sm ghost trash-open" onClick={() => void openTrash()}>
+          <Icon name="trash" size={13} />Trash{trashCount > 0 && <Badge>{trashCount}</Badge>}
+        </button>
+      </div>
+  );
+}
