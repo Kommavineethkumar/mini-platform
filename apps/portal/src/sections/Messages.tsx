@@ -47,6 +47,12 @@ function when(at: number, now = Date.now()): string {
 
 const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
 
+function throughReadMark(c: MailItem, reader: Address, seq: number): MailItem {
+  return { ...c, mine: c.mine.map(m => m.address === reader && m.readSeq < seq
+    ? { ...m, readSeq: seq, unread: Math.max(0, c.head - seq) }
+    : m) };
+}
+
 // ---------------------------------------------------------------- the section
 
 export function Messages() {
@@ -88,19 +94,27 @@ export function Messages() {
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
   const listRead = useRef(0);
+  const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me]);
   const load = useCallback(async () => {
     const read = ++listRead.current;
     try {
       const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
       if (read !== listRead.current) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
-      setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
+      setConvs(list.map(c => {
+        const row = { ...c, last: (c as MailItem).last ?? last.get(c.id) };
+        const ack = confirmedReads.get(c.id);
+        if (ack === undefined) return row;
+        // Do not redo the badge after a lagging read. Once a list has caught up, its member row is authoritative.
+        if (readSeqOf(c, me) >= ack) { confirmedReads.delete(c.id); return row; }
+        return throughReadMark(row, me, ack);
+      }).sort(byRecent));
       setState("ready");
       setError("");
     } catch (e) {
       if (read === listRead.current) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
     }
-  }, [msgs]);
+  }, [msgs, me, confirmedReads]);
   useEffect(() => {
     setState("loading"); void load();
     return () => { listRead.current++; };
@@ -183,8 +197,10 @@ export function Messages() {
   }, [s.account, org, load]);
 
   const markedRead = useCallback((id: string, seq: number) => {
-    setConvs((list) => list.map((c) => (c.id !== id ? c : { ...c, mine: c.mine.map((x) => (x.address === me ? { ...x, readSeq: Math.max(x.readSeq, seq), unread: Math.max(0, c.head - Math.max(x.readSeq, seq)) } : x)) })));
-  }, [me]);
+    const through = Math.max(confirmedReads.get(id) ?? 0, seq);
+    confirmedReads.set(id, through);
+    setConvs(list => list.map(c => c.id === id ? throughReadMark(c, me, through) : c));
+  }, [me, confirmedReads]);
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");

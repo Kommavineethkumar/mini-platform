@@ -311,6 +311,40 @@ describe("a thread", () => {
     expect(marks()).toEqual([["markRead", "c1", { seq: 60 }], ["markRead", "c1", { seq: 60 }]]);
   });
 
+  it("does not restore unread messages after Portal has acknowledged their read mark", async () => {
+    await mount();
+    let answer!: () => void;
+    world.blockedList = new Promise<void>(resolve => { answer=resolve; });
+    const row = () => rowFor(/^Channel: design/);
+    try {
+      await act(async () => {
+        world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+        await new Promise(resolve => setTimeout(resolve,430));
+      });
+      expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(2);
+      expect(row().getAttribute("aria-label")).toContain("3 unread");
+      await open(/^Channel: design/);
+      await vi.waitFor(() => expect(row().getAttribute("aria-label")).not.toContain("unread"));
+      expect(world.calls).toContainEqual(["markRead","c1",{ seq:60 }]);
+      await act(async () => answer());
+      await settle();
+      expect(row().getAttribute("aria-label")).not.toContain("unread");
+      const unread = (head: number, readSeq: number) => [{ address:me, readSeq, unread:head-readSeq }];
+      world.convs[0] = { ...world.convs[0], head:61, mine:unread(61,57) };
+      world.convs[1] = { ...world.convs[1], head:2, mine:unread(2,1) };
+      world.messages.c1.push(stored("c1",61));
+      world.messages.c2.push(stored("c2",2));
+      await act(async () => {
+        world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+        await new Promise(resolve => setTimeout(resolve,430));
+      });
+      await settle();
+      expect(row().getAttribute("aria-label")).toContain("1 unread");
+      expect(rowFor(/^Direct message: Bea Lund/).getAttribute("aria-label")).toContain("1 unread");
+      expect(world.calls.filter(([kind]) => kind==="markRead")).toEqual([["markRead","c1",{ seq:60 }]]);
+    } finally { answer(); }
+  });
+
   it("pages back to the start of the thread", async () => {
     await mount();
     await open(/^Channel: design/);
