@@ -35,7 +35,9 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
         <p>Saved check for work order {proposal.pending.order} · ceiling {money(proposal.pending.ceiling)}.</p>
         <Button disabled={proposal.busy} onClick={() => void proposal.check().then(ok => { if (ok) { setStarting(false); void res.reload(); } })}>Check proposal receipt</Button>
       </Card>}
-      {proposal.error && <div role="alert">{proposal.error}</div>}
+      {proposal.error && <div role="alert">{proposal.error}{" "}
+        {proposal.canRetryLoad && <Button size="sm" onClick={proposal.retryLoad}>Retry saved proposal check</Button>}
+      </div>}
       {proposal.receipt && <p role="status">Proposal recorded for {proposal.receipt.workOrder.id} · ceiling {money(proposal.receipt.ceilingMicros)}.</p>}
       {starting && <Propose account={account} workspaces={wsRes.data ?? []} canSend={proposal.ready && !proposal.pending && !proposal.busy}
         busy={proposal.busy} awaitingReceipt={!!proposal.pending}

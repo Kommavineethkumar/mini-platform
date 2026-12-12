@@ -17,10 +17,10 @@ type Kv = Awaited<ReturnType<Host["appKv"]>>;
 const fixtures: Fixture[] = [];
 type Reply = { jointRun?: { events: { kind: string; by: string }[] }; jointRuns?: { settlementReview?: unknown }[] };
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), saved: new Map<string, unknown>(), context: { workspace: "joint-fixture" }, device: {} as { kv?: Kv }, account: "requester", org: "org", person: "asker" }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), get: vi.fn(), saved: new Map<string, unknown>(), context: { workspace: "joint-fixture" }, device: {} as { kv?: Kv }, account: "requester", org: "org", person: "asker" }));
 vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, me: { user: { id: fx.person } }, role: "member", isOperator: false, nameOf: (id: string) => id }) }));
 vi.mock("@mini/sdk", async orig => ({ ...(await orig<object>()), mini: { context: fx.context, portal: { request: fx.request }, kv: {
-  get: async (key: string, workspace: string) => fx.device.kv ? fx.device.kv.get(key, workspace) : fx.saved.get(workspace + key),
+  get: async (key: string, workspace: string) => { await fx.get(key, workspace); return fx.device.kv ? fx.device.kv.get(key, workspace) : fx.saved.get(workspace + key); },
   compareExchange: async (key: string, before: unknown, after: unknown, workspace: string) => {
     if (fx.device.kv) return fx.device.kv.compareExchange(key, before, after, workspace);
     const address = workspace + key;
@@ -33,7 +33,7 @@ function need<T>(v: T | null | undefined, what: string): T { if (v == null) thro
 const root = document.createElement("div");
 document.body.append(root);
 afterEach(async () => {
-  render(null, root); fx.request.mockReset(); fx.saved.clear(); setAccount("");
+  render(null, root); fx.request.mockReset(); fx.get.mockReset(); fx.saved.clear(); setAccount("");
   fx.device.kv = undefined; fx.context.workspace = "joint-fixture";
   await Promise.all(fixtures.splice(0).map(fixture => fixture.close()));
 });
@@ -63,6 +63,33 @@ const type = async (label: string, value: string) => {
 };
 const picker = () => field<HTMLSelectElement>("Accepted work order");
 const opts = () => [...(picker()?.options ?? [])].map(option => option.value);
+
+it("retries an unreadable saved proposal check without re-sending the proposal", async () => {
+  const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const address = "joint-fixturejoint-proposal:" + hash(["requester", "asker", "org", "joint-fixture"]);
+  const saved = { id: "jr-12345678-1234-1234-1234-123456789abc", order: "older-order", from: "first", to: "producing",
+    sponsor: "sponsor", ceiling: 50000, estimate: hash([null, null, null]) };
+  fx.saved.set(address, saved);
+  fx.get.mockRejectedValueOnce(new Error("Temporary storage read failure"));
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/workspaces")) return { workspaces: [] };
+    expect(path.endsWith("/joint-runs")).toBe(true);
+    return { jointRuns: [] };
+  });
+  await show();
+  await vi.waitFor(() => expect(root.textContent).toContain("couldn’t read the saved proposal check"));
+  expect(button("Check proposal receipt")).toBeUndefined();
+  const reads = fx.get.mock.calls.length;
+  await vi.waitFor(() => expect(button("Retry saved proposal check")?.disabled).toBe(false));
+  const retry = need(button("Retry saved proposal check"), "retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(button("Check proposal receipt")?.disabled).toBe(false));
+  expect(root.textContent).toContain("Saved check for work order older-order");
+  expect(fx.get.mock.calls.length).toBe(reads + 1);
+  expect(fx.saved.get(address)).toEqual(saved);
+  expect(fx.request.mock.calls.every(call => call[1] === "GET" && !call[2].includes(saved.id))).toBe(true);
+});
 
 it("does not show or submit a delayed order from a workspace the requester left", async () => {
   let release!: (value: unknown) => void;

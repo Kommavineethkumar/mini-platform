@@ -18,6 +18,7 @@ export function useJointProposal({ account, person, org }: { account: string; pe
   const generation = useRef(0);
   const writing = useRef(false);
   const [ready, setReady] = useState(false);
+  const [failedRead, setFailedRead] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Pending>();
   const [receipt, setReceipt] = useState<JointRun>();
@@ -37,16 +38,18 @@ export function useJointProposal({ account, person, org }: { account: string; pe
     if (typeof swapped !== "boolean") throw new Error("This Mini cannot protect the saved proposal.");
     return swapped;
   };
+  const load = async () => {
+    const turn = ++generation.current;
+    setReady(false); setFailedRead(undefined); setBusy(false); setPending(undefined); setReceipt(undefined); setError("");
+    if (!active()) { if (!hostWorkspace) setError("Open Joint runs in a connected Mini workspace to save a private proposal check."); return; }
+    try {
+      const record = await read(await key());
+      if (current(turn)) { setPending(record); setReady(true); }
+    } catch {
+      if (current(turn)) { setFailedRead(turn); setError("Mini couldn’t read the saved proposal check."); }
+    }
+  };
   useEffect(() => {
-    const load = async () => {
-      const turn = ++generation.current;
-      setReady(false); setBusy(false); setPending(undefined); setReceipt(undefined); setError("");
-      if (!active()) { if (!hostWorkspace) setError("Open Joint runs in a connected Mini workspace to save a private proposal check."); return; }
-      try {
-        const record = await read(await key());
-        if (current(turn)) { setPending(record); setReady(true); }
-      } catch { if (current(turn)) setError("Mini couldn’t read the saved proposal check."); }
-    };
     void load();
     const stop = mini.on?.("context", () => { void load(); });
     return () => { generation.current++; stop?.(); };
@@ -100,5 +103,6 @@ export function useJointProposal({ account, person, org }: { account: string; pe
       if (current(turn)) setBusy(false);
     }
   };
-  return { ready, pending, receipt, busy, error, send: (body: Body) => perform(body), check: () => perform() };
+  return { ready, pending, receipt, busy, error, canRetryLoad: failedRead !== undefined,
+    retryLoad: () => { if (failedRead !== undefined && current(failedRead)) void load(); }, send: (body: Body) => perform(body), check: () => perform() };
 }
