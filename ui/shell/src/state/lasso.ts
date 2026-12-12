@@ -218,7 +218,11 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
     }
     if (run?.kind === "intent") {
       show({ status: "running", label });
-      const data: Record<string, unknown> = { text: sel.text, title: noteTitle(sel), ...(sel.url ? { url: sel.url } : {}) };
+      // `share.text` (the "Save to Notes" sheet, or any app that takes text) names where the text came from: the page or file's
+      // title and the app, so the sheet cites it; the title is never made up from the text. Other intents keep their shape.
+      const data: Record<string, unknown> = run.intent === "share.text"
+        ? { text: sel.text, ...(sel.title?.trim() ? { title: sel.title.trim(), sourceTitle: sel.title.trim() } : {}), ...(sel.url ? { url: sel.url } : {}), ...(sel.appName ? { app: sel.appName } : {}) }
+        : { text: sel.text, title: noteTitle(sel), ...(sel.url ? { url: sel.url } : {}) };
       await (sel.item && sel.place ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item, sel.place)
         : sel.item ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item) : d.sendIntent(sel.app, run.intent, data, run.handler));
       finish();

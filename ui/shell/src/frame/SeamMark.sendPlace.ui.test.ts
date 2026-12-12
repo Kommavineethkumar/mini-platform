@@ -32,7 +32,7 @@ function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) th
 
 const R = "dev.mini.reader", N = "dev.mini.notes", B = "dev.mini.browser";
 const PDF_PLACE = { docRef: "d_3", page: 12, block: 4 };
-const handlers: IntentHandler[] = [{ id: "notes", appId: N, appName: "Notes", title: "New note", intent: "create.note", kind: "action", icon: "/notes.svg" }];
+const handlers: IntentHandler[] = [{ id: "notes", appId: N, appName: "Notes", title: "New note", intent: "create.note", kind: "action", icon: "/notes.svg" }, { id: "dev.mini.notes/view:capture", appId: N, appName: "Notes", title: "Save to Notes", intent: "share.text", kind: "view", icon: "/notes.svg" }];
 const saveNote = { ...(BUILTIN_ACTIONS.find((a) => a.id === "save-note") as LassoAction) };
 const sel = (over: Partial<LassoSelection> = {}): LassoSelection => ({
   app: R, appName: "Reader", kind: "text", text: "the tide fell by a metre", rect: { x: 0, y: 0, w: 10, h: 10 }, title: "Harbour survey", item: "r", ...over,
@@ -101,10 +101,10 @@ describe("a Lasso send's way back", () => {
     const d = { ...realDeps, sendIntent } as LassoDeps;
     setLassoSelection(sel({ place: PDF_PLACE }));
     await runLasso(saveNote, d);
-    expect(sendIntent.mock.calls[0]).toEqual([R, "create.note", expect.any(Object), undefined, "r", PDF_PLACE]);
+    expect(sendIntent.mock.calls[0]).toEqual([R, "share.text", expect.any(Object), "dev.mini.notes/view:capture", "r", PDF_PLACE]);
     setLassoSelection(sel());
     await runLasso(saveNote, d);
-    expect(sendIntent.mock.calls[1]).toEqual([R, "create.note", expect.any(Object), undefined, "r"]);
+    expect(sendIntent.mock.calls[1]).toEqual([R, "share.text", expect.any(Object), "dev.mini.notes/view:capture", "r"]);
   });
 
   it("hands the Agent a prompt with the place too, so asking about a passage leads back to it", async () => {
