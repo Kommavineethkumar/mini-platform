@@ -85,3 +85,40 @@ it.each([
   expect(child.messages[0].content).toContain("review code");
   expect(JSON.stringify(child)).not.toMatch(/Asha|Sequoia|awaiting usability review|QUARTZ-593|release__publish__v1/i);
 });
+
+it.each(["unique", "duplicate", "archived", "other project", "other workspace", "ordinary chat", "background"])(
+  "only identifies a uniquely named local bot to the parent model (%s)", async kind => {
+    const p = new FakePlatform({ script: [[text("OK"), done()]] });
+    const store = new AgentStore(p.store);
+    const base = { createdAt: 1, updatedAt: 1, items: [], history: [], bot: true };
+    await store.saveConversation({ ...base, id: "unrelated_bot", title: "Unrelated helper" });
+    const desk = { ...base, id: "desk_273", title: "Release reference desk", archived: kind === "archived",
+      bot: kind !== "ordinary chat", projectId: kind === "other project" ? "another" : "p",
+      projectWorkspace: kind === "other workspace" ? "elsewhere" : "w" };
+    await store.saveConversation(desk);
+    if (kind === "duplicate") await store.saveConversation({ ...desk, id: "duplicate_bot" });
+    await runTurn(p, { text: "Ask the Release reference desk bot for the review code.",
+      options: opts({ typed: kind !== "background", context: { workspace: "w", project: "p" }, mode: "read" }) });
+    expect(p.requests).toHaveLength(1);
+    const system = p.requests[0].system;
+    expect(system?.includes("desk_273")).toBe(kind === "unique");
+    expect(system).not.toMatch(/unrelated_bot|Unrelated helper|duplicate_bot/);
+  },
+);
+
+it.each(["wrong recipient", "duplicate title", "outside workspace"])("does not let a model guess a named bot (%s)", async kind => {
+  const p = new FakePlatform({ script: [
+    [tool("h", "handoff_to_bot", { botId: "guess", task: "Review SHIP-22" }), done("tool_use")],
+    [text("Please clarify the intended recipient."), done()],
+    [text("Unexpected child"), done()],
+  ] });
+  const store = new AgentStore(p.store);
+  const base = { createdAt: 1, updatedAt: 1, items: [], history: [], bot: true };
+  await store.saveConversation({ ...base, id: "desk", title: "Review desk" });
+  await store.saveConversation({ ...base, id: "guess", title: kind === "wrong recipient" ? "Other" : "Review desk",
+    projectWorkspace: kind === "outside workspace" ? "w2" : "w" });
+  await runTurn(p, { text: "Ask the Review desk bot to review SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  expect(p.requests).toHaveLength(2);
+  expect(JSON.stringify(p.requests[1].messages)).toContain("recipient");
+});

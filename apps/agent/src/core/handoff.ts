@@ -1,4 +1,15 @@
-import type { ModelMessage } from "./types";
+import type { ConversationSummary, ModelMessage } from "./types";
+
+/** Resolve only a direct, unambiguous request. Never put the bot directory or its titles into the model prompt. */
+export function namedHandoffBot(prompt: string, list: readonly ConversationSummary[], scope: { workspace?: string; project?: string }) {
+  const name = /^\s*(?:please\s+)?ask\s+(?:the\s+)?([^\r\n]{1,120}?)\s+bot\s+(?:for|to|about)\b/i.exec(prompt)?.[1].trim().toLowerCase();
+  if (!name) return; // No named request.
+  if (!scope.workspace) return null;
+  const matches = list.filter(c => c.bot && !c.archived && (!c.projectWorkspace || c.projectWorkspace === scope.workspace)
+    && (!c.projectId || c.projectId === scope.project) && typeof c.title === "string" && c.title.trim().toLowerCase() === name);
+  if (matches.length === 1 && /^[\w-]{1,128}$/.test(matches[0].id)) return matches[0].id;
+  return null; // Named, but unavailable or ambiguous.
+}
 
 const limited = /\b(?:(?:give|tell|send|share|pass(?:\s+along)?|forward|provide|include)\s+(?:(?:(?:the|my|this)\s+)?(?:bot|agent|assistant|it|them)\s+)?(?:only|just)|only\s+(?:share|send|pass(?:\s+along)?|forward|include|give|tell))\s+(?!me\b)/i;
 const identifier = /^(?:[\w-]+\s+){0,4}(?:id|identifier|number|reference|code)(?:\s+and\s+(?:(?:the|a)\s+)?(?:request|question)\s+for\s+([\w -]+))?$/i;
