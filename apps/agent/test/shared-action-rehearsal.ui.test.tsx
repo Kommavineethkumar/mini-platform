@@ -62,6 +62,39 @@ it.each(["preview pending", "preview ready"] as const)("requires a new fixture r
   }
 });
 
+it("can retry a failed receipt check without previewing or running an action", async () => {
+  let finish = (_receipt: undefined) => {};
+  const held = new Promise<undefined>(resolve => { finish = resolve; });
+  const pending = vi.fn<FixtureRehearsal["pending"]>()
+    .mockRejectedValueOnce(new Error("Fixture storage is unavailable"))
+    .mockReturnValueOnce(held);
+  const preview = vi.fn<FixtureRehearsal["preview"]>();
+  const run = vi.fn<FixtureRehearsal["run"]>();
+  const actions = { fixtureRehearsal: (): FixtureRehearsal => ({
+    contract: policy.contract, pending, preview, run, check: async () => undefined, dismiss: async () => undefined,
+  }) };
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(<SharedActionRehearsal actions={actions} shared={shared} revision={revision} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture storage is unavailable"));
+    expect(button("Review fixture read")).toBeUndefined();
+    const retry = button("Retry rehearsal status");
+    expect(retry).toBeDefined();
+    await act(async () => { retry?.click(); retry?.click(); });
+    expect(pending).toHaveBeenCalledTimes(2);
+    expect(button("Review fixture read")).toBeUndefined();
+    await act(async () => { finish(undefined); await held; });
+    await vi.waitFor(() => expect(button("Review fixture read")).toBeDefined());
+    expect(preview).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  } finally {
+    finish(undefined);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("drops a late rehearsal preview when the pinned revision changes", async () => {
   const review = (input: string) => ({ binding: input, plan: { methodHash: "hash", input: { [policy.contract.input]: input } } });
   let release!: (value: ReturnType<typeof review>) => void;

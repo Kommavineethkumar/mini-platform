@@ -30,6 +30,7 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
   const [result, setResult] = useState<FixtureRunReceipt>();
   const [pending, setPending] = useState(false);
   const [ready, setReady] = useState(false);
+  const [statusAttempt, retryStatus] = useState(0);
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState(false);
   const [discard, showDiscard] = useState<symbol>();
@@ -46,11 +47,13 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
   useEffect(() => {
     active.current = true;
     let live = true;
-    api?.pending().then(saved => {
+    setReady(false);
+    setError(undefined);
+    api.pending().then(saved => {
       if (live) { setPending(!!saved); setReady(true); }
     }, e => { if (live) setError(errorText(e)); });
     return () => { live = false; active.current = false; };
-  }, [api]);
+  }, [api, statusAttempt]);
 
   const perform = async (task: () => Promise<void>) => {
     if (running.current || !active.current) return;
@@ -62,8 +65,11 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
 
   return <Section title="Rehearse the pinned action" sub="Reads one synthetic record. It does not run a model or start the playbook.">
     <ErrorNote error={error} />
+    {!ready && (error
+      ? <Button size="sm" onClick={() => { setError(undefined); retryStatus((n) => n + 1); }}>Retry rehearsal status</Button>
+      : <p role="status">Checking for a previous rehearsal…</p>)}
     {result && <p role="status">Action revision {result.revision} · {api.contract.output}: {result.value} · rehearsal {result.runId}</p>}
-    {pending ? <>
+    {ready && (pending ? <>
       <p>Check the previous rehearsal before submitting another. Checking does not run the action again.</p>
       <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
         const saved = await api.check();
@@ -86,7 +92,7 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
           }
         })}>Confirm local dismissal</Button>
       </>}
-    </> : ready && <>
+    </> : <>
       <Field label="Synthetic record ID" placeholder="example-service" disabled={busy} value={input} onInput={value => {
         draft.current = { input: value };
         setInput(value); setReview(undefined); setResult(undefined);
@@ -115,6 +121,6 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
           }
         })}>Approve and rehearse</Button>
       </fieldset>}
-    </>}
+    </>)}
   </Section>;
 }
