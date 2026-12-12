@@ -324,6 +324,12 @@ describe("the Tabs lens filter (TAB-14)", () => {
       expect(root.querySelector(".sb-filter input")).toBeNull();
       expect(shown()).toHaveLength(4);
       expect(rowOf("Mail")?.classList.contains("sel")).toBe(true);
+      act(() => { sidebarEntries.value = sidebarEntries.value.map(e => e.id === "Docs" ? { ...e, title: "Mail archive" } : e); });
+      act(() => trigger.click());
+      type("mail");
+      expect(shown()).toEqual(["Mail", "Mail archive"]);
+      key(field(), "Enter");
+      expect(sidebarCommand).toHaveBeenLastCalledWith(expect.objectContaining({ id: "Mail" }), "activate");
       act(() => trigger.click());
       type("github");
       act(() => render(null, root));
