@@ -4,8 +4,8 @@
 // row ("the budget table definitely left of Notes") had none: the person could only open it, forget it, or open the
 // sketch and say it there.
 //
-// Now Not it on a typed "Open again" row hides that thing for the rest of this palette's search. Nothing is kept on this
-// device for it (a thing has no Not it mark of its own; the hub's "teaches Mini" is the loosening, offered here). Then one
+// Now Not it on a typed "Open again" row hides that thing for the rest of this palette's search. Since round sixty-five it
+// also keeps a mark on this device by the thing's fingerprint, so it ranks lower next time (state/recallThingNotIt.ts). Then one
 // line names what the sketch the same words open will offer with those things hidden: while things are still left there,
 // the sure clue whose loosening adds the most (`notItLoosening`, "Not that one? Take “budget” out of the name and 2 more
 // things fit."); when nothing is left, the weakest clue (`weakestSketchClue`, "Nothing left. Loosen “Yesterday”?"). It
@@ -62,4 +62,4 @@ export function typedThingNotItLine(l: TypedThingNotItLoosening): string {
 }
 
 /** Said after Not it on a typed "Open again" row. */
-export const TYPED_THING_NOT_IT_SAID = "Not it, noted. It is hidden for this search.";
+export const TYPED_THING_NOT_IT_SAID = "Not it, noted. It is hidden for this search and will rank lower next time.";

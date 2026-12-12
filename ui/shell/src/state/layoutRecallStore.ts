@@ -16,6 +16,7 @@ import { thingLabel } from "./recallBeside";
 import { blocks, leftOutPhrase, listed, mayNeedCheck, presenceMessage, recallPresence, type Presence } from "./recallCheck";
 import { recallSubset, viewsOf } from "./recallMatch";
 import { forgetThing, keepsThing, sameThing, unforgetThing } from "./recallForgetThing";
+import { THING_NOT_IT_KEY, keepThingMarksIn, parseThingNotIt, thingPrintOfKey } from "./recallThingNotIt";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
 import { activeWorkspaceId, appById, contexts, focusView, focusedId, isRuntimeWindow, itemTitle, layout, maxPanes, newItemId, openView, recordLayout, replaceLayout, titles, toast, undoLayout } from "./store";
@@ -160,20 +161,72 @@ export function noteNotIt(sig: string, now = Date.now()): void {
   try { localStorage.setItem(NOT_IT_KEY, JSON.stringify(next)); } catch { /* kept for this session */ }
 }
 
-/** Forget every recorded layout on this device (and every "Not it" mark). Cannot be undone. */
+// ------------------------------------------------------------------ "Not it" on a thing (state/recallThingNotIt.ts)
+
+/** Things said "Not it" in the sketch or on a typed "Open again" row, by fingerprint: they rank lower in later searches. */
+export const recallThingNotIt = signal<NotItMarks>({});
+let thingNotItLoaded = false;
+function ensureThingNotIt() {
+  if (thingNotItLoaded) return;
+  thingNotItLoaded = true;
+  try { const v = localStorage.getItem(THING_NOT_IT_KEY); recallThingNotIt.value = v ? parseThingNotIt(JSON.parse(v), layoutRecall.peek()) : {}; } catch { recallThingNotIt.value = {}; }
+}
+function writeThingNotIt(m: NotItMarks) {
+  recallThingNotIt.value = m;
+  if (PREVIEW) return;
+  try {
+    if (Object.keys(m).length) localStorage.setItem(THING_NOT_IT_KEY, JSON.stringify(m));
+    else localStorage.removeItem(THING_NOT_IT_KEY);
+  } catch { /* kept for this session */ }
+}
+/** The "Not it" marks on things search may read: none while the lab is off. */
+export function thingNotItMarks(now = Date.now()): NotItMarks {
+  if (!labRecall.peek()) return {};
+  ensureLoaded(now);
+  ensureThingNotIt();
+  return recallThingNotIt.peek();
+}
+/**
+ * "Not it" on a thing (`SketchHit.key`), the person's press in the sketch or on a typed "Open again" row: remembered on this
+ * device by the thing's fingerprint, so it ranks lower next time. Only for a thing the record holds; nothing with the lab off.
+ */
+export function noteThingNotIt(key: string, now = Date.now()): void {
+  if (!labRecall.peek()) return;
+  const marks = thingNotItMarks(now);
+  const next = keepThingMarksIn(markNotIt(marks, thingPrintOfKey(key), now), layoutRecall.peek());
+  if (next !== marks) writeThingNotIt(next);
+}
+/** After a forget: drop the marks of things no record holds now. What was dropped, so Undo can put it back. */
+function dropGoneThingMarks(now: number): NotItMarks | undefined {
+  const marks = thingNotItMarks(now);
+  const kept = keepThingMarksIn(marks, layoutRecall.peek());
+  if (kept === marks) return undefined;
+  writeThingNotIt(kept);
+  return Object.fromEntries(Object.entries(marks).filter(([k]) => !(k in kept)));
+}
+/** Undo on a forget: the dropped marks come back for things the record holds again. */
+function restoreThingMarks(gone: NotItMarks | undefined, now: number): void {
+  if (!gone) return;
+  const next = keepThingMarksIn({ ...thingNotItMarks(now), ...gone }, layoutRecall.peek());
+  if (next !== recallThingNotIt.peek()) writeThingNotIt(next);
+}
+
+/** Forget every recorded layout on this device (and every "Not it" mark, on layouts and on things). Cannot be undone. */
 export function forgetLayoutHistory(): void {
   loaded = true;
   notItLoaded = true;
+  thingNotItLoaded = true;
   layoutRecall.value = emptyRecall;
   recallNotIt.value = {};
-  try { localStorage.removeItem(RECALL_KEY); localStorage.removeItem(NOT_IT_KEY); } catch { /* nothing stored */ }
+  recallThingNotIt.value = {};
+  try { localStorage.removeItem(RECALL_KEY); localStorage.removeItem(NOT_IT_KEY); localStorage.removeItem(THING_NOT_IT_KEY); } catch { /* nothing stored */ }
   standing = null;
   forgottenSig = null;
   forgottenThing = null;
 }
 
 /** What one "Forget" took out, held only by the form that asked, so its Undo can put it back. */
-export interface ForgottenLayout { sig: string; gone: readonly RecallEntry[]; mark?: NotItMark }
+export interface ForgottenLayout { sig: string; gone: readonly RecallEntry[]; mark?: NotItMark; /** Not it marks on things only this layout held. */ thingMarks?: NotItMarks }
 
 /**
  * The layout whose kept times were just forgotten. While it is still the layout on screen it is not noted again; it is
@@ -206,8 +259,9 @@ export function forgetRecalledLayout(sig: string, now = Date.now()): ForgottenLa
   layoutRecall.value = record;
   writeBare(record);
   if (mark) { const { [sig]: _m, ...rest } = marks; writeNotIt(rest); }
+  const thingMarks = dropGoneThingMarks(now);
   forgottenSig = sig;
-  return { sig, gone, ...(mark ? { mark } : {}) };
+  return { sig, gone, ...(mark ? { mark } : {}), ...(thingMarks ? { thingMarks } : {}) };
 }
 
 /** Undo on a forget, while the form that forgot it is still open. False with the lab off or when nothing came back. */
@@ -220,13 +274,14 @@ export function unforgetRecalledLayout(f: ForgottenLayout, now = Date.now()): bo
   if (next === before) return false;
   commit(next);
   if (f.mark) writeNotIt({ ...notItMarks(now), [f.sig]: f.mark });
+  restoreThingMarks(f.thingMarks, now);
   return true;
 }
 
 // ------------------------------------------------------------------ forget this thing (round fifty-three)
 
 /** What one "Forget" on a thing in the sketch took out, held only by the sketch that asked, so its Undo can put it back. */
-export interface ForgottenThing { target: RecallView; before: readonly RecallEntry[]; views: number }
+export interface ForgottenThing { target: RecallView; before: readonly RecallEntry[]; views: number; /** Its Not it marks (and any other thing's the forget took). */ thingMarks?: NotItMarks }
 
 /**
  * The thing just forgotten: while a layout holding it is still on screen, that layout is noted with the thing stripped to
@@ -251,8 +306,9 @@ export function forgetRecalledThing(id: string, index: number, now = Date.now())
   if (!before.length) return null;
   layoutRecall.value = record;
   writeBare(record);
+  const thingMarks = dropGoneThingMarks(now);
   forgottenThing = target;
-  return { target, before, views };
+  return { target, before, views, ...(thingMarks ? { thingMarks } : {}) };
 }
 
 /** Undo on a forgotten thing, while the sketch that forgot it is still open. False with the lab off or when nothing came back. */
@@ -264,6 +320,7 @@ export function unforgetRecalledThing(f: ForgottenThing, now = Date.now()): bool
   const next = unforgetThing(before, f.before, now);
   if (next === before) return false;
   commit(next);
+  restoreThingMarks(f.thingMarks, now);
   return true;
 }
 
@@ -458,6 +515,7 @@ export function wireLayoutRecall(): () => void {
       // Lab off: read nothing now; whatever this window held is dropped so it is read afresh if the lab is turned back on.
       if (loaded && (all || e.key === RECALL_KEY)) { loaded = false; layoutRecall.value = emptyRecall; }
       if (notItLoaded && (all || e.key === NOT_IT_KEY)) { notItLoaded = false; recallNotIt.value = {}; }
+      if (thingNotItLoaded && (all || e.key === THING_NOT_IT_KEY)) { thingNotItLoaded = false; recallThingNotIt.value = {}; }
       return;
     }
     if ((all || e.key === RECALL_KEY) && loaded) {
@@ -468,6 +526,8 @@ export function wireLayoutRecall(): () => void {
     }
     // "Not it" said in the floating palette (a window of its own on the same device) ranks lower here too.
     if ((all || e.key === NOT_IT_KEY) && notItLoaded) { notItLoaded = false; ensureNotIt(); }
+    // A thing said Not it in the floating palette, or a forget that dropped its mark there, reads afresh here too.
+    if ((all || e.key === THING_NOT_IT_KEY || e.key === RECALL_KEY) && thingNotItLoaded) { thingNotItLoaded = false; ensureThingNotIt(); }
   };
   if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
   dispose = () => {
@@ -516,8 +576,10 @@ export function rereadRecall(now = Date.now()): void {
   if (!labRecall.peek()) return;
   loaded = false;
   notItLoaded = false;
+  thingNotItLoaded = false;
   ensureLoaded(now);
   ensureNotIt();
+  ensureThingNotIt();
 }
 
 // ------------------------------------------------------------------ the floating palette
@@ -541,8 +603,9 @@ export async function refreshRecallForFloating(now = Date.now()): Promise<void> 
   if (mine !== refreshSeq) return;
   loaded = false;
   notItLoaded = false;
+  thingNotItLoaded = false;
   titlesRead = false;
-  if (labRecall.peek()) { ensureLoaded(now); ensureNotIt(); }
+  if (labRecall.peek()) { ensureLoaded(now); ensureNotIt(); ensureThingNotIt(); }
 }
 
 /** Tests: forget what this module holds in memory (not localStorage). */
@@ -556,6 +619,8 @@ export function __resetRecallForTests(): void {
   forgottenThing = null;
   loaded = false;
   notItLoaded = false;
+  thingNotItLoaded = false;
   layoutRecall.value = emptyRecall;
   recallNotIt.value = {};
+  recallThingNotIt.value = {};
 }

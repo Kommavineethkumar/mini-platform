@@ -89,11 +89,11 @@ describe("typedThingNotItLoosening", () => {
     expect(typedThingNotItLoosening(emptyRecall, Q, NOW, { hidden, appName })).toBeNull();
   });
 
-  it("does not change the record it reads, and says it is hidden for this search only", () => {
+  it("does not change the record it reads, and says it is hidden for this search and ranks lower next time", () => {
     const r = record();
     const before = JSON.stringify(r);
     typedThingNotItLoosening(r, Q, NOW, { hidden: new Set([keyOf(r, "budget-q3.csv")]), appName });
     expect(JSON.stringify(r)).toBe(before);
-    expect(TYPED_THING_NOT_IT_SAID).toBe("Not it, noted. It is hidden for this search.");
+    expect(TYPED_THING_NOT_IT_SAID).toBe("Not it, noted. It is hidden for this search and will rank lower next time.");
   });
 });

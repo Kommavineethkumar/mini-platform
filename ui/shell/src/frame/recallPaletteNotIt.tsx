@@ -14,9 +14,12 @@
 // device for it. Then one line names what the sketch the same words open will offer with those things hidden ("Not that
 // one? Take “budget” out of the name and 2 more things fit."); its button only opens the sketch, which starts with those
 // things hidden and shows the same offer. The clue changes only on the person's press there, with Put it back.
+//
+// Round sixty-five: that Not it is now also kept on this device by the thing's fingerprint (state/recallThingNotIt.ts), the
+// way a layout's is, so the thing ranks lower in later searches, never left out.
 import { signal } from "@preact/signals";
 import { Button } from "@mini/kit";
-import { noteNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
+import { noteNotIt, noteThingNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { TYPED_NOT_IT_SAID, typedNotItLine, typedNotItLoosening } from "../state/recallTypedNotIt";
 import { TYPED_THING_NOT_IT_SAID, typedThingNotItLine, typedThingNotItLoosening } from "../state/recallTypedThingNotIt";
 import { recallRowForget } from "./recallCommands";
@@ -80,8 +83,9 @@ export function RecallNotItOffer({ query, onOpen }: { query: string; onOpen: () 
   );
 }
 
-/** The person's Not it on a typed "Open again" row: hidden for this search only (nothing is kept). The line to say. */
+/** The person's Not it on a typed "Open again" row: marked on this device (ranks lower next time) and hidden for this search. The line to say. */
 export function thingNotItFromPalette(t: { key: string }, query: string): string {
+  noteThingNotIt(t.key);
   const cur = recallThingsHiddenHere.peek();
   recallThingsHiddenHere.value = { keys: new Set([...cur.keys, t.key]), query };
   return TYPED_THING_NOT_IT_SAID;
@@ -92,7 +96,7 @@ export function RecallThingNotItButton({ target, onNotIt }: { target: { name: st
   return (
     <div class="rcl-loosen pal-recall-forget pal-recall-notit">
       <Button size="sm" onClick={onNotIt} label={`Not it: ${target.name}`} title="Not it (Delete at the end of the field)">Not it</Button>
-      <span class="muted">Hides it for this search.</span>
+      <span class="muted">Hides it for this search. It ranks lower next time.</span>
     </div>
   );
 }

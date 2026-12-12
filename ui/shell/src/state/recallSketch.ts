@@ -8,9 +8,10 @@
 //
 // Nothing new is recorded and nothing leaves the device: a result only opens that one view again, beside the pane you are
 // in (state/layoutRecallStore.ts `openRecalledThing`, with Undo). Pure: the sketch form (frame/RecallSketch.tsx) calls it.
-import { recallChoices, whenWindow, type RecallEntry, type RecallRecord, type RecallView, type RecallWhenChip } from "./layoutRecall";
+import { recallChoices, whenWindow, type NotItMarks, type RecallEntry, type RecallRecord, type RecallView, type RecallWhenChip } from "./layoutRecall";
 import { SIDE_WORDS, WANT_WORDS, readBesideQuery, sideFit, sideOf, thingLabel, viewPlace, type BesideSide } from "./recallBeside";
 import { FILLER, FUZZY_MIN, bestFacet, describeWhen, paramFacets, timeFit, titleFacet, titlePhrase, viewFacets, viewsOf, wordFit, type Facet, type TimeSpec } from "./recallMatch";
+import { thingNotItCount, thingNotItFactor } from "./recallThingNotIt";
 import { readWho, whoChoices, whoFit, whoLabel, whoMiss, whoOf, whoPhrase, type WhoClue } from "./recallWho";
 
 type AppName = (appId: string, recorded: string) => string;
@@ -281,6 +282,8 @@ export interface SketchHit {
   at: number;
   /** Same thing, same key (app, view and kept site or file): "Not it" hides by this. */
   key: string;
+  /** Times it was said Not it in earlier searches (state/recallThingNotIt.ts); `score` is already lowered by them. */
+  notIt?: number;
 }
 
 const thingKey = (v: RecallView) => `${v.appId}/${v.viewId}/${JSON.stringify(v.params ?? {})}`;
@@ -295,7 +298,7 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
  * thing stood on the screen (half a clue, only beside another). A sure clue leaves out a view that misses it: a sure app
  * must have stood on the drawn side, a sure kind must fit, a sure time must hold. A view needs `FUZZY_MIN` to show.
  */
-export function sketchRecall(r: RecallRecord, s: Sketch, now: number, o: { limit?: number; appName?: AppName; locale?: string; hidden?: ReadonlySet<string> } = {}): SketchHit[] {
+export function sketchRecall(r: RecallRecord, s: Sketch, now: number, o: { limit?: number; appName?: AppName; locale?: string; hidden?: ReadonlySet<string>; /** Not it marks on things from earlier searches: each lowers that thing's fit, never leaves it out. */ notIt?: NotItMarks } = {}): SketchHit[] {
   if (!sketchHasClue(s) || !r.entries.length) return [];
   const appName = o.appName ?? keepName;
   const sure = new Set(s.sure ?? []);
@@ -384,12 +387,15 @@ export function sketchRecall(r: RecallRecord, s: Sketch, now: number, o: { limit
       const pf = placeFit(s.thing, placeOf(e, a));
       sum += pf * 0.5; weight += 0.5;
       if (pf <= 0.5) misses.push(`not ${cellWords(s.thing)}`);
-      const score = weight ? sum / weight : 0;
-      if (score < FUZZY_MIN) continue;
+      const raw = weight ? sum / weight : 0;
+      if (raw < FUZZY_MIN) continue;
+      // Said Not it in an earlier search: ranks lower, never left out (the threshold is met before the mark counts).
+      const marks = thingNotItCount(o.notIt, key);
+      const score = raw * thingNotItFactor(marks);
       const prev = best.get(key);
       if (prev && prev.score >= score) continue;
       const reason = [...sides, describeWhen(at, now, o.locale), whoNote].filter(Boolean).join(", ");
-      best.set(key, { entry: e, index: a, view: v, label: thingLabel(v, appName), reason, sure: sureFits, misses, score, at, key });
+      best.set(key, { entry: e, index: a, view: v, label: thingLabel(v, appName), reason, sure: sureFits, misses, score, at, key, ...(marks ? { notIt: marks } : {}) });
     }
   }
   return [...best.values()].sort((x, y) => y.score - x.score || y.at - x.at).slice(0, o.limit ?? 6);
