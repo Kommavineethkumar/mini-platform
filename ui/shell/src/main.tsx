@@ -139,6 +139,9 @@ function bootShell() {
   // Look again (Labs): another window's word that browsing data was deleted reaches this window's Browser frames
   // (state/historyCleared.ts). Its own chunk, once the window is quiet; it acts only while Look again is on.
   whenIdle(() => { void import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}); });
+  // What it can touch (Labs): another window's word that an app's access changed reaches this window's views of that app
+  // (frame/touchToldWindows.ts). Its own chunk, once the window is quiet; it tells only while the switch is on.
+  whenIdle(() => { void import("./frame/touchToldWindows").then((m) => { m.startToldRelay(); }, () => {}); });
 
   // This window's own code (the frame for a main or runtime window, one small chunk for an auxiliary one) and the host
   // bootstrap both start now, before Preact mounts <App />: the downloads and the HTTP calls overlap the first render.

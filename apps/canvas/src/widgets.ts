@@ -54,13 +54,14 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 /** "12 shapes · 2 frames" (counts only: a shape's text is never shown). */
 export function describeBoard(b: Board): string {
+  if (b.capped && b.shapes === 0) return "Shape count unavailable";
   const n = b.capped ? `${b.shapes}+` : String(b.shapes);
   const base = b.shapes === 1 && !b.capped ? "1 shape" : `${n} shapes`;
   return b.frames ? `${base} · ${plural(b.frames, "frame")}` : base;
 }
 
 export function boardsWidget(boards: Board[], now = Date.now()): CanvasWidget {
-  const used = boards.filter((b) => b.shapes > 0).sort((a, b) => (b.editedAt ?? 0) - (a.editedAt ?? 0));
+  const used = boards.filter((b) => b.shapes > 0 || b.capped).sort((a, b) => (b.editedAt ?? 0) - (a.editedAt ?? 0));
   if (!used.length) return { kind: "empty", title: "Canvas", updatedAt: now, private: true, empty: { text: "Nothing on the canvas yet. Draw a shape and it shows up here." }, glance: { text: "Empty", icon: "lay1" } };
   const total = used.reduce((n, b) => n + b.shapes, 0);
   const anyCapped = used.some((b) => b.capped);
@@ -71,6 +72,6 @@ export function boardsWidget(boards: Board[], now = Date.now()): CanvasWidget {
   return {
     kind: "list", title: used.length > 1 ? "Recent boards" : "Canvas", updatedAt: now, private: true, items,
     footer: { text: used.length > MAX_ROWS ? `${used.length - MAX_ROWS} more` : "Open Canvas", open: { app: APP_ID, view: "main" } },
-    glance: { text: `${total}${anyCapped ? "+" : ""} ${total === 1 && !anyCapped ? "shape" : "shapes"}`.slice(0, 24), icon: "lay1" },
+    glance: { text: total === 0 ? "Count unavailable" : `${total}${anyCapped ? "+" : ""} ${total === 1 && !anyCapped ? "shape" : "shapes"}`.slice(0, 24), icon: "lay1" },
   };
 }

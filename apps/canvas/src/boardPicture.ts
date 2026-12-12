@@ -95,7 +95,8 @@ export function boardPicture(layout: Layout, pal: Palette, marks: readonly { n: 
     const { canvas, g, ground } = painted;
     const { vp } = view, z = vp.zoom;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    const numbered = placed.length > 1;
+    // Use the message size, not the number of shapes still visible on the board.
+    const numbered = marks.length > 1;
     const seen = new Map<string, number>();
     for (const m of placed) {
       const x = (m.rect.x - vp.x) * z, y = (m.rect.y - vp.y) * z, w = m.rect.w * z, h = m.rect.h * z;

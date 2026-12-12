@@ -155,3 +155,24 @@ describe("Replay: one timeline of the chat's steps", () => {
     expect(root.querySelector(".ag-replay-steps-scrub")).toBeNull();
   });
 });
+
+it("does not carry a disk comparison into another chat with the same file label", async () => {
+  const first = conv();
+  const second = { ...conv(), id: "replacement-chat" };
+  const src = {
+    replayWorld: (cv: Conversation, cut: WorldCut) => worldAt(store(), cv, runs, cut),
+    replayReadNow: async (_cv: Conversation, label: string) => ({
+      label, state: "changed" as const, at: 1, summary: "Disk check from the old chat.",
+    }),
+  };
+  const button = (text: string) => must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text), text);
+  const draw = (c: Conversation) => act(() => render(<ReplayWorld c={src} conv={c} runs={runs} turn={2} />, root));
+  await draw(first);
+  await settle();
+  await act(async () => { button("Read the file now").click(); });
+  expect(root.textContent).toContain("Disk check from the old chat.");
+  await draw(second);
+  await settle();
+  expect(root.textContent).not.toContain("Disk check from the old chat.");
+  expect(button("Read the file now").disabled).toBe(false);
+});

@@ -193,6 +193,33 @@ it("posts a project check-in only once and locks its reviewed contents until the
   expect(onChanged).toHaveBeenCalledTimes(1);
 });
 
+it("posts the latest project health and check-in text when changes arrive before repaint", async () => {
+  const row = rollupProjects({ workspaces: [{ id: "eng", name: "Engineering", role: "admin",
+    projects: [{ id: "p1", name: "Release", role: "manager" }] }], tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
+  if (!row) throw new Error("Missing Release project");
+  spy.postCheckIn.mockResolvedValue(undefined);
+  await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08",
+    onClose: () => {}, onChanged: async () => {} }), root));
+  await advance(0);
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  await act(() => button("Post the first check-in")?.click());
+  const dialog = [...root.querySelectorAll('[role="dialog"]')].at(-1);
+  const title = dialog?.querySelector<HTMLInputElement>('input');
+  const body = dialog?.querySelector<HTMLTextAreaElement>('textarea');
+  const atRisk = [...(dialog?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find(b => /at risk/i.test(b.textContent ?? ""));
+  if (!title || !body || !atRisk) throw new Error("Missing check-in controls");
+  const type = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => {
+    field.value = text; field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type(body, "Earlier draft"));
+  const post = [...(dialog?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Post check-in");
+  if (!post || post.disabled || !post.isConnected) throw new Error("Missing enabled check-in button after editing");
+  await act(async () => { atRisk.click(); type(title, "Release review"); type(body, "Current handoff details"); post.click(); });
+  expect(spy.postCheckIn, root.textContent ?? "").toHaveBeenCalledExactlyOnceWith("p1", {
+    health: "at_risk", title: "Release review", body: "Current handoff details",
+  });
+});
+
 it("requires a fresh check-in after the sheet switches to another project", async () => {
   const sharedName = "Weekly review";
   const workspaces: MeWorkspace[] = [

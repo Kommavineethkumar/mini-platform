@@ -19,7 +19,8 @@ vi.mock("../engines/registry", () => ({
 }));
 vi.mock("../engines/switch", () => ({ pendingSwitches: signal({}), requestEngine: vi.fn(), cancelEngineSwitch: vi.fn(), dismissEngineProgress: vi.fn() }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
-const { EngineItems } = await import("./EngineControl");
+const { EngineItems, EngineProgress } = await import("./EngineControl");
+const switches = await import("../engines/switch");
 
 let root: HTMLDivElement;
 beforeEach(() => {
@@ -28,6 +29,10 @@ beforeEach(() => {
   tabs.value = { tabs: [tab] };
   workspace.workspace = "work-one";
   saveRule.mockReset(); reopenTab.mockReset().mockResolvedValue();
+  switches.pendingSwitches.value = {};
+  vi.mocked(switches.cancelEngineSwitch).mockReset().mockResolvedValue();
+  vi.mocked(switches.requestEngine).mockReset().mockResolvedValue();
+  vi.mocked(switches.dismissEngineProgress).mockClear();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
@@ -43,4 +48,33 @@ it.each(["new page", "new workspace", "same page"])("reopens only the exact tab 
   await act(async () => { saved(); });
   if (change === "same page") expect(reopenTab).toHaveBeenCalledExactlyOnceWith("a", { engine: null });
   else expect(reopenTab).not.toHaveBeenCalled();
+});
+
+it.each([
+  { label: "Cancel", phase: "download", by: "replacement" },
+  { label: "Cancel", phase: "download", by: "same request switching" },
+  { label: "Retry", phase: "error", by: "replacement" },
+  { label: "Dismiss engine progress", phase: "download", by: "replacement" },
+] as const)("does not apply stale $label after $by", async ({ label, phase, by }) => {
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase, ...(phase === "error" ? { error: "download stopped" } : {}) } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  const button = [...root.querySelectorAll("button")].find(b => b.textContent === label || b.getAttribute("aria-label") === label)!;
+  expect(button).toBeDefined();
+  await act(() => {
+    switches.pendingSwitches.value = { a: by === "replacement"
+      ? { token: 2, engineId: "new", phase: "download" }
+      : { token: 1, engineId: "old", phase: "switching" } };
+    button.click();
+  });
+  expect(switches.cancelEngineSwitch).not.toHaveBeenCalled();
+  expect(switches.requestEngine).not.toHaveBeenCalled();
+  expect(switches.dismissEngineProgress).not.toHaveBeenCalled();
+});
+
+it("allows a current request to be cancelled", async () => {
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase: "download" } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  const cancel = [...root.querySelectorAll("button")].find(b => b.textContent === "Cancel")!;
+  await act(() => cancel.click());
+  expect(switches.cancelEngineSwitch).toHaveBeenCalledExactlyOnceWith("a");
 });

@@ -81,3 +81,20 @@ describe("a page that did not open, with Pre-mended on", () => {
     expect(document.body.textContent).toContain("net::ERR_NAME_NOT_RESOLVED");
   });
 });
+
+it("updates an open connection failure card when the computer reconnects, without retrying by itself", async () => {
+  premendedOn.value = true;
+  const status = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const retry = vi.fn();
+  try {
+    await mount(h(FailedNote, { failed: "net::ERR_NAME_NOT_RESOLVED", url: URL_, offerBuiltIn: false, onRetry: retry, onBuiltIn: vi.fn() }));
+    expect(document.querySelector(".page-note")?.getAttribute("data-failure")).toBe("offline");
+    status.mockReturnValue(true);
+    await act(() => { window.dispatchEvent(new Event("online")); });
+    expect(document.querySelector(".page-note")?.getAttribute("data-failure")).toBe("dns");
+    status.mockReturnValue(false);
+    await act(() => { window.dispatchEvent(new Event("offline")); });
+    expect(document.querySelector(".page-note")?.getAttribute("data-failure")).toBe("offline");
+    expect(retry).not.toHaveBeenCalled();
+  } finally { status.mockRestore(); }
+});

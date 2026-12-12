@@ -42,6 +42,10 @@
 // or sent; it goes only to this computer's clipboard, and nothing reaches the Agent.
 // "Save report" (round sixty-nine) hands the same text to this computer's downloads as a plain text file, named for the
 // page's site and the time, on the person's press. In a private tab its tooltip says the file outlasts the tab.
+// "What your cut changed" (ui/XrayCutSaved.tsx, core/xrayBefore.ts, xrayBefore.ts): each read of the request log notes the
+// load in memory, per tab; once the same page loads again with sites newly cut, this compares the two loads: what the cut
+// sites sent before and now, and the whole page's requests and size. A read taken while the page was still loading is not
+// noted. Only shows, and the reports carry it; nothing is stored, cut or sent, and the Agent gets nothing.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
@@ -63,6 +67,10 @@ import { allCutsOf } from "../core/xrayAllCuts";
 import { WATCHED_CLEAR, WATCHED_CLEAR_TITLE, WATCH_FAILED, WATCH_FOR_MS, WATCH_LABEL, WATCH_MS, WATCH_RELOADED, WATCH_TIMED_OUT, WATCH_TITLE, keptFits, keptWatchOf, noteFirstSeen, watchBase, watchDelta, watchHeard, watchLine, watchedLine, type FirstSeen, type WatchBase, type WatchDelta } from "../core/xrayWatch";
 import { keepWatch, watchKept } from "../xrayWatchKept";
 import { XrayWatchMark } from "./XrayWatchMark";
+import { XrayCutSaved } from "./XrayCutSaved";
+import { addressKey, loadShotOf, type CutSaved } from "../core/xrayBefore";
+import { noteLoad } from "../xrayBefore";
+import type { NetworkEntry } from "../webview";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -73,7 +81,9 @@ export const xrayThreadsOn = signal(false);
 export const KEEP_LABEL = "Keep on in this tab";
 export const KEEP_SUB = "The outlines stay after this closes and come back on each new page in this tab, until you untick this.";
 
-export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; tabId?: string; agentTab?: boolean }) {
+/** `address` is the tab's address and `loading` whether its page is still loading, both only so "What your cut changed"
+ *  compares whole loads of the same page; neither is shown or kept beyond this tab's memory. */
+export function XraySection({ wvId, tabId, agentTab = false, address, loading = false }: { wvId: string; tabId?: string; agentTab?: boolean; address?: string; loading?: boolean }) {
   const [x, setX] = useState<Xray | null>(null);
   const [raw, setRaw] = useState<OriginsResult | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -83,6 +93,11 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const [stored, setStored] = useState<StoredResult | "unsupported" | "failed" | null>(null);
   const [layers, setLayers] = useState<Layers | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  // The request log as Scripts by layer read it, for which load, and whether the page was still loading then.
+  const [logRead, setLogRead] = useState<{ entries: readonly NetworkEntry[]; since: number; whileLoading: boolean } | null>(null);
+  const [saved, setSaved] = useState<CutSaved | null>(null);
+  const loadingNow = useRef(loading);
+  loadingNow.current = loading;
   // `from` is when the comparison began: the press, or the page loading again while watching.
   const [watch, setWatch] = useState<{ base: WatchBase; started: number; from: number } | null>(null);
   const [seen, setSeen] = useState<FirstSeen>({});
@@ -181,7 +196,15 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   void cuts.value; void privateCuts.value; void paused.value; void privatePaused.value; void everywhere.value; void privateEverywhere.value; void letThrough.value; void privateLetThrough.value;
   const pageCuts = cutsForPage(wvId);
   const { page, isPrivate, sites: here, paused: isPaused, pausedOutside, everywhere: cutAll, everywhereOutside, spared, letThrough: allowed, letThroughOutside } = pageCuts;
-  const stops = stoppedOf(raw, blockedHostsFor(pageCuts));
+  const blockedNow = blockedHostsFor(pageCuts);
+  const stops = stoppedOf(raw, blockedNow);
+  const blockedKey = blockedNow.join(",");
+  const addr = addressKey(address);
+  // Note each read load for this tab and compare with the last load before a cut (core/xrayBefore.ts).
+  useEffect(() => {
+    if (!logRead || logRead.whileLoading || !page || !addr) { setSaved(null); return; }
+    setSaved(noteLoad(keepKey, wvId, loadShotOf(logRead.entries, { page, address: addr, since: logRead.since, blocked: blockedKey ? blockedKey.split(",") : [] })));
+  }, [logRead, page, addr, blockedKey, keepKey, wvId]);
   const cut = [...here, ...cutAll];
   // A thread's or a layer's cut here can be widened to every site, and that undone, from this tab (ui/XrayCutDone.tsx).
   const widen = { everywhere: cutAll.filter((s) => !everywhereOutside.includes(s)), isPrivate, onEverywhere: (sites: string[], on: boolean) => setEverywhereFromHere(wvId, sites, on) };
@@ -189,7 +212,7 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const shown = all ? owners : owners.slice(0, XRAY_FIRST);
   const grouped = ownersLine(owners);
   const cannotCut = cutUnsupported.value.has(wvId);
-  const reportAt = (now: Date) => xrayReport({ page, now, x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored, watch: watch && delta ? { forMs: now.getTime() - watch.from, delta, seen, restarted: watch.from !== watch.started } : watched });
+  const reportAt = (now: Date) => xrayReport({ page, now, x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored, saved, watch: watch && delta ? { forMs: now.getTime() - watch.from, delta, seen, restarted: watch.from !== watch.started } : watched });
   const copyReport = async () => {
     setCopied((await copyText(reportAt(new Date()))) ? REPORT_COPIED : REPORT_FAILED);
   };
@@ -227,8 +250,9 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
       {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={shownOnPage} onClick={toggleOnPage}>Show on the page</Button>}
       {x && x.sites.length > 0 && canKeep && <div class="xray-keep" style={{ padding: "var(--sp-05) 0 var(--sp-05) var(--sp-1)" }}><Checkbox checked={kept} onChange={toggleKeep} label={KEEP_LABEL} sub={KEEP_SUB} /></div>}
       {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
-      {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} onRead={setLayers} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); }, widen } : undefined} />}
+      {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} onRead={(l, read) => { setLayers(l); setLogRead(read ? { ...read, whileLoading: loadingNow.current } : null); }} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); }, widen } : undefined} />}
       {(cut.length > 0 || spared.length > 0 || allowed.length > 0) && <CutPart page={page} isPrivate={isPrivate} stops={stops} cut={here} everywhere={cutAll} everywhereOutside={everywhereOutside} spared={spared} letThrough={allowed} letThroughOutside={letThroughOutside} paused={isPaused} pausedOutside={pausedOutside} onUncut={(site) => setCut(wvId, site, false)} onEverywhere={(site, on) => setEverywhere(wvId, site, on)} onLetThrough={(site, on) => setLetThrough(wvId, site, on)} onPause={(on) => setPaused(wvId, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
+      {saved && <XrayCutSaved saved={saved} />}
       {cannotCut && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This computer's engine can't cut sites yet.</div>}
       {page && <XrayAllCuts key={page} isPrivate={isPrivate} data={allCutsOf({ here: page, isPrivate, cuts: cuts.value, privateCuts: privateCuts.value, letThrough: letThrough.value, privateLetThrough: privateLetThrough.value, paused: paused.value, privatePaused: privatePaused.value, everywhere: everywhere.value, privateEverywhere: privateEverywhere.value, shownAbove: [...cutAll, ...allowed] })}
         actions={{ onCuts: (p, sites, on) => setCutsOn(p, sites, on, isPrivate), onLetThrough: (p, sites, on) => setLetThroughOn(p, sites, on, isPrivate), onLift: (site) => liftEverywhere(site, isPrivate) }} />}

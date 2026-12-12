@@ -3,12 +3,12 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ account: "first", list: vi.fn(), export: vi.fn(), download: vi.fn(), copy: vi.fn(), toast: vi.fn() }));
+const fixture = vi.hoisted(() => ({ account: "first", link: {} as Record<string, string>, list: vi.fn(), export: vi.fn(), download: vi.fn(), copy: vi.fn(), toast: vi.fn() }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()), audit: fixture.list, auditCsvExport: fixture.export,
 }));
 vi.mock("./session", () => ({
-  useSession: () => ({ account: fixture.account, org: { id: "org_fixture", name: "Fixture workspace" }, people: [], nameOf: () => "Fixture person" }),
+  useSession: () => ({ account: fixture.account, nav: { section: "audit", params: fixture.link }, org: { id: "org_fixture", name: "Fixture workspace" }, people: [], nameOf: () => "Fixture person" }),
 }));
 vi.mock("./kitx", async (orig) => ({
   ...(await orig<typeof import("./kitx")>()), downloadText: fixture.download, copyText: fixture.copy, toast: fixture.toast,
@@ -17,7 +17,7 @@ vi.mock("./kitx", async (orig) => ({
 const { Audit } = await import("./sections/Audit");
 const root = document.createElement("div");
 document.body.append(root);
-afterEach(() => { render(null, root); vi.resetAllMocks(); });
+afterEach(() => { render(null, root); fixture.link = {}; vi.resetAllMocks(); });
 const paint = () => act(async () => { render(h(Audit, {}), root); });
 const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
 
@@ -52,7 +52,7 @@ it("does not export the previous audit rows while a changed filter is waiting to
   fixture.download.mockReturnValue(true);
   await paint();
   await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
-  const input = root.querySelector<HTMLInputElement>('input[placeholder^="Action,"]')!;
+  const input = root.querySelector<HTMLInputElement>('input[placeholder^="Filter by action"]')!;
   await act(() => { input.value = "new.audit"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(button("Export CSV").disabled).toBe(true);
   await vi.waitFor(() => expect(release).toBeTypeOf("function"));
@@ -102,4 +102,19 @@ it("starts one audit export before repaint and waits through the clipboard fallb
   } finally {
     result(null); copied(false);
   }
+});
+
+it("applies a new audit link while already in the current organisation’s log", async () => {
+  fixture.link = { action: "device.approved", target: "old-device", range: "7d" };
+  fixture.list.mockResolvedValue([]);
+  await paint();
+  await vi.waitFor(() => expect(fixture.list).toHaveBeenCalledExactlyOnceWith("org_fixture",
+    expect.objectContaining({ action: "device.approved", target: "old-device" })));
+  fixture.link = { action: "device.denied", target: "current-device", range: "all" };
+  await paint();
+  const target = root.querySelector<HTMLInputElement>('input[placeholder^="Target,"]');
+  expect(target?.value).toBe("current-device");
+  await vi.waitFor(() => expect(fixture.list).toHaveBeenLastCalledWith("org_fixture",
+    expect.objectContaining({ action: "device.denied", target: "current-device", since: undefined })));
+  expect(fixture.list).toHaveBeenCalledTimes(2);
 });

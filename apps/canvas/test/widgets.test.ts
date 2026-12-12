@@ -94,6 +94,21 @@ describe("Canvas widget worker", () => {
     expect(w.items!.map((i) => [i.title, i.subtitle, i.time])).toEqual([["Personal canvas", "2 shapes · 1 frame", 3000], ["Team canvas", "1 shape", 500]]);
     expect(calls.every((c) => c.startsWith("storage.kv.") && !c.endsWith("set"))).toBe(true);
   });
+  it("does not announce an empty team board when a capped sample contains only deletions", async () => {
+    const board = "collab/v1/t/w:a/o/ws/canvas/e/";
+    const cached: Record<string, unknown> = {};
+    for (let i = 0; i < READ_CAP; i++) cached[`${board}gone:${i}`] = tomb(1 + i);
+    cached[`${board}live:1`] = entry("rect", 800);
+    const { ctx, calls } = fakeKv(cached);
+    const widget = await worker["canvas.widget.boards.v1"](undefined, ctx);
+
+    expect(widget.kind).toBe("list");
+    expect(widget.items?.map(item => [item.title, item.subtitle])).toEqual([["Team canvas", "Shape count unavailable"]]);
+    expect(widget.glance.text).toBe("Count unavailable");
+    expect(calls.filter(c => c === "storage.kv.get")).toHaveLength(READ_CAP);
+    expect(checkWidgetData(widget)).toBeNull();
+  });
+
   it("is empty on a fresh install and caps what it reads on a big board", async () => {
     expect((await worker["canvas.widget.boards.v1"](undefined, fakeKv({}).ctx)).kind).toBe("empty");
     const big: Record<string, unknown> = {};

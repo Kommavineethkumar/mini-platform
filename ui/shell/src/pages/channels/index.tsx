@@ -104,7 +104,7 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   if (!usable && !kept) return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>{notice}</SettingGroup>;
 
   const confirm = asking && (
-    <ConfirmDialog title={`Remove ${channel.name}?`} sub={fields.length === 0 ? "This disconnects every account and ends their conversations." : `This deletes the ${secret(channel)} from this Mac, disconnects every account and ends their conversations.`} confirm={`Remove ${channel.name}`} danger busy={act.busy}
+    <ConfirmDialog title={`Remove ${channel.name}?`} sub={fields.length === 0 ? "This disconnects every account and ends their conversations." : `This deletes the ${secret(channel)} from this computer, disconnects every account and ends their conversations.`} confirm={`Remove ${channel.name}`} danger busy={act.busy}
       onClose={() => setAsking(false)} onConfirm={() => void remove()} />
   );
 

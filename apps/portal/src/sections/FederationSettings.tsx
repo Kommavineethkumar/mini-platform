@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -12,10 +12,13 @@ const ENTRY_HINT = "One per line: portal.example.com (every org there), portal.e
  * Which portals and orgs this org exchanges mail and direct messages with (docs/design/company-and-federation.md § 3).
  * Everyone reads it; owners and admins edit. Nothing shows on a portal that has no federation routes.
  */
-export function FederationSettings() {
+export function FederationSettings({ onInUse }: { onInUse?: (inUse: boolean) => void } = {}) {
   const s = useSession();
   const org = bare(s.org.id);
   const res = useResource(() => api.orgFederation(org), [org]);
+  const v = res.data;
+  const inUse = !!v && v.portal.enabled && v.policy.enabled && v.policy.allow.length > 0;
+  useEffect(() => { onInUse?.(inUse); }, [inUse]);
   return (
     <Async res={res} rows={2}>
       {(v) => (v === null ? null : !v.portal.enabled ? <Off /> : <>
@@ -29,7 +32,7 @@ export function FederationSettings() {
 function Off() {
   return (
     <Section title="Mail outside the organisation">
-      <Note>This portal does not exchange mail with other organisations. Its operator turns that on with <code>--federation</code> (see Distribution in the docs).</Note>
+      <Note>This portal does not exchange mail with other organisations. The person who runs the server can turn that on (see Distribution in the docs).</Note>
     </Section>
   );
 }
@@ -38,7 +41,7 @@ function Off() {
 function Peers({ v }: { v: OrgFederation }) {
   const rows = peerRows(v.policy);
   return (
-    <Section title="Peers" sub="as saved">
+    <Section title="Organisations you exchange mail with" sub="Peers, as saved">
       {rows.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No peers yet. Add a portal or organisation to Allow and save.</div> : (
         <Table label="Federation peers" rows={rows.map((r) => ({ ...r, key: r.entry }))} columns={[
           { key: "peer", title: "Peer", render: (r) => <span class="mono">{r.peer}</span> },
@@ -55,19 +58,26 @@ const Problem = ({ text }: { text?: string }) => (text ? <span role="alert" styl
 function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederation) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const [d, setD] = useState<PolicyDraft>(() => draftFromPolicy(v.policy));
+  const [d, paintDraft] = useState<PolicyDraft>(() => draftFromPolicy(v.policy));
+  const latestDraft = useRef(d);
+  const writing = useRef(false);
   const [busy, wrap] = useBusy();
-  useEffect(() => setD(draftFromPolicy(v.policy)), [v.policy]);
+  const setDraft = (next: PolicyDraft) => { latestDraft.current = next; paintDraft(next); };
+  useEffect(() => setDraft(draftFromPolicy(v.policy)), [v.policy]);
   const errors = useMemo(() => validatePolicy(d), [d]);
   const dirty = policyDirty(d, v.policy);
-  const set = <K extends keyof PolicyDraft>(k: K, x: PolicyDraft[K]) => setD((y) => ({ ...y, [k]: x }));
-  const save = () => {
-    if (errors.allow || errors.deny) return;
-    return wrap(async () => {
-      let next: OrgFederation | undefined;
-      await run({ done: "Federation settings saved" }, async () => (next = await api.putOrgFederation(org, policyBody(d))));
-      if (next) onSaved(next);
-    });
+  const set = <K extends keyof PolicyDraft>(k: K, x: PolicyDraft[K]) => setDraft({ ...latestDraft.current, [k]: x });
+  const save = async () => {
+    const current = latestDraft.current;
+    if (writing.current || !policyDirty(current, v.policy) || Object.keys(validatePolicy(current)).length) return;
+    writing.current = true;
+    try {
+      await wrap(async () => {
+        let next: OrgFederation | undefined;
+        await run({ done: "Federation settings saved" }, async () => (next = await api.putOrgFederation(org, policyBody(current))));
+        if (next) onSaved(next);
+      });
+    } finally { writing.current = false; }
   };
   return (
     <Section title="Mail outside the organisation" sub={v.portal.host ? `this portal is ${v.portal.host}` : "only this portal's own organisations"}

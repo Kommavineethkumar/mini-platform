@@ -33,6 +33,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [icon, setIcon] = useState(base.icon);
   const [category, setCategory] = useState<Category>(base.category);
   const [mode, setMode] = useState<Mode>(base.mode);
+  const currentMode = useRef(mode);
   const [inputs, setInputs] = useState<(RecipeInput & { optionsText?: string })[]>(base.inputs.map((i) => ({ ...i, optionsText: (i.options ?? []).join(", ") })));
   const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
   const [prompt, setPrompt] = useState(base.prompt);
@@ -51,6 +52,11 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     if (pending.current || retired.current) return;
     currentText.current[key] = value;
     ({ title: setTitle, description: setDescription, prompt: setPrompt })[key](value);
+  };
+  const changeMode = (next: Mode) => {
+    if (pending.current || retired.current) return;
+    currentMode.current = next;
+    setMode(next);
   };
   const begin = () => { pending.current = true; setBusy(true); };
   const end = () => { pending.current = false; setBusy(false); };
@@ -87,7 +93,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     });
     return validateRecipe({
       ...base,
-      ...currentText.current, icon, category, mode,
+      ...currentText.current, icon, category, mode: currentMode.current,
       inputs: inputs.map(({ optionsText, ...i }) => ({ ...i, ...(i.type === "choice" ? { options: (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) } : { options: undefined }) })),
       steps: parsedSteps,
       // The Bot trigger is allowed because a step uses it (the person does not pick it as an action).
@@ -121,6 +127,12 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     try { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); } catch (e) { setError(explain(e)); } finally { end(); }
   };
 
+  const addInput = () => setInputs(current => {
+    if (current.length >= 8) return current;
+    let next = current.length + 1;
+    while (current.some(input => input.name === `input${next}`)) next++;
+    return [...current, { name: `input${next}`, label: "", type: "text" }];
+  });
   const setInput = (i: number, patch: Partial<RecipeInput & { optionsText?: string }>) => setInputs((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const setStep = (i: number, patch: Partial<StepDraft>) => setSteps((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const stepActions = picked.filter((p) => !p.endsWith(".*") && p !== BOT_TRIGGER);
@@ -135,7 +147,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
       <div class="rc-sub" style={{ marginTop: "calc(-1 * var(--sp-2))" }}>{`{{name}}`} puts in an input; {`{{today}}`} and {`{{steps.0.output.text}}`} work too.</div>
       <div>
         <div class="lbl">Mode</div>
-        <Segmented<Mode> label="Mode" value={mode} onChange={setMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
+        <Segmented<Mode> label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen || undefined}>
@@ -151,7 +163,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
           </div>
         </div>
         <div class="rc-group">
-          <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={() => setInputs((c) => [...c, { name: `input${c.length + 1}`, label: "", type: "text" }])} disabled={inputs.length >= 8}>Add input</Button></div>
+          <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={addInput} disabled={inputs.length >= 8}>Add input</Button></div>
           {inputs.length === 0 && <div class="rc-sub">No inputs: it runs as is.</div>}
           {inputs.map((i, n) => (
             <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>

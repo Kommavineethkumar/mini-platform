@@ -24,7 +24,7 @@ import {
   type ShapeId, type Side, type Tree,
 } from "./model";
 import { FRAME_LABEL } from "./textLayout";
-import type { Pt } from "./transform";
+import { apply, localMatrix, type Pt } from "./transform";
 
 // ---------------------------------------------------------------- the mapping
 
@@ -393,15 +393,17 @@ export function boardToGraph(doc: Doc, tree: Tree, ids: Iterable<ShapeId>): Boar
   }
   const runs: Pt[] = [];
   const centre = (id: ShapeId): Pt => {
-    let x = 0, y = 0;
+    const node = doc.get(id);
+    if (!isBox(node)) return { x: 0, y: 0 };
+    let p = { x: node.w / 2, y: node.h / 2 };
     const seen = new Set<ShapeId>();
     for (let at: ParentId | undefined = id; at && at !== "root" && !seen.has(at); at = tree.parents.get(at)) {
       seen.add(at);
       const s = doc.get(at);
       if (!isBox(s)) break;
-      x += at === id ? s.x + s.w / 2 : s.x; y += at === id ? s.y + s.h / 2 : s.y;
+      p = apply(localMatrix(s), p);
     }
-    return { x, y };
+    return p;
   };
   for (const id of order) {
     const s = doc.get(id);

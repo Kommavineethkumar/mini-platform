@@ -45,7 +45,7 @@ function ScopedMyRequests() {
 
   return (
     <Page>
-      <PageHead title="My requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
+      <PageHead title="Requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
       <MyAiSpend org={org} />
       {tab === "all" ? (
@@ -157,9 +157,18 @@ function AllRequests({ rows, account, org, withdrawalChecks, rememberWithdrawal,
 
 const WAITING_FOR_WITHDRAWAL = "Waiting for Portal to confirm the withdrawal.";
 const WITHDRAWAL_CONFIRMED = "Portal confirmed this request was withdrawn.";
+const REQUEST_APPROVED = "This workspace request was approved.";
+const REQUEST_DENIED = "This workspace request was denied.";
 
 function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: { r: MyRequest; account: string; org: string; uncertain: string; setUncertain: (notice: string) => void; onChanged: () => Promise<void> }) {
   const [checking, setChecking] = useState(false);
+  const terminal = [WITHDRAWAL_CONFIRMED, REQUEST_APPROVED, REQUEST_DENIED].includes(uncertain);
+  const terminalReceipt = useRef(terminal);
+  const confirmStatus = (notice: string) => {
+    terminalReceipt.current = true;
+    setUncertain(notice);
+  };
+  const canCheck = !!uncertain && uncertain !== WAITING_FOR_WITHDRAWAL && !terminal;
   const facts: [string, ComponentChildren][] = [["Asked", fmtDate(r.askedAt) || "—"]];
   if (!uncertain && r.decider) facts.push([r.state === "pending" ? "Decider" : "Decided by", r.decider]);
   facts.push([uncertain ? "Before withdrawal" : "Status", <Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>]);
@@ -184,7 +193,7 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
         setUncertain("Portal did not confirm the withdrawal.");
         return;
       }
-      setUncertain(WITHDRAWAL_CONFIRMED);
+      confirmStatus(WITHDRAWAL_CONFIRMED);
       if (!scope.signal.aborted) {
         toast("Request withdrawn", "ok");
         await onChanged();
@@ -192,7 +201,7 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
     } finally { review.current = null; }
   });
   const check = async () => {
-    if (review.current || (uncertain === WAITING_FOR_WITHDRAWAL || uncertain === WITHDRAWAL_CONFIRMED) || w?.kind !== "workspace") return;
+    if (review.current || terminalReceipt.current || !canCheck || w?.kind !== "workspace") return;
     const scope = new AbortController();
     review.current = scope;
     setChecking(true);
@@ -200,9 +209,9 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
       const status = await checkWorkspaceRequest(account, org, bare(w.workspaceId), w.id);
       if (scope.signal.aborted) return;
       switch (status) {
-        case "approved": setUncertain("This workspace request was approved."); break;
-        case "denied": setUncertain("This workspace request was denied."); break;
-        case "withdrawn": setUncertain(WITHDRAWAL_CONFIRMED); break;
+        case "approved": confirmStatus(REQUEST_APPROVED); break;
+        case "denied": confirmStatus(REQUEST_DENIED); break;
+        case "withdrawn": confirmStatus(WITHDRAWAL_CONFIRMED); break;
         default: setUncertain(status ? "Portal has not confirmed this withdrawal." : "Portal did not return this request. Withdrawal is still unconfirmed.");
       }
     } catch {
@@ -214,7 +223,7 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
   };
   return (
     <Section title={r.title} right={withdraw && !uncertain ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>
-      {uncertain && <Banner tone="warn">{uncertain} {uncertain !== WAITING_FOR_WITHDRAWAL && uncertain !== WITHDRAWAL_CONFIRMED && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}</Banner>}
+      {uncertain && <Banner tone="warn">{uncertain} {canCheck && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}</Banner>}
       <KV keyWidth={96} rows={facts} />
       {!uncertain && r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
       {!uncertain && <FollowUp r={r} />}

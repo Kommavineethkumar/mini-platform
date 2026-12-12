@@ -25,6 +25,14 @@ describe("canvas chat helpers", () => {
     expect(encodeMentions("mail me@Ash.", [ash])).toBe("mail me@Ash.");
   });
 
+  it("does not silently redirect selected mentions between teammates with the same display name", () => {
+    const other: Person = { address: "user:usr_other_asha", name: "Asha Rao" };
+    const short: Person = { address: "user:usr_short", name: "Asha" };
+    expect(encodeMentions("@Asha Rao and @Asha Rao, cc @Asha.", [asha, other, short]))
+      .toBe("@Asha Rao and @Asha Rao, cc @{user:usr_short}.");
+    expect(encodeMentions("@Asha Rao, thanks", [other])).toBe("@{user:usr_other_asha}, thanks");
+  });
+
   it("reads explicit mentions back out of a body", () => {
     expect(segments("@{user:usr_1} ping @{bot:usr_1/triage}!")).toEqual([{ mention: "user:usr_1" }, { text: " ping " }, { mention: "bot:usr_1/triage" }, { text: "!" }]);
     expect(segments("no @{mention here")).toEqual([{ text: "no @{mention here" }]);

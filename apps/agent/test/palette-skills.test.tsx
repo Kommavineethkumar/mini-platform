@@ -3,9 +3,9 @@
 // skill from either palette, which puts `/name ` at the start of the message box as "/" does and sends nothing.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { skillNameOf, skillsForPalette, withSkill } from "../src/core/paletteSkills";
-import type { SkillInfo } from "../src/core/types";
+import type { SkillInfo, Step } from "../src/core/types";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
@@ -110,4 +110,34 @@ describe("the Agent's own ⌘K palette", () => {
     rows[1]?.run();
     expect(c.state.prefill).toMatchObject({ text: "/summarize ", skill: "summarize" });
   });
+});
+
+it("does not apply retained palette commands to a replacement run or approval request", () => {
+  const c = controller();
+  const stop = vi.spyOn(c, "stop").mockImplementation(() => {});
+  const review = vi.spyOn(c, "reviewWaitingRequest").mockReturnValue(true);
+  const waiting = (request: string): Step => ({ id: "fixture-step", kind: "tool", title: "Fixture", request, status: "waiting", startedAt: 1 });
+  const request = vi.spyOn(c, "waitingRequest").mockReturnValue(waiting("original-approval"));
+  try {
+    c.set({ session: { running: true, runId: "original-run", queue: [] } });
+    const original = paletteCommands(c, c.state);
+    const stopOriginal = original.find(command => command.id === "run.stop");
+    const reviewOriginal = original.find(command => command.id === "run.review");
+    if (!stopOriginal || !reviewOriginal) throw new Error("Missing run controls");
+
+    c.set({ session: { running: true, runId: "replacement-run", queue: [] } });
+    stopOriginal.run();
+    expect(stop).not.toHaveBeenCalled();
+
+    c.set({ session: { running: true, runId: "original-run", queue: [] } });
+    request.mockReturnValue(waiting("replacement-approval"));
+    reviewOriginal.run();
+    expect(review).not.toHaveBeenCalled();
+
+    const current = paletteCommands(c, c.state);
+    current.find(command => command.id === "run.stop")?.run();
+    current.find(command => command.id === "run.review")?.run();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(review).toHaveBeenCalledTimes(1);
+  } finally { c.dispose(); }
 });

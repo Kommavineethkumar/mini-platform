@@ -121,6 +121,39 @@ describe("lists", () => {
   });
 });
 
+it("keeps the supervisor’s recorded decision while the blocked-job list still says pending", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const pending = raw({ callerCanDecide: true });
+  request.mockReset().mockImplementation(async (_account, method, _path, body) => {
+    if (method === "GET") return { decisions: [pending] };
+    return { decision: { ...pending, status: "resolved", blocked: false,
+      resolution: { by: who("u_priya", "Priya"), at: DEADLINE + 2, outcome: body.outcome } } };
+  });
+  const organization = { id: "org", name: "Fixture", role: "admin" as const, workspaces: [] };
+  const noop = async () => {};
+  const session: Session = {
+    account: "fixture", org: organization, me: { user: { id: "u_priya", name: "Priya", email: "fixture@example.test" }, orgs: [organization] },
+    role: "admin", isAdmin: true, seesAdmin: true, isOperator: false, portalHost: "fixture.invalid",
+    people: [], nameOf: () => "Priya", badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 },
+    nav: { section: "home", params: {} }, go: () => {}, switchOrg: () => {},
+    reloadMe: noop, reloadOrg: noop, reloadPeople: noop, refreshBadges: noop, liveOn: false, liveAt: 0,
+  };
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(h(SessionProvider, { session }, h(BlockedEscalation, { org: "org" })), root));
+    await vi.waitFor(() => expect(button("Approve")?.disabled).toBe(false));
+    await act(() => button("Approve")?.click());
+    await vi.waitFor(() => expect(request.mock.calls.filter(([, method]) => method === "GET")).toHaveLength(2));
+    await vi.waitFor(() => expect(root.textContent).toContain("Approved by Priya."));
+    expect(button("Approve")).toBeUndefined();
+    expect(button("Reject")).toBeUndefined();
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  } finally {
+    await act(() => render(null, root));
+    root.remove(); request.mockReset();
+  }
+});
+
 it("loads the displayed account and drops earlier blocked-job rows on account or work-order switch", async () => {
   const root = document.createElement("div");
   document.body.append(root);
@@ -203,7 +236,7 @@ it.skipIf(!process.env.MINI_P59_LIVE)("renders a real host escalation in an alre
   document.body.append(root);
   try {
     await act(async () => { render(h(View, {}), root); });
-    await vi.waitFor(() => expect(root.textContent).toContain("No decisions are waiting on a deadline."));
+    await vi.waitFor(() => expect(root.textContent).toContain("Nothing is waiting on a decision."));
     const { event, ref } = await call<{ event: { type: string }; ref: string }>(process.env.MINI_P22_BRIDGE, "/send", "POST");
     expect(event.type).toBe("portal.invalidate");
     const onEvent = listeners.get(event.type);

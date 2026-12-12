@@ -27,12 +27,13 @@ function lineHeight(el: HTMLElement): number {
   return Number.isFinite(fs) && fs > 0 ? fs * 1.5 : 20;
 }
 
-/** The headings the preview draws, each with the note line it came from (markdown.tsx `data-line`). */
-const previewHeadings = (preview: HTMLElement): HTMLElement[] => [...preview.querySelectorAll<HTMLElement>("[data-line]")];
+/** Preview blocks carry their source line (including ordinary paragraphs, not only headings). */
+const previewBlocks = (preview: HTMLElement): NodeListOf<HTMLElement> => preview.querySelectorAll<HTMLElement>("[data-block-line]");
+const blockLine = (block: HTMLElement) => Number(block.dataset.blockLine);
 
 /**
  * Where the person is in the open note: the caret or selection in the text box when it has one (or has focus), else the line
- * at the top of the text box's view, else, in Preview, the heading at the top of the preview; the top of the note otherwise.
+ * at the top of the text box's view, else, in Preview, the block at the top of the preview; the top of the note otherwise.
  */
 export function readSpotPosition(text: string, ta: HTMLTextAreaElement | null, preview: HTMLElement | null): { pos: number; end: number; view?: true } {
   if (ta?.isConnected) {
@@ -45,7 +46,7 @@ export function readSpotPosition(text: string, ta: HTMLTextAreaElement | null, p
   if (preview?.isConnected && preview.scrollTop > 0) {
     const top = preview.getBoundingClientRect().top + 8;
     let line = -1;
-    for (const h of previewHeadings(preview)) if (h.getBoundingClientRect().top <= top) line = Number(h.dataset.line);
+    for (const block of previewBlocks(preview)) if (block.getBoundingClientRect().top <= top) line = blockLine(block);
     if (line >= 0) { const at = lineStart(text, line); return { pos: at, end: at, view: true }; }
   }
   return { pos: 0, end: 0 };
@@ -79,9 +80,9 @@ export function showSpot(text: string, pos: number, end: number, ta: HTMLTextAre
   if (preview?.isConnected) {
     const line = lineOf(text, pos);
     let target: HTMLElement | null = null;
-    for (const h of previewHeadings(preview)) if (Number(h.dataset.line) <= line) target = h;
+    for (const block of previewBlocks(preview)) if (blockLine(block) <= line) target = block;
     if (!target || line === 0) preview.scrollTop = 0;
-    else if (typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "start" });
+    else preview.scrollTop += target.getBoundingClientRect().top - preview.getBoundingClientRect().top - preview.clientTop;
     if (!ta?.isConnected) { try { preview.focus({ preventScroll: true }); } catch { preview.focus(); } }
   }
 }

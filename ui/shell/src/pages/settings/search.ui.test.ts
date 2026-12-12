@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
-import { GROUPS, MORE_SECTIONS, SettingsPage, sectionOf, visibleNav } from "./index";
+import { SettingsPage, sectionOf } from "./index";
+import { SECTIONS, SETTINGS_NAV } from "./nav";
 
 let root: HTMLElement;
 const navigate = vi.fn();
@@ -20,55 +21,21 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   act(() => render(h(SettingsPage, { params: { section: "general" }, navigate, toast: vi.fn() } as never), root));
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.removeItem("mini.settings.more"); });
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
-const navRows = () => [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
-const moreToggle = () => root.querySelector<HTMLButtonElement>(".set-layout nav button.set-more");
 
 it("keeps navigation selected and navigable", () => {
-  const rows = navRows();
-  // Simple first: the everyday sections show; the other eleven wait under "More settings".
-  expect(rows).toHaveLength(23 - MORE_SECTIONS.size + 1); // Hand-off is listed only with its lab on
-  expect(rows.find((row) => row.textContent === "Use Mini remotely")).toBeUndefined();
+  const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
+  // Eleven items, no group headings; an item with several sections shows them as tabs on its page.
+  expect(rows.map((row) => row.textContent)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Shortcuts", "Devices and remote access", "Advanced", "About"]);
+  expect(root.querySelector(".set-layout nav .sec")).toBeNull();
   expect(rows.find((row) => row.textContent === "General")?.getAttribute("aria-current")).toBe("page");
   act(() => rows.find((row) => row.textContent === "Notifications")!.click());
   expect(navigate).toHaveBeenCalledWith("settings", { section: "notifications" });
   expect(rows.find((row) => row.textContent === "Notifications")?.getAttribute("aria-current")).toBe("page");
 });
 
-it("shows every section once More settings is open, and remembers it", () => {
-  const toggle = moreToggle();
-  if (!toggle) throw new Error("no More settings toggle");
-  expect(toggle.getAttribute("aria-expanded")).toBe("false");
-  expect(toggle.textContent).toBe("More settings");
-  act(() => toggle.click());
-  const rows = navRows();
-  expect(rows).toHaveLength(23);
-  expect(rows.find((row) => row.textContent === "Use Mini remotely")).toBeDefined();
-  expect(rows.find((row) => row.textContent === "Channels")).toBeDefined();
-  expect(moreToggle()?.getAttribute("aria-expanded")).toBe("true");
-  expect(moreToggle()?.textContent).toBe("Fewer settings");
-  expect(localStorage.getItem("mini.settings.more")).toBe("1");
-  act(() => moreToggle()?.click());
-  expect(navRows()).toHaveLength(23 - MORE_SECTIONS.size + 1);
-  expect(localStorage.getItem("mini.settings.more")).toBeNull();
-});
-
-it("lists a More section while it is open, even with More settings closed", () => {
-  act(() => render(null, root));
-  act(() => render(h(SettingsPage, { params: { section: "labs" }, navigate, toast: vi.fn() } as never), root));
-  expect(navRows().find((row) => row.textContent === "Labs")?.getAttribute("aria-current")).toBe("page");
-  // Nothing to close while Labs is open, so the toggle stays out of the way.
-  expect(moreToggle()).toBeNull();
-});
-
-it("keeps every section reachable: the drawn list with More open covers them all", () => {
-  const ids = (open: boolean) => visibleNav(true, open).flatMap((n) => ("group" in n ? [] : [n.value]));
-  expect(ids(true).sort()).toEqual(GROUPS.flatMap((g) => g.items.map((i) => i.value)).sort());
-  for (const id of MORE_SECTIONS) expect(ids(false)).not.toContain(id);
-});
-
-it("finds a section under More settings by search, by its old name too", async () => {
+it("finds a renamed section by search, by its old name too", async () => {
   await type("mini relay");
   const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
   expect(opts[0]?.textContent).toContain("Use Mini remotely");
@@ -83,7 +50,8 @@ it("filters sections as you type and opens one with the keyboard", async () => {
   expect(f.getAttribute("role")).toBe("combobox");
   expect(f.getAttribute("aria-expanded")).toBe("true");
   const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
-  expect(opts[0]!.textContent).toContain("Privacy and data");
+  if (!opts[0]) throw new Error("Expected a recovery key search result");
+  expect(opts[0].textContent).toContain("Privacy and security › Privacy and data");
   expect(opts[0]!.textContent).toContain("Recovery key");
   expect(f.getAttribute("aria-activedescendant")).toBe(opts[0]!.id);
   // The section list gives way to the results while searching.
@@ -112,9 +80,9 @@ it("moves through results with the arrow keys", async () => {
   expect(field().getAttribute("aria-activedescendant")).toBe(opts()[opts().length - 1]!.id);
 });
 
-it("groups the sections into eight, each section id still reachable", () => {
-  expect(GROUPS.map((g) => g.label)).toEqual(["Appearance", "General", "Notifications", "Voice", "Agent", "Workspace", "Privacy and security", "System"]);
-  const ids = GROUPS.flatMap((g) => g.items.map((i) => i.value)).sort();
+it("lists eleven items, each section id still reachable", () => {
+  expect(SETTINGS_NAV.map((g) => g.label)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Shortcuts", "Devices and remote access", "Advanced", "About"]);
+  const ids = [...SECTIONS].sort();
   expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso", "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "vault", "voice", "workspaces"]);
   // Old links keep landing somewhere sensible.
   for (const old of ["notification", "alerts", "agent-access", "mcp", "mcp-client", "providers", "browser", "diagnose", "services", "background", "privacy-and-data", "organisation", "dev"]) expect(ids).toContain(sectionOf(old));
@@ -152,7 +120,7 @@ it("jumps to a row in a section that loads late, whichever of the eighteen secti
   try {
     await type("add rule");
     const first = root.querySelector<HTMLElement>('#set-hits [role="option"]')!;
-    expect(first.textContent).toContain("Agent and access");
+    expect(first.textContent).toContain("Agent › Access");
     expect(first.textContent).toContain("Add rule");
     key("Enter");
     expect(navigate).toHaveBeenCalledWith("settings", { section: "agent", row: "add-rule" });
@@ -161,4 +129,57 @@ it("jumps to a row in a section that loads late, whichever of the eighteen secti
     expect(row).not.toBeNull();
     expect(row!.classList.contains("set-flash")).toBe(true);
   } finally { vi.useRealTimers(); }
+});
+
+const tabs = () => [...root.querySelectorAll<HTMLButtonElement>('.set-head [role="tab"]')];
+const open = (section: string) => act(() => render(h(SettingsPage, { params: { section }, navigate, toast: vi.fn() } as never), root));
+
+it("titles the page with the item's name once, and shows no tabs for an item with one section", () => {
+  expect([...root.querySelectorAll("h1")].map((x) => x.textContent)).toEqual(["General"]);
+  expect(tabs()).toHaveLength(0);
+});
+
+it("opens a section on its item and its tab, by whatever address", () => {
+  open("models");
+  expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("Agent");
+  expect([...root.querySelectorAll("h1")].map((x) => x.textContent)).toEqual(["Agent"]);
+  expect(tabs().map((t) => t.textContent)).toEqual(["Access", "Models", "Selection shortcuts", "Connected agents", "Tools for the agent"]);
+  expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Models");
+  // The less-used tabs start after a divider.
+  expect(tabs().filter((t) => t.querySelector(".set-tab-adv")).map((t) => t.textContent)).toEqual(["Connected agents"]);
+  open("mcp");
+  expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Connected agents");
+  open("vault");
+  expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("Privacy and security");
+  expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Vault");
+});
+
+it("moves between an item's sections with its tabs, and opens an item on its first tab", () => {
+  open("appearance");
+  expect(tabs().map((t) => t.textContent)).toEqual(["Look", "Menu bar"]);
+  const menuBar = tabs()[1];
+  if (!menuBar) throw new Error("Expected the Menu bar tab");
+  act(() => menuBar.click());
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "menubar" });
+  expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Menu bar");
+  expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("Appearance");
+  const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
+  const advanced = rows.find((row) => row.textContent === "Advanced");
+  if (!advanced) throw new Error("Expected the Advanced settings row");
+  act(() => advanced.click());
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "engine" });
+  expect(tabs().map((t) => t.textContent)).toEqual(["Browser engine", "Background tasks", "Diagnostics", "Developer", "Labs"]);
+});
+
+it("lists Hand-off as a tab only while it is the section shown (the Cairn lab is off)", () => {
+  open("relay");
+  expect(tabs().map((t) => t.textContent)).toEqual(["Use Mini remotely", "Channels"]);
+  open("handoff");
+  expect(tabs().map((t) => t.textContent)).toEqual(["Use Mini remotely", "Channels", "Hand-off"]);
+});
+
+it("finds a section by its tab's name and by its item's name", async () => {
+  await type("devices and remote");
+  const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')].map((o) => o.textContent);
+  expect(opts.slice(0, 2)).toEqual(["Devices and remote access › Use Mini remotely", "Devices and remote access › Channels"]);
 });

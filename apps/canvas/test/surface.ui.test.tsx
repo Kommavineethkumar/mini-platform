@@ -11,6 +11,7 @@ import type { SurfaceState } from "@mini/types/oneSurface";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, params: {} as Record<string, unknown> }));
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
+const commands = vi.hoisted(() => new Set<(command: unknown) => void>());
 const posted = vi.hoisted(() => [] as { type: string; payload: Record<string, unknown> }[]);
 vi.mock("@mini/sdk", async (actual) => {
   const real = await actual<typeof import("@mini/sdk")>();
@@ -19,7 +20,11 @@ vi.mock("@mini/sdk", async (actual) => {
     ...real,
     mini: {
       get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
-      view: { get params() { return mocks.params; } }, on: () => () => {}, handle,
+      view: { get params() { return mocks.params; } }, handle,
+      on: (event: string, fn: (command: unknown) => void) => {
+        if (event === "command") commands.add(fn);
+        return () => { commands.delete(fn); };
+      },
       surface: real.makeSurface((type, payload) => { posted.push({ type, payload }); }, handle),
       ui: { setTitle: vi.fn(), toast: vi.fn() },
       activeInterval: () => () => {},
@@ -117,6 +122,33 @@ describe("One surface in Canvas", () => {
     expect(place.params).toEqual({ surfaceShape: place.item });
     expect(await stickies()).toEqual([{ id: place.item, text: "Plan\nfirst line" }]);
     expect(canvasLabel()).toContain("1 selected");
+  });
+
+  it("refuses a linked sticky after the open pane navigates to a local board copy", async () => {
+    const board = "canvas.copy.fixture";
+    const copyRoom = () => createCollabRoom<Shape, never>(host, board, { validate: validShape, scope: "personal" });
+    const seed = await copyRoom();
+    await seed.update("copy:1", {
+      kind: "text", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 220, h: 140,
+      rot: 0, fill: "progress", stroke: "progress", text: "Existing copy",
+    });
+    seed.close();
+    await mount();
+    const hellos = sent("surface.hello").length;
+    await act(async () => {
+      for (const fn of commands) fn({ name: "view.params", args: { board, go: "copy:1" } });
+    });
+    await vi.waitFor(() => expect(sent("surface.hello")).toHaveLength(hellos + 1));
+    await tick(60);
+    expect(canvasLabel()).toContain("1 selected");
+
+    expect(await call("surface.take", { id: "obj_copy", text: "Link requested from Notes" }))
+      .toEqual({ refused: "This is a copy of a board." });
+    const after = await copyRoom();
+    try {
+      expect(after.entries().map(entry => entry.id)).toEqual(["copy:1"]);
+      expect(await stickies()).toEqual([]);
+    } finally { after.close(); }
   });
 
   it("a selected linked sticky says where else it lives and opens it there", async () => {

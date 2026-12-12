@@ -64,6 +64,21 @@ describe("reading model on synthetic pages", () => {
     expect(lists[1]!.type === "list" && lists[1]!.ordered).toBe(true);
   });
 
+  it.each([["•", "•", false], ["1.", "1.", true]] as const)(
+    "removes a %s list marker whose font style is different from the item", (marker, prefix, ordered) => {
+      const m = buildModel([page([
+        run(marker, 72, 695, 12, "Times-Bold"),
+        run(" styled item", 84, 695, 12, "Times-Italic"),
+        run(" continues", 155, 695),
+      ])]);
+      expect(m.blocks[0]).toMatchObject({
+        type: "list", ordered,
+        text: `${prefix} styled item continues`,
+        items: [[{ t: "styled item", i: true }, { t: " continues" }]],
+      });
+    },
+  );
+
   it("drops page numbers and a running head that repeats across pages", () => {
     const pages = [1, 2, 3, 4].map((n): PageInput => page([
       run("Chapter One: Beginnings", 72, 770, 9), run(String(n), 300, 30, 9),

@@ -482,6 +482,7 @@ export class BoardBotsEngine {
   }
 
   private async post(thread: ThreadId, bot: BoardBot, label: string, answer: string, at: (s: NewStatus) => void): Promise<void> {
+    if (this.closed) return;
     const text = replyText(answer);
     if (!text) { at({ kind: "failed", bot: label, why: "answered with nothing" }); return; }
     const head = this.deps.get(thread);

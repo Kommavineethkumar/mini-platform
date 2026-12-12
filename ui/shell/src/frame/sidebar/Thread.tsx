@@ -811,10 +811,10 @@ export function ThreadList({ onMenu, tabScope, search }: {
         metaLabel: [up ? "floated back up" : "", base.metaLabel, level ? `${WEIGHT_WORD[level]} weight` : ""].filter(Boolean).join(", "),
       };
     };
-    // Filter by typing (TAB-14, state/tabFilter.ts): rows that do not match hide; the rest keep their order (recency, or weight
+    // Filter by typing (TAB-14, state/tabFilter.ts): Browser search leads with exact titles. Ties keep their order (recency, or weight
     // with Gravity on). Rows folded into Earlier that match list after the others, dimmed, and sunk tabs that match come last:
     // nothing is out of reach because it is old or sank. A row matches by its title or its site, ignoring case and accents.
-    const f = filterLens({ rows: m.rows, earlier: m.earlier?.rows ?? [], sunk: m.sunk }, tabQuery, (r) => r.entry);
+    const f = filterLens({ rows: m.rows, earlier: m.earlier?.rows ?? [], sunk: m.sunk }, tabQuery, (r) => r.entry, !!search);
     const q = f.active;
     // TAB-33: today's closed tabs are searched too, and list after everything that is open, as history.
     const closedHits = q ? closed.filter((e) => tabMatches(e, tabQuery)) : [];

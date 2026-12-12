@@ -142,6 +142,26 @@ describe("One surface on the Team board", () => {
     expect(host.querySelector(`[data-task="${made.id}"]`)).not.toBeNull();
   });
 
+  it("keeps the first note in its confirmation when two surface takes arrive together", async () => {
+    await open();
+    await state({ on: true, objects: [] });
+    const take = need(sdk.handlers.get("surface.take"), "surface.take handler");
+    let first: unknown, second: unknown;
+    await act(() => {
+      void Promise.resolve(take({ id: "obj_one01", text: "First note" })).then(answer => { first = answer; });
+      void Promise.resolve(take({ id: "obj_two02", text: "Second note" })).then(answer => { second = answer; });
+    });
+    await tick();
+    expect(document.body.textContent).toContain("First note");
+    expect(document.body.textContent).not.toContain("Second note");
+    expect(second).toEqual({ refused: "The board is already asking about another note. Try again in a moment." });
+
+    await act(() => need(button(/^Put on board$/), "Put on board").click());
+    await tick();
+    expect(saved().tasks.map(t => t.title)).toEqual(["Plan", "First note"]);
+    expect(first).toMatchObject({ place: { scope: KEY, where: "Personal board" } });
+  });
+
   it("'Not now' puts nothing on the board and says why", async () => {
     await open();
     await state({ on: true, objects: [] });

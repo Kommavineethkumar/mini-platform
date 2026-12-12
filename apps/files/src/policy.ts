@@ -9,7 +9,9 @@ const blockedParts = new Set([
 export function normalizePath(input: unknown, workspace = WORKSPACE): string {
   if (typeof input !== "string") throw new Error('"path" must be a string');
   if (input.includes("\0")) throw new Error("This path contains an invalid NUL byte.");
-  let path = input.trim().replace(/\\/g, "/");
+  // A path can be an exact name from the file list, not just typed text. Never redirect it to a trimmed sibling.
+  if (input !== input.trim()) throw new Error("Files cannot use a path that starts or ends with whitespace.");
+  let path = input.replace(/\\/g, "/");
   const root = workspace.replace(/\\/g, "/").replace(/\/$/, "");
   if (path === root) path = "";
   else if (path.startsWith(`${root}/`)) path = path.slice(root.length + 1);

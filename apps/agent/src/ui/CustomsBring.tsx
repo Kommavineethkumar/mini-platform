@@ -19,15 +19,23 @@ export function CustomsBring({ c }: { c: Controller }) {
   const here = x.hereName ?? "this room";
   const bringing = x.state === "bringing";
   const empty = !x.text.trim();
+  const currentDraft = () => {
+    const current = c.state.customsBring;
+    return current?.runId === x.runId && current.stepId === x.stepId && current.state === "editing" ? current : undefined;
+  };
+  const bring = () => { if (currentDraft()?.text.trim()) void c.bringNote(); };
+  const cancel = () => { if (currentDraft()) c.closeBring(); };
+  const edit = (patch: Parameters<Controller["editBring"]>[0]) => { if (currentDraft()) c.editBring(patch); };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (bringing) return;
+    const current = currentDraft();
+    if (!current) return;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      c.closeBring();
-    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !empty) {
+      cancel();
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && current.text.trim()) {
       e.preventDefault();
-      void c.bringNote();
+      bring();
     }
   };
   return (
@@ -35,15 +43,15 @@ export function CustomsBring({ c }: { c: Controller }) {
     <div ref={box} class="customs-note" role="group" aria-label={`Customs note from ${from}`} onKeyDown={onKeyDown}
       style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", flexBasis: "100%", maxWidth: 560 }}>
       <TextArea label="Customs note: the only thing that crosses" rows={3} value={x.text} maxLength={MAX_TEXT} disabled={bringing}
-        onInput={(v) => c.editBring({ text: v })}
+        onInput={(v) => edit({ text: v })}
         hint={`This is the note kept in ${from}. Only you see it here, not the agent. Take out anything that should stay there.`} />
       {x.detail !== undefined && (
         <TextArea label="Its detail" rows={2} value={x.detail} maxLength={MAX_DETAIL} disabled={bringing}
-          onInput={(v) => c.editBring({ detail: v })} hint="Clear it to leave the detail behind." />
+          onInput={(v) => edit({ detail: v })} hint="Clear it to leave the detail behind." />
       )}
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)" }}>
-        <Button size="sm" kind="primary" disabled={bringing || empty} onClick={() => void c.bringNote()}>{`Bring this into ${here}`}</Button>
-        <Button size="sm" kind="ghost" disabled={bringing} onClick={() => c.closeBring()}>Cancel</Button>
+        <Button size="sm" kind="primary" disabled={bringing || empty} onClick={bring}>{`Bring this into ${here}`}</Button>
+        <Button size="sm" kind="ghost" disabled={bringing} onClick={cancel}>Cancel</Button>
       </div>
       <span class="muted">{empty
         ? "Write what should cross, or cancel to leave it there."

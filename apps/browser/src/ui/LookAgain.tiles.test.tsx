@@ -210,3 +210,24 @@ describe("the Bookmarks page", () => {
     expect(onOpen).toHaveBeenCalledWith(STORY);
   });
 });
+
+it("shares a pending local change lookup when the visible list updates", async () => {
+  await unseenChanges();
+  const store = L.snapshots();
+  const originalRead = store.read.bind(store);
+  let resume!: () => void;
+  const hold = new Promise<void>(resolve => { resume = resolve; });
+  const read = vi.spyOn(store, "read").mockImplementationOnce(async (...args) => {
+    await hold;
+    return originalRead(...args);
+  });
+  try {
+    const first = T.lookUpTileChanges([STORY], viewerOf());
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    const second = T.lookUpTileChanges([STORY, OTHER], viewerOf());
+    resume();
+    await Promise.all([first, second]);
+    expect(read.mock.calls.filter(([url]) => url === STORY)).toHaveLength(1);
+    expect(T.tileChangeFor(STORY, viewerOf())).toBeTruthy();
+  } finally { resume(); read.mockRestore(); }
+});

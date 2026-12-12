@@ -18,11 +18,11 @@ const offer: CoverageOffer = { id:"offer", taskId:task.id, offeredBy:"lead", off
 
 function mount(client: PortalClient, meId = "backup", reviewed = task, workflow = "rule", sender?: {
   reviewer: string; people: Array<{id:string; name:string; email:string; role:string}>;
-}, storage?: CoverageReceiptStore, enabled = true) {
+}, storage?: CoverageReceiptStore, enabled = true, writable = true) {
   const api = boardApi(client, { account:meId, workspace:"work", project:"proj" });
   return act(async () => render(<ReviewCoverage key={meId} task={reviewed} meId={meId} workflow={workflow} reviewColumn="review"
     people={sender?.people ?? []} defaultReviewer={sender?.reviewer} controls={api.reviewCoverage} readTask={api.readTaskReview}
-    receiptStore={storage} enabled={enabled} writable/>, root));
+    receiptStore={storage} enabled={enabled} writable={writable}/>, root));
 }
 
 const find = (word: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === word);
@@ -553,3 +553,35 @@ it("requires a fresh Team Board coverage preview after the recipient changes", a
   await vi.waitFor(() => expect(writes()).toHaveLength(1));
   expect(writes()[0]?.[2]).toMatchObject({ toUserId: "other" });
 }, 5000);
+
+it("does not send a review offer if edit access changes while the receipt is saved", async () => {
+  const lead = { reviewer: "lead", people: [
+    { id: "backup", name: "Backup", email: "backup@fixture.test", role: "member" },
+  ] };
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer: null };
+    if (method === "POST") return { offer };
+    return saved;
+  });
+  const client = { request: request as PortalClient["request"] };
+  const original = receiptDevice().scope("lead");
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const storage = { ...original, save: vi.fn(async (submission: Parameters<typeof original.save>[0]) => {
+    await pending;
+    return original.save(submission);
+  }) };
+  await mount(client, "lead", task, "rule", lead, storage);
+  await choose("backup");
+  await click("Preview review offer");
+  await click("Send review offer");
+  expect(storage.save).toHaveBeenCalledTimes(1);
+  await mount(client, "lead", task, "rule", lead, storage, true, false);
+  await act(async () => finish());
+  const writes = () => request.mock.calls.filter(([method]) => method === "POST");
+  await vi.waitFor(() => expect(writes().length + Number(root.textContent?.includes("Nothing was sent"))).toBe(1));
+  expect(writes()).toEqual([]);
+  expect(await original.read()).toBeUndefined();
+  expect(root.textContent).toContain("Nothing was sent");
+  expect(find("Check sent offer")).toBeUndefined();
+});

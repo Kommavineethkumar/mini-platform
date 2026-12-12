@@ -171,7 +171,7 @@ describe("pointing at the island", () => {
     pointerAt("pointerdown", 690, 30);
     await flush();
     expect(must(panel()).hasAttribute("data-point-app")).toBe(false);
-    expect(must(panel()).textContent).toContain("Top-bar island");
+    expect(must(panel()).textContent).toContain("Live activity in the top bar");
   });
 
   it("while the shell hides the Island's frame, nothing is asked and the shell's rows open", async () => {

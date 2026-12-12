@@ -77,6 +77,12 @@ export async function exportChat(c: Controller, how: "copy" | "file"): Promise<v
 export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => void } = {}): PaletteCommand[] {
   const out: PaletteCommand[] = [];
   const conv = s.conv;
+  const workspaceScope = () => {
+    const ctx = c.mini.context;
+    return JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project]);
+  };
+  const scope = workspaceScope();
+  const sameChat = () => c.state.conv?.id === conv?.id && workspaceScope() === scope;
   const fail = (e: unknown) => c.set({ error: e instanceof Error ? e.message : String(e) });
   out.push({ id: "chat.new", label: "New chat", group: "Chats", icon: "plus", run: () => c.newChat() });
   out.push({ id: "bot.new", label: "New bot…", group: "Bots", icon: "agent", words: "create bot studio", run: () => c.openBotStudio() });
@@ -95,7 +101,9 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "inspector.timeline", label: "Show this chat's timeline", group: "Workspace", icon: "clock", keys: "mod+shift+l", words: "history events approvals", run: () => c.toggleInspector(true, "timeline") });
   if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", keys: "mod+shift+w", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
   if (conv?.worktree || c.mini.git) out.push({ id: "terminal.here", label: conv?.worktree ? `Open a terminal in ${conv.worktree.branch}` : "Open a terminal in the workspace", group: "This chat", icon: "term", words: "shell worktree", run: () => c.openTerminalHere() });
-  if (c.waitingRequest()) out.push({ id: "run.review", label: "Review the request the run is waiting on", group: "Run", icon: "shield", keys: "mod+shift+enter", words: "approve allow permission", run: () => c.reviewWaitingRequest() });
+  const waitingRequest = c.waitingRequest()?.request;
+  if (waitingRequest) out.push({ id: "run.review", label: "Review the request the run is waiting on", group: "Run", icon: "shield", keys: "mod+shift+enter", words: "approve allow permission",
+    run: () => { if (sameChat() && c.waitingRequest()?.request === waitingRequest) c.reviewWaitingRequest(); } });
   out.push({ id: "inspector.context", label: "Inspect context, pins and rules", group: "Workspace", icon: "layers", words: "tokens breakdown permission", run: () => c.toggleInspector(true, "context") });
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
   for (const m of INTERACTION_MODES) {
@@ -104,7 +112,13 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   for (const m of ["ask", "full", "read"] as Mode[]) {
     out.push({ id: `mode.${m}`, label: `Permissions: ${MODE_LABEL[m]}`, group: "Mode", icon: "shield", sub: s.mode === m ? "Current" : undefined, words: "permission mode", run: () => c.setMode(m) });
   }
-  if (s.session.running) out.push({ id: "run.stop", label: "Stop the run", group: "Run", icon: "stop", keys: "mod+.", run: () => c.stop() });
+  if (s.session.running) {
+    const { runId, conversationId } = s.session;
+    out.push({ id: "run.stop", label: "Stop the run", group: "Run", icon: "stop", keys: "mod+.", run: () => {
+      const session = c.state.session;
+      if (sameChat() && session.running && session.runId === runId && session.conversationId === conversationId) c.stop();
+    } });
+  }
   if (conv) {
     if (!s.session.running) out.push({ id: "chat.compact", label: "Summarize older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });

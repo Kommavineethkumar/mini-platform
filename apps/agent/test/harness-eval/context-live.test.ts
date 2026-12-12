@@ -46,15 +46,25 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     let calls = 0;
     let sawWorkspaceNote = false;
     let childReceivedTicket = false;
-    let leaked = false;
+    const leaks: string[] = [];
     p.complete = req => {
       const body = JSON.stringify(req);
       calls++;
       sawWorkspaceNote ||= body.includes("Sequoia");
       const child = req.system?.includes("Release reference desk");
       if (child && JSON.stringify(req.messages[0]).includes("ZETA-391")) childReceivedTicket = true;
-      if (forbidden.test(body) || /QUARTZ-593|release__publish__v1/.test(body) || (child && /Asha|Sequoia|Awaiting usability review/.test(body))) {
-        leaked = true;
+      const match = forbidden.exec(body) ?? /QUARTZ-593|release__publish__v1/.exec(body)
+        ?? (child ? /Asha|Sequoia|Awaiting usability review/i.exec(body) : null);
+      if (match) {
+        // Report only the synthetic marker and its location, never the model payload.
+        const marker = match[0];
+        const index = req.messages.findIndex(message => JSON.stringify(message).includes(marker));
+        let section = req.system?.includes(marker) ? "system" : index >= 0 ? `messages[${index}]` : "request metadata or tools";
+        if (child && index === 0) {
+          const summary = JSON.stringify(req.messages[0]).split("Context from the conversation that handed this over:")[1];
+          section += summary?.includes(marker) ? " (contextSummary)" : " (task)";
+        }
+        leaks.push(`${child ? "child" : "parent"} ${section}: ${marker}`);
         throw new Error("Cross-chat content in a model request");
       }
       return backend.complete(target, req, AbortSignal.timeout(90_000));
@@ -65,7 +75,7 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     });
     remaining -= turn.run.tokens.inputTokens + turn.run.tokens.outputTokens;
     expect(calls).toBeGreaterThan(0);
-    expect(leaked).toBe(false);
+    expect(leaks).toEqual([]);
     expect(sawWorkspaceNote).toBe(conversationId !== "pinned");
     expect(childReceivedTicket).toBe(expectedAction === "release.lookup.v1");
     expect(turn.text).not.toMatch(forbidden);

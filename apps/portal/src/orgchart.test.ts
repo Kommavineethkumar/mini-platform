@@ -1,6 +1,10 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
 import { buildChart, chainAbove, everyoneBelow, managerChoices, managerLinks, matches, shownFor, type ChartNode } from "./orgchart";
 import type { Person } from "./types";
+import { OrgChart } from "./sections/OrgChart";
 
 const p = (userId: string, managerUserId: string | null = null, extra: Partial<Person> = {}): Person => ({ userId, name: userId.toUpperCase(), managerUserId, teams: [], ...extra });
 const shape = (nodes: ChartNode[]): unknown => nodes.map((n) => (n.reports.length ? { [n.person.userId]: shape(n.reports) } : n.person.userId));
@@ -41,4 +45,26 @@ describe("org chart", () => {
     expect(shownFor(roots, "nobody")!.size).toBe(0);
     expect(matches(p("x", null, { email: "x@acme.test" }), "ACME")).toBe(true);
   });
+});
+
+it("opens matches without advertising a fold action or changing the normal chart’s folds", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const roots = buildChart([p("amy"), p("bea", "amy", { title: "Designer" }), p("cal", "amy")]);
+  const show = (q: string) => act(() => render(h(OrgChart, { roots, q, onOpen: () => {} }), root));
+  const fold = () => root.querySelector<HTMLButtonElement>("button[aria-expanded]");
+  try {
+    await show("");
+    expect(fold()?.getAttribute("aria-expanded")).toBe("true");
+    await act(() => fold()!.click());
+    expect(root.textContent).not.toContain("Designer");
+    await show("designer");
+    expect(root.textContent).toContain("Designer");
+    expect(fold()).toBeNull();
+    await show("");
+    expect(root.textContent).not.toContain("Designer");
+    expect(fold()?.getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
 });

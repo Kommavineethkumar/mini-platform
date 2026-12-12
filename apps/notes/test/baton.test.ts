@@ -81,6 +81,23 @@ describe("rebase: the Agent's held edits against what the person wrote since", (
     expect(takeItem("Plan\nsomething else entirely", must(item))).toBeNull();
   });
 
+  it("does not apply a stale empty-span insertion at a shifted line number", () => {
+    const agentText = "Plan\nmilk\neggs\njam\ntea\nbread";
+    const [item] = rebase(held(NOTE, agentText), NOTE).items;
+    expect(item).toMatchObject({ kind: "clean", remove: [] });
+    expect(takeItem(NOTE, must(item))).toBe(agentText);
+    expect(takeItem(`New heading\n${NOTE}`, must(item))).toBeNull();
+  });
+
+  it("does not use an old clash decision when the person's side was a deletion", () => {
+    const agentText = "Plan\nmilk\nfree-range eggs\ntea\nbread";
+    const mine = "Plan\nmilk\ntea\nbread";
+    const [item] = rebase(held(NOTE, agentText), mine).items;
+    expect(item).toMatchObject({ kind: "clash", mine: [] });
+    expect(takeItem(mine, must(item))).toBe(agentText);
+    expect(takeItem(`New heading\n${mine}`, must(item))).toBeNull();
+  });
+
   it("takes every clean edit in one go and leaves the clashes held", () => {
     const h = held(NOTE, "Plan for Saturday\nmilk\nfree-range eggs\ntea\nbread\njam");
     const mine = "Plan\nmilk\nsix eggs\ntea\nbread";

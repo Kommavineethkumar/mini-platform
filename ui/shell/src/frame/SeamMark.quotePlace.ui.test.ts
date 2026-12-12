@@ -70,8 +70,10 @@ describe("a quote's way back", () => {
     const d = deps();
     expect(await quoteAcross(sel({ place: PDF_PLACE }), { item: "n", app: N, side: "right" }, "Notes", d)).toEqual({ ok: true });
     // The words went to the Notes pane for that press; the log keeps the place's ids and the landing token, never the words.
-    expect(d.call).toHaveBeenCalledTimes(1);
-    expect(d.call.mock.calls[0]?.[0]).toBe("n");
+    // Round seventy-two: the Reader pane is first asked to name the paper and page (`seam.cite`, here with no answer to use).
+    expect(d.call.mock.calls.map((c) => c[2])).toEqual(["seam.cite", "seam.quote"]);
+    expect(d.call.mock.calls[0]?.[0]).toBe("r");
+    expect(d.call.mock.calls[1]?.[0]).toBe("n");
     const s = must(seamLog.value[0], "crossing");
     expect(s).toMatchObject({ kind: "quote", content: "text", place: PDF_PLACE, landing: "q_1" });
     expect(JSON.stringify(seamLog.value)).not.toContain("tide");

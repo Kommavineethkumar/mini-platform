@@ -67,4 +67,16 @@ describe("openTarget (view params, open.file, open.pdf)", () => {
     expect(openTarget(null)).toEqual({ path: "" });
     expect(openTarget({ data: { path: 5 } })).toEqual({ path: "" });
   });
+
+  it("opens normally rather than passing an invalid page to a newly opened PDF", () => {
+    for (const page of [2.5, 0, -1, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(openTarget({ path: "a.pdf", page })).toEqual({ path: "a.pdf" });
+      expect(openTarget({ intent: "open.pdf", data: { path: "a.pdf", page } })).toEqual({ path: "a.pdf" });
+    }
+  });
+
+  it("only takes the page from the same part of the hand-off as the selected path", () => {
+    expect(openTarget({ path: "a.pdf", data: { path: "b.pdf", page: 7 } })).toEqual({ path: "a.pdf" });
+    expect(openTarget({ page: 7, data: { path: "b.pdf", page: 3 } })).toEqual({ path: "b.pdf", page: 3 });
+  });
 });

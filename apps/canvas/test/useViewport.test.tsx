@@ -96,6 +96,23 @@ describe("useViewport", () => {
     expect(api.vp).toEqual({ x: -350, y: -250, zoom: 1 });
   });
 
+  it("fits safely when a shared board contains only an unsupported shape without drawable bounds", () => {
+    const id = "peer:1" as ShapeId;
+    layout = new Layout(new Map<ShapeId, Shape>([[id, {
+      kind: "future-sparkle", parent: { id: "root", pos: "V" }, sparkle: "newer teammate shape",
+    } as unknown as Shape]]));
+    expect(layout.doc.size).toBe(1);
+    expect(layout.bounds(id)).toBeUndefined();
+
+    act(() => api.setViewport({ x: 25, y: 25, zoom: 2 }, true));
+    act(() => api.fit());
+    expect(api.vp).toEqual(HOME);
+    expect(api.vpRef.current).toEqual(HOME);
+    wheel({ deltaX: 10, deltaY: 20 });
+    expect(api.vpRef.current).toEqual({ x: -30, y: -20, zoom: 1 });
+    expect(layout.doc.has(id)).toBe(true);
+  });
+
   it("fit never zooms in past 1 and zooms out to show a wide board with 40 px a side", () => {
     layout = new Layout(new Map<ShapeId, Shape>([["a:1" as ShapeId, rect({ w: 7200, h: 100 })]]));
     act(() => api.fit());

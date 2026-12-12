@@ -9,6 +9,8 @@ import { mini } from "@mini/sdk";
 import { BUILTIN, KEY, KNOWN_EVENTS, type RunRecord, eventGroups, runFailure } from "../src/core";
 import { type DeletedRoutine, type RoutineRow, api } from "../src/ui/api";
 import { App, UNDO } from "../src/ui/App";
+import { HeartbeatSheet } from "../src/ui/Heartbeat";
+import { RoutineSheet } from "../src/ui/RoutineSheet";
 import { EventTrigger } from "../src/ui/parts";
 
 const data = vi.hoisted(() => ({ routines: [] as unknown[], refresh: vi.fn(async () => {}) }));
@@ -104,6 +106,26 @@ describe("AGT-64: Delete in a routine row's menu", () => {
     await v.command({ name: "toast.action", args: { action: UNDO } });
     expect(restore).not.toHaveBeenCalled();
     await v.close();
+  });
+
+  it.each(["routine", "history"] as const)("keeps a routine until its complete %s can be read for Undo", async blocked => {
+    const shown = row("rt_a", "Shown", [rec()]);
+    const saved = { ...shown, label: "Stored" };
+    const history = [rec(), rec({ id: "older" })];
+    let readable = false;
+    vi.spyOn(mini.kv, "get").mockImplementation((async (key: string) => {
+      if (!readable && key === KEY[blocked] + shown.id) throw new Error("Fixture storage unavailable");
+      return key.startsWith(KEY.routine) ? saved : history;
+    }) as never);
+    const remove = vi.spyOn(api, "removeRoutine").mockResolvedValue();
+    await expect(api.deleteRoutine(shown)).rejects.toThrow("Nothing was deleted");
+    expect(remove).not.toHaveBeenCalled();
+
+    readable = true;
+    const receipt = await api.deleteRoutine(shown);
+    expect(receipt.routine.label).toBe("Stored");
+    expect(receipt.history).toEqual(history);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(shown.id);
   });
 
   it("api.deleteRoutine keeps the stored routine and the whole history; restoreRoutine schedules it again and writes the history back", async () => {
@@ -228,4 +250,178 @@ describe("AGT-67: the event trigger picker", () => {
     expect(eventName(p.root)).toBeNull();
     await p.close();
   });
+});
+
+it("does not delete or save a routine twice while a pause write is in flight", async () => {
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  const save = vi.spyOn(api, "saveRoutine").mockImplementation(async (draft) => {
+    await pending;
+    return { id: draft.id, nextAt: null, runs: 0, describe: "Daily", enabled: false };
+  });
+  const routine = row("rt_a", "Weekly vendor check");
+  const del = vi.spyOn(api, "deleteRoutine").mockResolvedValue({ routine, history: [] });
+  const v = await open([routine]);
+  try {
+    await click(byLabel("More for Weekly vendor check", v.root));
+    const chooseDelete = must(menuItem("Weekly vendor check", "Delete…"));
+    const pause = must(byLabel("Pause Weekly vendor check", v.root));
+    await act(() => { pause.click(); pause.click(); chooseDelete.click(); });
+    expect({ writes: save.mock.calls.length, deleteReview: !!document.querySelector('[role="dialog"]') }).toEqual({ writes: 1, deleteReview: false });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "rt_a", enabled: false }));
+    expect(pause.disabled).toBe(true);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(del).not.toHaveBeenCalled();
+
+    await act(async () => { finish(); await pending; });
+    await vi.waitFor(() => expect(pause.disabled).toBe(false));
+    const more = byLabel("More for Weekly vendor check", v.root);
+    if (more?.getAttribute("aria-expanded") !== "true") await click(more);
+    await click(menuItem("Weekly vendor check", "Delete…"));
+    await click(byText("Delete routine", must(document.querySelector('[role="dialog"]'))));
+    expect(del).toHaveBeenCalledTimes(1);
+  } finally { finish(); await v.close(); }
+});
+
+it("does not switch away from the routine history picked during another run", async () => {
+  let finish!: (out: Awaited<ReturnType<typeof api.runNow>>) => void;
+  const pending = new Promise<Awaited<ReturnType<typeof api.runNow>>>(resolve => { finish = resolve; });
+  vi.spyOn(api, "runNow").mockReturnValue(pending);
+  const v = await open([row("rt_a", "Daily build"), row("rt_b", "Weekly notes")]);
+  try {
+    await click(byLabel("Run now: Daily build", v.root));
+    await click(byLabel("Show history of Weekly notes", v.root));
+    expect(v.root.querySelector('[aria-label="History of Weekly notes"]')).not.toBeNull();
+    await act(async () => { finish({ started: true, record: rec({ summary: "Fixture complete" }) }); await pending; });
+    expect(v.toast).toHaveBeenCalledWith("Daily build: Fixture complete");
+    expect(data.refresh).toHaveBeenCalled();
+    expect(v.root.querySelector('[aria-label="History of Weekly notes"]')).not.toBeNull();
+    expect(v.root.querySelector('[aria-label="History of Daily build"]')).toBeNull();
+  } finally { finish({ started: true, record: rec() }); await v.close(); }
+});
+
+it("refreshes a saved schedule and distinguishes an unconfirmed immediate run from a failed save", async () => {
+  const routine = row("rt_a", "Weekly vendor check");
+  const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({ id: "rt_a", nextAt: null, runs: 0, describe: "Daily 09:00", enabled: true });
+  const fire = vi.spyOn(api, "runNow").mockRejectedValue(new Error("Connection was lost."));
+  const onSaved = vi.fn();
+  const onClose = vi.fn();
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<RoutineSheet recipe={{ ...must(BUILTIN[0]), inputs: [] }} routine={routine} actions={[]} installed={new Set()} onSaved={onSaved} onClose={onClose} />, root));
+    await click(byText("Run now", must(document.querySelector('[role="dialog"][aria-label="Routine"]'))));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(fire).toHaveBeenCalledExactlyOnceWith("rt_a");
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("Routine saved. Could not confirm the immediate run: Connection was lost. Check the run history before trying again.");
+    expect(onClose).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it("can turn off waiting for Focus on an existing heartbeat schedule", async () => {
+  const routine = row("rt_a", "Weekly vendor check", [], {
+    kind: "heartbeat", heartbeat: { conversationId: "fixture-chat", prompt: "Review the queue" }, respectFocus: true,
+  });
+  vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "fixture-chat", title: "Fixture chat" }] });
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Fixture captures draft without saving"));
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<HeartbeatSheet routine={routine} onSaved={vi.fn()} onClose={vi.fn()} />, root));
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Heartbeat routine"]'));
+    const focus = [...dialog.querySelectorAll("label")].find(label => label.textContent?.includes("Wait for Focus to end"))?.querySelector('input[type="checkbox"]') as HTMLInputElement | undefined;
+    expect(must(focus).checked).toBe(true);
+    await click(focus);
+    expect(must(focus).checked).toBe(false);
+    await click(byText("Save", dialog));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0]).toMatchObject({ id: routine.id, heartbeat: routine.heartbeat });
+    expect(save.mock.calls[0]?.[0].respectFocus).toBeUndefined();
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it.each(["known", "manual"] as const)("does not label a replacement heartbeat chat with the old title (%s)", async replacement => {
+  const routine = row("rt_a", "Weekly vendor check", [], {
+    kind: "heartbeat", heartbeat: { conversationId: "old-chat", chatTitle: "Old vendor discussion", prompt: "Review the queue" },
+  });
+  const list = vi.spyOn(mini, "call");
+  if (replacement === "known") list.mockResolvedValue({ conversations: [
+    { id: "old-chat", title: "Old vendor discussion" }, { id: "new-chat", title: "Release discussions" },
+  ] });
+  else list.mockRejectedValue(new Error("Chat list unavailable"));
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Fixture captures draft without saving"));
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<HeartbeatSheet routine={routine} onSaved={vi.fn()} onClose={vi.fn()} />, root));
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Heartbeat routine"]'));
+    if (replacement === "known") {
+      const picker = () => [...dialog.querySelectorAll("select")].find(select => Array.from(select.options).some(o => o.value === "new-chat"));
+      await vi.waitFor(() => expect(picker()).toBeTruthy());
+      const chat = must(picker());
+      await act(() => { chat.value = "new-chat"; chat.dispatchEvent(new Event("change", { bubbles: true })); });
+    } else {
+      const advanced = () => buttons(dialog).find(b => b.textContent?.includes("Advanced: enter chat ID"));
+      await vi.waitFor(() => expect(advanced()).toBeTruthy());
+      await click(advanced());
+      const chat = must(dialog.querySelector<HTMLInputElement>('input[placeholder="conv_…"]'));
+      await act(() => { chat.value = "new-chat"; chat.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    await click(byText("Save", dialog));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0].heartbeat).toEqual({
+      conversationId: "new-chat", prompt: "Review the queue", ...(replacement === "known" ? { chatTitle: "Release discussions" } : {}),
+    });
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it.each(["run", "delete"] as const)("does not overlap running and deleting a routine when %s starts first", async first => {
+  const routine = row("rt_a", "Daily build");
+  let settle!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { settle = reject; });
+  void held.catch(() => {});
+  const run = vi.spyOn(api, "runNow").mockReturnValue(held);
+  const remove = vi.spyOn(api, "deleteRoutine").mockReturnValue(held);
+  const v = await open([routine]);
+  try {
+    await click(byLabel("More for Daily build", v.root));
+    await click(menuItem("Daily build", "Delete…"));
+    const confirm = must(byText("Delete routine", must(document.querySelector('[role="dialog"]'))));
+    const runNow = must(byLabel("Run now: Daily build", v.root));
+    await act(() => {
+      if (first === "run") { runNow.click(); confirm.click(); }
+      else { confirm.click(); runNow.click(); }
+    });
+    expect(run).toHaveBeenCalledTimes(first === "run" ? 1 : 0);
+    expect(remove).toHaveBeenCalledTimes(first === "delete" ? 1 : 0);
+    if (first === "run") expect(confirm.disabled).toBe(true);
+    await act(async () => { settle(new Error("Fixture refused the operation")); await held.catch(() => {}); });
+    expect(byLabel("Run now: Daily build", v.root)?.disabled).toBe(false);
+    if (first === "run") expect(confirm.disabled).toBe(false);
+  } finally { settle(new Error("Fixture released")); await v.close(); }
+});
+
+it("routes Run now in the routine editor through the scheduler and reports a skipped overlap", async () => {
+  const routine = row("rt_a", "Weekly vendor check");
+  const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({ id: "rt_a", nextAt: null, runs: 0, describe: "Daily 09:00", enabled: true });
+  const direct = vi.spyOn(api, "fire").mockResolvedValue(rec());
+  const schedule = vi.spyOn(api, "runNow").mockResolvedValue({ started: false, skipped: true, reason: "already_running" });
+  const onSaved = vi.fn();
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<RoutineSheet recipe={{ ...must(BUILTIN[0]), inputs: [] }} routine={routine} actions={[]} installed={new Set()} onSaved={onSaved} onClose={vi.fn()} />, root));
+    await click(byText("Run now", must(root.querySelector('[role="dialog"][aria-label="Routine"]'))));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(direct).not.toHaveBeenCalled();
+    expect(schedule).toHaveBeenCalledExactlyOnceWith(routine.id);
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Routine saved. It is already running, so no second run was started.");
+    expect(root.textContent).not.toContain("2/2 steps done");
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
 });

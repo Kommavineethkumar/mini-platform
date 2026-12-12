@@ -1,4 +1,4 @@
-// Run desk (PTL-19, PTL-20): pure helpers for the Control room. What a run waits on, which work orders have a blocked
+// Agent runs (PTL-19, PTL-20): pure helpers for the Control room. What a run waits on, which work orders have a blocked
 // decision, and which blocked decisions belong to no work order listed here. The server decides who may act; these only
 // choose words and what to show.
 import type { ControlOrder, ControlRun } from "./portal";

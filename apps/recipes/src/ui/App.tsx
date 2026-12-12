@@ -1,7 +1,7 @@
 // A6 Recipes: gallery with categories, recipe detail (inputs, run), editor, routines with next run and history.
 import { Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, isHeartbeat, MODE_INFO, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
 import { type DeletedRoutine, type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
@@ -40,7 +40,9 @@ export function App() {
   const [q, setQ] = useState("");
   const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : { kind: "none" });
   const [pendingBot, setPendingBot] = useState<BotPreset | null>(null);
-  const [open, setOpen] = useState<string | null>(params.routineId ?? null);
+  const [open, paintOpen] = useState<string | null>(params.routineId ?? null);
+  const historyVersion = useRef(0);
+  const setOpen = (id: string | null) => { historyVersion.current++; paintOpen(id); };
   const [compact, setCompact] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   // The routine deleted last from its row, for the toast's Undo (flow AGT-64). Only the latest delete can be undone, once.
@@ -188,7 +190,7 @@ export function App() {
               )}
             </>
           ) : (
-            <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} tz={tz} refresh={d.refresh} dry={dryRoutine}
+            <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine}
               onEdit={(r) => setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id })}
               onNew={() => setTab("recipes")} onHeartbeat={() => setPanel({ kind: "heartbeat" })}
               onDeleted={(d) => { deleted.current = d; mini.ui.toast(`Deleted “${d.routine.label}”`, UNDO); }} />
@@ -246,8 +248,8 @@ function RecipeCard({ r, routines, installed, tz, dry, onOpen }: { r: Recipe; ro
 
 const MENU_WIDTH = 220;
 
-function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdit, onNew, onHeartbeat, onDeleted }: {
-  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; tz: number; refresh: () => Promise<void>; dry: string | null; onEdit: (r: RoutineRow) => void; onNew: () => void; onHeartbeat: () => void; onDeleted: (d: DeletedRoutine) => void;
+function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, onEdit, onNew, onHeartbeat, onDeleted }: {
+  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; onEdit: (r: RoutineRow) => void; onNew: () => void; onHeartbeat: () => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
   const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());
@@ -255,27 +257,32 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [asking, setAsking] = useState<RoutineRow | null>(null);
-  const deleting = useRef(false);
+  const deleting = useRef<string>();
+  const toggling = useRef(new Set<string>());
+  const [togglePending, setTogglePending] = useState<ReadonlySet<string>>(() => new Set());
+  useLayoutEffect(() => () => { historyVersion.current++; }, [historyVersion]);
   if (rows === null) return <div class="rc-list" aria-busy="true">{[0, 1].map((i) => <Card key={i}><Skeleton width="30%" height={12} /></Card>)}</div>;
   if (error && !rows.length) return <ErrorNote error={error} />;
   if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<><Button icon="wand" onClick={onNew}>Browse recipes</Button><Button icon="agent" onClick={onHeartbeat}>Continue a chat</Button></>} />;
 
   const runNow = async (r: RoutineRow) => {
-    if (running.current.has(r.id)) return;
+    if (running.current.has(r.id) || deleting.current === r.id) return;
+    const version = ++historyVersion.current;
     running.current.add(r.id);
     setRunningRows(new Set(running.current)); setErr(null);
     try {
       const res = await api.runNow(r.id);
       mini.ui.toast(res.skipped ? `${r.label} is already running, so this one was skipped.` : `${r.label}: ${res.record?.summary ?? "ran"}`);
-      setOpen(r.id); await refresh();
+      if (version === historyVersion.current) setOpen(r.id);
+      await refresh();
     } catch (e) { setErr(explain(e)); } finally {
       running.current.delete(r.id);
       setRunningRows(new Set(running.current));
     }
   };
   const remove = async (r: RoutineRow) => {
-    if (deleting.current) return;
-    deleting.current = true;
+    if (deleting.current || running.current.has(r.id) || toggling.current.has(r.id)) return;
+    deleting.current = r.id;
     setBusy(r.id); setErr(null);
     try {
       const d = await api.deleteRoutine(r);
@@ -283,11 +290,16 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
       if (open === r.id) setOpen(null);
       onDeleted(d);
       await refresh();
-    } catch (e) { setAsking(null); setErr(explain(e)); } finally { deleting.current = false; setBusy(null); }
+    } catch (e) { setAsking(null); setErr(explain(e)); } finally { deleting.current = undefined; setBusy(null); }
   };
   const toggle = async (r: RoutineRow, on: boolean) => {
+    if (deleting.current === r.id || toggling.current.has(r.id)) return;
+    toggling.current.add(r.id);
+    setTogglePending(new Set(toggling.current));
     setErr(null);
-    try { await api.saveRoutine({ ...r, enabled: on, ...(on ? { pausedReason: undefined } : {}), updatedAt: Date.now() }); await refresh(); } catch (e) { setErr(explain(e)); }
+    try { await api.saveRoutine({ ...r, enabled: on, ...(on ? { pausedReason: undefined } : {}), updatedAt: Date.now() }); await refresh(); }
+    catch (e) { setErr(explain(e)); }
+    finally { toggling.current.delete(r.id); setTogglePending(new Set(toggling.current)); }
   };
 
   const otherBusy = busy;
@@ -296,6 +308,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
       {err && <ErrorNote error={err} />}
       {rows.map((r) => {
         const busy = runningRows.has(r.id) ? r.id : otherBusy;
+        const mutating = togglePending.has(r.id) || otherBusy === r.id;
         const hb = isHeartbeat(r);
         const recipe = hb ? undefined : recipes.find((x) => x.id === r.recipeId);
         const paused = !r.enabled ? (r.pausedReason ?? r.host?.pausedReason ?? null) : null;
@@ -321,7 +334,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
                 </div>
               </div>
               <StatusPill status={last?.status ?? r.host?.lastStatus} />
-              <Toggle on={r.enabled} label={r.enabled ? `Pause ${r.label}` : `Resume ${r.label}`} onChange={(v) => void toggle(r, v)} />
+              <Toggle on={r.enabled} disabled={mutating} label={r.enabled ? `Pause ${r.label}` : `Resume ${r.label}`} onChange={(v) => void toggle(r, v)} />
               <Button size="sm" icon={failed ? "refresh" : "play"} label={`${runLabel}: ${r.label}`} onClick={() => void runNow(r)} disabled={busy === r.id}>{busy === r.id ? "Running…" : runLabel}</Button>
               <IconButton icon="edit" label={`Edit ${r.label}`} onClick={() => onEdit(r)} disabled={!hb && !recipe} />
               <IconButton icon="more" label={`More for ${r.label}`} haspopup="menu" expanded={menu?.id === r.id}
@@ -333,10 +346,10 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
             {menu?.id === r.id && (
               <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`More for ${r.label}`} onClose={() => setMenu(null)}>
                 <MenuItem icon={failed ? "refresh" : "play"} disabled={busy === r.id} onClick={() => { setMenu(null); void runNow(r); }}>{runLabel}</MenuItem>
-                <MenuItem icon={r.enabled ? "pause" : "play"} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
+                <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
                 <MenuItem icon="edit" disabled={!hb && !recipe} onClick={() => { setMenu(null); onEdit(r); }}>Edit</MenuItem>
                 <MenuSep />
-                <MenuItem icon="trash" danger disabled={busy === r.id} onClick={() => { setMenu(null); setAsking(r); }}>Delete…</MenuItem>
+                <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (running.current.has(r.id) || toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>
               </Popover>
             )}
             {expanded && failed && (
@@ -367,7 +380,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
       {asking && (
         <Dialog title={`Delete “${asking.label}”?`} width={420} onClose={() => { if (!deleting.current) setAsking(null); }}
           sub="It stops running and its history is removed. Its recipe stays. You can undo this from the message that follows."
-          footer={<><Button onClick={() => setAsking(null)} disabled={busy === asking.id}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove(asking)} disabled={busy === asking.id}>{busy === asking.id ? "Deleting…" : "Delete routine"}</Button></>} />
+          footer={<><Button onClick={() => setAsking(null)} disabled={busy === asking.id}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove(asking)} disabled={busy === asking.id || runningRows.has(asking.id) || togglePending.has(asking.id)}>{busy === asking.id ? "Deleting…" : "Delete routine"}</Button></>} />
       )}
     </div>
   );

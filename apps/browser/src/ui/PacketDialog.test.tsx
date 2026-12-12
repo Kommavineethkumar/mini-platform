@@ -1576,3 +1576,22 @@ it("reloads Portal projects without closing the Browser packet or dropping a pic
   expect(posts()).toEqual([]);
   expect(stored.size).toBe(0);
 });
+
+it("can close packet send checks after changing workspace", async () => {
+  const root = document.createElement("div");
+  const onClose = vi.fn();
+  try {
+    await act(async () => render(h(PacketSendChecks, { onClose }), root));
+    await act(async () => {
+      client.context = { ...initialContext, workspace: "workspace2" };
+      for (const handler of subscribers) handler(client.context);
+    });
+    expect(root.textContent).toContain("The Browser workspace or project changed.");
+    const close = need([...root.querySelectorAll("button")].find(b => b.textContent === "Close"), "close missing");
+    expect(close.disabled).toBe(false);
+    await act(async () => { close.click(); close.click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => render(null, root));
+  }
+});

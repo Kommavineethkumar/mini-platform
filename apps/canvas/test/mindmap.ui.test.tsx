@@ -159,6 +159,27 @@ describe("building a mind map from the keyboard", () => {
     expect(await lines()).toBe(1);
   });
 
+  it.each(["Enter", "Tab"])("leaves the node editor open when an input method consumes %s", async candidateKey => {
+    await plan();
+    await key("F2");
+    const editor = typing();
+    const composing = new KeyboardEvent("keydown", { key: candidateKey, bubbles: true, cancelable: true, isComposing: false });
+    Object.defineProperty(composing, "keyCode", { value: 229 });
+    await act(() => {
+      editor.value = "候";
+      editor.dispatchEvent(new Event("input", { bubbles: true }));
+      editor.dispatchEvent(composing);
+    });
+    await tick();
+    expect(composing.defaultPrevented).toBe(false);
+    expect(field()).toBe(editor);
+    expect(await maps()).toEqual(["Plan(A,B)"]);
+
+    await type("候補", "Enter");
+    expect(field()).toBeNull();
+    expect(await maps()).toEqual(["Plan(A,候補)"]);
+  });
+
   it("adds siblings below with Enter and above with Shift+Enter, and children with Tab", async () => {
     await plan();
     expect(await maps()).toEqual(["Plan(A,B)"]);

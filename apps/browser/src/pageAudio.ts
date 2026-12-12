@@ -42,6 +42,8 @@ interface MuteOp {
   ask: number;
   /** The host answered `pending`: the outcome comes with `muteState`. */
   awaitingEvent: boolean;
+  /** An unrelated response can only be settled by an event naming this request. */
+  requiresId?: boolean;
   /** A same-value request it replaced may still report (without an id) before this one is answered. */
   ambiguous: boolean;
   /** Not yet answered by the host. */
@@ -235,12 +237,12 @@ export async function mutePage(id: string, muted: boolean, tabId: string, opts: 
   }
   if (!current(id, op)) return;
   // An answer naming another request is not this one's (never expected; a host must echo the id it was given).
-  if (result?.requestId !== undefined && result.requestId !== op.requestId) return;
-  const state = result?.state;
+  const unrelated = result?.requestId !== undefined && result.requestId !== op.requestId;
+  const state = unrelated ? "pending" : result?.state;
   if (state === "confirmed") { confirm(id, op); return; }
   if (state === "pending") {
     const early = ops.get(id)?.early;
-    const waiting: MuteOp = { ...op, awaitingEvent: true, ambiguous: false, inFlight: false, early: undefined };
+    const waiting: MuteOp = { ...op, awaitingEvent: true, requiresId: unrelated, ambiguous: false, inFlight: false, early: undefined };
     waiting.timer = setTimeout(() => unconfirmed(id, waiting), MUTE_CONFIRM_TIMEOUT);
     ops.set(id, waiting);
     if (early) handleMuteState(id, early); // the event outran the answer
@@ -275,7 +277,7 @@ export function handleMuteState(id: string, e: MuteStateEvent) {
   const op = ops.get(id);
   if (!op) return;
   const correlated = typeof e.requestId === "string";
-  if (correlated ? e.requestId !== op.requestId : typeof e.muted === "boolean" && e.muted !== op.muted) return;
+  if (correlated ? e.requestId !== op.requestId : op.requiresId || (typeof e.muted === "boolean" && e.muted !== op.muted)) return;
   if (!op.awaitingEvent) {
     // Settled already (confirmed, or failed by the host): a stray event changes nothing.
     if (!op.inFlight) return;
@@ -303,8 +305,10 @@ export async function pollPageAudio(getPages: () => Record<string, PageInfo>, ge
     if (info.loading || !info.wvId || info.adapter === "offscreen" || authoritativeAudio.has(info.wvId)) continue;
     try {
       const playing = await evaluate<boolean>(id, audibleScript);
-      // An event can arrive during eval; merge into the latest state instead of replacing other tabs' reports.
-      if (authoritativeAudio.has(info.wvId) || getPages()[id]?.wvId !== info.wvId) continue;
+      // Native events take precedence. Navigation may replace the document without replacing its WebView.
+      const currentPage = getPages()[id];
+      if (authoritativeAudio.has(info.wvId) || currentPage?.wvId !== info.wvId || currentPage.loading
+        || currentPage.loadStart !== info.loadStart || currentPage.loadCompletion !== info.loadCompletion) continue;
       const hears = !!playing && !(getTabs().find((t) => t.id === id)?.muted && muteSettled(id));
       setAudible(id, hears);
     } catch { /* keep the last known state */ }

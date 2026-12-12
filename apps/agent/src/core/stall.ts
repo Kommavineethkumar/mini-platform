@@ -27,6 +27,9 @@ export class StallDetector {
   private window: { call: string; result: string; fingerprint: string }[] = [];
   /** Last result per call, kept across `clearRepeats`, so a changed result after a warning still counts as progress. */
   private lastResult = new Map<string, string>();
+  private latestRead?: string;
+  private consecutive = 0;
+  private inheritedPoll?: "pending" | "warned";
   private readonly windowSize: number;
   private readonly repetitions: number;
   /** How many times a write or a changed result cleared the window: real progress since some earlier point. */
@@ -47,18 +50,34 @@ export class StallDetector {
     const call = `${name}\u0000${stableStringify(input)}`;
     const resultHash = hash(result);
     const previous = this.lastResult.get(call);
-    if (previous !== undefined && previous !== resultHash) {
+    const read = `${call}\u0000${resultHash}`;
+    if ((previous !== undefined && previous !== resultHash) || (this.inheritedPoll && this.latestRead !== read)) {
       this.stateChanges++;
       this.reset();
     }
+    this.consecutive = this.latestRead === read ? this.consecutive + 1 : 1;
+    this.latestRead = read;
     this.lastResult.set(call, resultHash);
     if (this.lastResult.size > this.windowSize * 4) this.lastResult.delete(this.lastResult.keys().next().value!);
-    this.window.push({ call, result: resultHash, fingerprint: `${call}\u0000${resultHash}` });
+    this.window.push({ call, result: resultHash, fingerprint: read });
     if (this.window.length > this.windowSize) this.window.shift();
     return this.isStalled();
   }
 
+  /** A child already warned about an exact repeat can return this opaque action/result pair. */
+  get repeatedRead(): string | undefined {
+    return this.consecutive >= this.repetitions ? hash(this.latestRead) : undefined;
+  }
+
+  /** Both runs have repeatedly seen the same state. Warn the caller before its next poll. */
+  inheritPoll(read: string): boolean {
+    if (this.consecutive < 2 || hash(this.latestRead) !== read) return false;
+    this.inheritedPoll = "pending";
+    return true;
+  }
+
   isStalled(): boolean {
+    if (this.inheritedPoll) return this.inheritedPoll === "pending" || this.window.length > 0;
     const counts = new Map<string, number>();
     for (const { fingerprint } of this.window) {
       const count = (counts.get(fingerprint) ?? 0) + 1;
@@ -74,11 +93,15 @@ export class StallDetector {
 
   /** Forget the repeats seen so far (after a warning), keeping what each call last returned. */
   clearRepeats(): void {
+    if (this.inheritedPoll) this.inheritedPoll = "warned";
     this.window = [];
   }
 
   reset(): void {
     this.window = [];
     this.lastResult.clear();
+    this.latestRead = undefined;
+    this.consecutive = 0;
+    this.inheritedPoll = undefined;
   }
 }

@@ -3,7 +3,7 @@ import type { LineComment } from "./changes";
 // in front of every changed line. Takes a `StepDiff`, or only the new text (a new file, or a write with no diff yet).
 import { Icon, IconButton, IconSwapButton, Pill } from "@mini/kit";
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { StepDiff } from "../core/types";
 import { copyText } from "./copy";
 
@@ -125,8 +125,19 @@ const hunkOpen: JSX.CSSProperties = { border: 0, background: "transparent", colo
  * header and on every hunk header, which opens the file at that hunk's first line.
  */
 export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultExpanded, onOpenInEditor, review, onComment, onStageHunk, hunkAction = "Stage hunk" }: { hunkAction?: string; review?: { repo: string; patchHash: string }; onComment?: (comment: LineComment) => void; onStageHunk?: (header: string) => void; diff: DiffInput; collapsedLines?: number; defaultExpanded?: boolean; onOpenInEditor?: (path: string, line?: number) => void }) {
-  const [comment, setComment] = useState<{side: "old" | "new"; line: number; excerpt: string} | null>(null);
+  type CommentDraft = Omit<LineComment, "text">;
+  const [draft, showComment] = useState<CommentDraft>();
+  const activeComment = useRef<CommentDraft>();
   const [text, setText] = useState("");
+  const setComment = (next?: CommentDraft) => { activeComment.current = next; showComment(next); };
+  const startComment = (side: "old" | "new", line: number | undefined, excerpt: string) => {
+    if (!review || line === undefined) return;
+    setComment({ ...review, path: diff.path, side, line, excerpt });
+    setText("");
+  };
+  const comment = draft && draft === activeComment.current && draft.path === diff.path &&
+    draft.repo === review?.repo && draft.patchHash === review.patchHash ? draft : undefined;
+  useLayoutEffect(() => () => { activeComment.current = undefined; }, [diff.path, review?.repo, review?.patchHash]);
   const [expanded, setExpanded] = useState(!!defaultExpanded);
   const canOpen = !!onOpenInEditor && !!diff.path;
   const rows = diffRows(diff);
@@ -175,8 +186,8 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                   </tr>
                 ) : (
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
-                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => { setComment({side: "old", line: r.oldNo!, excerpt: r.text}); setText(""); }}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
-                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on new line ${r.newNo}`} onClick={() => { setComment({side: "new", line: r.newNo!, excerpt: r.text}); setText(""); }}>{r.newNo}</button> : r.newNo ?? ""}</td>
+                    <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => startComment("old", r.oldNo, r.text)}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
+                    <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on new line ${r.newNo}`} onClick={() => startComment("new", r.newNo, r.text)}>{r.newNo}</button> : r.newNo ?? ""}</td>
                     <td style={{ padding: "0 var(--sp-25) 0 var(--sp-1)", whiteSpace: "pre" }}>
                       <span aria-hidden="true" style={{ display: "inline-block", width: "1.6ch", userSelect: "none", fontWeight: "var(--fw-semibold)" }}>{SIGN[r.kind]}</span>
                       {SPOKEN[r.kind] && <span class="visually-hidden">{SPOKEN[r.kind]}</span>}
@@ -189,9 +200,16 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
           </table>
         </div>
       )}
-      {comment && review && onComment && <form onSubmit={(e) => { e.preventDefault(); if (!text.trim()) return; onComment({...review, ...comment, path: diff.path, text: text.trim()}); setComment(null); }}>
-        <textarea aria-label="Line comment" value={text} onInput={(e) => setText(e.currentTarget.value)} />
-        <button type="button" onClick={() => setComment(null)}>Cancel</button>
+      {comment && onComment && <form onSubmit={(e) => {
+        e.preventDefault();
+        if (activeComment.current !== comment) return;
+        const value = String(new FormData(e.currentTarget).get("line-comment") ?? "").trim();
+        if (!value) return;
+        setComment();
+        onComment({ ...comment, text: value });
+      }}>
+        <textarea aria-label="Line comment" name="line-comment" value={text} onInput={(e) => setText(e.currentTarget.value)} />
+        <button type="button" onClick={() => { if (activeComment.current === comment) setComment(); }}>Cancel</button>
         <button type="submit" disabled={!text.trim()}>Add comment</button>
       </form>}
       {long && (

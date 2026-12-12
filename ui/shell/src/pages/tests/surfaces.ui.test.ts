@@ -97,10 +97,9 @@ describe("the settings-page slot", () => {
     expect(nav.textContent).toContain("Apps");
     expect(nav.textContent).toContain("Notes settings");
     expect(nav.textContent).not.toContain("Notes settings Diagnostics");
-    // Diagnostics sits under More settings (Simple first); open it to see the one row.
-    await act(async () => { nav.querySelector<HTMLButtonElement>("button.set-more")?.click(); });
-    expect([...nav.querySelectorAll("button")].filter((b) => b.textContent === "Diagnostics")).toHaveLength(1);
-    localStorage.removeItem("mini.settings.more");
+    // Diagnostics is a tab under Advanced now: the page that replaces it adds no entry of its own to the side list.
+    expect([...nav.querySelectorAll("button")].filter((b) => b.textContent === "Diagnostics")).toHaveLength(0);
+    expect([...nav.querySelectorAll("button")].filter((b) => b.textContent === "Advanced")).toHaveLength(1);
   });
 
   it("draws the page in the Settings layout with a token claimed for its surface", async () => {

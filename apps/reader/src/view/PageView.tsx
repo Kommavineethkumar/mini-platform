@@ -244,6 +244,8 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
           setTextItems({ doc, gen, items: pageItemsOf(tc), divs: tl.textDivs });
         } catch (e) {
           if (cancelled || isCancellation(e)) return;
+          // An error must not leave selectable text from the previous picture or a partially built text layer.
+          text.replaceChildren();
           setTextItems(null);
           console.warn(`reader: page ${n} failed`, e);
           // A lost text layer leaves the drawn picture readable; only a page that could not be drawn shows the error, over

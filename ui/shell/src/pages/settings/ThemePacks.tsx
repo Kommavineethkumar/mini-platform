@@ -8,7 +8,7 @@ import { Button, Select } from "@mini/kit";
 import { BUILTIN_PACKS, addUserPack, dropUserPack, installedPacks, isUserPack, packById, packFile, themePackPref, userPacks } from "../../state/themePack";
 import { openCore } from "../../state/store";
 import { switchPack } from "../../state/themeWipeShell";
-import { Setting } from "./SettingsUi";
+import { MoreOptions, Setting } from "./SettingsUi";
 import { labBackdrop } from "../../state/labSignals";
 import { BackdropEditor } from "./BackdropEditor";
 import { packsKept } from "./backdropSave";
@@ -62,12 +62,18 @@ export function ThemePackSetting() {
             <Select<string> ariaLabel="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); switchPack(v === NO_PACK ? null : v); }}
               options={[{ value: NO_PACK, label: "Mini" }, ...BUILTIN_PACKS.map((p) => ({ value: p.id, label: p.name })), ...installedPacks.value.filter((p) => !isUserPack(p.id)).map((p) => ({ value: p.id, label: `${p.name} (installed)` })), ...own.map((p) => ({ value: p.id, label: `${p.name} (yours)` }))]} />
             <Button size="sm" onClick={() => openCore("themes")}>Open the gallery</Button>
-            {pack && !isUserPack(pack.id) && <Button size="sm" onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>}
             {pack && labBackdrop.value && <Button size="sm" onClick={() => { setNote(""); setEditing(true); }}>Background…</Button>}
             <input ref={input} type="file" accept=".json,application/json" aria-label="Add a theme file" style={{ display: "none" }}
               onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void open(el.files?.[0]); el.value = ""; }} />
           </div>
         } />
+      {/* Simple first: making and keeping packs of your own is under "More options", which opens by itself once you have one
+          (or a file was just refused, so its reasons are next to where it was dropped). */}
+      <MoreOptions name="theme-pack-more" summary="More options · your own theme packs, save a pack as a file" open={own.length > 0 || errors.length > 0}>
+      {pack && !isUserPack(pack.id) && (
+        <Setting title={`Save ${pack.name} as a file`} sub="A starting point for a pack of your own."
+          control={<Button size="sm" onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>} />
+      )}
       {/* The whole list takes a dropped theme.json; the add row lights while a file is held over it. */}
       <section class="set-packs" data-testid="your-packs" aria-label="Your packs"
         onDragEnter={(e) => { if (hasFile(e)) { e.preventDefault(); setOver(true); } }}
@@ -90,6 +96,7 @@ export function ThemePackSetting() {
             } />
         ))}
       </section>
+      </MoreOptions>
       {editing && pack && labBackdrop.value && (
         <BackdropEditor pack={pack} onClose={() => setEditing(false)}
           onSaved={(m) => setNote(packsKept() ? m : `${m}, but only until this window closes: Mini couldn't keep it on this device.`)} />

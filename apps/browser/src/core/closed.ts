@@ -121,11 +121,12 @@ function hash(s: string): string {
   return h.toString(36);
 }
 
-/** One sidebar id per record, in the list's order: `closed:<closedAt>:<hash of the address>`, unique within the list. */
+/** One sidebar ID per record, stable even when another profile closes the same URL in the same instant. */
 export function closedIds(list: readonly ClosedTab[]): string[] {
   const seen = new Set<string>();
   return list.map((e) => {
-    const base = `${CLOSED_ID}${Math.max(0, Math.round(e.closedAt)).toString(36)}:${hash(e.url)}`;
+    const identity = e.tabId || e.profile ? JSON.stringify([e.url, e.profile ?? "", e.tabId ?? ""]) : e.url;
+    const base = `${CLOSED_ID}${Math.max(0, Math.round(e.closedAt)).toString(36)}:${hash(identity)}`;
     let id = base;
     for (let n = 2; seen.has(id); n++) id = `${base}:${n}`;
     seen.add(id);

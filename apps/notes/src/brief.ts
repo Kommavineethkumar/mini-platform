@@ -15,7 +15,7 @@
 // calls after the person confirms who will see it.
 import { MiniApiError, type CollabRoom } from "@mini/sdk";
 import type { CollabDoc, CollabPeer, CollabScope } from "@mini/types";
-import { MAX_TEXT } from "./core";
+import { MAX_TEXT, scanLines } from "./core";
 
 export const BRIEF_ROOM = "notes.brief";
 /** One section is one room entry. A brief's text must fit, section by section, in the portal's entry limit. */
@@ -49,11 +49,11 @@ export function orderedSections(room: Pick<BriefRoom, "entries" | "arrangement">
 
 const HEADING = /^#{1,6}\s+(.*)$/;
 
-/** Cut a markdown note into sections at its headings. Text before the first heading becomes a section with no heading. */
+/** Cut a markdown note into sections at its headings outside fenced code. Text before the first heading becomes a section with no heading. */
 export function splitSections(text: string): { heading: string; body: string }[] {
   const out: { heading: string; lines: string[] }[] = [];
-  for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
-    const m = HEADING.exec(line);
+  for (const { text: line, code } of scanLines(text.replace(/\r\n?/g, "\n"))) {
+    const m = code ? null : HEADING.exec(line);
     if (m) out.push({ heading: (m[1] ?? "").trim(), lines: [] });
     else if (out.length) out[out.length - 1]!.lines.push(line);
     else out.push({ heading: "", lines: [line] });

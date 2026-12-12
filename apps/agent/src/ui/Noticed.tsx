@@ -40,7 +40,7 @@ export function useRunNotice(c: Controller | undefined, run: Run): RunNotice | u
       clearTimeout(timer);
     };
   }, [c, shown, run.id, run.status]);
-  return shown ? notice : undefined;
+  return shown && notice?.runId === run.id ? notice : undefined;
 }
 
 /** One quiet line under a finished run that went wrong; Details says what happened and links to its Issue. */

@@ -14,7 +14,7 @@ export const thumbs = signal<Record<string, string>>({});
 /** null = not tried yet, false = the host has no capture op (never try again this session). */
 let supported: boolean | null = null;
 let failures = 0;
-const lastAt = new Map<string, number>();
+const lastAt = new Map<string, { at: number }>();
 let lastAny = 0;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -130,19 +130,23 @@ const NO_OP_CODES = new Set(["not_found", "invalid_input", "unsupported_role", "
  */
 export async function maybeCapture(tabId: string, capture: () => Promise<{ png?: string; dataUrl?: string; source?: ThumbSource | null }>, now = Date.now()): Promise<boolean> {
   if (supported === false || failures >= 3) return false;
-  if (now - (lastAt.get(tabId) ?? 0) < PER_TAB_MS || now - lastAny < GLOBAL_MS) return false;
-  lastAt.set(tabId, now); lastAny = now;
+  if (now - (lastAt.get(tabId)?.at ?? 0) < PER_TAB_MS || now - lastAny < GLOBAL_MS) return false;
+  const request = { at: now };
+  const current = () => lastAt.get(tabId) === request;
+  lastAt.set(tabId, request); lastAny = now;
   try {
     const r = await capture();
+    if (!current()) return false;
     const png = r.png ?? r.dataUrl?.replace(/^data:image\/png;base64,/, "");
     const shrunk = r.source ? shrinkSource(r.source) : png ? shrink(png) : null;
     if (!shrunk) { failures++; return false; }
     supported = true;
     const jpeg = await shrunk;
-    if (!jpeg) return false;
+    if (!jpeg || !current()) return false;
     setThumb(tabId, jpeg);
     return true;
   } catch (e) {
+    if (!current()) return false;
     const code = (e as { code?: string }).code;
     if (supported !== true && code && NO_OP_CODES.has(code)) supported = false; else failures++;
     return false;

@@ -375,7 +375,7 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
       e.preventDefault(); moved.current = true;
       const from = selection.current < 0 && e.key === "ArrowUp" ? 0 : selection.current;
       setSel((from + (e.key === "ArrowDown" ? 1 : -1) + active.length) % active.length);
-    } else if (e.key === "Tab" && active.length && !e.shiftKey) {
+    } else if (e.key === "Tab" && active.length && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
       const c = (active[selection.current] ?? active[0])?.complete;
       if (c) { e.preventDefault(); change(c); }
     } else if (e.key === "Enter") {

@@ -312,3 +312,72 @@ it("sends one channel create for rapid submit clicks and lets a refused create b
     expect(fake.created).toEqual([{ kind: "channel", title: "planning", scope: { kind: "workspace", id: "ws1" }, members: [] }]);
   } finally { createSpy.mockRestore(); }
 });
+
+it("does not leave a channel from a cancelled confirmation or submit leave twice", async () => {
+  seedTeam();
+  const members = vi.fn(async (_change?: { remove?: string[] }) => fake.convs[0]);
+  const open = sdk.mini.messages.open;
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => ({ ...open(id), members }));
+  const find = (scope: ParentNode, label: string) => need([...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+  try {
+    await mount(TEAM);
+    await click(rows()[0]);
+    await click(btn("Members"));
+    const sheet = need(host.querySelector('[role="dialog"][aria-label="Members"]'));
+    const confirm = async () => {
+      await click(find(sheet, "Leave"));
+      return need(host.querySelector('[role="dialog"][aria-label="Leave this channel?"]'));
+    };
+    let dialog = await confirm();
+    await act(async () => { find(dialog, "Cancel").click(); find(dialog, "Leave").click(); });
+    expect(members).not.toHaveBeenCalled();
+    dialog = await confirm();
+    await act(async () => { find(dialog, "Leave").click(); find(dialog, "Leave").click(); });
+    expect(members).toHaveBeenCalledExactlyOnceWith({ remove: [ME] });
+  } finally { spy.mockRestore(); }
+});
+
+it.each(["resolve", "reject"] as const)("keeps the latest inbox list after an older refresh can %s late", async outcome => {
+  seedTeam();
+  const outdated = [conv({ id: "old", kind: "channel", title: "Old snapshot" })];
+  const fresh = [conv({ id: "new", kind: "channel", title: "Current snapshot" })];
+  let settle!: () => void;
+  const pending = new Promise<typeof fake.convs>((resolve, reject) => {
+    settle = () => outcome === "resolve" ? resolve(outdated) : reject(new Error("Earlier refresh failed"));
+  });
+  void pending.catch(() => {});
+  const read = vi.spyOn(sdk.mini.messages, "conversations").mockReturnValueOnce(pending).mockResolvedValueOnce(fresh);
+  try {
+    await mount(TEAM);
+    expect(read).toHaveBeenCalledTimes(1);
+    await emitHost("visibility", true);
+    await vi.waitFor(() => expect(rowTitles()).toEqual(["# Current snapshot"]));
+    await act(async () => { settle(); await pending.catch(() => {}); });
+    await flush();
+    expect(rowTitles()).toEqual(["# Current snapshot"]);
+    expect(host.textContent).not.toContain("Earlier refresh failed");
+  } finally { settle(); read.mockRestore(); }
+});
+
+it("keeps an in-flight channel preview when a list refresh returns the same message head", async () => {
+  seedTeam();
+  let finish!: () => void;
+  const held = new Promise<typeof fake.hist.c1>(resolve => { finish = () => resolve([need(fake.hist.c1?.at(-1))]); });
+  const open = sdk.mini.messages.open;
+  const read = vi.fn(() => held);
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const handle = open(id);
+    return id === "c1" ? { ...handle, history: read } : handle;
+  });
+  try {
+    await mount(TEAM);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(need(rows()[0]).textContent).not.toContain("Thoughts?");
+    await emitHost("visibility", true);
+    await flush();
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); await held; });
+    await vi.waitFor(() => expect(need(rows()[0]).textContent).toContain("Priya Raman: Thoughts?"));
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally { finish(); spy.mockRestore(); }
+});

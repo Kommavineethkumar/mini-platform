@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { afterSteps, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceView } from "@mini/types/oneSurface";
 import { capacity, type CanvasRoom } from "./collab";
+import { COPY_PREFIX } from "./duplicate";
 import { isBox, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
 import { NOTES_APP, SURFACE_PARAM, boardWhere, deletedWords, puttingWords, separateWords, stickyHeight, stickyShape, surfaceRefusal, surfaceShapeParam, textOfShape } from "./surface";
@@ -47,6 +48,10 @@ export interface SurfaceApi {
 export function useSurface(host: SurfaceHost): SurfaceApi {
   const { copyBoard, room, selection, editing, roomRef, store, vpRef, client, stageRef, surfaceShow, setToast, say, setViewport, setSelection, commit } = host;
   const rs = { entries: host.entries };
+  // The shell handler outlives navigation. Check both the next board and the room still open during the switch.
+  const requestedCopy = useRef(copyBoard);
+  requestedCopy.current = copyBoard;
+  const isCopy = (r: CanvasRoom | null) => !!requestedCopy.current || !!r?.name.startsWith(COPY_PREFIX);
   // One surface (labs; src/surface.ts, CONTRACT § 5): a sticky here can be the same object as a note in Notes. The shell keeps the
   // link on this device; the canvas takes a note the person puts here as a sticky, follows the object's text into it and sends
   // its own edits back. With the lab off the shell sends nothing (or `{ on: false }`) and none of this shows.
@@ -58,7 +63,7 @@ export function useSurface(host: SurfaceHost): SurfaceApi {
   const wantShape = useRef<ShapeId | null>(null);
   const surfaceNow = (): string | null => {
     const r = roomRef.current;
-    return surfaceRefusal({ team: !!r && r.scope.kind !== "personal", copy: !!copyBoard, readOnly: !r || r.readOnly, status: r?.status ?? "loading", full: capacity(store.current.doc.size).state === "full" });
+    return surfaceRefusal({ team: !!r && r.scope.kind !== "personal", copy: isCopy(r), readOnly: !r || r.readOnly, status: r?.status ?? "loading", full: capacity(store.current.doc.size).state === "full" });
   };
   const showShape = (id: ShapeId): boolean => {
     const b = store.current.bounds(id), st = stageRef.current;
@@ -154,7 +159,7 @@ export function useSurface(host: SurfaceHost): SurfaceApi {
   const selectedSticky = room && selection.length === 1 && selection[0] && textOfShape(store.current.doc, selection[0]) !== undefined ? selection[0] : null;
   const canPutHere = (): boolean => {
     const r = roomRef.current;
-    return !surfaceRefusal({ team: !!r && r.scope.kind !== "personal", copy: !!copyBoard, readOnly: !r || r.readOnly, status: r?.status ?? "loading", full: false });
+    return !surfaceRefusal({ team: !!r && r.scope.kind !== "personal", copy: isCopy(r), readOnly: !r || r.readOnly, status: r?.status ?? "loading", full: false });
   };
   // "Put in Notes": the selected sticky becomes a note on this device too, the same object, not a copy (the shell asks Notes to
   // take it, opening Notes beside when it is not open). Only from a board on this device, as for a note put on a canvas.

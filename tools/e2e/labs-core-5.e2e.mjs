@@ -191,7 +191,7 @@ try {
     assert.ok(!portalHits.slice(before).some((h) => !h.includes("/preview")), "nothing was joined or sent");
     await settle();
     await settings("Accounts and organisations");
-    assert.match(await page.locator("body").textContent(), /Just you, on this Mac/, "no account was added");
+    assert.match(await page.locator("body").textContent(), /Just you, on this computer/, "no account was added");
     await setLab("door", false);
     await inviteForm();
     assert.equal(await page.getByRole("button", { name: "Continue", exact: true }).count(), 0, "off again: the form's own Join button is back");

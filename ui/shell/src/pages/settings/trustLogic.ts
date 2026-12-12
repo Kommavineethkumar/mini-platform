@@ -2,7 +2,7 @@
 //
 // The lines come from the host's read model (GET /api/v1/trust, TRUST-HOST.md), which keeps struck lines for 30 days and
 // restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
-// (GET /api/v1/rules), with a struck line kept on this Mac for 30 days so it can be made again.
+// (GET /api/v1/rules), with a struck line kept on this computer for 30 days so it can be made again.
 import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaProposal, LeashTick, Risk, Rule, TrustExport, TrustLineDraft, TrustRevokeBody } from "@mini/types";
 import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, vouchCountRows, type TrustLine } from "../../state/trustModel";
 import { LEASH_LEVEL_LABEL, defaultFormatDay, leashBecause, type LeashLevel, type LeashProposal } from "../../state/leash";
@@ -33,7 +33,7 @@ export function hostLedgerLines(lines: HostTrustLine[], now: number, orgNameOf?:
   return lines.map((l) => lineFromHost(l, now, orgNameOf));
 }
 
-/** An older host's ledger: every rule as a line, and the lines struck on this Mac (spec step 7 not there yet). */
+/** An older host's ledger: every rule as a line, and the lines struck on this computer (spec step 7 not there yet). */
 export function ledgerLines(rules: Rule[], struck: Struck[], now: number, orgNameOf?: (id: string) => string | undefined): TrustLine[] {
   const live = rules.map((r) => lineFromRule(r, now, { orgNameOf }));
   const ids = new Set(rules.map((r) => r.id));

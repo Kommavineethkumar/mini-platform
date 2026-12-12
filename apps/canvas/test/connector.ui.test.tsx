@@ -154,6 +154,25 @@ describe("Connectors on the canvas", () => {
     expect(await stored()).toEqual(before);
   });
 
+  it("quick-adds beside, not on top of, a teammate's visible newer shape", async () => {
+    const newer = { ...rect({ x: 200, y: 100 + QUICK_GAP }), kind: "future-sparkle", tint: "gold" } as unknown as Shape;
+    const peer = await room();
+    await peer.update("peer:1", newer);
+    peer.close();
+    const before = await stored();
+
+    await mount();
+    await click(250, 50);
+    await key("ArrowDown", { altKey: true });
+    const after = await stored();
+    const newShape = [...after.entries()].find(([id, shape]) => !before.has(id) && shape.kind === "rect")?.[1];
+    expect(newShape).toMatchObject({ x: 200 + 100 + QUICK_GAP / 2, y: 100 + QUICK_GAP });
+    expect(after.get("peer:1")).toEqual(newer);
+    expect(lines(after)).toHaveLength(1);
+    await key("z", { ctrlKey: true });
+    expect(await stored()).toEqual(before);
+  });
+
   it("quick-adds a connected shape with Alt+Arrow, chains from the new shape, and undoes each as one step", async () => {
     await mount();
     await click(250, 50);

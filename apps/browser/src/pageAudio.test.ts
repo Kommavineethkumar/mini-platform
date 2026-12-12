@@ -345,6 +345,22 @@ describe("request correlation", () => {
     expect(status("t1")).toEqual({ muted: true, state: "pending" });
   });
 
+  it("makes an unmatched mute reply retryable without accepting anonymous confirmation", async () => {
+    vi.useFakeTimers();
+    hear("t1");
+    setMuted.mockResolvedValueOnce({ ok: true, muted: true, state: "confirmed", requestId: "old-request" });
+    await A.mutePage("wv1", true, "t1");
+    const owner = requestOf(-1);
+    A.handleMuteState("wv1", { muted: true, state: "confirmed" });
+    expect(status("t1")?.state).toBe("pending");
+    vi.advanceTimersByTime(A.MUTE_CONFIRM_TIMEOUT);
+    expect(status("t1")).toEqual({ muted: true, state: "failed", error: A.UNCONFIRMED });
+    expect(A.audible.value.has("t1")).toBe(true);
+    A.handleMuteState("wv1", { muted: true, state: "confirmed", requestId: owner });
+    expect(status("t1")).toBeUndefined();
+    expect(A.audible.value.has("t1")).toBe(false);
+  });
+
   it("shows a superseded answer as not confirmed, with a retry", async () => {
     hear("t1");
     setMuted.mockResolvedValueOnce({ ok: false, muted: true, state: "superseded" });
@@ -493,4 +509,24 @@ describe("sidebar entries follow the mute status", () => {
     const sleeping = { tabs: [{ id: "t1", url: "https://a.example/", title: "A", sleeping: true, lastActive: 1 }], groups: [] } as never;
     expect(buildEntries(sleeping, { now: 1, mute: A.muteStatus.value })[0]!.subtitle).toBe("Sleeping · Unmuting…");
   });
+});
+
+it.each([
+  { loading: true, loadStart: 200, loadCompletion: 1 },
+  { loading: false, loadStart: 100, loadCompletion: 2 },
+])("drops a delayed audio sample from the previous document in the same view: %j", async changes => {
+  let page = { wvId: "wv1", loading: false, loadStart: 100, loadCompletion: 1 };
+  const sample = deferred<boolean>();
+  const read = vi.fn(() => sample.promise);
+  const evaluate = <T>() => read() as Promise<T>;
+  const pending = A.pollPageAudio(() => ({ t1: page }), () => [], evaluate);
+  expect(read).toHaveBeenCalledTimes(1);
+  page = { ...page, ...changes };
+  sample.resolve(true);
+  await pending;
+  expect(A.audible.value.has("t1")).toBe(false);
+
+  page = { ...page, loading: false };
+  await A.pollPageAudio(() => ({ t1: page }), () => [], evaluate);
+  expect(A.audible.value.has("t1")).toBe(true);
 });

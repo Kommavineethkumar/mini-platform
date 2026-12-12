@@ -5,7 +5,7 @@ import { signal } from "@preact/signals";
 
 const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
 const tabs = signal<any>({ activeId: "a", tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
-const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(), openTab = vi.fn();
+const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(async () => true), openTab = vi.fn();
 const splitTab = vi.fn();
 const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
@@ -76,6 +76,18 @@ it("drops a delayed hit test after the same-address document reloads", async () 
   expect(menu).not.toHaveBeenCalled();
 });
 
+it("does not show a delayed context menu from a tab that is no longer selected", async () => {
+  const menu = vi.fn();
+  let finish!: (hit: { selectionText: string }) => void;
+  hitTest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(() => { dispatchMenu(root); });
+  expect(hitTest).toHaveBeenCalledOnce();
+  tabs.value = { ...tabs.value, activeId: "b", tabs: [...tabs.value.tabs, { id: "b", url: "https://b.example/", title: "B" }] };
+  await act(async () => { finish({ selectionText: "Previous tab selection" }); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(menu).not.toHaveBeenCalled();
+});
+
 it.each(["same-address reload", "workspace change", "current visit"])("keeps an open context menu's selection bound to its source (%s)", async (change) => {
   const menu = vi.fn(), close = vi.fn();
   hitTest.mockResolvedValue({ selectionText: "Deliberately selected text" });
@@ -113,7 +125,7 @@ it("accepts one direct action per page menu, then accepts an action on a newly o
   await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
   await act(async () => item("Copy Link Address").click());
   expect(close).toHaveBeenCalledTimes(2);
-  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/", expect.any(Function));
 });
 
 it("a link or image opened from the page menu remembers the tab it came from (Kin opener)", async () => {
@@ -210,7 +222,7 @@ it.each(["Open Link in New Tab", "Ask Agent about Selection"])("retires %s as so
   expect(close).toHaveBeenCalledOnce();
   await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
   await act(async () => item("Copy Link Address").click());
-  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/", expect.any(Function));
   expect(close).toHaveBeenCalledTimes(2);
 });
 

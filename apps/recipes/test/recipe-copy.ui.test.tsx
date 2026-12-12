@@ -82,3 +82,28 @@ it("removes only the selected Recipe input and step on rapid repeated clicks", a
     vi.restoreAllMocks();
   }
 });
+
+it("adds inputs with distinct default names after an input is removed", async () => {
+  const recipe: Recipe = {
+    id: "fixture", title: "Fixture", description: "", icon: "wand", category: "other", mode: "ask",
+    inputs: ["input1", "input2", "input3"].map(name => ({ name, label: name, type: "text", required: false })),
+    actions: [], apps: [], prompt: "Keep {{input3}}", steps: [],
+  };
+  const save = vi.spyOn(api, "save").mockImplementation(async value => value);
+  vi.spyOn(mini, "ui", "get").mockReturnValue({ toast() {} } as never);
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<Editor recipe={recipe} actions={[]} onClose={() => {}} onSaved={() => {}} />, root));
+    const button = (label: string) => [...root.querySelectorAll("button")].find(control =>
+      control.textContent?.trim() === label || control.getAttribute("aria-label") === label);
+    await act(() => { button("Remove input input2")?.click(); button("Add input")?.click(); button("Add input")?.click(); });
+    await act(async () => { button("Save")?.click(); });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0].inputs.map(input => input.name)).toEqual(["input1", "input3", "input4", "input5"]);
+    expect(save.mock.calls[0]?.[0].prompt).toBe("Keep {{input3}}");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    vi.restoreAllMocks();
+  }
+});

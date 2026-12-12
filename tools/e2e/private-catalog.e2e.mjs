@@ -163,7 +163,7 @@ try {
 
   const openCatalog = async () => {
     const { page, frame } = await session.open("dev.mini.portal", { w: 1100, h: 700, context: portalCtx });
-    await frame.getByRole("button", { name: /^Catalog/ }).first().click({ timeout: 15000 });
+    await frame.getByRole("button", { name: /^Apps/ }).first().click({ timeout: 15000 }); // Catalog is the first tab of the Apps nav item
     await frame.getByRole("heading", { name: "Catalog" }).first().waitFor({ timeout: 15000 });
     return { page, frame };
   };

@@ -73,16 +73,16 @@ describe("Omnibox typing", () => {
     const status = () => root.querySelector('[role="status"]')?.textContent;
     expect(status()).toBe("No matching tabs");
 
-    const escape = (repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown", {
+    const pressEscape = (repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown", {
       key: "Escape", bubbles: true, cancelable: true, repeat,
     }));
-    await act(() => { escape(); escape(true); });
+    await act(() => { pressEscape(); pressEscape(true); });
     expect(status()).toBeUndefined();
     expect(document.activeElement).toBe(input());
     expect(input().value).toBe("@tabs missing");
     expect(go).not.toHaveBeenCalled();
 
-    await act(() => { escape(); });
+    await act(() => { pressEscape(); });
     expect(document.activeElement).not.toBe(input());
   });
 
@@ -143,6 +143,20 @@ describe("Omnibox typing", () => {
     else {
       expect(input().value).toBe(target.url.replace("https://", ""));
       expect(onGo).not.toHaveBeenCalled();
+    }
+  });
+
+  it("keeps the typed address for modified Tab shortcuts", async () => {
+    await show("https://example.com/path", vi.fn());
+    await act(() => input().focus());
+    await type("github.com/org/repo");
+    await act(() => { vi.advanceTimersByTime(100); });
+    expect(shownRows().length).toBeGreaterThan(0);
+    for (const mods of [{ ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { metaKey: true }, { altKey: true }]) {
+      const e = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true, ...mods });
+      await act(() => { input().dispatchEvent(e); });
+      expect(e.defaultPrevented).toBe(false);
+      expect(input().value).toBe("github.com/org/repo");
     }
   });
 

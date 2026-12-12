@@ -36,10 +36,12 @@ let off = false; // the host does not provide `shell.sidebar` (yet) or it was no
 let last = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastKey = "";
+let syncVersion = 0;
 
 /** Publishes my open tasks. Quiet when the host has no sidebar capability; at most one call per few seconds unless `force`. */
 export function publishSidebar(tasks: MyTask[], ctx: Ctx): Promise<void> {
   if (off) return Promise.resolve();
+  syncVersion++;
   const entries = sidebarEntries(tasks, bare(ctx.workspace), dayString(new Date()));
   const key = JSON.stringify(entries);
   if (key === lastKey) return Promise.resolve();
@@ -52,9 +54,14 @@ export function publishSidebar(tasks: MyTask[], ctx: Ctx): Promise<void> {
 /** Reads my tasks and publishes them. Debounced: call it after changes; `force` skips the wait. */
 export function syncSidebar(api: BoardApi, ctx: Ctx, force = false): Promise<void> {
   if (off) return Promise.resolve();
+  const version = ++syncVersion;
   const run = async () => {
+    if (version !== syncVersion) return;
     last = Date.now();
-    try { await publishSidebar(await api.orgTasks({ assignee: "me" }), ctx); } catch { /* the panel shows errors; the sidebar just stays as it was */ }
+    try {
+      const tasks = await api.orgTasks({ assignee: "me" });
+      if (version === syncVersion) await publishSidebar(tasks, ctx);
+    } catch { /* the panel shows errors; the sidebar just stays as it was */ }
   };
   if (timer) clearTimeout(timer);
   const wait = force ? 400 : Math.max(0, 15_000 - (Date.now() - last));
@@ -72,5 +79,5 @@ export function onSidebarActivate(open: (taskId: string) => void): () => void {
 
 /** Test hook: forget what was published and whether the host refused. */
 export function resetSidebarState(): void {
-  off = false; last = 0; lastKey = ""; if (timer) clearTimeout(timer); timer = undefined;
+  syncVersion++; off = false; last = 0; lastKey = ""; if (timer) clearTimeout(timer); timer = undefined;
 }

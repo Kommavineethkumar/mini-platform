@@ -3,7 +3,7 @@ import { request as httpRequest } from "node:http";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ToastHost } from "./kitx";
+import { ConfirmHost, ToastHost } from "./kitx";
 import { setAccount, type ControlOrder } from "./portal";
 import { ControlRoom } from "./sections/ControlRoom";
 
@@ -58,14 +58,14 @@ async function open(title = "Release notes") {
   await act(async () => { render(h("div", null, h(ControlRoom, null), h(ToastHost, null)), root); });
   await vi.waitFor(() => expect(root.textContent).toContain(title));
   await act(async () => { button(title).click(); });
-  expect(button("Resume dispatch").disabled).toBe(true);
+  expect(button("Resume work").disabled).toBe(true);
   const checkbox = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
   if (!checkbox) throw new Error("Missing review acknowledgement");
   await act(async () => {
     checkbox.checked = true;
     checkbox.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  expect(button("Resume dispatch").disabled).toBe(false);
+  expect(button("Resume work").disabled).toBe(false);
 }
 
 const refresh = () => act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
@@ -74,33 +74,58 @@ const posts = () => fx.request.mock.calls.filter((c) => c[1] === "POST");
 it("does not reuse acknowledgement after a different supervisor resumes and pauses between refreshes", async () => {
   await open();
   await refresh(); // A same-revision fetch does not erase the acknowledgement.
-  expect(button("Resume dispatch").disabled).toBe(false);
+  expect(button("Resume work").disabled).toBe(false);
   order = paused(3, "Second supervisor's pause");
   await refresh();
   await vi.waitFor(() => expect(root.textContent).toContain("Second supervisor's pause"));
-  expect(button("Resume dispatch").disabled).toBe(true);
+  expect(button("Resume work").disabled).toBe(true);
   expect(posts()).toHaveLength(0);
 });
 
 it("requires a new acknowledgement after this supervisor resumes and another pause arrives", async () => {
   await open();
-  await act(async () => { button("Resume dispatch").click(); });
+  await act(async () => { button("Resume work").click(); });
   expect(posts()).toEqual([["fixture", "POST", "/tasks/order-a/control/resume", { revision: 1, reviewed: true }]]);
-  await vi.waitFor(() => expect(button("Pause new dispatch").disabled).toBe(false));
+  await vi.waitFor(() => expect(button("Pause new work").disabled).toBe(false));
   order = paused(3, "New pause after dispatch resumed");
   await refresh();
   await vi.waitFor(() => expect(root.textContent).toContain("New pause after dispatch resumed"));
-  expect(button("Resume dispatch").disabled).toBe(true);
+  expect(button("Resume work").disabled).toBe(true);
 });
 
 it("refreshes a refused stale resume and never retries it on the newer revision", async () => {
   await open();
   order = paused(3, "New pause before this browser saw the update");
-  await act(async () => { button("Resume dispatch").click(); });
+  await act(async () => { button("Resume work").click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Dispatch changed."));
   await vi.waitFor(() => expect(root.textContent).toContain("New pause before this browser saw the update"), { timeout: 500 });
-  expect(button("Resume dispatch").disabled).toBe(true);
+  expect(button("Resume work").disabled).toBe(true);
   expect(posts()).toEqual([["fixture", "POST", "/tasks/order-a/control/resume", { revision: 1, reviewed: true }]]);
+});
+
+it("does not pause the previous order from a confirmation after selecting another order", async () => {
+  order = { ...control, paused: false, revision: 1, control: { paused: false, revision: 1 } };
+  const second = { ...order, id: "order-b", title: "Other release" };
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path === "/orgs/org-1/control-room") return { orders: [order, second] };
+    if (method === "POST") return {};
+    throw new Error("Unexpected fixture call");
+  });
+  await act(() => render(h("div", null, h(ControlRoom, null), h(ToastHost, null), h(ConfirmHost, null)), root));
+  await vi.waitFor(() => expect(root.textContent).toContain("Other release"));
+  await act(() => button("Release notes").click());
+  await act(() => button("Pause new work").click());
+  const confirm = (label: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(control => control.textContent?.trim() === label);
+  await vi.waitFor(() => expect(confirm("Pause dispatch")).toBeTruthy());
+  const previous = need(confirm("Pause dispatch"), "previous pause confirmation");
+  await act(async () => { button("Other release").click(); previous.click(); });
+  expect(posts()).toHaveLength(0);
+
+  await act(() => button("Pause new work").click());
+  await vi.waitFor(() => expect(confirm("Pause dispatch")).toBeTruthy());
+  await act(async () => need(confirm("Pause dispatch"), "new pause confirmation").click());
+  expect(posts().map(([, , path]) => path)).toEqual(["/tasks/order-b/control/pause"]);
 });
 
 const realPortal = process.env.MINI_P56_PORTAL;
@@ -158,10 +183,10 @@ if (realPortal) it("uses a fresh review after a real second supervisor replaces 
   await call(second, "POST", `${controlPath}/pause`, { revision: 2, reason: "Second supervisor replaced the pause" });
 
   // No invalidate event reaches the first view here: it holds the consent for revision 1.
-  await act(async () => { button("Resume dispatch").click(); });
+  await act(async () => { button("Resume work").click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Second supervisor replaced the pause"));
   expect(root.textContent).toContain("Another supervisor changed this work order first.");
-  expect(button("Resume dispatch").disabled).toBe(true);
+  expect(button("Resume work").disabled).toBe(true);
   expect(root.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
   expect(choices).toEqual([{ revision: 1, reviewed: true }]);
   const paused = (await call(second, "GET", controlPath)).order;
@@ -169,8 +194,8 @@ if (realPortal) it("uses a fresh review after a real second supervisor replaces 
 
   const review = need(root.querySelector<HTMLInputElement>('input[type="checkbox"]'), "root.querySelector<HTMLInputElement>('input[type=\"");
   await act(async () => { review.checked = true; review.dispatchEvent(new Event("change", { bubbles: true })); });
-  await act(async () => { button("Resume dispatch").click(); });
-  await vi.waitFor(() => expect(button("Pause new dispatch").disabled).toBe(false));
+  await act(async () => { button("Resume work").click(); });
+  await vi.waitFor(() => expect(button("Pause new work").disabled).toBe(false));
   expect(choices).toEqual([{ revision: 1, reviewed: true }, { revision: 3, reviewed: true }]);
   expect((await call(second, "GET", controlPath)).order).toMatchObject({ revision: 4, paused: false });
 });
@@ -203,19 +228,19 @@ if (realPortal && process.env.MINI_P56_WORKSPACE) it("removes stale intervention
   await open("Migrate billing to the new ledger");
   await setRole("member");
   // The already checked acknowledgment is on screen; no invalidate event has reached this view.
-  await act(async () => { button("Resume dispatch").click(); });
+  await act(async () => { button("Resume work").click(); });
   await vi.waitFor(() => expect(refusals).toEqual([403]));
   await vi.waitFor(() => expect(root.querySelector('[role="note"]')?.textContent ?? "").toContain("Only managers of the team"));
   expect(root.textContent).toContain("Draft the migration plan");
-  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Resume dispatch")).toBe(false);
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Resume work")).toBe(false);
   expect(root.querySelector('input[type="checkbox"]')).toBeNull();
   expect(seen).toEqual([{ revision: 1, reviewed: true }]);
   expect((await controlRequest(url, second, "GET", controlPath)).order).toMatchObject({ revision: 1, paused: true });
 
   await setRole("admin");
   await refresh();
-  await vi.waitFor(() => expect(root.textContent).toContain("Resume dispatch"));
-  expect(button("Resume dispatch").disabled).toBe(true);
+  await vi.waitFor(() => expect(root.textContent).toContain("Resume work"));
+  expect(button("Resume work").disabled).toBe(true);
   expect(root.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
   expect(seen).toHaveLength(1);
 });
@@ -229,20 +254,20 @@ it("keeps intervention hidden if the permission check after a refusal cannot ref
     return { orders: [structuredClone(order)] };
   });
   await open();
-  await act(async () => { button("Resume dispatch").click(); });
+  await act(async () => { button("Resume work").click(); });
   // A still-allowed refresh arrives while the old write is in flight, before the rejection.
   expect(refuse).toBeTypeOf("function");
   await refresh();
   usable = false;
   await act(async () => { need(refuse, "refuse")({ code: "forbidden", status: 403, message: "Only managers may resume dispatch." }); });
   await vi.waitFor(() => expect(root.textContent).toContain("Recheck intervention permissions"));
-  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Resume dispatch")).toBe(false);
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Resume work")).toBe(false);
   expect(posts()).toHaveLength(1);
 
   usable = true;
   await act(async () => { button("Recheck intervention permissions").click(); });
-  await vi.waitFor(() => expect(root.textContent).toContain("Resume dispatch"));
-  expect(button("Resume dispatch").disabled).toBe(true);
+  await vi.waitFor(() => expect(root.textContent).toContain("Resume work"));
+  expect(button("Resume work").disabled).toBe(true);
   expect(root.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
   expect(posts()).toHaveLength(1);
 });

@@ -1,9 +1,18 @@
 import type { Bookmark, BookmarksState } from "./types";
-import { urlKey } from "./url";
+import { parseUrl } from "./url";
 
 export const emptyBookmarks = (): BookmarksState => ({ folders: [], items: [] });
 
-export const findBookmark = (s: BookmarksState, url: string) => s.items.find((b) => urlKey(b.url) === urlKey(url));
+/** Hosts ignore case; a bookmark's path and query can point at different pages when case changes. */
+export function bookmarkUrlKey(url: string): string {
+  const u = parseUrl(url);
+  return u ? u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search : url.toLowerCase();
+}
+
+export const findBookmark = (s: BookmarksState, url: string) => {
+  const key = bookmarkUrlKey(url);
+  return s.items.find((b) => bookmarkUrlKey(b.url) === key);
+};
 
 export function addBookmark(s: BookmarksState, b: { id: string; url: string; title: string; folder?: string | null; at: number }): BookmarksState {
   const existing = findBookmark(s, b.url);

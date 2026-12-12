@@ -147,10 +147,11 @@ it("keeps a Capital backup import exclusive until the pending write settles", as
   const apply = vi.fn(async (_action: string, _body: object) => true);
   apply.mockImplementationOnce(() => new Promise<boolean>(resolve => { settle = resolve; }));
   await act(() => render(<BackupView hours={[]} call={async () => { throw new Error("Unexpected read"); }} act={apply} setError={vi.fn()} />, host));
-  const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const input = host.querySelector<HTMLInputElement>('input[type="file"]');
+  if (!input) throw new Error("Expected backup picker");
   let attempt = 0;
   const choose = async (id: string) => {
-    const file = new File([], id + ".json", { type: "application/json" });
+    const file = new File([], `${id}.json`, { type: "application/json" });
     Object.defineProperty(file, "text", { value: async () => { attempt++; return JSON.stringify({ version: 1, hours: [{ id }], backlog: [], tasks: [] }); } });
     Object.defineProperty(input, "files", { configurable: true, value: [file] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });

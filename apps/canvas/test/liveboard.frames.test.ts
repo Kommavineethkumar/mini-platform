@@ -1,8 +1,10 @@
 // Frames of different tasks on one board (liveboard.ts, `planApply`): a frame that grows after another was placed beside it
 // moves clear of it, with its shapes (they are relative to it), and never touches the other task's shapes.
 import { describe, expect, it } from "vitest";
-import { planApply, stamp, writtenIds, type LiveBoardDoc, type Stamp, type TaskEntry } from "../src/liveboard";
+import { FRAME_GAP, planApply, stamp, writtenIds, type LiveBoardDoc, type Stamp, type TaskEntry } from "../src/liveboard";
 import { isBox, transact, type BoxShape, type Doc, type ShapeId } from "../src/model";
+
+import { boxBounds, localMatrix } from "../src/transform";
 
 class Board {
   doc: Doc = new Map();
@@ -35,6 +37,21 @@ const doc = (task: string, texts: string[], more: Partial<LiveBoardDoc> = {}): L
 const apart = (a: BoxShape, b: BoxShape) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
 
 describe("two tasks' frames on one board", () => {
+  it("leaves room beside a teammate's rotated top-level shape when placing a task", () => {
+    const b = new Board();
+    const teammateId = "peer:1" as ShapeId;
+    const teammate: BoxShape = {
+      kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 40, h: 320,
+      rot: Math.PI / 2, fill: "accent", stroke: "none",
+    };
+    b.doc = new Map([[teammateId, teammate]]);
+    const bounds = boxBounds(localMatrix(teammate), teammate.w, teammate.h);
+
+    b.apply(doc("run_a", ["A1", "A2", "A3"]));
+    expect(b.frame("run_a").x).toBeCloseTo(bounds.x + bounds.w + FRAME_GAP);
+    expect(b.doc.get(teammateId)).toEqual(teammate);
+  });
+
   it("a frame that grows over the one placed beside it moves clear, and the other task's shapes are not written", () => {
     const b = new Board();
     b.apply(doc("run_a", ["A1", "A2", "A3"]));

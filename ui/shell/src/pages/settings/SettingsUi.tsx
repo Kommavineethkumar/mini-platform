@@ -1,16 +1,25 @@
-import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { createContext, type ComponentChildren } from "preact";
+import { useContext, useEffect, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Icon, IconButton, MenuItem, Popover, textPx } from "@mini/kit";
 import "./settingsUi.css";
 
+/**
+ * True inside the Settings page's layout, which draws the page title itself (the side-list item's name) with the item's
+ * tabs under it. A section's own `SectionHead` then leaves its title out, so a page never shows two titles; its one line
+ * of help and its actions stay. Outside the layout (a section shown on its own) the head is whole.
+ */
+export const TitledByLayout = createContext(false);
+
 /** Page head used by every settings section: title, one line of help, optional actions. */
 export function SectionHead({ title, sub, right }: { title: string; sub?: string; right?: ComponentChildren }) {
+  const titled = useContext(TitledByLayout);
+  if (titled && !sub && !right) return null;
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
+    <div class={titled ? "set-lead" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
-        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{sub}</div>}
+        {!titled && <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>}
+        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: titled ? 0 : "var(--sp-05)" }}>{sub}</div>}
       </div>
       {right}
     </div>
@@ -99,6 +108,24 @@ export function Setting({ id, title, sub, help, control, lock }: { id?: string; 
       </div>
       {help && open && <div class="set-help" role="note">{help}</div>}
     </>
+  );
+}
+
+/**
+ * Simple first (docs/dev/SIMPLE_FIRST.md): the rows most people never change, under one disclosure. It is the page's own
+ * `<details class="set-disc">`, so the rows stay in the page and `focusSetting` opens it around a row search jumps to.
+ * `open` says that something inside already differs from its default or needs attention: the disclosure then opens by
+ * itself, and it never closes by itself (a person changing a value back is still looking at it).
+ * `groups` is for whole cards inside (they get the page's spacing); without it the rows sit inside the card they belong to.
+ */
+export function MoreOptions({ summary = "More options", open: want = false, groups, name, children }: { summary?: ComponentChildren; open?: boolean; groups?: boolean; name?: string; children?: ComponentChildren }) {
+  const [open, setOpen] = useState(want);
+  useEffect(() => { if (want) setOpen(true); }, [want]);
+  return (
+    <details class="set-disc" data-more={name} open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>{summary}</summary>
+      {groups ? <div class="set-disc-groups">{children}</div> : children}
+    </details>
   );
 }
 

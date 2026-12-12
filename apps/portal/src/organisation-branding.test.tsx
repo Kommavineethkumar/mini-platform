@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Organisation } from "./sections/Organisation";
 
-const fixture = vi.hoisted(() => ({ patch: vi.fn(), reloadOrg: vi.fn(async () => {}), reloadMe: vi.fn(async () => {}) }));
+const fixture = vi.hoisted(() => ({ webhooksInUse: false, patch: vi.fn(), reloadOrg: vi.fn(async () => {}), reloadMe: vi.fn(async () => {}) }));
 vi.mock("./session", () => ({ useSession: () => ({
   org: { id: "fixture-org", name: "Saved organisation" }, role: "owner",
   reloadOrg: fixture.reloadOrg, reloadMe: fixture.reloadMe,
@@ -13,7 +13,14 @@ vi.mock("./portal", () => ({ patchOrg: fixture.patch }));
 vi.mock("./sections/AccessSettings", () => ({ AccessSettings: () => null }));
 vi.mock("./sections/BotSharing", () => ({ BotSharing: () => null }));
 vi.mock("./sections/FederationSettings", () => ({ FederationSettings: () => null }));
-vi.mock("./sections/Governance", () => ({ SsoSection: () => null, WebhooksSection: () => null }));
+vi.mock("./sections/Governance", async () => {
+  const { useEffect } = await import("preact/hooks");
+  return {
+    SsoSection: () => "sso section",
+    // Reports whether a webhook is saved, as the real section does once its list has loaded.
+    WebhooksSection: ({ onInUse }: { onInUse?: (inUse: boolean) => void }) => { useEffect(() => { onInUse?.(fixture.webhooksInUse); }, []); return "webhooks section"; },
+  };
+});
 vi.mock("./sections/IdentityGroups", () => ({ IdentityGroupsSection: () => null }));
 
 it("validates and saves the current organisation branding once before repaint", async () => {
@@ -43,6 +50,65 @@ it("validates and saves the current organisation branding once before repaint", 
     expect(logo.disabled).toBe(true);
   } finally {
     await act(async () => { finish(); });
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("uses the finished organisation name on invitations, not text still being composed", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  fixture.patch.mockReset().mockResolvedValue(undefined);
+  try {
+    await act(() => render(<Organisation />, root));
+    const name = root.querySelector<HTMLInputElement>("input:not([aria-label])");
+    const save = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Save changes");
+    if (!name || !save) throw new Error("Branding name or save control missing");
+    const enter = (value: string) => { name.value = value; name.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => enter("Earlier name"));
+    await act(() => {
+      name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      enter("sekkei");
+      save.click();
+    });
+    expect(fixture.patch).not.toHaveBeenCalled();
+    await act(async () => {
+      name.value = "設計チーム";
+      name.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      save.click(); save.click();
+    });
+    expect(fixture.patch).toHaveBeenCalledExactlyOnceWith("fixture-org", { name: "設計チーム", color: null, logoSvg: null });
+  } finally {
+    await act(() => render(null, root));
+    fixture.patch.mockReset();
+    root.remove();
+  }
+});
+
+it("keeps the set-up-once sections under Advanced, opened by itself only when one is in use", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const head = () => root.querySelector<HTMLButtonElement>("#org-advanced-btn");
+  const body = () => root.querySelector<HTMLElement>("#org-advanced-body");
+  try {
+    fixture.webhooksInUse = false;
+    await act(() => render(<Organisation />, root));
+    expect(head()?.textContent).toContain("Advanced");
+    expect(head()?.getAttribute("aria-expanded")).toBe("false");
+    expect(body()?.hidden).toBe(true);
+    // Nothing is removed: the sections stay mounted inside the fold and one press shows them.
+    expect(body()?.textContent).toContain("sso section");
+    await act(() => { head()?.click(); });
+    expect(body()?.hidden).toBe(false);
+    await act(() => render(null, root));
+
+    fixture.webhooksInUse = true;
+    await act(() => render(<Organisation />, root));
+    expect(head()?.getAttribute("aria-expanded")).toBe("true");
+    expect(body()?.hidden).toBe(false);
+    // The person's own choice wins after that.
+    await act(() => { head()?.click(); });
+    expect(body()?.hidden).toBe(true);
+  } finally {
+    fixture.webhooksInUse = false;
     await act(() => render(null, root));
     root.remove();
   }

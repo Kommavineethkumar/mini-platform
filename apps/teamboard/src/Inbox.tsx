@@ -4,7 +4,7 @@
 // `@mini/sdk/conversations`; this file is the screen: list, thread, composer, new conversation, members. Not carried over:
 // the Portal's "Open shared artifact" preview.
 import type { ComponentChildren } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
 import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell } from "@mini/kit";
@@ -137,37 +137,54 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   }, [dir.people, extraNames, me, id.self.name]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
+  const listRead = useRef(0);
+  useLayoutEffect(() => () => { listRead.current++; }, [msgs]);
   const load = useCallback(async () => {
+    const ticket = ++listRead.current;
     try {
       const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      if (listRead.current !== ticket) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
       setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
       setState("ready");
       setError("");
-    } catch (e) { setError(say(e)); setState((x) => (x === "ready" ? x : "error")); }
+    } catch (e) {
+      if (listRead.current !== ticket) return;
+      setError(say(e)); setState((x) => (x === "ready" ? x : "error"));
+    }
   }, [msgs]);
   useEffect(() => { setState("loading"); void load(); }, [load]);
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
-  const fetched = useRef(new Map<string, number>());
+  const previewScope = useMemo(() => ({ open: true, heads: new Map<string, number>(), fetched: new Map<string, number>() }), [msgs]);
+  const fetched = previewScope.fetched;
+  useLayoutEffect(() => {
+    previewScope.open = true;
+    return () => { previewScope.open = false; };
+  }, [previewScope]);
+  useLayoutEffect(() => { previewScope.heads = new Map(convs.map(c => [c.id, c.head])); }, [convs, previewScope]);
   useEffect(() => {
     let live = true;
-    const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
+    const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
-          fetched.current.set(c.id, c.head);
+          fetched.set(c.id, c.head);
           const h = msgs.open(c.id);
           try {
             const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (live && page.length) setPreviews((p) => ({ ...p, [c.id]: page[page.length - 1] }));
-          } catch { fetched.current.delete(c.id); } finally { h.close(); }
+            if (fetched.get(c.id) !== c.head) return;
+            if (!previewScope.open || previewScope.heads.get(c.id) !== c.head) { fetched.delete(c.id); return; }
+            if (page.length) setPreviews((p) => ({ ...p, [c.id]: page[page.length - 1] }));
+          } catch {
+            if (fetched.get(c.id) === c.head) fetched.delete(c.id);
+          } finally { h.close(); }
         }));
       }
     })();
     return () => { live = false; };
-  }, [convs, msgs]);
+  }, [convs, msgs, previewScope, fetched]);
 
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -190,13 +207,13 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           const next = { ...c, head: Math.max(c.head, Number(d.seq) || 0), lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
-        if (m && cid) { fetched.current.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
+        if (m && cid) { fetched.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
         soon();
       }));
       offs.push(mini.on("portal.resync", (e) => { if (ours(e)) soon(); }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); for (const off of offs) off(); };
-  }, [id.account, id.org, load]);
+  }, [id.account, id.org, load, fetched]);
 
   // Sends that waited offline go out again when the view comes back.
   useEffect(() => {
@@ -706,11 +723,18 @@ function MembersPanel({ conv, msgs, me, self, names, directory, onClose, onChang
   const add = useRecipients(candidates, { outside: false, remote: false, orgName: directory.orgName });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState<symbol>();
+  const leaveReview = useRef<symbol>();
+  const changing = useRef(false);
+  useLayoutEffect(() => () => { leaveReview.current = undefined; }, []);
+  const cancelLeave = () => { leaveReview.current = undefined; setLeaving(undefined); };
   const change = async (o: { add?: Address[]; remove?: Address[] }) => {
+    if (changing.current) return false;
+    changing.current = true;
     setBusy(true); setError("");
     const h = msgs.open(conv.id);
-    try { onChanged(await h.members(o)); return true; } catch (e) { setError(say(e)); return false; } finally { h.close(); setBusy(false); }
+    try { onChanged(await h.members(o)); return true; } catch (e) { setError(say(e)); return false; }
+    finally { h.close(); changing.current = false; setBusy(false); }
   };
   const addAll = async () => {
     const list = add.commit();
@@ -719,14 +743,15 @@ function MembersPanel({ conv, msgs, me, self, names, directory, onClose, onChang
   };
   const mine = conv.mine.map((m) => m.address);
   const yours = mine.filter((a) => a !== me);
-  const leave = async () => {
-    setLeaving(false);
+  const leave = async (token: symbol) => {
+    if (leaveReview.current !== token || changing.current) return;
+    cancelLeave();
     if (await change({ remove: mine.length ? mine : [me] })) onLeft();
   };
   const ordered = [...conv.members].sort((a, b) => (a === me ? -1 : b === me ? 1 : whoText(a, names).localeCompare(whoText(b, names))));
   return (
-    <Sheet title="Members" sub={`${conv.members.length} in ${conversationTitle(conv as MailItem, names, me)}`} onClose={onClose}
-      footer={conv.kind !== "dm" ? <Button kind="danger" icon="logout" disabled={busy} onClick={() => setLeaving(true)}>Leave</Button> : undefined}>
+    <Sheet title="Members" sub={`${conv.members.length} in ${conversationTitle(conv as MailItem, names, me)}`} onClose={() => { cancelLeave(); onClose(); }}
+      footer={conv.kind !== "dm" ? <Button kind="danger" icon="logout" disabled={busy} onClick={() => { if (!changing.current) { const token = Symbol(); leaveReview.current = token; setLeaving(token); } }}>Leave</Button> : undefined}>
       <ul class="tb-in-members" aria-label="Members">
         {ordered.map((a) => {
           const l = addressLabel(a, names);
@@ -748,8 +773,8 @@ function MembersPanel({ conv, msgs, me, self, names, directory, onClose, onChang
       {!manage && conv.kind === "channel" && <p class="hint">Only whoever started the channel, or an admin, adds and removes people.</p>}
       <ErrorNote error={error || null} />
       {leaving && (
-        <Dialog title={`Leave ${conv.kind === "channel" ? "this channel" : "this mail"}?`} width={440} onClose={() => setLeaving(false)}
-          footer={<><Button onClick={() => setLeaving(false)}>Cancel</Button><Button kind="danger" onClick={() => void leave()}>Leave</Button></>}>
+        <Dialog title={`Leave ${conv.kind === "channel" ? "this channel" : "this mail"}?`} width={440} onClose={cancelLeave}
+          footer={<><Button onClick={cancelLeave}>Cancel</Button><Button kind="danger" disabled={busy} onClick={() => void leave(leaving)}>Leave</Button></>}>
           <div class="muted">You stop getting its messages{yours.length ? `, and so do ${yours.map((a) => whoText(a, names)).join(", ")}` : ""}. Someone in it can add you again.</div>
         </Dialog>
       )}

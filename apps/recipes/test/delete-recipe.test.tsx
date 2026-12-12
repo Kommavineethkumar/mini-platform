@@ -108,3 +108,19 @@ it("retires the canceled recipe editor before a stale Save can fire", async () =
     if (originalUI) Object.defineProperty(mini, "ui", originalUI);
   }
 });
+
+it("honors a lowered recipe mode when Save follows the selection before repaint", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const fixture: Recipe = { ...recipe, actions: [], mode: "full" };
+  const save = vi.spyOn(api, "save").mockRejectedValue(new Error("Fixture stops after capturing mode"));
+  try {
+    await act(() => render(<Editor recipe={fixture} actions={[]} onClose={() => {}} onSaved={() => {}} />, root));
+    const buttons = [...root.querySelectorAll("button")];
+    const read = buttons.find(b => b.textContent?.trim() === "Read");
+    const commit = buttons.find(b => b.textContent?.trim() === "Save");
+    if (!read || !commit) throw new Error("Missing Read or Save button");
+    expect(read.disabled).toBe(false);
+    await act(() => { read.click(); commit.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: fixture.id, mode: "read" }));
+  } finally { await act(() => render(null, root)); root.remove(); }
+});

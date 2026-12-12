@@ -238,7 +238,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     && reviewedBefore.reviewed.workflow === completion.request.workflowRevision
     && reviewedBefore.reviewed.task !== completion.snapshot.completionProof ? reviewedBefore : undefined;
   const liveBoardApi = useRef<typeof api | null>(api);
-  const handoffRead = useRef<{ api: typeof api }>();
+  const handoffRead = useRef<{ api: typeof api; taskId: string }>();
   useLayoutEffect(() => {
     liveBoardApi.current = api;
     return () => { liveBoardApi.current = null; pendingReview.current = null; staleReviewedView.current = undefined; handoffRead.current = undefined; };
@@ -477,14 +477,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const onRun = async (t: Task) => {
     const why = runBlockedReason(t, data?.board);
-    if (why) { setOpenId(t.id); mini.ui.toast(why); return; } // the sheet is where approval is asked for
+    if (why) { handoffRead.current = undefined; setOpenId(t.id); mini.ui.toast(why); return; } // the sheet is where approval is asked for
     const handoff = (card: Task) => {
       const ms = milestones.find((m) => m.id === card.milestoneId) ?? null;
       runWithAgent(card, data?.board, { milestone: ms, progress: ms ? (msProgress.get(ms.id) ?? milestoneProgress(ms, tasks, doneColumn)) : null });
     };
     if (personal) { handoff(t); return; }
-    if (!ctx.account || handoffRead.current) return;
-    const attempt = { api };
+    if (!ctx.account || (handoffRead.current?.api === api && handoffRead.current.taskId === t.id)) return;
+    // A different card supersedes the earlier read. Repeated presses on this card still share one check.
+    const attempt = { api, taskId: t.id };
     handoffRead.current = attempt;
     try {
       // Always read the card, including when it was unassigned on the rendered board.

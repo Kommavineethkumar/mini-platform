@@ -1,6 +1,6 @@
 // PTL-37: the kinds of request the Approvals queue gathers beside agent requests — listings, devices, joint runs and
 // project access — as chips with counts, the rows under each, and the decision for a listing. Each kind is decided
-// through the endpoint its own page already uses; joint runs open on the Joint runs page, which holds the money check.
+// through the endpoint its own page already uses; joint runs open on the Runs with partners page, which holds the money check.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Field, ListRow, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -25,7 +25,7 @@ export function QueueChips({ counts, kind, onPick }: { counts: QueueCounts; kind
 const EMPTY: Record<Exclude<QueueKind, "agent">, string> = {
   listings: "Requests to list an app where you approve appear here.",
   devices: "New devices waiting for an admin appear here.",
-  joint: "Joint runs waiting for you as sponsor appear here.",
+  joint: "Runs with partners waiting for you as sponsor appear here.",
   project: "People asking to be let back into a project you manage appear here.",
 };
 
@@ -104,10 +104,10 @@ export function JointRows({ list }: { list: JointRun[] }) {
   const s = useSession();
   if (!list.length) return <QueueEmpty kind="joint" />;
   return (
-    <ul class="pt-queue-list" role="list" aria-label="Joint runs">
+    <ul class="pt-queue-list" role="list" aria-label="Runs with partners">
       {list.map((r) => (
         <li key={r.id}>
-          <ListRow icon="layers" title={jointTitle(r)} sub={sponsorLine(r)} onClick={() => s.go("jointruns")} tip="Decide on the Joint runs page" />
+          <ListRow icon="layers" title={jointTitle(r)} sub={sponsorLine(r)} onClick={() => s.go("jointruns")} tip="Decide on the Runs with partners page" />
         </li>
       ))}
     </ul>

@@ -13,7 +13,7 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
-import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerPlace, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
+import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { usePlaces } from "./usePlaces";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
@@ -267,6 +267,10 @@ export function App() {
     const page = at?.page ?? st.page;
     return readerPlace({ path: st.path, page, block: blockOrdinal(st.model ?? st.preview, at?.blockId, page) }, docRefs.current, activeContext());
   }), []);
+  // Living seams (round seventy-two): on the person's press of "Quote into ..." the shell asks which paper and page a quote
+  // from here comes from (`seam.cite { place }`), so it lands as "Deep-sea vents, p. 12" rather than "From Reader". Only
+  // the shell sends it, only with the lab on; the answer is read from the PDF open here and nothing changes.
+  useEffect(() => mini.handle(SEAM_CITE, (input: unknown) => readerCite(input, docRefs.current, activeContext(), sameWorkspace, session.state)), []);
   useEffect(() => {
     void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});
@@ -510,10 +514,23 @@ export function App() {
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
+  const [findComposing, setFindComposing] = useState(false);
+  const findComposition = useRef(false);
+  const markFindComposition = (on: boolean) => { findComposition.current = on; setFindComposing(on); };
   const typedFind = findText.trim();
-  const findPending = !!typedFind && typedFind !== settledFind;
-  const query = findOpen && typedFind === settledFind ? settledFind : "";
-  useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
+  const findPending = !findComposing && !!typedFind && typedFind !== settledFind;
+  const query = findOpen && !findComposing && typedFind === settledFind ? settledFind : "";
+  useEffect(() => {
+    if (findComposing) return;
+    const t = setTimeout(() => { if (!findComposition.current) setQuery(typedFind); }, 160);
+    return () => clearTimeout(t);
+  }, [typedFind, findComposing]);
+  useEffect(() => {
+    if ((!findOpen || presenting) && findComposition.current) {
+      markFindComposition(false);
+      setFindText("");
+    }
+  }, [findOpen, presenting]);
   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const [cursor, setCursor] = useState(0);
   const liveCursor = useRef(0);
@@ -527,7 +544,7 @@ export function App() {
     say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
   };
   // Another document starts with no query.
-  useEffect(() => { setFindText(""); setQuery(""); }, [s.generation]);
+  useEffect(() => { markFindComposition(false); setFindText(""); setQuery(""); }, [s.generation]);
 
   // Page view finds in the pages' own text as they are read, and marks the hits on the pages. Its options are not saved.
   const [matchCase, setMatchCase] = useState(false);
@@ -548,7 +565,7 @@ export function App() {
     observePage(g.page);
   }, [pf.go]);
   const stepFind = (dir: 1 | -1) => {
-    if (!query || (findRef.current && findRef.current.value.trim() !== query)) return;
+    if (findComposition.current || !query || (findRef.current && findRef.current.value.trim() !== query)) return;
     if (view !== "page") { stepHit(dir); return; }
     const r = pf.step(dir);
     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
@@ -694,7 +711,7 @@ export function App() {
   keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) return;
+      if (e.isComposing || e.keyCode === 229 || (findComposition.current && e.target === findRef.current)) return;
       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
       if (layers.current.print) {
@@ -800,9 +817,20 @@ export function App() {
           <div class="lg-body">
             <Icon name="search" size={14} />
             <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
+              onCompositionStart={() => markFindComposition(true)}
+              onCompositionEnd={(e) => {
+                if (!findComposition.current) return;
+                setFindText(e.currentTarget.value);
+                markFindComposition(false);
+              }}
+              onBlur={() => {
+                if (!findComposition.current) return;
+                setFindText(settledFind);
+                markFindComposition(false);
+              }}
               onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
               onKeyDown={(e) => {
-                if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                if (e.key !== "Enter" || findComposition.current || e.isComposing || e.keyCode === 229) return;
                 e.preventDefault();
                 if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
               }} />

@@ -129,6 +129,25 @@ describe("with the switch on", () => {
     expect(reloadButton()?.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);
   });
 
+  it("does not reload a different page after the earlier reading was delayed", async () => {
+    await visit(P("Alpha"), P("Bravo"));
+    const snapshots = L.snapshots();
+    const baseline = await snapshots.read(URL_);
+    let complete!: (value: typeof baseline) => void;
+    const delayed = new Promise<typeof baseline>(resolve => { complete = resolve; });
+    const read = vi.spyOn(snapshots, "read").mockReturnValueOnce(delayed);
+    const reloadNow = vi.fn(async () => { throw new Error("unexpected reload"); });
+    try {
+      const done = R.reloadOrLookAgain("t1", reloadNow).catch(() => {});
+      expect(read).toHaveBeenCalled();
+      tabs.value = { ...tabs.value, tabs: [{ ...tab, url: "https://news.example/other" }], rev: 2 };
+      complete(baseline);
+      await done;
+      expect(reloadNow).not.toHaveBeenCalled();
+      expect(L.lookingAgain.value).toBeNull();
+    } finally { read.mockRestore(); }
+  });
+
   it("a page whose response now says no-store: Look again says Mini forgot it, and the control goes back to Reload", async () => {
     await visit(P("Alpha"), P("Bravo"));
     expect(reloadButton()?.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);

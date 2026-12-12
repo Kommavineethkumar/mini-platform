@@ -30,6 +30,8 @@ import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
 import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
+import { KinLooseOffers } from "./kinLoose";
+import { kinLooseTargets } from "../roomsCommands";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, openKinNote, reopenKin } from "./kinReopen";
 import { Lanes, LanesPeek } from "./Lanes";
@@ -356,6 +358,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             Hallway <span class="sb-meta num">{hall.loose.length}</span>
           </button>
         </div>
+        {/* Kin (labs.kin): the loose tray's offer lines, the palette's sets in the tray's order, folded or not, as the tray's. */}
+        <KinLooseOffers loose={hall.loose} threads={kinLooseTargets()} home=".rm-hall-head button" />
         {hallOpen && hall.loose.map((e) => rowOf(e, "rooms:hall"))}
         {hallOpen && hall.piles.map((p) => (
           <div key={p.id} class="rm-pile">

@@ -1,7 +1,7 @@
-// Settings (A7, V1, V2, V3, PM4, SET-04). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
-// Every section keeps its id, so old links and aliases still land where the setting now lives.
+// Settings (A7, V1, V2, V3, PM4, SET-04). Eleven items in the side list (nav.ts); an item that owns several sections shows
+// them as tabs under the page title. Every section keeps its id, so old links and aliases still land where the setting now lives.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, EmptyPanel, SubNav } from "@mini/kit";
+import { Banner, EmptyPanel, SubNav, Tabs } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad } from "../common/hooks";
 import { Body, Page } from "../common/ui";
@@ -21,7 +21,8 @@ import { Appearance } from "./Appearance";
 import { General } from "./General";
 import { VoiceSettings } from "./Voice";
 import { MenuBarSettings } from "./MenuBar";
-import { focusSettingSoon } from "./SettingsUi";
+import { TitledByLayout, focusSettingSoon } from "./SettingsUi";
+import { SECTIONS, SETTINGS_NAV, firstSection, navItemById, navItemOf, sectionEntries, sectionPath, visibleTabs, type Section } from "./nav";
 import { McpServers } from "./McpServers";
 import { Labs } from "./Labs";
 import { Shortcuts } from "./Shortcuts";
@@ -91,75 +92,13 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
   );
 }
 
-export type Section = "appearance" | "general" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
-const SECTIONS: Section[] = ["appearance", "general", "shortcuts", "menubar", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "channels", "handoff", "labs"];
+export type { Section } from "./nav";
 // "appearance" and "text-size" used to land in General; the theme, motion and text size now live in Appearance, so they land there.
 const ALIAS: Record<string, Section> = { channel: "channels", telegram: "channels", "hand-off": "handoff", cairn: "handoff", stones: "handoff", devices: "handoff", keys: "shortcuts", keyboard: "shortcuts", "keyboard-shortcuts": "shortcuts", hotkeys: "shortcuts", hyper: "shortcuts", "hyper-key": "shortcuts", "menu-bar": "menubar", tray: "menubar", popover: "menubar", lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", accessibility: "appearance", a11y: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
-  return (SECTIONS as string[]).includes(s) ? (s as Section) : ALIAS[s] ?? "general";
-}
-
-type Item = { value: Section; label: string; icon: string };
-/** The eight groups. A group of one is its own item; a group of several gets a heading over them. */
-export const GROUPS: { id: string; label: string; items: Item[] }[] = [
-  { id: "appearance", label: "Appearance", items: [{ value: "appearance", label: "Appearance", icon: "eye" }] },
-  { id: "general", label: "General", items: [
-    { value: "general", label: "General", icon: "gear" },
-    { value: "shortcuts", label: "Shortcuts", icon: "keyboard" },
-    { value: "menubar", label: "Menu bar", icon: "dock" },
-  ] },
-  { id: "notifications", label: "Notifications", items: [{ value: "notifications", label: "Notifications", icon: "bell" }] },
-  { id: "voice", label: "Voice", items: [{ value: "voice", label: "Voice", icon: "mic" }] },
-  { id: "agent", label: "Agent", items: [
-    { value: "agent", label: "Agent and access", icon: "agent" },
-    { value: "models", label: "Models", icon: "cpu" },
-    { value: "lasso", label: "Selection shortcuts", icon: "wand" },
-    { value: "agents", label: "Connected agents", icon: "link" },
-    { value: "mcp-servers", label: "Tools for the agent", icon: "server" },
-  ] },
-  { id: "workspace", label: "Workspace", items: [
-    { value: "workspaces", label: "Workspaces", icon: "layers" },
-    { value: "engine", label: "Browser engine", icon: "globe" },
-  ] },
-  { id: "privacy-security", label: "Privacy and security", items: [
-    { value: "privacy", label: "Privacy and data", icon: "lock" },
-    { value: "vault", label: "Vault", icon: "key" },
-    { value: "accounts", label: "Accounts and organisations", icon: "org" },
-  ] },
-  { id: "system", label: "System", items: [
-    { value: "relay", label: "Use Mini remotely", icon: "link" },
-    { value: "channels", label: "Channels", icon: "send" },
-    { value: "handoff", label: "Hand-off", icon: "laptop" },
-    { value: "running", label: "Background tasks", icon: "refresh" },
-    { value: "diagnostics", label: "Diagnostics", icon: "cpu" },
-    { value: "about", label: "About", icon: "info" },
-    { value: "developer", label: "Developer", icon: "code" },
-    { value: "labs", label: "Labs", icon: "wand" },
-  ] },
-];
-/**
- * Simple first (docs/dev/SIMPLE_FIRST.md): the sections most people never need sit under "More settings", closed until the
- * person opens it (remembered on this device) or one of them is the open section. GROUPS keeps them in place, so search
- * (which runs over every section), links, aliases and the part filter still reach every one.
- */
-export const MORE_SECTIONS: ReadonlySet<string> = new Set<Section>(["lasso", "agents", "mcp-servers", "engine", "relay", "channels", "handoff", "running", "diagnostics", "developer", "labs"]);
-const MORE_KEY = "mini.settings.more";
-const readMoreOpen = () => { try { return localStorage.getItem(MORE_KEY) === "1"; } catch { return false; } };
-const writeMoreOpen = (on: boolean) => { try { if (on) localStorage.setItem(MORE_KEY, "1"); else localStorage.removeItem(MORE_KEY); } catch { /* private mode: only this visit remembers */ } };
-/** A group of one is its own item; a group of several gets a heading over them. */
-const flatten = (groups: { label: string; items: Item[] }[]): NavItem[] => groups.flatMap((g): NavItem[] => (g.items.length > 1 ? [{ group: g.label }, ...g.items] : g.items));
-/** Hand-off is Cairn's page: listed (and found by search) only while the Cairn lab is on. Its address still opens it. */
-const listed = (cairn: boolean) => (i: Item) => cairn || i.value !== "handoff";
-/** Every section, for search and labels. */
-const navFor = (cairn: boolean): NavItem[] => flatten(GROUPS.map((g) => ({ label: g.label, items: g.items.filter(listed(cairn)) })));
-/** The section list as drawn: the everyday sections in their groups, then (when shown) the rest under "More". */
-export function visibleNav(cairn: boolean, showMore: boolean): NavItem[] {
-  const base = flatten(GROUPS.map((g) => ({ label: g.label, items: g.items.filter((i) => listed(cairn)(i) && !MORE_SECTIONS.has(i.value)) })).filter((g) => g.items.length));
-  if (!showMore) return base;
-  const more = GROUPS.flatMap((g) => g.items.filter((i) => listed(cairn)(i) && MORE_SECTIONS.has(i.value)));
-  return [...base, { group: "More" }, ...more];
+  return (SECTIONS as readonly string[]).includes(s) ? (s as Section) : ALIAS[s] ?? "general";
 }
 
 export function SettingsPage(props: PageProps) {
@@ -187,8 +126,9 @@ export function SettingsPage(props: PageProps) {
   }, [fromRoute, routeRow]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
-  const go = (s: string, row?: string) => {
-    if (drilling()) moveFocus.current = "page";
+  /** Open a section (and a row in it). A tab press keeps the keyboard on the tab strip; any other way in, a narrow Settings moves it to "‹ Settings". */
+  const go = (s: string, row?: string, fromTab = false) => {
+    if (drilling() && !fromTab) moveFocus.current = "page";
     setDrill("page");
     setSection(s);
     setJump(row ? { section: s, row, n: Date.now() } : null);
@@ -251,23 +191,27 @@ export function SettingsPage(props: PageProps) {
   const policy = useLoad(() => api.policy().catch(() => undefined), []);
   const warnings = policy.data?.warnings ?? [];
   const pages = settingsPages(surfaces.value);
-  const appNav: NavItem[] = pages.length ? [{ group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : [];
-  const fullNav: NavItem[] = [...navFor(labCairn.value), ...appNav];
-  const hits = searchSettings(fullNav.filter((n): n is { value: string; label: string; icon: string } => !("group" in n)), q);
-  // "More settings" opens on the person's word (remembered here) or because the open section is one of them.
-  const [moreOpen, setMoreOpen] = useState(readMoreOpen);
-  const moreHere = MORE_SECTIONS.has(section);
-  const toggleMore = () => { const on = !moreOpen; setMoreOpen(on); writeMoreOpen(on); };
+  const flags = { cairn: labCairn.value };
+  // The side list: the eleven items, then the pages apps add under "Apps".
+  const sideNav: NavItem[] = [
+    ...SETTINGS_NAV.map((i) => ({ value: i.id, label: i.label, icon: i.icon })),
+    ...(pages.length ? [{ group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : []),
+  ];
+  // Search looks through every section (one entry per tab, named by where it is: "Agent › Models") and every app page.
+  const searchable = [
+    ...sectionEntries(flags).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon })),
+    ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" })),
+  ];
+  const hits = searchSettings(searchable, q);
   // While searching, the results list (with the setting that matched) takes the place of the section list.
-  const nav = q.trim() || partF ? [] : [...visibleNav(labCairn.value, moreOpen || moreHere), ...appNav];
-  // The toggle hides itself while it could not close anything (the open section is one of the "More" ones).
-  const moreToggle = nav.length && !(moreHere && !moreOpen) ? (
-    <button type="button" class="set-more" aria-expanded={moreOpen} onClick={toggleMore}>
-      <Icon name={moreOpen ? "up" : "down"} size={12} />
-      <span>{moreOpen ? "Fewer settings" : "More settings"}</span>
-    </button>
-  ) : null;
-  const labelOf = (v: string) => fullNav.find((n): n is { value: string; label: string; icon: string } => !("group" in n) && n.value === v)?.label ?? "Settings";
+  const nav = q.trim() || partF ? [] : sideNav;
+  const labelOf = (v: string) => sectionPath(v) ?? searchable.find((n) => n.value === v)?.label ?? "Settings";
+  const item = navItemOf(section);
+  const tabs = item ? visibleTabs(item, flags, section) : [];
+  // The first of an item's less-used tabs stands after a divider (settingsUi.css draws it from this mark).
+  const firstAdvanced = tabs.find((t) => t.advanced)?.section;
+  /** A side-list pick: an item opens on its first tab, an app's page on itself. */
+  const pick = (v: string) => { const it = navItemById(v); go(it ? firstSection(it, flags) : v); };
   const partRow = partF ? currentPartRow(partF, section, jump && jump.section === section ? jump.row : routeRow || undefined) : undefined;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
@@ -276,7 +220,7 @@ export function SettingsPage(props: PageProps) {
     <Page>
       <div class="set-responsive" data-drill={drill}>
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
-          <SubNav<string> items={nav} value={section} onChange={go} tail={moreToggle}
+          <SubNav<string> items={nav} value={item?.id ?? section} onChange={pick}
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} />
               {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">
@@ -286,7 +230,19 @@ export function SettingsPage(props: PageProps) {
                 <Banner role="status" icon="org">{w.message}</Banner>
               ))}
               {partF && !picked && <PartMarks f={partF} section={section} root={body} />}
-              {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
+              {/* The page title is the side-list item's name; its tabs name the sections under it. */}
+              {!picked && item && (
+                <div class="set-head" data-tabs={tabs.length > 1 ? "" : undefined}>
+                  <h1 class="t-head">{item.label}</h1>
+                  {tabs.length > 1 && (
+                    <div class="set-tabs">
+                      <Tabs<string> label={`${item.label} settings`} value={section} onChange={(v) => go(v, undefined, true)}
+                        items={tabs.map((t) => ({ value: t.section, label: t.section === firstAdvanced && t !== tabs[0] ? <span class="set-tab-adv">{t.label}</span> : t.label }))} />
+                    </div>
+                  )}
+                </div>
+              )}
+              {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><View key={section} {...props} /></TitledByLayout.Provider>}
             </Body>
           </div>
         </div>

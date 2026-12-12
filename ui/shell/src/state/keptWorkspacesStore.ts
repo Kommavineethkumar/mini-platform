@@ -42,7 +42,7 @@ export async function removeLocalWorkspace(ws: { id: string; name: string; folde
   if (choice === "keep") {
     const layout = await readWorkspaceLayout(ws.id);
     kept = keptEntry(ws, layout, now);
-    if (!save(withKept(keptWorkspaces.peek(), kept))) throw new Error("Mini could not keep a copy on this Mac, so nothing was removed. Free some space and try again, or choose to delete its data.");
+    if (!save(withKept(keptWorkspaces.peek(), kept))) throw new Error("Mini could not keep a copy on this computer, so nothing was removed. Free some space and try again, or choose to delete its data.");
   }
   try {
     await api.deleteLocalWorkspace(ws.id);
@@ -69,7 +69,7 @@ const folderRefused = (e: unknown) => e instanceof HostError && e.code === "inva
  */
 export async function addBackWorkspace(key: string, o: { open?: boolean } = {}): Promise<AddBackResult> {
   const e = keptWorkspaces.peek().find((x) => x.key === key);
-  if (!e) throw new Error("That workspace is not kept on this Mac any more.");
+  if (!e) throw new Error("That workspace is not kept on this computer any more.");
   // The names as the host has them now (the page's copy may be a step behind a removal).
   const local = await api.contexts().then((t) => t.local, () => contexts.peek()?.local ?? []);
   const name = addBackName(e.name, local.map((w) => w.name));

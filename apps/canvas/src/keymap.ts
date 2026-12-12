@@ -82,10 +82,16 @@ export function useBoardKeys(host: KeyHost): void {
       const found = tools.find((x) => x.key === k);
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };
-    const onUp = (e: KeyboardEvent) => { if (e.key === " ") live.current.spaceDown.current = false; };
+    const releasePan = () => { live.current.spaceDown.current = false; };
+    const onUp = (e: KeyboardEvent) => { if (e.key === " ") releasePan(); };
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onUp);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onUp); };
+    window.addEventListener("blur", releasePan);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onUp);
+      window.removeEventListener("blur", releasePan);
+    };
   }, []);
 }
 

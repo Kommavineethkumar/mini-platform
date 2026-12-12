@@ -23,7 +23,9 @@ export const cableText = (input: unknown): string => cableLine((input as { text?
 /** `draft` with `line` added as a new line at its end. */
 export function appendLine(draft: string, line: string): string {
   if (!draft) return line;
-  return draft.endsWith("\n") ? `${draft}${line}` : `${draft}\n${line}`;
+  if (!draft.endsWith("\n")) return `${draft}\n${line}`;
+  // Keep the note's terminal line break, so removing the added line restores the original text.
+  return `${draft}${line}${draft.endsWith("\r\n") ? "\r\n" : "\n"}`;
 }
 
 /** `draft` without the last line that is exactly `line`, or null when no line is. */
@@ -31,7 +33,8 @@ export function removeLine(draft: string, line: string): string | null {
   if (!line) return null;
   const lines = draft.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (lines[i] !== line) continue;
+    const candidate = lines[i]!;
+    if (candidate !== line && (i === lines.length - 1 || candidate !== `${line}\r`)) continue;
     lines.splice(i, 1);
     return lines.join("\n");
   }

@@ -339,14 +339,24 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     finally { postingComment.current = false; if (sheet.open) setPosting(false); }
   };
 
+  const reactionPending = useMemo(() => new Set<string>(), [sheet]);
+  const [, paintReactions] = useState(0);
+  const reactionKey = (id: string, emoji: string) => JSON.stringify([id, emoji]);
   const reactToComment = async (id: string, emoji: string) => {
-    if (!sheet.open || !canEdit) return;
+    const key = reactionKey(id, emoji);
+    if (!sheet.open || !canEdit || reactionPending.has(key)) return;
+    reactionPending.add(key);
+    paintReactions(version => version + 1);
     try {
       await viewClient(account ?? "").request("POST", `/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(id)}/reactions`, { emoji });
       if (!sheet.open) return;
       commentWrites.current++;
       setCommentRefresh(value => value + 1);
     } catch (e) { if (sheet.open) setError(explain(e)); }
+    finally {
+      reactionPending.delete(key);
+      if (sheet.open) paintReactions(version => version + 1);
+    }
   };
 
   const people = data.people;
@@ -563,7 +573,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
-                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(c.id); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(c.id); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} disabled={reactionPending.has(reactionKey(c.id, emoji))} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}

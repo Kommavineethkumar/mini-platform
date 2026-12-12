@@ -302,7 +302,13 @@ describe("Live board: the Agent's view", () => {
     expect(first.liveBoard?.frame).toBe("f1");
     const el = await show(c);
     expect(el.textContent).toContain("Edits there no longer steer it.");
-    await act(async () => { button(el, "Continue from this board").click(); });
+    const follow = vi.spyOn(c, "continueFromBoard");
+    await act(async () => {
+      const proceed = button(el, "Continue from this board");
+      proceed.click();
+      proceed.click();
+    });
+    expect(follow).toHaveBeenCalledExactlyOnceWith(first.id);
     await until(() => calls.some((x) => x.action === READ_ACTION));
     await c.session.idle();
     expect(calls.find((x) => x.action === READ_ACTION)?.input).toMatchObject({ task: first.id });

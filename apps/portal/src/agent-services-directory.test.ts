@@ -314,6 +314,25 @@ it("requires explicit lead publication after audience selection", async () => {
   }]]);
 });
 
+it("publishes a service only to the latest audience when checkboxes change before repaint", async () => {
+  fx.request.mockImplementation(async (_account, method) => method === "GET"
+    ? { offered: [], managed: [], canManage: true, requesterTeams: [{ id: "support", name: "Support" }, { id: "design", name: "Design" }] }
+    : { listing: { ...listing, name: "Design review" } });
+  await show("eng");
+  await newListing();
+  const checkbox = (name: string) => [...root.querySelectorAll("label")]
+    .find(label => label.textContent?.trim() === name)?.querySelector("input");
+  const publish = button("Publish listing");
+  if (!publish || publish.disabled) throw new Error("Missing enabled publish control");
+  await act(async () => {
+    checkbox("Support")?.click();
+    checkbox("Design")?.click();
+    publish.click();
+  });
+  expect(sent()).toHaveLength(1);
+  expect(sent()[0]?.[3]).toMatchObject({ requesterWorkspaceIds: ["design"] });
+});
+
 it("requires reloading a stale edit instead of retrying it", async () => {
   fx.request.mockImplementation(async (_account, method) => {
     if (method === "GET") return { offered: [], managed: [{ ...listing, canRevise: true, requesterWorkspaceIds: ["support"] }],
@@ -494,4 +513,21 @@ if (portal) it("changes listing ownership only after a different lead accepts th
   const unchanged = await call(requester, "GET", `/work-orders/${order.id}`);
   expect(unchanged.order).toMatchObject({ status: "accepted", owner: { id: sender }, service: { revision: 1 }, agent: null });
   expect(sent()).toHaveLength(3);
+});
+
+it("keeps a replacement local receipt visible in the status after the original work order is recorded", async () => {
+  const newerKey = "42abcdef-aaaa-bbbb-cccc-000000000001";
+  setup(() => {
+    const [saved] = fx.saved.entries();
+    if (!saved) throw new Error("Expected original receipt");
+    fx.saved.set(saved[0], { ...saved[1] as object, key: newerKey });
+    return { order, duplicate: false };
+  });
+  await show();
+  await draft();
+  await click("Send work order");
+  await vi.waitFor(() => expect(root.textContent).toContain("Work order recorded."));
+  await vi.waitFor(() => expect(root.textContent).toContain("Another local receipt is still saved. Reopen the directory to check it."));
+  expect([...fx.saved.values()]).toEqual([expect.objectContaining({ key: newerKey })]);
+  expect(sent()).toHaveLength(1);
 });
