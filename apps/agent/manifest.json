@@ -3130,6 +3130,112 @@
         "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
       },
       "handler": "ui"
+    },
+    {
+      "id": "agent.kept.list.v1",
+      "title": "List what the Agent keeps",
+      "description": "Lists what the Agent keeps, as rows for Notes (kept.items v1): its skills (name, description and where each comes from, never the instructions) and, only for the Notes app showing them to the person, their memory notes for this workspace and project. Any other caller, an agent run included, gets the skills alone. query narrows by plain words, source by memory or skills; pinned first, then newest. Read-only.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 16
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array"
+          },
+          "items": {
+            "type": "array"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "nextCursor": {
+            "type": "string"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.kept.about.v1",
+      "title": "What the Agent keeps about this",
+      "description": "For Notes (kept.items v1): the memory notes about one of the Agent's chats (used in it, learned in it) or a web page (learned on its site). Only the Notes app showing them to the person gets any; every other caller, an agent run included, gets no sections. Read-only.",
+      "input": {
+        "type": "object",
+        "required": [
+          "subject"
+        ],
+        "properties": {
+          "subject": {
+            "type": "object",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "page",
+                  "chat",
+                  "document"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "chatId": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sections": {
+            "type": "array"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -3972,5 +4078,15 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.1-beta.2"
+  "minHost": "0.1.1-beta.2",
+  "provides": [
+    {
+      "id": "kept.items",
+      "version": "1.0.0",
+      "features": [
+        "list",
+        "about"
+      ]
+    }
+  ]
 }
