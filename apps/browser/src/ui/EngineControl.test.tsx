@@ -13,9 +13,10 @@ const engine = { id: "system", label: "Built-in", family: "webkit", builtIn: tru
 vi.mock("../mini", () => ({ mini: { context: workspace } }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), reopenTab, engineOfTab: () => "system" }));
+const engineLoad = signal<typeof engine & { download?: { error?: string } }>(engine);
 vi.mock("../engines/registry", () => ({
   currentEngine: signal("system"), engines: signal([engine]), siteRules: signal({}), saveRule,
-  engineAction: vi.fn(), engineBusy: () => false, engineById: () => engine,
+  engineAction: vi.fn(), engineBusy: () => false, engineById: () => engineLoad.value,
 }));
 vi.mock("../engines/switch", () => ({ pendingSwitches: signal({}), requestEngine: vi.fn(), cancelEngineSwitch: vi.fn(), dismissEngineProgress: vi.fn() }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
@@ -28,6 +29,7 @@ beforeEach(() => {
   document.body.append(root);
   tabs.value = { tabs: [tab] };
   workspace.workspace = "work-one";
+  engineLoad.value = engine;
   saveRule.mockReset(); reopenTab.mockReset().mockResolvedValue();
   switches.pendingSwitches.value = {};
   vi.mocked(switches.cancelEngineSwitch).mockReset().mockResolvedValue();
@@ -78,4 +80,29 @@ it("allows a current request to be cancelled", async () => {
   if (!cancel) throw new Error("Missing Cancel button");
   await act(() => cancel.click());
   expect(switches.cancelEngineSwitch).toHaveBeenCalledExactlyOnceWith("a");
+});
+
+
+it("retries the same engine while its current request still has an error", async () => {
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase: "error", error: "download stopped" } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry");
+  if (!retry) throw new Error("Missing Retry button");
+  await act(() => retry.click());
+  expect(switches.requestEngine).toHaveBeenCalledExactlyOnceWith("a", "old");
+});
+
+
+it("does not retry after the engine recovers and the same request starts switching", async () => {
+  switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "download" } };
+  engineLoad.value = { ...engine, download: { error: "Engine download interrupted" } };
+  await act(() => render(h(EngineProgress, { tabId: "a" }), root));
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry");
+  if (!retry) throw new Error("Missing Retry button");
+  await act(() => {
+    engineLoad.value = engine;
+    switches.pendingSwitches.value = { a: { token: 1, engineId: "system", phase: "switching" } };
+    retry.click();
+  });
+  expect(switches.requestEngine).not.toHaveBeenCalled();
 });
