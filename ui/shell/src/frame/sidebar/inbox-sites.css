@@ -6,6 +6,8 @@
 .sb-inbox-row { display: flex; align-items: center; gap: 7px; min-height: 48px; margin: 0 var(--sp-2) var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--r-md); }
 .sb-inbox-row:hover { background: var(--sb-fill); }
 .sb-inbox-row.sel { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+/* Pressed, as the sidebar's own rows are (.sb-item in sidebar.css): only while the row's open button is held, not Done or Snooze. */
+.sb-inbox-row:has(.sb-inbox-open:active) { background: var(--sb-fill3); }
 .sb-inbox-dot { width: 7px; height: 7px; border-radius: var(--r-round); flex: none; }
 .sb-inbox-dot.unread { background: var(--accent); }
 .sb-inbox-open { min-width: 0; flex: 1; display: flex; align-items: center; gap: var(--sp-2); border: 0; background: transparent; color: inherit; text-align: left; padding: 0; }
