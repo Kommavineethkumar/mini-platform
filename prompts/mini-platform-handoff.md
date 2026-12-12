@@ -16382,3 +16382,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a preview belongs to the previous workspace, wait for the file to be reopened within the current one. Otherwise preserve normal create-once behavior.
 
 **Verification:** 74 focused Files tests and TypeScript passed; no user files touched.
+
+## Prompt 1901: Clear a Team Board offer check only if it never sent
+
+**Status:** Verified on main (ab5076a71). Not deployed.
+
+**Prompt:** If review closes after reserving a local receipt but before the Portal write starts, remove only that unused reservation. Revive checks for actually sent offers normally.
+
+**Verification:** 73 Team Board tests and TypeScript passed; five opt-ins skipped.
+
+## Prompt 1902: Open Files Rename only from a current workspace preview
+
+**Status:** Verified on main (646ac758b). Not deployed.
+
+**Prompt:** After a workspace switch, reopen the file explicitly before renaming it. A stale preview cannot rename a same-named file in the replacement workspace.
+
+**Verification:** 65 focused Files tests and TypeScript passed. No actual file renamed.
