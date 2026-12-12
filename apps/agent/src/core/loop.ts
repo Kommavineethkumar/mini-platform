@@ -1476,6 +1476,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const handoffAllowed = canHandOff && (!!conv.bot || directory.some(c => c.bot && c.id !== conv.id));
   const requestedBotId = !isSub && !conv.bot && opts.typed && !opts.triggerSource
     ? namedHandoffBot(run.prompt, directory, reviewScope) : undefined;
+  // Only the named bot may receive the restricted task, through the checked handoff path.
+  const limitedHandoff = requestedBotId !== undefined && hasSharingLimit(run.prompt);
   // Parallel sub-agents pay off when there is more than one source to read.
   const fanout = !isSub && offered.filter((a) => a.sideEffect === "none" && a.appId !== AGENT_APP_ID).length >= 2;
   // A bot's own mail, where this platform reaches the portal and the bot has an address there.
@@ -1497,7 +1499,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2290,6 +2292,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (childTool) return childTool;
     if (tu.name === MAIL_SEND_TOOL && mailFrom) return execMail(tu);
     if (tu.name === TASK_ASSIGN_TOOL && opts.work && p.work) return execAssign(tu);
+    if (limitedHandoff && (tu.name === DELEGATE_TOOL || tu.name === DELEGATE_PARALLEL_TOOL)) {
+      return res("Use handoff_to_bot for the requested recipient or ask the person to clarify. Do not share this task with other agents.", true);
+    }
     if (tu.name === DELEGATE_TOOL) return execDelegate(tu);
     if (tu.name === DELEGATE_PARALLEL_TOOL && !isSub && virtualBase.fanout) return execDelegateParallel(tu);
     if (tu.name === HANDOFF_TOOL && virtualBase.handoff) return execHandoff(tu);

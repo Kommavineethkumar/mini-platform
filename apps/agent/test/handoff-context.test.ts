@@ -145,6 +145,25 @@ it.each(["unique", "duplicate", "archived", "other project", "other workspace", 
   },
 );
 
+it.each(["delegate", "delegate_parallel"])("keeps a limited named bot request out of generic %s runs", async method => {
+  const task = "Get SHIP-22 for Asha in Launch.";
+  const p = new FakePlatform({ actions: [action("calendar.read.v1"), action("notes.read.v1")], script: [
+    [tool("h", method, method === "delegate" ? { task } : { tasks: [{ task }, { task: "Find Asha" }] }), done("tool_use")],
+    [text("Please clarify."), done()],
+    [text("Unexpected child"), done()],
+    [text("Unexpected child"), done()],
+  ] });
+  await new AgentStore(p.store).saveConversation({ id: "desk", title: "Review desk", bot: true,
+    createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const result = await runTurn(p, { text: "Ask the Review desk bot for the review code. Share only SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  expect(p.requests).toHaveLength(2);
+  expect(result.run.steps.some(s => s.subRunId || s.children?.length)).toBe(false);
+  const names = p.requests[0].tools?.map(t => t.name);
+  expect(names).toContain("handoff_to_bot");
+  expect(names).not.toContain(method);
+});
+
 it.each(["wrong recipient", "duplicate title", "outside workspace"])("does not let a model guess a named bot (%s)", async kind => {
   const p = new FakePlatform({ script: [
     [tool("h", "handoff_to_bot", { botId: "guess", task: "Review SHIP-22" }), done("tool_use")],
