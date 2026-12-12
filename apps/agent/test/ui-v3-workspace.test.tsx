@@ -409,6 +409,11 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     await settle();
     expect(restore).toHaveBeenLastCalledWith("cp_1", { reviewed: [{ path: "src/b.ts", action: "editor.write.v1", sha256: "fixture-digest" }] });
     expect(panel.textContent).toContain("Put back 2 files.");
+    await act(async () => {
+      need(panel.querySelector<HTMLInputElement>('input[type="checkbox"]'), "overwrite checkbox").click();
+      need(btn("Restore files", panel), "restore button").click();
+    });
+    expect(restore).toHaveBeenLastCalledWith("cp_1", {});
   });
 
   it("a turn that changed files shows a receipt with line counts, and Undo asks once before putting files back", async () => {

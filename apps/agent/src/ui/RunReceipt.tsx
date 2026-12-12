@@ -10,6 +10,7 @@ const REWIND_OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { rest
 function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoint; locked: boolean; active(): boolean }) {
   const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
   const [force, setForce] = useState(false);
+  const overwrite = useRef(false);
   const flight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -22,13 +23,15 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   const changed = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run");
   const other = (plan?.conflicts ?? []).length - changed.length;
   const reviewed = plan?.reviewedFiles ?? [];
-  const doable = steps.filter((x) => x.op !== "skip").length + (force ? reviewed.length : 0);
+  const safeCount = steps.filter((x) => x.op !== "skip").length;
+  const doable = safeCount + (force ? reviewed.length : 0);
   const run = async () => {
-    if (!active() || !plan || locked || !doable || flight.current) return;
+    const confirmed = overwrite.current ? reviewed : [];
+    if (!active() || !plan || locked || (!safeCount && !confirmed.length) || flight.current) return;
     flight.current = true;
     setBusy(true);
     try {
-      const r = await c.restoreCheckpointFiles(cp.id, force ? { reviewed } : {});
+      const r = await c.restoreCheckpointFiles(cp.id, confirmed.length ? { reviewed: confirmed } : {});
       setNote(r.errors.length ? `Put back ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.");
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
@@ -53,7 +56,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
               <span>{changed.length} file{changed.length === 1 ? " was" : "s were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
             </div>
           )}
-          {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => setForce(on)} label="Overwrite the files changed since" />}
+          {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => { overwrite.current = on; setForce(on); }} label="Overwrite the files changed since" />}
           {other > 0 && <div class="muted">{other} file{other === 1 ? "" : "s"} cannot be put back here.</div>}
         </>
       )}
