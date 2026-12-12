@@ -129,10 +129,22 @@ export function Radio({ checked, onChange, label, sub, name }: { checked: boolea
 function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown) {
   const [box, setBox] = useState<{ x: number; w: number } | null>(null);
   const [ready, setReady] = useState(false);
-  useLayoutEffect(() => {
+  const measure = () => {
     const el = ref.current?.querySelector<HTMLElement>(sel);
     const next = el ? { x: el.offsetLeft, w: el.offsetWidth } : null;
-    if (next?.x !== box?.x || next?.w !== box?.w) setBox(next);
+    setBox((b) => (next?.x === b?.x && next?.w === b?.w ? b : next));
+  };
+  useLayoutEffect(measure, [sel, dep]);
+  // Text size, font and density resize the items without changing the selection: measure again when they do. The
+  // indicator is absolutely placed, so moving it resizes nothing that is observed.
+  useEffect(() => {
+    const root = ref.current;
+    if (!root || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(root);
+    const el = root.querySelector<HTMLElement>(sel);
+    if (el) ro.observe(el);
+    return () => ro.disconnect();
   }, [sel, dep]);
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
   return { box, ready };
