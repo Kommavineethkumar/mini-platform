@@ -45,6 +45,8 @@ export function App() {
   const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
   const [newItem, paintNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const currentNewItem = useRef("");
+  const composingSignoff = useRef(false);
+  useLayoutEffect(() => () => { composingSignoff.current = false; }, [ctx, mode, selected]);
   const setNewItem = (text: string) => {
     currentNewItem.current = text;
     paintNewItem(text);
@@ -396,9 +398,15 @@ export function App() {
           setSignReadAttempt(attempt => attempt + 1);
         }}>Reload sign-offs</Button></div>}
         {checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
-        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => {
+        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass"
+          onCompositionStart={() => { composingSignoff.current = true; }}
+          onCompositionEnd={text => {
+            if (activeContext.current !== ctx || !composingSignoff.current) return;
+            setNewItem(text);
+            composingSignoff.current = false;
+          }} /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => {
           const text = currentNewItem.current;
-          if (!text.trim()) return;
+          if (composingSignoff.current || !text.trim()) return;
           runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
             if (currentNewItem.current === text) setNewItem("");
           }));

@@ -602,3 +602,31 @@ it("does not post or hand unfinished Check-in text to Agent", async () => {
   await vi.waitFor(() => expect(mocks.beforeSet).toHaveBeenCalledTimes(1));
   expect([...mocks.store.values()]).toEqual([[expect.objectContaining({ body: expect.stringContaining("確認") })]]);
 });
+
+it("adds a release sign-off only after its name is finished", async () => {
+  const workspace = { workspace: "local:one" };
+  const signs = key(workspace, "signoffs:release");
+  mocks.store.set(key(workspace, "milestones"), [{ id: "release", title: "Launch" }]);
+  await act(() => render(<App />, host));
+  const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
+  await act(() => find("Release gates").click());
+  await vi.waitFor(() => expect(find("Add sign-off")).toBeDefined());
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("Earlier title"));
+  await vi.waitFor(() => expect((find("Add sign-off") as HTMLButtonElement).disabled).toBe(false));
+  await act(() => {
+    field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    type("ka");
+    find("Add sign-off").click();
+  });
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+  await act(() => {
+    field.value = "確認";
+    field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(mocks.beforeSet).not.toHaveBeenCalled();
+    find("Add sign-off").click(); find("Add sign-off").click();
+  });
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+  expect(mocks.store.get(signs)).toEqual([expect.objectContaining({ title: "確認", reviewedAt: null })]);
+});
