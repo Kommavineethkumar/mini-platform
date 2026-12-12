@@ -17320,3 +17320,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show a read-only retry rather than spinning indefinitely when a selected subagent's details cannot be read. Retry only that run and never change selection or start or stop a run.
 
 **Verification:** 59d76f8e5; two intended regressions, 94 mock tests and full Agent TypeScript passed. No live runs.
+
+## Prompt 2017: Browser sends one Stop request while an Agent tab is releasing
+
+**Status:** Verified on main (e7a38ec55). Not deployed.
+
+**Prompt:** Ignore additional Stop presses for the same tab while the original request is pending. Preserve the existing confirmation or failure outcome.
+
+**Verification:** e7a38ec55; reproduced two mock calls, then 13 focused tests and full Browser TypeScript passed. No real Agent run.
+
+## Prompt 2018: Portal Roadmap still reads later projects after mixed errors
+
+**Status:** Verified on main (c8a6048e6). Not deployed.
+
+**Prompt:** Use the legacy no-milestones shortcut only when every first-batch probe says the route is missing. Continue after mixed failures and visibly mark partial results.
+
+**Verification:** c8a6048e6; reproduced a skipped seventh project, then 10 focused mocks and strict Portal TypeScript passed. No live writes.
