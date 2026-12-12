@@ -93,7 +93,7 @@ it.skipIf(!binary).each(["approve", "deny"] as const)(
       const result = await turn;
       const step = result.run.steps.find(s => s.action === "editor.write.v1");
       expect(step?.status).toBe("denied");
-      expect(step?.error).toMatch(decision === "approve" ? /deny builtin/ : /not approved/);
+      expect(step?.error).toMatch(decision === "approve" ? /deny builtin/ : /project hooks was denied/);
       expect(reads).toEqual(decision === "approve" ? ["pending", "ok"] : ["pending"]);
       expect(offered).toEqual([approvedId]);
       expect(existsSync(join(folder, "never-written.txt"))).toBe(false);
