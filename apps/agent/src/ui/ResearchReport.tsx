@@ -2,7 +2,7 @@
 // site, each opening the page), with Copy report (the answer and its sources, to the clipboard) and Save to Notes (a new note
 // through Notes' own `notes.create.v1`, as Stream saves one). Shown in place of the source chips for such a run only.
 import { Button, Icon, Pill } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { Run } from "../core/types";
 import type { Controller } from "./controller";
 import { toastError } from "./common";
@@ -16,14 +16,22 @@ const SAVE_WORDS = {
   failed: "The report could not be saved to Notes just now.",
 } as const;
 
-export function ResearchReport({ run, reply, c }: { run: Run; reply: string; c: Controller }) {
+type ReportProps = { run: Run; reply: string; c: Controller };
+
+export function ResearchReport(props: ReportProps) {
+  return <ReportView key={props.run.id} {...props} />;
+}
+
+function ReportView({ run, reply, c }: ReportProps) {
   const sources = citedSources(run.sources);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState<"idle" | "saving" | "waiting" | "saved">("idle");
+  const saveClaimed = useRef(false);
   const text = reportText(reply, sources);
   const shown = open ? sources : sources.slice(0, 5);
   const save = async () => {
-    if (saving === "saving" || saving === "waiting") return;
+    if (saveClaimed.current) return;
+    saveClaimed.current = true;
     setSaving("saving");
     const workspace = c.mini.context?.workspace;
     const r = await invokeAction(c.mini, "notes.create.v1", { text, app: "Agent", ...(workspace ? { expectedWorkspace: workspace } : {}) }, { onWaiting: () => setSaving("waiting") });
@@ -31,6 +39,7 @@ export function ResearchReport({ run, reply, c }: { run: Run; reply: string; c: 
       setSaving("saved");
       try { c.mini.ui.toast("Saved the report to Notes"); } catch { /* outside the shell */ }
     } else {
+      saveClaimed.current = false;
       setSaving("idle");
       toastError(c, SAVE_WORDS[r.kind]);
     }
@@ -59,7 +68,7 @@ export function ResearchReport({ run, reply, c }: { run: Run; reply: string; c: 
       <div class="research-report-acts">
         {sources.length > 5 && <Button size="sm" kind="ghost" expanded={open} onClick={() => setOpen(!open)}>{open ? "Show fewer sources" : `Open all ${sources.length} sources`}</Button>}
         <Button size="sm" kind="ghost" icon="copy" onClick={() => void copy()}>Copy report</Button>
-        <Button size="sm" kind="ghost" icon="note" disabled={saving === "saving" || saving === "waiting"} onClick={() => void save()}>
+        <Button size="sm" kind="ghost" icon="note" disabled={saving !== "idle"} onClick={() => void save()}>
           {saving === "saving" ? "Saving…" : saving === "waiting" ? "Waiting for Mini…" : saving === "saved" ? "Saved to Notes" : "Save to Notes"}
         </Button>
       </div>
