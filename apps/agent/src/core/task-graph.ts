@@ -565,7 +565,11 @@ export async function runGraph(host: GraphHost, graph: TaskGraph): Promise<TaskG
       const result = results.get(nodeId);
       running.delete(nodeId);
       results.delete(nodeId);
-      n.status = n.kind === "apply" && job.state !== "done" ? "outcome_unknown" : NODE_OF_JOB[job.state];
+      // A worker can finish its reply with changes still denied or not confirmed by the host.
+      // That report does not settle the apply or unlock anything that relies on it.
+      const unconfirmed = n.kind === "apply" && (job.state !== "done" || !result ||
+        !!result.run.unresolved?.length || result.run.steps.some(step => step.unsettled));
+      n.status = unconfirmed ? "outcome_unknown" : NODE_OF_JOB[job.state];
       n.runId = job.runId || n.runId;
       n.endedAt = job.endedAt ?? Date.now();
       if (n.status === "done") n.result = (result?.text ?? "").slice(0, MAX_RESULT_CHARS);
