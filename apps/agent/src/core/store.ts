@@ -2671,7 +2671,7 @@ export class AgentStore {
     const uniqueIds: string[] = [];
     const seen = new Set<string>();
     for (let i = 0; i < v.length; i++) {
-      const cid = v[i]!.conversationId;
+      const cid = v[i].conversationId;
       if (!seen.has(cid)) { seen.add(cid); uniqueIds.push(cid); }
     }
     const deleted = new Map<string, boolean>();
@@ -2680,7 +2680,7 @@ export class AgentStore {
       const found = await this.kv.getMany(keys).catch(() => undefined);
       if (found) {
         for (let i = 0; i < uniqueIds.length; i++) {
-          deleted.set(uniqueIds[i]!, found[i] !== undefined && found[i] !== null);
+          deleted.set(uniqueIds[i], found[i] !== undefined && found[i] !== null);
         }
         return v.filter((run) => !deleted.get(run.conversationId));
       }

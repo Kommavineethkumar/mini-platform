@@ -8,8 +8,9 @@ export class SseParser {
     this.buf += text.includes("\r") ? text.replace(/\r\n/g, "\n") : text;
     const out: unknown[] = [];
     let pos = 0;
-    let i: number;
-    while ((i = this.buf.indexOf("\n\n", pos)) >= 0) {
+    for (;;) {
+      const i = this.buf.indexOf("\n\n", pos);
+      if (i < 0) break;
       const raw = this.buf.slice(pos, i);
       pos = i + 2;
       const ev = parseEvent(raw);

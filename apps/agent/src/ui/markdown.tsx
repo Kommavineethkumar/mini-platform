@@ -281,7 +281,7 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
     let off = startOffset;
     for (let i = 0; i < lines.length; i++) {
       lineOffsets[i] = off;
-      off += lines[i]!.length + 1;
+      off += lines[i].length + 1;
     }
   }
   const newCommitted: string[] = [];
@@ -291,16 +291,16 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
   let lastCommittedFenced = startFenced;
 
   for (let i = 0; i < lines.length; i++) {
-    if (FENCE.test(lines[i]!)) fenced = !fenced;
-    if (fenced || lines[i]!.trim()) continue;
+    if (FENCE.test(lines[i])) fenced = !fenced;
+    if (fenced || lines[i].trim()) continue;
     let j = i + 1;
-    while (j < lines.length && !lines[j]!.trim()) j++;
-    if (j >= lines.length || LIST.test(lines[j]!) || /^\s{2,}\S/.test(lines[j]!)) continue;
+    while (j < lines.length && !lines[j].trim()) j++;
+    if (j >= lines.length || LIST.test(lines[j]) || /^\s{2,}\S/.test(lines[j])) continue;
     const block = lines.slice(from, i).join("\n").replace(/\n+$/, "");
     if (block.trim()) newCommitted.push(block);
     from = j;
     if (lineOffsets) {
-      lastCommittedStart = lineOffsets[j]!;
+      lastCommittedStart = lineOffsets[j];
       lastCommittedFenced = fenced;
     }
     i = j - 1;

@@ -189,7 +189,7 @@ describe("agent perf baseline", () => {
     // Benchmark saveConversation on a 200KB conversation (5 turns)
     const bigHistory = Array.from({ length: 40 }, (_, i) => ({
       role: i % 2 === 0 ? "user" as const : "assistant" as const,
-      content: [{ type: "text" as const, text: `Turn ${i}: ` + "x".repeat(4500) }],
+      content: [{ type: "text" as const, text: `Turn ${i}: ${"x".repeat(4500)}` }],
     }));
     const conv: Conversation = {
       id: "conv_big",

@@ -34,7 +34,7 @@ function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, 
     const end = offset + d + 1;
     trace.push(v.slice(start, end));
     for (let k = -d; k <= d; k += 2) {
-      let x = k === -d || (k !== d && v[offset + k - 1]! < v[offset + k + 1]!) ? v[offset + k + 1]! : v[offset + k - 1]! + 1;
+      let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1;
       let y = x - k;
       while (x < n && y < m && a[aLo + x] === b[bLo + y]) {
         x++;
@@ -56,11 +56,11 @@ function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, 
   let x = n;
   let y = m;
   for (let d = found; d > 0; d--) {
-    const pv = trace[d]!;
+    const pv = trace[d];
     const k = x - y;
     // In `pv`, index `i` corresponds to diagonal `k = i - d` (so diagonal `k` is at `d + k`).
-    const prevK = k === -d || (k !== d && pv[d + k - 1]! < pv[d + k + 1]!) ? k + 1 : k - 1;
-    const prevX = pv[d + prevK]!;
+    const prevK = k === -d || (k !== d && pv[d + k - 1] < pv[d + k + 1]) ? k + 1 : k - 1;
+    const prevX = pv[d + prevK];
     const prevY = prevX - prevK;
     while (x > prevX && y > prevY) {
       x--;
