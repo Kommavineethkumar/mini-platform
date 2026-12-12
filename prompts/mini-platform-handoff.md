@@ -15150,3 +15150,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not restore snoozed tabs as active, including in older saved sessions; preserve their wake times.
 
 **Verification:** 214c0e8d0: 32 focused Browser tests and full Browser TypeScript. No native launch.
+
+## Prompt 1747: Open Agent chats even when one saved run cannot be read
+
+**Status:** Verified on main (d0478760e). Not deployed.
+
+**Prompt:** Load readable history, preserve navigation guards, and offer one retry message for the failed read.
+
+**Verification:** d0478760e: 2 focused tests, 130 filtered, full Agent TypeScript. No provider calls.
+
+## Prompt 1748: Keep separate tabs in Browser Recently Closed
+
+**Status:** Verified on main (8dffe2365). Not deployed.
+
+**Prompt:** Do not merge different tab IDs even when the address and profile match; keep their separate state for restore.
+
+**Verification:** 8dffe2365: 39 focused Browser tests and TypeScript.
+
+## Prompt 1749: Bind partner-proposal review and acceptance to its workspace
+
+**Status:** Verified on main (149729425). Not deployed.
+
+**Prompt:** Do not send a confirmed acceptance after leaving the workspace that opened it; retain normal review in scope.
+
+**Verification:** 149729425: 33 mocked Portal tests, 5 opt-ins skipped, focused TypeScript. No real acceptance.
+
+## Prompt 1750: Clear only an unused Agent plan check on close
+
+**Status:** Verified on main (ba6e0fa07). Not deployed.
+
+**Prompt:** If no request was sent, compare-and-remove the exact reservation; do not clear any sent or uncertain outcome.
+
+**Verification:** ba6e0fa07: 58 focused Team Board tests, 2 opt-ins skipped, full TypeScript.
+
+## Prompt 1751: Keep Files search results and actions in their original workspace
+
+**Status:** Verified on main (f3f38dd39). Not deployed.
+
+**Prompt:** Drop old results, reject stale row and retry clicks, and rerun the query in the new workspace.
+
+**Verification:** f3f38dd39: 68 focused tests and Files TypeScript; no real Files operations.

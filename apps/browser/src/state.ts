@@ -82,7 +82,7 @@ function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): T
     const source = all.findIndex(t => t.id === tab.parentId);
     all.splice(source < 0 ? all.length : source + 1, 0, tab);
   }
-  const keep = local.activeId && all.some((t) => t.id === local.activeId) ? local.activeId : null;
+  const keep = local.activeId && all.some((t) => t.id === local.activeId && !t.snoozedUntil) ? local.activeId : null;
   return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev) };
 }
 
