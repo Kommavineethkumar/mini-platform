@@ -87,6 +87,32 @@ it.each(["untouched", "edited", "other pane"])("checks an %s background blank be
   } finally { owners.value = before; await call("toolbar.hosted", { on: false, tabs: false }); }
 });
 
+it.each(["closing", "owned by another pane"])("skips an active blank that is %s on Cmd+T", async kind => {
+  const { openTab } = await import("../tabActions");
+  const { owners } = await import("../pages");
+  const before = owners.peek();
+  await call("toolbar.hosted", { on: true, tabs: false });
+  try {
+    await act(async () => { await openTab("https://fixture.example/page"); });
+    const page = must(tabs.value.activeId);
+    await call("browser.tab.new.v1", {});
+    const blank = must(tabs.value.activeId);
+    posted.length = 0;
+    const key = (key: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key, metaKey: true, cancelable: true }));
+    await act(async () => {
+      if (kind === "closing") key("w");
+      else owners.value = { ...before, [blank]: { instance: "other", at: Date.now() } };
+      key("t");
+    });
+    if (kind === "closing") await vi.waitFor(() => expect(tabs.value.tabs.some(t => t.id === blank)).toBe(false));
+    else expect(tabs.value.tabs.some(t => t.id === blank)).toBe(true);
+    expect(tabs.value.tabs.some(t => t.id === page)).toBe(true);
+    expect(tabs.value.activeId).not.toBe(blank);
+    expect(tabs.value.tabs.find(t => t.id === tabs.value.activeId)?.url).toBe("mini://newtab");
+    expect(posted).toContainEqual({ type: "toolbar.omnibox", op: "focus" });
+  } finally { owners.value = before; await call("toolbar.hosted", { on: false, tabs: false }); }
+});
+
 it("reuses the active untouched new tab on repeated Cmd+T without reusing private tabs", async () => {
   await call("toolbar.hosted", { on: true, tabs: false });
   try {

@@ -427,9 +427,9 @@ export function Main() {
     switch (name) {
       case "browser.newTab": {
         const current = activeTab.peek();
-        // Only consider this pane's last blank. Switchable tabs exclude closing, snoozed and foreign tabs.
-        let blank = current && reusableBlank(current) ? current : undefined;
-        if (!blank && idleBlank.current) blank = switchableTabs().find(t => t.id === idleBlank.current && reusableBlank(t));
+        // Even the active blank may already be closing or belong to another pane.
+        const candidate = current && reusableBlank(current) ? current.id : idleBlank.current;
+        const blank = candidate && switchableTabs().find(t => t.id === candidate && reusableBlank(t));
         if (blank) {
           if (blank !== current) void activate(blank.id).catch(toastErr);
           requestAddress({ id: blank.id });
