@@ -31,7 +31,7 @@ export function makeCollabLazy(c: CapCaller, a: CollabAccess): MiniCollab {
   let asked: Promise<void> | null = null;
   const scopeSubs = new Set<(s: CollabScope) => void>();
   const teamSubs = new Set<() => void>();
-  const notifyTeam = () => teamSubs.forEach(cb => cb());
+  const notifyTeam = () => { for (const cb of teamSubs) cb(); };
   const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
   const notify = (s: CollabScope) =>
     scopeSubs.forEach((cb) => {

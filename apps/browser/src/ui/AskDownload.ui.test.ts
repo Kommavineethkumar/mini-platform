@@ -25,6 +25,7 @@ vi.mock("../mini", () => ({
 const { noteDownloadStart } = await import("../askDownload");
 const { TaskPermissions } = await import("./Prompts");
 const W = await import("../askWhere");
+const DM = await import("../askDownloadMarks");
 
 const tab = { id: "t1", url: "https://www.files.example/q3", private: false, agent: false };
 const name = (p: string) => p;
@@ -37,6 +38,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: true };
   W.downloadFroms.value = []; W.popupFroms.value = []; W.taskAnswers.value = []; W.onceAnswers.value = []; W.agentNoes.value = [];
+  DM.resetDownloadButtonMarksForTests();
 });
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; });
 
@@ -49,7 +51,8 @@ describe("the note a download leaves", () => {
     expect(args[0]).toBe("t1");
     expect(args[1]).toMatchObject({ origin: "https://www.files.example", draw: false });
     expect(args[1].pressedWithin).toBeGreaterThanOrEqual(4000);
-    expect(h1.run).not.toHaveBeenCalled();
+    // The look never used the page-script guess; the page script ran only to try the round sixty-two chip.
+    expect((h1.run.mock.calls as unknown as [string, string][]).every(([, s]) => s.includes("GREY=true"))).toBe(true);
     expect(h1.toast).toHaveBeenCalledWith("Downloading report.pdf, from “Download” on files.example.");
     expect(W.downloadFroms.value).toEqual([expect.objectContaining({ rowId: "d1", tabId: "t1", pageUrl: tab.url, from: { kind: "control", name: "Download" } })]);
   });
@@ -141,5 +144,100 @@ describe("site information on the tab", () => {
     settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
     await act(() => { render(h(TaskPermissions, { tab, name }), root); });
     expect(root.querySelector("[data-downloads-from]")).toBeNull();
+  });
+});
+
+describe("the mark on the control that started it (round sixty-two)", () => {
+  const drew = (n: string | null = "Download", box = { x: 10, y: 10, w: 80, h: 24 }) => {
+    const calls: [string, string][] = [];
+    const run = vi.fn(async (t: string, script: string) => { calls.push([t, script]); return script.includes("GREY=") ? { drawn: true } : 0; });
+    const engine = async () => (n ? { ...pressed(n), box } : { kind: "none", armed: true });
+    return { run, calls, how: { run, engine, toast: () => {} } };
+  };
+  const marksDrawn = (calls: [string, string][]) => calls.filter(([, s]) => s.includes("GREY="));
+  const cleared = (calls: [string, string][], id: string) => calls.some(([, s]) => !s.includes("GREY=") && s.includes("remove()") && s.includes(JSON.stringify(id)));
+
+  it("leaves a quiet download chip on the control used, at the box found, on the page's own origin", async () => {
+    const { calls, how } = drew();
+    await noteDownloadStart(start(), how);
+    const [mark] = marksDrawn(calls);
+    expect(mark?.[0]).toBe("t1");
+    expect(mark?.[1]).toContain('"before:download:d1"');
+    expect(mark?.[1]).toContain("GREY=true");
+    expect(mark?.[1]).toContain("NO=false");
+    expect(mark?.[1]).toContain('AT={"x":10,"y":10,"w":80,"h":24}');
+    expect(mark?.[1]).toContain('WANT="https://www.files.example"');
+    expect(mark?.[1]).toContain("M8 2.4v8");
+    expect(DM.downloadButtonMarks()).toEqual([{ id: "before:download:d1", rowId: "d1", tabId: "t1" }]);
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+  });
+
+  it("draws nothing when nothing was found, on a private tab, without a web page, or with the switch off", async () => {
+    const a = drew(null);
+    await noteDownloadStart(start(), a.how);
+    const b = drew();
+    await noteDownloadStart(start({ tab: { ...tab, private: true } }), b.how);
+    const c = drew();
+    await noteDownloadStart(start({ tab: { ...tab, url: "mini://newtab" } }), c.how);
+    const d = drew();
+    await noteDownloadStart(start(), { ...d.how, engine: async () => { settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false }; return pressed("Go"); } });
+    expect([...marksDrawn(a.calls), ...marksDrawn(b.calls), ...marksDrawn(c.calls), ...marksDrawn(d.calls)]).toEqual([]);
+    expect(DM.downloadButtonMarks()).toEqual([]);
+  });
+
+  it("draws nothing for an embedded frame", async () => {
+    const { calls, run } = drew();
+    await noteDownloadStart(start(), { run, engine: async () => ({ kind: "frame", box: { x: 0, y: 0, w: 300, h: 200 }, name: "", vw: 800, vh: 600 }), toast: () => {} });
+    expect(marksDrawn(calls)).toEqual([]);
+    expect(DM.downloadButtonMarks()).toEqual([]);
+  });
+
+  it("is not kept when the page didn't draw it", async () => {
+    await noteDownloadStart(start(), { run: async () => ({ drawn: false }), engine: async () => pressed("Download"), toast: () => {} });
+    expect(DM.downloadButtonMarks()).toEqual([]);
+    expect(W.downloadFroms.value).toHaveLength(1);
+  });
+
+  it("goes when the tab leaves the page or closes, or the switch goes off", async () => {
+    const { calls, how } = drew();
+    await noteDownloadStart(start(), how);
+    W.endFinishedTasks([{ id: "t1", url: tab.url }]);
+    expect(DM.downloadButtonMarks()).toHaveLength(1);
+    W.endFinishedTasks([{ id: "t1", url: "https://www.files.example/q4" }]);
+    expect(cleared(calls, "before:download:d1")).toBe(true);
+    expect(DM.downloadButtonMarks()).toEqual([]);
+
+    await noteDownloadStart(start({ rowId: "d2" }), how);
+    expect(DM.downloadButtonMarks()).toHaveLength(1);
+    W.endFinishedTasks([]);
+    expect(cleared(calls, "before:download:d2")).toBe(true);
+    expect(DM.downloadButtonMarks()).toEqual([]);
+
+    await noteDownloadStart(start({ rowId: "d3" }), how);
+    expect(DM.downloadButtonMarks()).toHaveLength(1);
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
+    await act(async () => {});
+    expect(cleared(calls, "before:download:d3")).toBe(true);
+    expect(DM.downloadButtonMarks()).toEqual([]);
+  });
+
+  it("keeps one chip per control: a second download from the same button takes the first one's place", async () => {
+    const { calls, how } = drew();
+    await noteDownloadStart(start(), how);
+    await noteDownloadStart(start({ rowId: "d2", name: "report (1).pdf" }), how);
+    expect(DM.downloadButtonMarks().map((m) => m.rowId)).toEqual(["d2"]);
+    expect(cleared(calls, "before:download:d1")).toBe(true);
+    // Site information still lists both downloads; only the chip on the page is one.
+    expect(W.downloadFroms.value.map((d) => d.rowId)).toEqual(["d1", "d2"]);
+  });
+
+  it("keeps at most four on one tab, the oldest going first", async () => {
+    const calls: [string, string][] = [];
+    const run = vi.fn(async (t: string, script: string) => { calls.push([t, script]); return script.includes("GREY=") ? { drawn: true } : 0; });
+    for (const [i, id] of ["r1", "r2", "r3", "r4", "r5"].entries()) {
+      await noteDownloadStart(start({ rowId: id }), { run, engine: async () => ({ ...pressed(`File ${i}`), box: { x: 10, y: 40 * i, w: 80, h: 24 } }), toast: () => {} });
+    }
+    expect(DM.downloadButtonMarks().map((m) => m.rowId)).toEqual(["r2", "r3", "r4", "r5"]);
+    expect(cleared(calls, "before:download:r1")).toBe(true);
   });
 });

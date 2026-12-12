@@ -7,7 +7,14 @@
 // ("cited in ADMP audit design", "saved to ADMP audit design", "opened from ADMP audit design"), and only the person's
 // "Bring back" moves them, with Undo (Thread.tsx `bringBack`). Kept in memory only, per Notes frame, and dropped when the lab
 // goes off. Nothing here moves a tab, opens anything or reaches the Agent.
+//
+// A note beside you (the hub's "Open app & split panes"): research is often a note in one pane and the Browser in the other,
+// with the Browser focused, so the note on screen counted only once its pane had the focus. Now a note open in a Notes pane
+// that is on screen but not focused (a visible column, the dock or the sidebar panel) is a reason too, after the row in front:
+// "… is related to ADMP audit design, which is open in another pane." The same Bring back with Undo and the same Not now per
+// note; a Notes pane scrolled out of the split, or one that told the shell nothing, offers nothing.
 import { signal } from "@preact/signals";
+import { columnSlots, type ShellLayout } from "./layout";
 import { FRONT_MAX_PAGES, FRONT_NOTES_APP, type FrontNote } from "./gravityFrontMsg";
 import { RESURFACE_MAX, pageKey, type Resurface, type ResurfaceRow } from "./gravityResurface";
 import { isPrivate as rowPrivate } from "./rooms";
@@ -84,4 +91,37 @@ export function resurfaceOfNote(note: FrontNote | null, sunk: readonly SbEntry[]
   if (!rows.length) return null;
   const shown = rows.slice(0, RESURFACE_MAX);
   return { focus: null, about, rows: shown, id: [`${FRONT_NOTES_APP}\u001f${note.id}`, ...shown.map((r) => keyOf(r.entry)).sort()].join("\u001f") };
+}
+
+/** What the offer adds when its note is open on screen but not in the focused pane. */
+export const BESIDE_WHEN = "which is open in another pane";
+
+/**
+ * The notes open on screen beside the focused pane: each visible Notes column from left to right, then the dock, then the
+ * sidebar panel. Never the focused pane (`noteInFront` reads that one), a column the split does not show, or a pane that told
+ * the shell nothing. Pure on its arguments.
+ */
+export function notesBeside(l: ShellLayout, focusedItemId: string | null | undefined, notes: ReadonlyMap<string, FrontNote> = frontNotes.value): FrontNote[] {
+  if (!notes.size) return [];
+  const shown = [
+    ...columnSlots(l, l.mode),
+    l.items.find((i) => i.slot === "dock"),
+    l.items.find((i) => i.slot === "sidebar-panel"),
+  ];
+  const out: FrontNote[] = [];
+  for (const it of shown) {
+    if (!it || it.id === focusedItemId || it.appId !== FRONT_NOTES_APP) continue;
+    const n = notes.get(it.id);
+    if (n && !out.some((o) => o.id === n.id)) out.push(n);
+  }
+  return out;
+}
+
+/** The first note beside the focused pane that makes sunk tabs relevant, said as open in another pane; null when none does. Pure. */
+export function resurfaceOfNotesBeside(beside: readonly FrontNote[], sunk: readonly SbEntry[], isPrivate: (e: SbEntry) => boolean = rowPrivate): Resurface | null {
+  for (const n of beside) {
+    const r = resurfaceOfNote(n, sunk, isPrivate);
+    if (r) return { ...r, when: BESIDE_WHEN };
+  }
+  return null;
 }

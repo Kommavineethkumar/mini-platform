@@ -36,6 +36,7 @@ import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
 import { forgetTabRead, noteLoaded, readOnGoing, startLookAgain } from "./lookAgain";
 import { startKeptMarks } from "./lookAgainMarks";
+import { pageLeftBy, startPageSignIns } from "./lookAgainPageSignIn";
 import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
 import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
@@ -1509,6 +1510,8 @@ export function startPageEffects() {
     startLookAgain(),
     // Look again (Labs): marks the person left up are drawn again while changes on their page are unseen.
     startKeptMarks(),
+    // Look again (Labs): a sign-in on a page's own form keeps that site out too (lookAgainPageSignIn.ts).
+    startPageSignIns(() => visible.peek(), undefined, whileShown),
     effect(() => {
       const q = prompts.value;
       untracked(() => {
@@ -1585,6 +1588,7 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   if (!tab) return;
   // Look again (Labs): the page is being left for good, so read it once more before the engine is sent on.
   void readOnGoing(tabId).catch(() => false);
+  pageLeftBy(tabId, "browser");
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId)!;
   if (isInternal(url)) { forgetBlocked(tabId); return; }
@@ -1910,7 +1914,7 @@ function reconcileNavigation(tabId: string, id: string, version: number, result?
 
 export async function control(tabId: string, op: "back" | "forward" | "reload" | "stop") {
   // Look again (Labs): Back, Forward and Reload leave the page for good, so it is read once more before the engine is sent on.
-  if (op !== "stop") void readOnGoing(tabId).catch(() => false);
+  if (op !== "stop") { void readOnGoing(tabId).catch(() => false); pageLeftBy(tabId, "browser"); }
   const info = pages.value[tabId];
   if (info?.wvId) {
     bumpLoad(info.wvId);
@@ -2177,6 +2181,8 @@ function onEvent(e: WebviewEvent) {
       // Look again (Labs): a load started, as when a link in the page is followed; where the engine says so before the old page
       // goes, it is read once more (lookAgain.ts keeps the reading only if it came from the page this visit kept).
       if (on) void readOnGoing(tabId).catch(() => false);
+      // Look again (Labs): a load the Browser did not ask for, while a password box held text, is a sign-in on the page's own form.
+      if (on) pageLeftBy(tabId, "page");
       if (!on) fire(tabId);
       setPage(tabId, on ? { loading: true, loadStart: pages.value[tabId]?.loading ? pages.value[tabId]?.loadStart : Date.now(), progress: undefined } : { loading: false, progress: undefined });
       break;

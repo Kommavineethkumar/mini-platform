@@ -12,7 +12,11 @@
 
 /** storage.kv key of the list. Outside the snapshot prefix on purpose: Forget clears what Mini saw, not what keeps pages out. */
 export const SIGNED_IN_KV_KEY = "browser.lookAgainSignedIn";
-export interface SignedInSite { host: string; at: number }
+/**
+ * One site on the list. `by: "page"` when the sign-in was seen on the page's own form (core/lookAgainPageSignIn.ts) rather than
+ * through Mini's controls; History words it that way. Absent on lists stored before it existed.
+ */
+export interface SignedInSite { host: string; at: number; by?: "page" }
 export interface SignedInList { v: 1; sites: SignedInSite[] }
 /** Most sites on the list; the ones signed in to or visited longest ago go first. */
 export const MAX_SIGNED_IN = 200;
@@ -50,18 +54,23 @@ export function readSignedInList(raw: unknown, now: number): SignedInSite[] {
   const out: SignedInSite[] = [];
   for (const s of list) {
     if (!s || typeof s !== "object") continue;
-    const { host, at } = s as Partial<SignedInSite>;
+    const { host, at, by } = s as Partial<SignedInSite>;
     if (typeof host !== "string" || typeof at !== "number" || !Number.isFinite(at)) continue;
     const site = signedInSiteOf(host);
     if (!site || site !== host || now - at > SIGNED_IN_KEEP_MS || out.some((o) => o.host === site)) continue;
-    out.push({ host: site, at: Math.min(at, now) });
+    out.push({ host: site, at: Math.min(at, now), ...(by === "page" ? { by } : {}) });
   }
   return out.sort((a, b) => b.at - a.at).slice(0, MAX_SIGNED_IN);
 }
 
-/** The list with `site` signed in to now, first. */
-export function withSignedIn(list: readonly SignedInSite[], site: string, now: number): SignedInSite[] {
-  return [{ host: site, at: now }, ...list.filter((s) => s.host !== site)].slice(0, MAX_SIGNED_IN);
+/**
+ * The list with `site` signed in to now, first. `by: "page"` for a sign-in on the page's own form; a site Mini itself signed in to
+ * stays worded that way when the page's form is used later.
+ */
+export function withSignedIn(list: readonly SignedInSite[], site: string, now: number, by?: "page"): SignedInSite[] {
+  const was = list.find((s) => s.host === site);
+  const page = by === "page" && (!was || was.by === "page");
+  return [{ host: site, at: now, ...(page ? { by: "page" as const } : {}) }, ...list.filter((s) => s.host !== site)].slice(0, MAX_SIGNED_IN);
 }
 
 /** The list without `site`. */
@@ -82,5 +91,5 @@ export function signedInEntryFor(list: readonly SignedInSite[], host: string): S
 export function touchSignedIn(list: readonly SignedInSite[], host: string, now: number): SignedInSite[] | null {
   const e = signedInEntryFor(list, host);
   if (!e || now - e.at < SIGNED_IN_TOUCH_MS) return null;
-  return withSignedIn(list, e.host, now);
+  return withSignedIn(list, e.host, now, e.by);
 }

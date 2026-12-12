@@ -476,7 +476,7 @@ describe("Personal isolation", () => {
         sections = (body as { sections: Section[] }).sections;
         return {};
       }
-      return { v: 1, room: BRIEF_ROOM, entries: Object.fromEntries(sections.map((value, i) => [value.id, { value, seq: i + 1, by: expected.self!.id }])) };
+      return { v: 1, room: BRIEF_ROOM, entries: Object.fromEntries(sections.map((value, i) => [value.id, { value, seq: i + 1, by: expected.self?.id ?? "" }])) };
     });
     await click(byText("Share with Design"));
     await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(2));

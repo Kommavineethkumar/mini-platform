@@ -6,7 +6,7 @@
 // What Notes tells the shell, for the note open in this pane and only while the lab is on: the note's id and title, the pages
 // its web links point to (origin and path only: no query, fragment, mail link or any of the note's words) and the Browser tab
 // it was saved from (an id). Only for a note of a personal workspace that is not in Trash, and nothing when it links to no
-// page and was saved from no tab. The shell keeps it in memory and reads it only while this pane is the focused one. The
+// page and was saved from no tab. The shell keeps it in memory and reads it while this pane is on screen (focused first). The
 // switch is a core setting Notes cannot read: the shell says `labs.gravity {on}` (ui/shell/src/frame/gravityBrowser.ts).
 import { useEffect, useRef } from "preact/hooks";
 import { mini } from "@mini/sdk";

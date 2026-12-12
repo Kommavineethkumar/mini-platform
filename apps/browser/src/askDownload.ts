@@ -9,6 +9,7 @@ import { identifyEarly, pageOriginOf, type EarlyHow } from "./askEarly";
 import { DOWNLOAD_LOOK_MS, downloadLookFrom, downloadNote } from "./core/askDownload";
 import type { AskAnchor } from "./core/askAnchor";
 import { downloads } from "./live";
+import { markDownloadButton } from "./askDownloadMarks";
 
 export interface DownloadStart {
   /** The tab the download started on. */
@@ -45,6 +46,8 @@ export async function noteDownloadStart(e: DownloadStart, how: DownloadHow, look
   if (!askWhereOn.peek()) { if (e.say) how.toast(e.plain); return; }
   if (e.say) how.toast(downloadNote({ name: e.name, page: hostOf(e.tab.url), anchor, agent: !!e.tab.agent }));
   noteDownloadFrom({ rowId: e.rowId, tabId: e.tab.id, name: e.name, pageUrl: e.tab.url, anchor, agent: !!e.tab.agent, private: !!e.tab.private });
+  // Round sixty-two (askDownloadMarks.ts): the control that started it keeps a small quiet mark while site information lists it.
+  await markDownloadButton(e.tab, e.rowId, anchor, how.run);
 }
 
 // Round sixty: a Downloads list row says where it came from (askWhere.ts `downloadOrigins`) for as long as it is in the list. When

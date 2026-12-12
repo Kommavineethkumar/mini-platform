@@ -208,7 +208,7 @@ describe("pause, resume, run and delete", () => {
     const { ctx, routine, store, sched } = await made();
     await Promise.resolve(worker["recipes.routine.fire.v1"]({ routineId: routine.id, manual: true }, ctx)).catch(() => {});
     expect(store.has(`history:${routine.id}`)).toBe(true);
-    expect(await worker["recipes.routine.delete.v1"]({ id: routine.id }, ctx)).toEqual({ deleted: true });
+    expect(await worker["recipes.routine.delete.v1"]({ id: routine.id }, ctx)).toMatchObject({ deleted: true, undo: { action: "recipes.routine.restore.v1" } });
     expect(store.has(`routine:${routine.id}`) || store.has(`history:${routine.id}`) || sched.has(routine.id)).toBe(false);
   });
 });
