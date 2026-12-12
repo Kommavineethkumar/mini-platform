@@ -63,7 +63,13 @@ export class ChildJobs {
         if (settled) return;
         const report = result.type === "tool_result" ? result.content : "Child ended.";
         let state: ChildJob["state"] = result.type === "tool_result" && result.isError ? "error" : "done";
-        if (job.runId && (await this.p.store.get<Run>(`run:${job.runId}`))?.status === "stopped") state = "stopped";
+        if (job.runId) {
+          // The parent saved this child's actual outcome with its delivery before it returned the report.
+          // A redundant trace read must not discard that report or change a known stop into a failure.
+          const recorded = this.run.deliveries?.filter(d => d.subRunId === job.runId && d.state !== "disposed").at(-1)?.status;
+          const status = recorded ?? (await this.p.store.get<Run>(K.run(job.runId)))?.status;
+          if (status === "stopped") state = "stopped";
+        }
         if (settled) return;
         const ref = `child-result:${id}`;
         await this.p.store.set(ref, fenceReport("subagent_report", `Async child ${id} (${state}).`, String(report).slice(0, MAX_REPORT_CHARS)));
