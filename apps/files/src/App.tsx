@@ -216,6 +216,7 @@ export function App() {
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
   const folderRequest = useRef(0);
   const folderListing = useRef(false);
+  const settledListing = useRef<{ entries: FileEntry[]; workspace?: string }>();
   const previewRequest = useRef(0);
   const [previewError, setPreviewError] = useState<{ file: string; workspace?: string; request: number; message: string }>();
   const readerFlights = useRef(new Set<string>());
@@ -270,6 +271,7 @@ export function App() {
       noFolderLookup.current++;
       setNoFolder(null);
       markFolderSeen();
+      settledListing.current = { entries: result.entries, workspace };
       setPath(result.path); setEntries(result.entries); return result.entries;
     } catch (e) {
       if (!current()) return [];
@@ -452,13 +454,20 @@ export function App() {
       if (bookmarkWorkspace === mini.context?.workspace) return;
       bookmarkWorkspace = mini.context?.workspace;
       folderRequest.current++;
+      settledListing.current = undefined;
+      noFolderLookup.current++;
+      folderSeen.current = false;
       folderListing.current = false;
+      setEntries([]);
+      setPath("");
+      setNoFolder(null);
       setBusy(false);
       if (currentPendingNav.current) setPendingNav(null);
       setBookmarks([]);
       setRecent([]);
       void loadBookmarks();
       void loadRecent();
+      void loadFolder("", true);
     });
     const ro = new ResizeObserver(([entry]) => {
       const next = (entry?.contentRect.width ?? 1000) < 620;
@@ -527,7 +536,10 @@ export function App() {
   const listRef = useRef<HTMLDivElement>(null);
   const listLoading = busy && (searching || !entries.length);
   useScrollEdges(listRef, `${listLoading}:${shown.length}`);
+  const renderedListing = settledListing.current;
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
+    if (!searching && (!renderedListing || renderedListing !== settledListing.current || renderedListing.entries !== entries ||
+        renderedListing.workspace !== mini.context?.workspace)) return;
     if ((searching && (folderListing.current || searchWorkspace !== mini.context?.workspace)) || composingSearch.current || currentQuery.current !== queryState) return;
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
     if (entry.kind === "dir") {

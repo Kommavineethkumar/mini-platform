@@ -97,7 +97,8 @@ it("drops an old workspace's delayed scan and starts the same search in the new 
   await type("handoff");
   await wait(300);
   expect(pending).toHaveLength(1);
-  await act(() => { sdk.workspace = "local:b"; sdk.onContext?.(); });
+  // Let the new workspace's folder listing settle before its search debounce begins.
+  await act(async () => { sdk.workspace = "local:b"; sdk.onContext?.(); await vi.advanceTimersByTimeAsync(0); });
   await wait(300);
   expect(pending).toHaveLength(1);
   await act(async () => { pending[0]?.ok(hit("old-private-match.md")); await vi.advanceTimersByTimeAsync(0); });

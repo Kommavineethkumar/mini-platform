@@ -318,10 +318,11 @@ describe("Checkpoints rewind", () => {
   });
 
   it.each([false, true])("keeps edits when an old discard confirmation is clicked during a workspace switch (notified: %s)", async notified => {
-    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+    const initial = { path: "", entries: [
       { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
       { path: "b.txt", name: "b.txt", kind: "file", size: 1, mtime: 1, hidden: false, blocked: false },
-    ] });
+    ] };
+    apiMocks.list.mockResolvedValueOnce(initial);
     await mount();
     await click(byText("Edit"));
     const area = host.querySelector<HTMLTextAreaElement>("textarea");
@@ -343,9 +344,17 @@ describe("Checkpoints rewind", () => {
       expect(host.textContent).not.toContain("Discard unsaved changes?");
     } finally {
       sdkMocks.currentWorkspace = "fixture-one";
-      if (notified) await act(() => sdkMocks.contextChanged?.());
+      if (notified) {
+        apiMocks.list.mockResolvedValueOnce(initial);
+        await act(async () => sdkMocks.contextChanged?.());
+      }
     }
-    await click(other);
+    const current = await vi.waitFor(() => {
+      const row = [...host.querySelectorAll<HTMLButtonElement>(".file-row")].find(el => el.querySelector(".file-name")?.textContent === "b.txt");
+      if (!row) throw new Error("missing current b.txt row");
+      return row;
+    });
+    await click(current);
     await click(byText("Discard changes"));
     expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("b.txt");
     expect(host.querySelector("textarea")).toBeNull();
