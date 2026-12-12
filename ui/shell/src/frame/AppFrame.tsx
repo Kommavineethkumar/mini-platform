@@ -52,7 +52,7 @@ import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
 import { reportStarted } from "../state/probation";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
-import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
+import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
 const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "active");
@@ -274,18 +274,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let scopeSent = "";
     /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
     let roomSent = "";
-    const collabScope = (useTeam = false) => {
-      const tree = contexts.value;
-      const mode = appCollabMode.value[app.id];
-      const boundContext = reg.ctx.context;
-      return tree && boundContext ? scopeFor({ ...tree, active: boundContext }, useTeam ? "team" : mode) : null;
-    };
-    const scopePayload = () => {
-      const scope = collabScope();
-      if (!scope) return null;
-      const teamScope = scope.kind === "personal" ? collabScope(true) : null;
-      return { scope, ...(teamScope && teamScope.kind !== "personal" ? { teamScope } : {}) };
-    };
+    const scopePayload = () => frameCollabScopes(app.id, contexts.value, reg.ctx.context, appCollabMode.value[app.id]);
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
       switch (msg.type) {

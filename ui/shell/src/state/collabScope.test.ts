@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 import { parseCollabScope, type ContextsTree } from "@mini/types";
-import { appCollabMode, collabStatus, focusedCollab, forgetCollabStatus, parseRelay, recordCollabStatus, resetCollab, resolveCollabScope, scopeFor, setAppCollabMode } from "./collabScope";
+import { appCollabMode, collabStatus, focusedCollab, forgetCollabStatus, frameCollabScopes, parseRelay, recordCollabStatus, resetCollab, resolveCollabScope, scopeFor, setAppCollabMode } from "./collabScope";
 import { contexts } from "./store";
 
 const tree = (active: ContextsTree["active"], roles: { org?: string; ws?: string; prj?: string } = {}): ContextsTree => ({
@@ -69,6 +69,19 @@ describe("scopeFor", () => {
       const r = parseCollabScope(JSON.parse(JSON.stringify(s)));
       expect(r.ok ? r.scope : r.problem).toEqual(s);
     }
+  });
+});
+
+describe("frame collaboration scopes", () => {
+  it("gives only the Notes private copy a companion scope for its own bound team project", () => {
+    const active = tree({ workspace: "home" });
+    const bound = { ...team, project: "prj" };
+    const notes = frameCollabScopes("dev.mini.notes", active, bound, "personal");
+    expect(notes?.scope).toMatchObject({ kind: "personal", key: "p:ws" });
+    expect(notes?.teamScope).toMatchObject({ kind: "project", key: "j:acc/org/ws/prj", self: { id: "u1" } });
+    expect(frameCollabScopes("dev.mini.canvas", active, bound, "personal")).toEqual({ scope: notes?.scope });
+    expect(frameCollabScopes("dev.mini.notes", active, { workspace: "home" }, "personal")?.teamScope).toBeUndefined();
+    expect(frameCollabScopes("dev.mini.notes", active, bound, "team")).toEqual({ scope: notes?.teamScope });
   });
 });
 
