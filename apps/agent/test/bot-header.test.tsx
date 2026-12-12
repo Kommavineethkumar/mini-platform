@@ -314,3 +314,27 @@ it.each([false, true])("cancels an Agent deletion before its old button can act 
   expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, { forgetMemory: false, deleteFiles: false });
   expect(close).toHaveBeenCalledTimes(2);
 });
+
+it("cannot delete a chat through a confirmation retained after switching targets", async () => {
+  const { c } = await setup();
+  const first: ConversationSummary = { id: "fixture-first", title: "First synthetic chat", updatedAt: 1 };
+  const second: ConversationSummary = { id: "fixture-second", title: "Second synthetic chat", updatedAt: 1 };
+  const close = vi.fn();
+  vi.spyOn(c, "deletePreview").mockResolvedValue({ learned: [], removable: [], kept: [] });
+  const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten: 0, filesDeleted: 0, filesAsked: 0, filesKept: 0 });
+  const draw = (cv: ConversationSummary) => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={close} />, root);
+  await act(() => draw(first));
+  await settle();
+  const stale = button("Delete chat");
+  if (!stale || stale.disabled) throw new Error("Missing initial deletion confirmation");
+  await act(() => {
+    draw(second);
+    stale.click();
+  });
+  expect(remove).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  await settle();
+  await click(button("Delete chat"));
+  expect(remove).toHaveBeenCalledExactlyOnceWith(second.id, { forgetMemory: false, deleteFiles: false });
+  expect(close).toHaveBeenCalledTimes(1);
+});
