@@ -165,3 +165,44 @@ it.each([403, 404])("clears Portal project search titles after lost access (%s)"
     root.remove();
   }
 });
+
+it("discards a refused source from both the refreshed search and the Agent draft", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const deniedId = "refused-source-id";
+  const results = normSearch({ project, results: [
+    { id: "s1", source: "note", title: "Readable historical note", projectId: "p1", supersededBy: deniedId },
+    { id: deniedId, source: "note", title: "Refused fixture title", projectId: "p1", snippet: "Refused fixture snippet" },
+  ] }, "p1");
+  mocks.projectSearch.mockReset().mockResolvedValue(results);
+  mocks.snapshot.mockReset().mockImplementation(async (id: string): Promise<Snapshot> => {
+    if (id === deniedId) throw { status: 403 };
+    return { id, projectId: "p1", workspaceId: "ws1", title: "Readable historical note", kind: "note", authorId: "u1", createdAt: 1, body: "Readable fixture source" };
+  });
+  mocks.openView.mockClear();
+  const button = (label: string) => {
+    const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing ${label}`);
+    return b;
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(async () => button("Search").click());
+    const picks = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(picks).toHaveLength(2);
+    await act(() => picks.forEach(pick => pick.click()));
+    await act(async () => button("Ask the Agent with 2").click());
+    await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledTimes(1));
+    expect(root.textContent).not.toContain("Refused fixture title");
+    expect(root.textContent).not.toContain("Refused fixture snippet");
+    expect(root.textContent).toContain("1 result was left out");
+    expect(root.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+    expect(mocks.openView.mock.calls[0]?.[0].params.attachments).toEqual([expect.objectContaining({ text: expect.stringContaining("Readable fixture source") })]);
+    const handoff = JSON.stringify(mocks.openView.mock.calls);
+    expect(handoff).not.toContain("Refused fixture title");
+    expect(handoff).not.toContain(deniedId);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
