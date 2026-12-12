@@ -15734,3 +15734,35 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Guard the Reader handoff and fallback excerpt by the original workspace; keep fresh review controls usable.
 
 **Verification:** 20 mocked Portal tests and focused TypeScript.
+
+## Prompt 1820: Keep the last Browser profile chosen
+
+**Status:** Verified on main (916bfbaac). Not deployed.
+
+**Prompt:** Serialize profile-default writes in the same pane, retain the latest selection immediately, and keep queued writes scoped to the originating workspace and profile context.
+
+**Verification:** 87 Browser tests and TypeScript passed; the storage regression proves an earlier write cannot replace the last selection.
+
+## Prompt 1821: Keep federation policy fields stable while saving
+
+**Status:** Verified on main (6d2150f98). Not deployed.
+
+**Prompt:** Lock federation, Allow, and Deny controls until the reviewed save settles so edits cannot be dropped silently.
+
+**Verification:** 15 focused tests and Portal TypeScript passed using delayed replies. No live settings changed.
+
+## Prompt 1822: Keep task notes when following a blocker link
+
+**Status:** Verified on main (c80d542ae). Not deployed.
+
+**Prompt:** Route blocker navigation through the same single-use Discard or Keep editing flow as closing a dirty task sheet.
+
+**Verification:** 91 focused tests passed, four opt-ins skipped, and Team Board TypeScript passed. No live tasks changed.
+
+## Prompt 1823: Keep newer Reader text while saving a private draft
+
+**Status:** Verified on main (574475aef). Not deployed.
+
+**Prompt:** When the local save settles, clear only the draft version it actually saved and leave any newer input open.
+
+**Verification:** 67 focused tests passed, two Portal opt-ins skipped, and Reader TypeScript passed. The regression confirms no Portal write.
