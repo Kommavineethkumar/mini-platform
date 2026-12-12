@@ -37,7 +37,13 @@ const attemptLimit = 32;
 
 export function StagedRollouts({ org, account }: { org: string; account: string }) {
   const res = useResource(() => stagedRollouts(org, account), [org, account]);
-  const [promotion, reviewPromotion] = useState<StagedRollout>();
+  const [promotion, paintPromotion] = useState<StagedRollout>();
+  const reviewedPromotion = useRef<StagedRollout>();
+  const reviewPromotion = (next?: StagedRollout) => {
+    const review = next && { ...next };
+    reviewedPromotion.current = review;
+    paintPromotion(review);
+  };
   const activeWorkspace = useRef(mini.context?.workspace).current;
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -188,7 +194,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   const currentPromotion = promotion && res.data?.find(row => row.id === promotion.id && row.orgId === org
     && row.stage === "pilot" && row.readyToPromote && row.promotionReview === promotion.promotionReview);
   const promote = async () => {
-    if (!active() || !promotion || !currentPromotion || !hasFreshList || sending.current ||
+    if (!active() || !promotion || reviewedPromotion.current !== promotion || !currentPromotion || !hasFreshList || sending.current ||
       blocked(currentPromotion)) return;
     sending.current = true;
     setBusy(true); setError(""); setNotice("");
@@ -333,7 +339,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
       )}
       {promotion && (
         <Dialog title="Promote this rollout?" width={480} onClose={() => { if (!sending.current) reviewPromotion(undefined); }}
-          footer={<><Button disabled={busy} onClick={() => reviewPromotion(undefined)}>Cancel</Button>
+          footer={<><Button disabled={busy} onClick={() => { if (!sending.current) reviewPromotion(undefined); }}>Cancel</Button>
             <Button kind="primary" disabled={busy || !active() || !hasFreshList || !currentPromotion || blocked(currentPromotion)}
               onClick={() => void promote()}>Release to the rest</Button></>}>
           <p><strong>{promotion.subject.id}</strong> · {promotion.toVersion}</p>
