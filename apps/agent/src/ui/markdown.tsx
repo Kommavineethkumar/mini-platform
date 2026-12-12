@@ -319,9 +319,18 @@ function splitBlocksFrom(text: string, startOffset: number, startFenced: boolean
   };
 }
 
+const BLOCK_SPLIT_LRU_MAX = 512;
+const blockSplitLru = new Map<string, string[]>();
+
 /** The text cut into its top-level blocks: a cut falls on a blank line outside a code fence, unless the next line carries on a list
  * item or is indented under one. Each piece reads the same alone as inside the whole, so a finished one never needs parsing again. */
 export function splitBlocks(text: string): string[] {
+  const hit = blockSplitLru.get(text);
+  if (hit) {
+    blockSplitLru.delete(text);
+    blockSplitLru.set(text, hit);
+    return hit;
+  }
   const c = splitCache;
   // Fast append-only streaming path: reuse all previously committed blocks and only scan from `tailStart`.
   if (c && c.tailStart > 0 && text.length >= c.text.length && text.charCodeAt(0) === c.text.charCodeAt(0) && text.charCodeAt(c.tailStart - 1) === c.text.charCodeAt(c.tailStart - 1) && text.startsWith(c.text.slice(0, c.tailStart))) {
@@ -331,6 +340,13 @@ export function splitBlocks(text: string): string[] {
   }
   const res = splitBlocksFrom(text, 0, false, []);
   splitCache = res.nextTailStart > 0 ? { text, committed: res.nextCommitted, tailStart: res.nextTailStart, tailFenced: res.nextTailFenced } : null;
+  if (text.length <= 65_536) {
+    if (blockSplitLru.size >= BLOCK_SPLIT_LRU_MAX) {
+      const oldest = blockSplitLru.keys().next().value;
+      if (oldest !== undefined) blockSplitLru.delete(oldest);
+    }
+    blockSplitLru.set(text, res.blocks);
+  }
   return res.blocks;
 }
 

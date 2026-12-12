@@ -1454,8 +1454,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         } else if !native.is_inspector(&id) {
                             native.window_changed(&id);
                         }
-                        // Magnetic proximity: the window being moved is the source, whichever it is.
-                        if !native.is_inspector(&id) {
+                        // Magnetic proximity: only needed when at least two windows exist (a lone window cannot attach to itself).
+                        if !native.is_inspector(&id) && native.pop_count() > 0 {
                             // Only a drag starts an offer: windows also report moves when they get the keyboard (Cmd-`).
                             let mouse_down = Current::mouse_released().map(|released| !released);
                             let pushes = magnet_state.moved(&id, &native.window_rects(), mouse_down, Instant::now());

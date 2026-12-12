@@ -30,6 +30,7 @@ import { setFramePlacer, syncFrameLayerNow } from "./placeNow";
 const slots = new Map<string, HTMLElement[]>();
 let observer: ResizeObserver | null = null;
 let requestPlace: (followMs?: number) => void = () => {};
+let requestSyncPlace: () => void = () => {};
 
 export { syncFrameLayerNow };
 
@@ -42,11 +43,15 @@ export function FrameSlot({ item }: { item: ViewItem }) {
     list.push(el);
     slots.set(item.id, list);
     observer?.observe(el);
+    // Sync + place in a microtask before the browser paints this commit so workspace/app/tab switches never
+    // leave an old frame visible over new chrome or flash blank for 1–2 animation frames.
+    requestSyncPlace();
     requestPlace(450);
     return () => {
       const l = (slots.get(item.id) ?? []).filter((x) => x !== el);
       if (l.length) slots.set(item.id, l); else slots.delete(item.id);
       observer?.unobserve(el);
+      requestSyncPlace();
       requestPlace(450);
     };
   }, [item.id]);
@@ -70,20 +75,32 @@ function pickSlot(id: string): { el: HTMLElement; box: DOMRect } | null {
 // ---------------------------------------------------------------- one frame (its own root)
 function LayerFrame({ id }: { id: string }) {
   const m = mountedFrames.value.get(id);
-  const app = m ? appById.value.get(m.item.appId) : undefined;
+  // Keep a parked frame's own ShellApp binding even after switching to another workspace whose appById differs.
+  const app = m ? (m.app ?? appById.value.get(m.item.appId)) : undefined;
   if (!m || !app) return null;
   const hidden = !visibleFrames.value.has(id) || discarding.value.has(id);
   const incompatible = blockedHostNotice(app);
   if (incompatible) return <div role="status" style={{ padding: "var(--sp-5)", display: hidden ? "none" : "block" }}>{incompatible}</div>;
   const handoff = isRuntimeWindow && m.item.appId !== "core" ? popFrameHandoff(m.item.id) : undefined;
-  return <AppFrame item={m.item} app={app} hidden={hidden} layered handoff={handoff} />;
+  return <AppFrame item={m.item} app={app} contextOverride={m.context} hidden={hidden} layered handoff={handoff} />;
 }
 
-interface Host { div: HTMLDivElement; geom?: { r: { x: number; y: number; w: number; h: number }; t: string; o: string; z: number }; visible: boolean; radius?: string; clip?: string; covered: boolean; lifted: boolean }
+interface Host {
+  div: HTMLDivElement;
+  geom?: { r: { x: number; y: number; w: number; h: number }; t: string; o: string; z: number };
+  visible: boolean;
+  radius?: string;
+  radiusKey?: string;
+  radiusSlot?: HTMLElement;
+  radiusGen?: number;
+  clip?: string;
+  covered: boolean;
+  lifted: boolean;
+}
 
 /**
- * The frame's corners: its box's four live computed corners, read on every placement (never cached) so they follow a
- * pane becoming bare or solo, moving between first / mid / last, a skin, or a narrow window's smaller radius.
+ * The frame's corners: its box's four live computed corners. Cached per host across continuous drag/resize frames
+ * and invalidated whenever layout, look, soloPane, breakpoint, slot element, or clip cut state changes.
  */
 function radiusOf(slotEl: HTMLElement, sheet?: { at: Rect; box: Rect; radius: string }, cut?: { top: boolean; bottom: boolean }): string {
   const box = slotEl.closest<HTMLElement>(".pane, .sb-panel, .pop");
@@ -102,15 +119,10 @@ function radiusOf(slotEl: HTMLElement, sheet?: { at: Rect; box: Rect; radius: st
 }
 
 /** The stage (`.main`) in layer coordinates: the box a pane's frame is cut to when stacked panes scroll. */
-function stageBox(layer: DOMRect): Rect | null {
-  const el = document.querySelector<HTMLElement>(".main");
-  return el ? placeIn(el.getBoundingClientRect(), layer) : null;
+function stageBox(layer: DOMRect, mainEl: HTMLElement | null): Rect | null {
+  return mainEl ? placeIn(mainEl.getBoundingClientRect(), layer) : null;
 }
 
-/**
- * A theme frame's rounded stage (`.main` under `:root[data-frame]` other than classic), in layer coordinates, or null.
- * Classic and no frame read nothing here, so the default path is untouched.
- */
 /**
  * A theme frame's vertical seams wider than the shell's 1px line (`--frame-seam-width` on the grip), as grip boxes in layer
  * coordinates, unrounded so the trimmed slots meet the drawn bar's edges. Classic and no frame read nothing here.
@@ -130,13 +142,12 @@ function frameSeams(layer: DOMRect): { boxes: Rect[]; width: number } | null {
   return { boxes, width };
 }
 
-function frameSheet(layer: DOMRect): { box: Rect; radius: string } | null {
+function frameSheet(layer: DOMRect, mainEl: HTMLElement | null): { box: Rect; radius: string } | null {
   const f = document.documentElement.dataset.frame;
   if (!f || f === "classic") return null;
-  const el = document.querySelector<HTMLElement>(".main");
-  if (!el) return null;
-  const radius = getComputedStyle(el).borderBottomLeftRadius;
-  return radius && radius !== "0px" ? { box: placeIn(el.getBoundingClientRect(), layer), radius } : null;
+  if (!mainEl) return null;
+  const radius = getComputedStyle(mainEl).borderBottomLeftRadius;
+  return radius && radius !== "0px" ? { box: placeIn(mainEl.getBoundingClientRect(), layer), radius } : null;
 }
 
 /** The untransformed boxes of a transformed pane and of the slot inside it (layer coordinates). */
@@ -175,12 +186,28 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   let raf = 0;
   let followUntil = 0;
   let synced = false;
+  let syncPlaceQueued = false;
   let disposed = false;
+  let radiusGen = 1;
+  let cachedShell: HTMLElement | null = null;
+  let cachedMain: HTMLElement | null = null;
 
-  const sync = () => {
+  const getShell = (): HTMLElement | null => {
+    if (cachedShell?.isConnected) return cachedShell;
+    cachedShell = (layerEl.closest(".shell") as HTMLElement | null) ?? document.querySelector<HTMLElement>(".shell");
+    return cachedShell;
+  };
+  const getMain = (): HTMLElement | null => {
+    if (cachedMain?.isConnected) return cachedMain;
+    cachedMain = getShell()?.querySelector<HTMLElement>(":scope > .main") ?? document.querySelector<HTMLElement>(".main");
+    return cachedMain;
+  };
+
+  const sync = (placeImmediately = false) => {
     if (disposed) return;
     synced = false;
     const m = mountedFrames.peek();
+    let changed = false;
     for (const id of m.keys()) {
       if (hosts.has(id)) continue;
       const div = document.createElement("div");
@@ -192,33 +219,45 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       hosts.set(id, { div, visible: false, covered: false, lifted: false });
       markFocus(id, div);
       render(h(LayerFrame, { id }), div);
+      changed = true;
     }
     for (const [id, host] of hosts) {
       if (m.has(id)) continue;
       render(null, host.div);
       host.div.remove();
       hosts.delete(id);
+      changed = true;
     }
-    requestPlace(0);
+    if (changed) radiusGen++;
+    if (placeImmediately) {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      place();
+    } else {
+      requestPlace(0);
+    }
   };
 
   const place = () => {
     if (disposed) return;
     raf = 0;
-    // Phase 1: Batch all DOM reads (getBoundingClientRect / getComputedStyle / offset*) before any style write
+    // Phase 1: Batch all DOM reads (getBoundingClientRect / offset*) before any style write
     // so multi-pane frames never trigger N× forced synchronous layouts per animation frame.
     const layer = layerEl.getBoundingClientRect();
+    const shellEl = getShell();
+    const mainEl = getMain();
     const drag = dragging.peek();
     const isOccluded = occluded.peek();
     const vis = new Set<string>();
     let main: { x: number; y: number; w: number; h: number } | null | undefined;
-    const sheet = frameSheet(layer);
+    const sheet = frameSheet(layer, mainEl);
     const seams = frameSeams(layer);
     const plan: {
       id: string;
       host: Host;
       geom: Host["geom"];
       radius: string | undefined;
+      radiusKey: string | undefined;
+      radiusSlot: HTMLElement | undefined;
       clip: string;
       visible: boolean;
       covered: boolean;
@@ -230,6 +269,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       const s = pickSlot(id);
       let geom: Host["geom"];
       let radius: string | undefined;
+      let radiusKey: string | undefined;
+      let radiusSlot: HTMLElement | undefined;
       let clip = "", offstage = false;
       let covered = false, lifted = false;
       if (s) {
@@ -253,15 +294,35 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           // A pane's frame is cut to the stage, which scrolls stacked panes on a narrow window; its corners are read
           // on the part that shows, so a cut edge on the sheet's rounded corner takes the sheet's radius.
           if ((stack === "pane" || stack === "over") && !lift) {
-            if (main === undefined) main = stageBox(layer);
+            if (main === undefined) main = stageBox(layer, mainEl);
             const c = clipTo(at, main);
             const shown = c?.box ?? at;
             // Native page surfaces do not inherit the host's CSS clip. Park fully clipped panes.
             offstage = !hasArea(shown);
             const cut = c ? { top: shown.y > at.y + 0.5, bottom: shown.y + shown.h < at.y + at.h - 0.5 } : undefined;
-            radius = radiusOf(s.el, sheet ? { at: shown, box: sheet.box, radius: sheet.radius } : undefined, cut);
+            const rKey = `${stack}|${cut?.top ? 1 : 0}${cut?.bottom ? 1 : 0}|${pane?.hasAttribute("data-bare") ? 1 : 0}|${pane?.dataset.pos ?? ""}|${sheet ? sheet.radius : ""}`;
+            if (!sheet && host.radius !== undefined && host.radiusGen === radiusGen && host.radiusSlot === s.el && host.radiusKey === rKey) {
+              radius = host.radius;
+              radiusKey = rKey;
+              radiusSlot = s.el;
+            } else {
+              radius = radiusOf(s.el, sheet ? { at: shown, box: sheet.box, radius: sheet.radius } : undefined, cut);
+              radiusKey = rKey;
+              radiusSlot = s.el;
+            }
             if (c) clip = `inset(${c.inset} round ${radius})`;
-          } else radius = radiusOf(s.el);
+          } else {
+            const rKey = `${stack}|00|0||`;
+            if (host.radius !== undefined && host.radiusGen === radiusGen && host.radiusSlot === s.el && host.radiusKey === rKey) {
+              radius = host.radius;
+              radiusKey = rKey;
+              radiusSlot = s.el;
+            } else {
+              radius = radiusOf(s.el);
+              radiusKey = rKey;
+              radiusSlot = s.el;
+            }
+          }
         }
       }
       const visible = !!geom && !offstage;
@@ -269,20 +330,25 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       let fallback: { x: number; y: number; w: number; h: number } | null = null;
       if (!geom && !host.geom) {
         // Never shown (a hidden one-off frame, or parked before it was placed): lay it out once at a plausible size.
-        if (main === undefined) main = stageBox(layer);
+        if (main === undefined) main = stageBox(layer, mainEl);
         fallback = fallbackSize(main);
       }
-      plan.push({ id, host, geom, radius, clip, visible, covered, lifted, fallback });
+      plan.push({ id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, fallback });
     }
 
     // Phase 2: Batch all DOM writes cleanly.
     const toNotify: string[] = [];
     for (const p of plan) {
-      const { id, host, geom, radius, clip, visible, covered, lifted, fallback } = p;
+      const { id, host, geom, radius, radiusKey, radiusSlot, clip, visible, covered, lifted, fallback } = p;
       let moved = false;
-      if (radius !== undefined && radius !== host.radius) {
-        host.radius = radius;
-        host.div.style.borderRadius = radius;
+      if (radius !== undefined) {
+        host.radiusGen = radiusGen;
+        host.radiusKey = radiusKey;
+        host.radiusSlot = radiusSlot;
+        if (radius !== host.radius) {
+          host.radius = radius;
+          host.div.style.borderRadius = radius;
+        }
       }
       if (geom && clip !== (host.clip ?? "")) {
         host.clip = clip;
@@ -314,7 +380,6 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     for (const id of toNotify) notifyPlaced(id);
     const prev = visibleFrames.peek();
     if (prev.size !== vis.size || [...vis].some((id) => !prev.has(id))) visibleFrames.value = vis;
-    const shellEl = layerEl.closest(".shell") ?? document.querySelector(".shell");
     const busy = drag !== null || (!!shellEl && (shellEl.classList.contains("is-resizing") || shellEl.classList.contains("is-dragging")));
     if (toNotify.length > 0) steadyFrames = 0;
     else steadyFrames++;
@@ -329,22 +394,32 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     if (followMs) followUntil = Math.max(followUntil, performance.now() + followMs);
     if (!raf) raf = requestAnimationFrame(place);
   };
+  requestSyncPlace = () => {
+    if (disposed || syncPlaceQueued) return;
+    syncPlaceQueued = true;
+    queueMicrotask(() => {
+      syncPlaceQueued = false;
+      if (disposed) return;
+      sync(true);
+    });
+  };
 
   observer = new ResizeObserver(() => { if (!disposed) requestPlace(0); });
   observer.observe(layerEl);
   for (const list of slots.values()) for (const el of list) observer.observe(el);
 
   const stops = [
-    effect(() => { mountedFrames.value; if (!synced) { synced = true; queueMicrotask(sync); } }),
+    effect(() => { mountedFrames.value; if (!synced) { synced = true; queueMicrotask(() => sync(true)); } }),
     // Anything that moves slots without resizing them: layout swaps, sidebar width / mode / sheet, breakpoints.
-    effect(() => { layout.value; soloPane.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; winW.value; maxPanes.value; requestPlace(200); }),
+    effect(() => { layout.value; soloPane.value; sidebarMode.value; sidebarSheet.value; maxPanes.value; radiusGen++; requestPlace(200); }),
+    effect(() => { sidebarWidth.value; winW.value; requestPlace(200); }),
     effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(200); }),
     effect(() => { occluded.value; requestPlace(160); }),
     // A view-only lend (Passing paper, state/paneLocks.ts): its frame takes no input while it shows.
     effect(() => { const locked = lockedPanes.value; for (const [id, host] of hosts) host.div.inert = !host.visible || locked.has(id); }),
     effect(() => { focusDimActive.value; focusDimmed.value; focusLit.value; focusOnePane.value; for (const [id, host] of hosts) markFocus(id, host.div); }),
     // The look reshapes the stage (Liquid Glass insets and rounds it) without always resizing a slot: re-read the corners.
-    effect(() => { effectiveLook.value; requestPlace(200); }),
+    effect(() => { effectiveLook.value; radiusGen++; requestPlace(200); }),
   ];
   const LAYOUT_PROPS = new Set(["width", "height", "transform", "left", "right", "top", "bottom", "margin", "margin-left", "margin-right", "padding", "flex", "flex-basis", "grid-template-columns", "grid-template-rows", "border-radius", "inset", "all"]);
   const movesSlots = (e: Event) => {
@@ -353,7 +428,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     if (!(t instanceof Element) || t.closest(".fl-host")) return;
     if (t.closest(".fl-slot") || t.querySelector(".fl-slot")) requestPlace(200);
   };
-  const onResize = () => requestPlace(160);
+  const onResize = () => { radiusGen++; requestPlace(160); };
   const onScroll = (e: Event) => {
     const t = e.target;
     if (t instanceof Element && !t.classList.contains("panes") && !t.querySelector(".fl-slot")) return;
@@ -363,11 +438,10 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   window.addEventListener("scroll", onScroll, true);
   for (const ev of ["transitionrun", "transitionend", "animationstart", "animationend"]) document.addEventListener(ev, movesSlots, true);
   document.addEventListener("fullscreenchange", onResize);
-  sync();
+  sync(true);
   const stopFocus = registerStageFocus(() => {
     if (document.visibilityState !== "visible" || !document.hasFocus()) return;
-    sync();
-    syncFrameLayerNow();
+    sync(true);
     const id = focused.peek()?.id;
     const frame = id ? hosts.get(id)?.div.querySelector("iframe") : null;
     // Focus the embedding element while the shell still owns activation, before the app handles visibility.
@@ -389,6 +463,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     for (const host of hosts.values()) { render(null, host.div); host.div.remove(); }
     hosts.clear();
     requestPlace = () => {};
+    requestSyncPlace = () => {};
     setFramePlacer(null);
   };
 }

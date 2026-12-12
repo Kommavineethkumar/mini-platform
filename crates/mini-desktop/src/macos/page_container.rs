@@ -50,10 +50,15 @@ impl ChildContainer {
     pub fn place(&self, wk: &WKWebView, b: Bounds) {
         let Some(parent) = (unsafe { self.0.superview() }) else { return };
         let (x, y, w, h) = appkit_frame(b, parent.bounds().size.height, parent.isFlipped());
+        // Disable CoreAnimation implicit animations so split-pane, sidebar, window, and Stage Manager
+        // resizes move child WKWebViews in lockstep on the exact frame with zero 250ms lag.
+        objc2_quartz_core::CATransaction::begin();
+        objc2_quartz_core::CATransaction::setDisableActions(true);
         self.0.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
         if self.0.subviews().count() == 1 {
             wk.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
         }
+        objc2_quartz_core::CATransaction::commit();
     }
 
     /// Round the bottom two corners only (logical points; 0 is square). The layer keeps `masksToBounds`, so the

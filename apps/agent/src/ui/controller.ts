@@ -308,6 +308,9 @@ export class Controller {
   private chipsOf = new Map<string | undefined, ContextAttachment[]>();
   private lastQueued = "";
   private queuedWrite: Promise<void> = Promise.resolve();
+  /** Bounded LRU cache of settled chat snapshots (conv + completed runs) for sub-ms repeat chat switching. */
+  private readonly chatCache = new Map<string, { conv: Conversation; runs: Record<string, Run>; failedSend: Queued | undefined; at: number }>();
+  private readonly seenInSession = new Set<string>();
   /** Runs taken out of the queue on the Tasks page (AGT-11): the session holding each one's message, and that message. */
   private removedQueue = new Map<string, { sess: AgentSession; messageId: string }>();
   private quietRunCheck = new WeakMap<Run, number>();
@@ -1026,6 +1029,8 @@ export class Controller {
     if (was) await writeSelection(this.mini.kv, old, was);
     if (this.disposed || this.selWorkspace !== old) return;
     this.selWorkspace = next;
+    this.chatCache.clear();
+    this.seenInSession.clear();
     this.enterNewChat(false);
     this.set({ conv: undefined, runs: {}, convs: [], error: undefined,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
@@ -1565,6 +1570,29 @@ export class Controller {
     else this.playbookRuns.delete(id);
   }
 
+  private sessionStateFor(id: string | undefined): SessionState {
+    const s = id ? this.sessionMap.get(id) : this.draftSession;
+    return s ? s.snapshot : idleSession();
+  }
+
+  private cacheChat(id: string, conv: Conversation, runs: Record<string, Run>, failedSend: Queued | undefined) {
+    if (this.state.sessions[id]?.running || this.botEdits.has(id) || this.unclaimed.has(id)) return;
+    const chatRuns: Record<string, Run> = {};
+    for (const item of conv.items) {
+      if (item.kind !== "run") continue;
+      const run = runs[item.runId];
+      if (!run) continue;
+      if (run.status === "running" || run.status === "waiting" || run.bgTasks?.some((t) => t.state === "running")) return;
+      chatRuns[item.runId] = run;
+    }
+    if (this.chatCache.size >= 24 && !this.chatCache.has(id)) {
+      const oldest = this.chatCache.keys().next().value;
+      if (oldest !== undefined) this.chatCache.delete(oldest);
+    }
+    this.chatCache.delete(id);
+    this.chatCache.set(id, { conv, runs: chatRuns, failedSend, at: Date.now() });
+  }
+
   async open(id: string | undefined, isCurrent = () => true): Promise<boolean> {
     if (!isCurrent()) return false;
     if (!id) {
@@ -1574,6 +1602,57 @@ export class Controller {
     }
     const seq = ++this.navSeq;
     const gen = this.failedSendGen;
+    const sameBot = this.state.conv?.id === id;
+    const summary = this.state.convs.find((c) => c.id === id);
+    const cached = !sameBot ? this.chatCache.get(id) : undefined;
+    if (
+      cached &&
+      summary &&
+      summary.updatedAt === cached.conv.updatedAt &&
+      !this.state.sessions[id]?.running &&
+      !this.botEdits.has(id) &&
+      !this.unclaimed.has(id) &&
+      !this.unsent.forChat(id) &&
+      !cached.conv.bot
+    ) {
+      // Fast repeat chat switch: 0 KV reads, 1 single state update (sub-ms).
+      this.chatCache.delete(id);
+      this.chatCache.set(id, cached);
+      const activeChats = new Set(Object.entries(this.state.sessions).filter(([, session]) => session.running).map(([chat]) => chat));
+      const runs: Record<string, Run> = {};
+      for (const [runId, run] of Object.entries(this.state.runs)) {
+        if (activeChats.has(run.conversationId) || (run.rootConversationId && activeChats.has(run.rootConversationId)) ||
+            run.status === "running" || run.status === "waiting" || runId === this.state.playgroundRunId) runs[runId] = run;
+      }
+      Object.assign(runs, cached.runs);
+      const attachments = this.swapChips(id);
+      this.binding = undefined;
+      const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext(cached.conv));
+      this.set({
+        conv: cached.conv,
+        runs,
+        failedSend: cached.failedSend,
+        session: this.sessionStateFor(id),
+        ...(skillContextChanged ? { skills: [] } : {}),
+        interactionMode: cached.conv.interactionMode ?? readSettings(this.mini.settings).interactionMode,
+        ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
+        ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
+      });
+      if (skillContextChanged) void this.loadSkills();
+      this.rememberConv(id);
+      if (!this.seenInSession.has(id)) {
+        this.seenInSession.add(id);
+        void this.markSeen(cached.conv);
+      }
+      this.schedulePoll();
+      try {
+        this.mini.ui.setTitle(cached.conv.title, "Agent");
+      } catch {
+        // outside the shell
+      }
+      return true;
+    }
+
     const [conv, , , outbox, failedSendFallback] = await Promise.all([
       this.store.getConversation(id),
       this.whenClaimed(id),
@@ -1626,7 +1705,6 @@ export class Controller {
       if (run) runs[runId] = run;
       else delete runs[runId];
     }
-    const sameBot = this.state.conv?.id === id;
     // Reopened while on screen: an unsent message shown for it after this read began is newer than this read.
     const fresh = !sameBot || gen === this.failedSendGen;
     // The chips on screen go with the chat they belong to (the one the open new chat became, if it is still being shown).
@@ -1635,18 +1713,20 @@ export class Controller {
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext(conv));
     this.set({
       conv, runs, ...(fresh ? { failedSend } : {}),
+      session: this.sessionStateFor(id),
       ...(skillContextChanged ? { skills: [] } : {}),
       interactionMode: conv.interactionMode ?? readSettings(this.mini.settings).interactionMode,
       ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
-    this.set({ session: this.currentSessionState() });
+    if (!historyUnreadable) this.cacheChat(id, conv, runs, fresh ? failedSend : undefined);
     if (skillContextChanged) void this.loadSkills();
     if (historyUnreadable) {
       try { this.mini.ui.toast("Some run history could not be read. Reopen this chat to try again."); } catch { /* outside the shell */ }
     }
     this.rememberConv(id);
     void this.restoreReview(id);
+    this.seenInSession.add(id);
     void this.markSeen(conv);
     // Its deletion stopped part way (the deleter crashed or failed): its record is kept as the way back to finish it.
     void this.store.deletionState(id).then((d) => {
@@ -8172,6 +8252,7 @@ export class Controller {
 
   private onSession(sess: AgentSession, st: SessionState) {
     const id = st.conversationId;
+    if (id) this.chatCache.delete(id);
     // A waiting new chat's session reports its chat's id: the only thing that binds a new chat to a chat (`claimFor`).
     if (id && this.pending.includes(sess) && !this.sessionMap.has(id)) this.claimFor(sess, id);
     if (id) this.settlePending(sess, st);

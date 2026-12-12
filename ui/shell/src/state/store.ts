@@ -1679,6 +1679,41 @@ async function readBootstrap(): Promise<(BootstrapPayload & { status: HostStatus
   return { ...b, status: st, contexts: tree };
 }
 
+interface WorkspaceSnapshot {
+  apps: ShellApp[];
+  layout: ShellLayout;
+  titles: Record<string, { title: string; subtitle?: string }>;
+  focusedId: string | null;
+  at: number;
+}
+const MAX_WORKSPACE_CACHE = 16;
+const workspaceCache = new Map<string, WorkspaceSnapshot>();
+const contextCacheKey = (c: Context | undefined): string =>
+  c ? `${c.account ?? ""}|${c.org ?? ""}|${c.workspace}|${c.project ?? ""}` : "";
+
+function rememberWorkspaceSnapshot(c: Context | undefined): void {
+  if (isRuntimeWindow) return;
+  const key = contextCacheKey(c);
+  if (!key) return;
+  if (workspaceCache.size >= MAX_WORKSPACE_CACHE && !workspaceCache.has(key)) {
+    const oldest = workspaceCache.keys().next().value;
+    if (oldest !== undefined) workspaceCache.delete(oldest);
+  }
+  workspaceCache.set(key, {
+    apps: apps.peek(),
+    layout: layout.peek(),
+    titles: { ...titles.peek() },
+    focusedId: focusedId.peek(),
+    at: Date.now(),
+  });
+}
+
+/** Clear cached workspace snapshots (called on apps/contexts changes or tests). */
+export function clearWorkspaceCache(c?: Context): void {
+  if (c) workspaceCache.delete(contextCacheKey(c));
+  else workspaceCache.clear();
+}
+
 export function loadContext(onlyIfChanged = false, reopen = true, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
   const pending = loadActiveContext(++loadSeq, onlyIfChanged, reopen, prefetchedTree, prefetched);
   contextLoad = pending;
@@ -1707,12 +1742,14 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
   if (my !== loadSeq) return;
   ++appsSeq;
   flushSave();
+  const prevActive = activeContext.peek();
+  if (prevActive && !sameContext(prevActive, tree.active)) rememberWorkspaceSnapshot(prevActive);
+  const cachedTarget = workspaceCache.get(contextCacheKey(tree.active));
   batch(() => {
     contexts.value = tree;
     sessions.value = sess;
     applyApps(appList);
     applyRequests(reqs);
-    titles.value = {};
     hiddenFrames.value = [];
     const rsid = layoutScope();
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
@@ -1754,11 +1791,21 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
         if (sum) noteRestore(sum.announcement);
       }
     }
+    // Preserve known pane titles for items in the target workspace instead of wiping titles to {} (prevents header flash).
+    const nextTitles: Record<string, { title: string; subtitle?: string }> = {};
+    if (cachedTarget) {
+      for (const it of l.items) {
+        const t = cachedTarget.titles[it.id];
+        if (t) nextTitles[it.id] = t;
+      }
+    }
+    titles.value = nextTitles;
     layout.value = l;
     layoutHistory.value = emptyHistory;
     focusedId.value = (isRuntimeWindow ? findItem(l, focusedId.peek())?.id : undefined) ?? columns(l)[0]?.id ?? null;
     recents.value = ls.get(recentsKey(), []);
   });
+  rememberWorkspaceSnapshot(tree.active);
   broadcast({ type: "context", context: tree.active }, (frame) => sameContext(frame.context, tree.active));
   return "loaded";
 }
@@ -1783,14 +1830,66 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
     let ok = false;
     let reached = false; // only a switch that asked the host to change is worth a measure; a no-op must not erase a slow one
     try {
-      const c = typeof target === "function" ? target(await api.contexts()) : target;
+      // Use the live in-memory contexts tree when already loaded (eliminates an extra GET /contexts RTT on every swipe/step).
+      const liveTree = contexts.peek();
+      const c = typeof target === "function" ? target(liveTree ?? await api.contexts()) : target;
       timer.phase("resolve");
       if (!c) return;
       flushSave();
+      const prevTree = contexts.peek();
+      const prevActive = prevTree?.active;
+      if (prevActive && sameContext(prevActive, c)) return;
       reached = true;
+      const prevSnap: WorkspaceSnapshot | null = prevActive ? {
+        apps: apps.peek(),
+        layout: layout.peek(),
+        titles: { ...titles.peek() },
+        focusedId: focusedId.peek(),
+        at: Date.now(),
+      } : null;
+      if (prevActive && prevSnap) rememberWorkspaceSnapshot(prevActive);
+      const cached = !isRuntimeWindow && prevTree ? workspaceCache.get(contextCacheKey(c)) : undefined;
+      if (cached && prevTree) {
+        // Optimistic zero-flicker swap: switch UI atomically on frame 0 while confirming with host; roll back cleanly if rejected.
+        const nextTree: ContextsTree = { ...prevTree, active: canonicalActive({ ...prevTree, active: c }) };
+        ++loadSeq;
+        ++appsSeq;
+        batch(() => {
+          contexts.value = nextTree;
+          applyApps(cached.apps);
+          hiddenFrames.value = [];
+          titles.value = { ...cached.titles };
+          layout.value = cached.layout;
+          layoutHistory.value = emptyHistory;
+          focusedId.value = cached.focusedId ?? columns(cached.layout)[0]?.id ?? null;
+          recents.value = ls.get(recentsKey(), []);
+        });
+        try {
+          await api.setActive(c);
+        } catch (e) {
+          if (prevSnap) {
+            batch(() => {
+              contexts.value = prevTree;
+              applyApps(prevSnap.apps);
+              titles.value = prevSnap.titles;
+              layout.value = prevSnap.layout;
+              focusedId.value = prevSnap.focusedId;
+              recents.value = ls.get(recentsKey(), []);
+            });
+          }
+          throw e;
+        }
+        timer.phase("activate");
+        broadcast({ type: "context", context: nextTree.active }, (frame) => sameContext(frame.context, nextTree.active));
+        timer.phase("refresh");
+        ok = true;
+        return;
+      }
       await api.setActive(c);
       timer.phase("activate");
-      await refreshContexts();
+      // Reuse the in-memory contexts tree with the newly activated context to skip a second GET /contexts RTT.
+      const nextTree = prevTree ? { ...prevTree, active: c } : undefined;
+      await loadContext(true, true, nextTree);
       timer.phase("refresh");
       ok = true;
     } catch (e) {
@@ -1893,6 +1992,7 @@ export function handleEvent(ev: MiniEvent) {
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
     case "apps.changed": {
+      clearWorkspaceCache(activeContext.peek());
       // Act on stop/disable/remove at once (the microphone is let go), not after the debounce below.
       const appId = s(ev.appId), change = s(ev.change);
       if (appId && change) hooks.appChanged(appId, change);
@@ -2002,9 +2102,9 @@ export function handleEvent(ev: MiniEvent) {
     case "install.review": if (reviews.add(ev, Date.now())) setTimeout(offerReviews, CLAIM_GRACE_MS + 60); break;
     case "schedule.fired": case "schedule.paused": scheduleTick.value++; break;
     case "running.changed": case "service.exited": runningTick.value++; break;
-    case "contexts.changed": later("contexts", refreshContexts); break;
+    case "contexts.changed": clearWorkspaceCache(); later("contexts", refreshContexts); break;
     // Events were dropped, or a backup replaced the data: refresh what the window shows, and tell live pages to reload.
-    case "events.lagged": case "data.restored": later("resync", resyncAll, 0); break;
+    case "events.lagged": case "data.restored": clearWorkspaceCache(); later("resync", resyncAll, 0); break;
     case "action.ui_invoke":
       // Every window's shell hears this; the action must run once (in the pop-out that shows the app, else the main window).
       if (shouldAnswerUi(s(ev.appId) ?? s(ev.app), desktopWindowId(), isRuntimeWindow)) hooks.uiInvoke(ev);
@@ -2012,7 +2112,7 @@ export function handleEvent(ev: MiniEvent) {
     case "catalog.changed": catalogVersion.value++; break;
     case "activity.appended": activityTick.value++; break;
     case "sessions.changed": later("sessions", refreshSessions, 150); break;
-    case "portal.status": later("portal", async () => { await refreshContexts(); status.value = await api.status(); }); break;
+    case "portal.status": clearWorkspaceCache(); later("portal", async () => { await refreshContexts(); status.value = await api.status(); }); break;
   }
 }
 
@@ -2040,6 +2140,7 @@ export function bumpLiveTicks() {
 
 /** After missed events (a lagging socket, a reconnect) or a restored backup: refresh the window's data and the live pages. */
 async function resyncAll() {
+  clearWorkspaceCache();
   async function refreshWorkspace() {
     if (await loadContext(true) === "unchanged") {
       await Promise.all([refreshApps(), refreshRequests(), refreshSessions()]);
@@ -2174,7 +2275,12 @@ export async function init() {
   });
 
   let resizeRaf = 0;
+  let resizeEndTimer: ReturnType<typeof setTimeout> | undefined;
   window.addEventListener("resize", () => {
+    const shellEl = document.querySelector(".shell");
+    if (shellEl && !shellEl.classList.contains("win-resizing")) shellEl.classList.add("win-resizing");
+    clearTimeout(resizeEndTimer);
+    resizeEndTimer = setTimeout(() => { document.querySelector(".shell.win-resizing")?.classList.remove("win-resizing"); }, 120);
     if (resizeRaf) return;
     const applyResize = () => {
       resizeRaf = 0;

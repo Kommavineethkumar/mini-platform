@@ -164,15 +164,17 @@ function takePrefetchedSettings(appId: string): Promise<Record<string, unknown>>
  * window's view (state/popHandoff.ts) takes its init params from there and gets its queued `view.params` after init.
  */
 interface AppFrameProps {
-  item: ViewItem; app: ShellApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string; handoff?: FrameHandoff;
+  item: ViewItem; app: ShellApp; contextOverride?: Context; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string; handoff?: FrameHandoff;
 }
 
 export function AppFrame(props: AppFrameProps) {
-  const { app, item, layered, surface } = props;
+  const { app, item, layered, surface, contextOverride } = props;
   const binding = useRef<{ app: ShellApp; context: Context | undefined }>();
-  // LayerFrame supplies the current workspace's install even for parked items. Keep the parked document's binding.
-  if (!layered || mountedFrames.value.get(item.id)?.kind !== "parked") {
-    binding.current = { app, context: activeContext.value };
+  const mounted = layered ? mountedFrames.value.get(item.id) : undefined;
+  const isParked = layered && mounted?.kind === "parked";
+  // Keep a parked document's original { app, context } binding even while another workspace is active.
+  if (!binding.current || !isParked) {
+    binding.current = { app, context: contextOverride ?? activeContext.value };
   }
   if (!binding.current || isTeamFrameReader(app.id, item.viewId)) return null;
   const bound = binding.current;
@@ -223,15 +225,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     if (next && ctx?.ready) { post(ctx, { type: "slot", slot: next }); slotSent.current = next; }
   }, [slotNow, item.id]);
 
-  // Shown ⇄ hidden without a reload: tell the app (visibility + lifecycle) and let go of what only a visible
-  // frame may hold (pop-up room over native pages, the microphone).
+  // Shown ⇄ hidden without a reload: tell the app (visibility + lifecycle) synchronously before paint (useLayoutEffect)
+  // so native webviews (host.webview) and app frames never ghost for 1–2 frames on workspace or app switches.
   const shownRef = useRef(!hidden);
   const releaseHold = useRef<(() => void) | null>(null);
   // The `visibility` value the app was last told. A window the OS covers and uncovers can fire `visibilitychange` several
   // times in a row (macOS: occlusion, Mission Control, switching between two Mini windows); an app hears a change, not
   // every event, or each repeat would make it reload its data and redraw (the "flicker" of CONTRACT § 5, Frame lifecycle).
   const visSent = useRef<boolean | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const shown = !hidden;
     if (shownRef.current === shown) return;
     shownRef.current = shown;
