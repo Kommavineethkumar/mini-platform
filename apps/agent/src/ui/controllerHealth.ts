@@ -152,7 +152,8 @@ export class HealthActions {
       const notice = noticeOf(stamp, run, await this.readBook());
       return notice ? { state: "notice", notice } : NONE;
     } catch {
-      return NONE;
+      // An unreadable stamp is not a clean result; fresh views can retry on their bounded schedule.
+      return PENDING;
     }
   }
 

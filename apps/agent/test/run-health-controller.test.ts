@@ -72,6 +72,15 @@ describe("the notice read", () => {
     expect(stampReads(spy, "r3")).toBe(2);
   });
 
+  it("allows a transient stamp read failure to be retried instead of reporting no notice", async () => {
+    const x = harness();
+    const bad = await stamped(x, "r1", threeErrors);
+    const read = vi.spyOn(x.kv, "get").mockRejectedValueOnce(new Error("Temporarily unavailable"));
+    expect(await x.h.runNotice(bad)).toEqual({ state: "pending" });
+    expect(await x.h.runNotice(bad)).toEqual({ state: "notice", notice: expect.objectContaining({ runId: "r1" }) });
+    expect(stampReads(read, "r1")).toBe(2);
+  });
+
   it("is none for a run that is not finished or not top-level, and reads nothing for it", async () => {
     const x = harness();
     const bad = await stamped(x, "r1", threeErrors);
