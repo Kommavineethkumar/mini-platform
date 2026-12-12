@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, untilProblem, type Draft, type Visibility } from "./form";
-import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
+import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, dayKey, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
 
 export interface EventDialogProps {
   /** "new" for an event that does not exist yet. */
@@ -82,7 +82,13 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     else closeEditor();
   };
 
-  const value = eventOf(draft, host, known, base);
+  const unchangedTiming = (d: Draft) => d.date === initial.date && d.start === initial.start && d.end === initial.end;
+  const eventFor = (d: Draft) => {
+    const value = eventOf(d, host, known, base);
+    // The form cannot represent a multi-day span or sub-minute precision. Metadata edits must keep both.
+    return value && base && unchangedTiming(d) ? { ...value, start: base.start, end: base.end } : value;
+  };
+  const value = eventFor(draft);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
   const repeatProblem = untilProblem(draft);
   const problem = value ? eventProblem(value) : "Choose a date, a start and an end time.";
@@ -119,7 +125,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     if (!active.current || reviewingDeletion.current || composing.current) return;
     setTried(true);
     const exact = currentDraft.current;
-    const event = eventOf(exact, host, known, base);
+    const event = eventFor(exact);
     if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
   };
   const remove = (which: "one" | "all") => {
@@ -128,6 +134,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
   const when = value ? rangeLabel(value.start, value.end, hour12) : null;
+  const endHint = base && unchangedTiming(draft) && dayKey(base.end) !== dayKey(base.start)
+    ? `Ends on ${dayKey(base.end)}`
+    : endsNextDay(draft) ? "The next day" : undefined;
 
   return (
     <Dialog
@@ -192,7 +201,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           <div class="when-row">
             <Field label="Date" type="date" value={draft.date} onInput={(date) => patch({ date })} disabled={readOnly} />
             <Field label="Starts" type="time" value={draft.start} onInput={(start) => patch({ start })} disabled={readOnly} />
-            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endsNextDay(draft) ? "The next day" : undefined} />
+            <Field label="Ends" type="time" value={draft.end} onInput={(end) => patch({ end })} disabled={readOnly} hint={endHint} />
           </div>
           {when && <p class="when-said" aria-live="polite">{when}</p>}
           <div class="repeat-row">
