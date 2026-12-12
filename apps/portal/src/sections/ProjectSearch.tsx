@@ -82,8 +82,13 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     try {
       const r = await recheck(rs, projectId, deps(cleanQuery(text)));
       if (!current(revision)) return null;
+      if (!r.fresh) {
+        setData(null); choosePicks([]); setOpen(null); setDropped([]);
+        setError("You no longer have access to this project.");
+        return null;
+      }
       setDropped(r.dropped);
-      if (r.fresh) { setData(r.fresh); choosePicks(prunePicks(currentPicks.current, r.fresh.results)); } else { setData(null); choosePicks([]); }
+      setData(r.fresh); choosePicks(prunePicks(currentPicks.current, r.fresh.results));
       return r.ok;
     } catch (e: any) {
       if (current(revision)) toast(e?.message ?? String(e), "error");

@@ -128,3 +128,40 @@ it.each(["click", "receipt"] as const)("does not hand off earlier project search
     root.remove();
   }
 });
+
+it.each([403, 404])("clears Portal project search titles after lost access (%s)", async (status) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const secret = "Old fixture result title";
+  const results = (title: string) => normSearch({ project, results: [{ id: "s1", source: "note", title, projectId: "p1", snippet: "Fixture excerpt" }] }, "p1");
+  mocks.projectSearch.mockReset().mockResolvedValueOnce(results(secret))
+    .mockRejectedValueOnce({ status }).mockResolvedValueOnce(results("Current fixture note"));
+  mocks.snapshot.mockReset();
+  mocks.openView.mockClear();
+  const button = (label: string) => {
+    const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing ${label}`);
+    return b;
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(async () => button("Search").click());
+    expect(root.textContent).toContain(secret);
+    const pick = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!pick) throw new Error("Missing the old result");
+    await act(() => pick.click());
+    await act(async () => button("Ask the Agent with 1").click());
+    await vi.waitFor(() => expect(root.textContent).not.toContain(secret));
+    expect(root.textContent).toContain("You no longer have access to this project.");
+    expect(root.textContent).not.toContain("Fixture excerpt");
+    expect(root.textContent).not.toContain("Nothing found");
+    expect(mocks.snapshot).not.toHaveBeenCalled();
+    expect(mocks.openView).not.toHaveBeenCalled();
+    await act(async () => button("Search").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Current fixture note"));
+    expect(mocks.projectSearch).toHaveBeenCalledTimes(3);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
