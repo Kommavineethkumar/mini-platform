@@ -52,12 +52,23 @@ export function startHighlightsLive(): void {
  * there at that passage. Only for the tab in front, a web page that is neither private nor the Agent's, with the switch on.
  */
 export async function onMarkPressed(wvId: string, tabId: string): Promise<void> {
-  if (!gatheredOn.value) return;
+  const target = () => {
+    const tab = activeTab.peek();
+    const page = pages.peek()[tabId];
+    if (!gatheredOn.peek() || !tab || tab.id !== tabId || tab.private || tab.agent
+        || page?.wvId !== wvId || page.loading || page.failed) return;
+    return { tab, load: page.loadCompletion };
+  };
+  const before = target();
+  if (!before) return;
+  const url = before.tab.url;
   const r = await wv.marks(wvId, { take: true }).catch(() => null);
   const id = highlightOfMark(r?.key);
-  const tab = tabs.value.tabs.find((t) => t.id === tabId);
-  if (!id || !tab || tab.private || tab.agent || activeTab.value?.id !== tabId || pages.value[tabId]?.wvId !== wvId) return;
-  if (!pageKey(tab.url) || !highlightStore.value[pageKey(tab.url) as string]?.items.some((h) => h.id === id)) return;
+  const after = target();
+  if (!id || !after || after.tab.url !== url || after.load !== before.load) return;
+  const { tab } = after;
+  const key = pageKey(url);
+  if (!key || !highlightStore.peek()[key]?.items.some((h) => h.id === id)) return;
   if (!requestJump(tab.url, id)) return;
   readerJump.value = { tabId, url: tab.url, started: false, at: Date.now() };
 }
