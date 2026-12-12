@@ -331,6 +331,41 @@ it.each([true, false])("recovers a lost pilot reply only when the latest saved r
   }
 });
 
+it("retries an unverified pilot report as a read only, even after two immediate clicks", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let check: Record<string, unknown> = { revision: 3 };
+  let writes = 0, reads = 0;
+  fx.request.mockImplementation(async (_account, method, _path, body) => {
+    if (method === "POST") {
+      writes++;
+      check = { ...body, revision: 4 };
+      throw { code: "unavailable", status: 503, message: "Response lost." };
+    }
+    if (++reads === 2) throw { code: "unavailable", status: 503, message: "No connection." };
+    return { rollouts: [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check }],
+    }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  await act(async () => button("Submit pilot check").click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t verify"));
+  expect(button("Submit pilot check").disabled).toBe(true);
+  await act(() => {
+    const checkSaved = button("Check saved report");
+    checkSaved.click();
+    checkSaved.click();
+  });
+  await vi.waitFor(() => expect(root.textContent).toContain("The latest saved pilot report matches these details."));
+  expect(reads).toBe(3);
+  expect(writes).toBe(1);
+});
+
 it("retires a Portal pilot report and refresh immediately after Close", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   const onClose = vi.fn();
