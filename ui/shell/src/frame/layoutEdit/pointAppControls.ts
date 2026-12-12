@@ -6,7 +6,8 @@
 //
 // A number changes in place only where Mini knows the range the app itself holds it to (`NUMBER_RANGES`: the Terminal's font size,
 // the island's entries, Voice's speaking rate, the Browser's tab sleep): two buttons step it, one step a press, never past the app's
-// own bounds, and the same Undo takes it back.
+// own bounds, and the same Undo takes it back. Its value is also a field: a number typed there is saved only on Enter, held to the
+// same bounds (the panel says when a bound held it), and Escape or leaving the field keeps the value as it was.
 //
 // Not live, so they still only open the app's settings on their row: other numbers, text and secrets (they need typing and checking), every
 // setting of the Agent, whose settings decide what it may do on its own (Default mode can give it full access), and any other app's
@@ -117,6 +118,35 @@ export function clampNumber(r: NumberRange, n: number): number {
 
 /** One press up (1) or down (-1) from `n`, never past the range. */
 export const stepNumber = (r: NumberRange, n: number, dir: 1 | -1): number => clampNumber(r, n + dir * r.step);
+
+/** A range in words: "9 to 32", or "0 or more" where the app sets no upper bound. */
+export const rangeWords = (r: NumberRange): string => (r.max === undefined ? `${r.min} or more` : `${r.min} to ${r.max}`);
+
+/**
+ * What a typed number comes to: the value the app would hold it to (in its range, on its step's decimals), and which bound held it
+ * when it was past one. Not a number at all (empty, letters, two numbers) is `ok: false` and nothing is saved.
+ */
+export type TypedNumber = { ok: true; value: number; held?: "min" | "max" } | { ok: false };
+
+/** Read what the person typed into a number's field. A decimal comma is read as a point ("1,5" is 1.5). */
+export function readTypedNumber(r: NumberRange, text: string): TypedNumber {
+  const t = text.trim().replace(",", ".");
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(t)) return { ok: false };
+  const n = Number(t);
+  if (!Number.isFinite(n)) return { ok: false };
+  const value = clampNumber(r, n);
+  if (n < r.min) return { ok: true, value, held: "min" };
+  if (r.max !== undefined && n > r.max) return { ok: true, value, held: "max" };
+  return { ok: true, value };
+}
+
+/** The line a typed number leaves under its row: why it was refused, or which bound held it. Empty when it went in as typed. */
+export function typedWords(t: TypedNumber, r: NumberRange, title: string, app: string): string {
+  if (!t.ok) return `${title} needs a number, ${rangeWords(r)}.`;
+  if (t.held === "max") return `${app} takes ${title} up to ${t.value}, so it is ${t.value}.`;
+  if (t.held === "min") return `${app} takes ${title} down to ${t.value}, so it is ${t.value}.`;
+  return "";
+}
 
 /** The live control for an app's setting, or undefined when it only opens the app's settings. */
 export function appControlKind(appId: string, s: Pick<AppSettingInfo, "type" | "options"> & SettingWords): AppControlKind | undefined {

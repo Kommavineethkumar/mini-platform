@@ -143,7 +143,7 @@ describe("a part with several settings", () => {
     expect(panel.textContent).toContain("Changes apply at once and are saved in Terminal settings");
     // Font size is a number with a range the Terminal holds it to: a stepper, not a link. The other three are controls.
     expect(panel.querySelector('button.pt-link[data-point-setting="fontSize"]')).toBeNull();
-    expect(must(panel.querySelector('[data-point-setting="fontSize"] .pt-num-v')).textContent).toBe("13");
+    expect(must(panel.querySelector<HTMLInputElement>('[data-point-setting="fontSize"] .pt-num-v')).value).toBe("13");
     const blink = () => must(panel.querySelector<HTMLButtonElement>('[data-point-setting="cursorBlink"] [role="switch"]'));
     const scheme = () => must(panel.querySelector<HTMLSelectElement>('[data-point-setting="scheme"] select'));
     expect(must(panel.querySelector<HTMLSelectElement>('[data-point-setting="cursorStyle"] select')).value).toBe("block");

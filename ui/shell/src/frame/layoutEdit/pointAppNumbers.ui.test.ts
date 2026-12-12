@@ -97,7 +97,7 @@ async function openScreen(part: Record<string, unknown> = SCREEN) {
   return must(q<HTMLElement>('.pt-panel[role="dialog"]'));
 }
 
-const shown = (panel: HTMLElement, k = "fontSize") => must(panel.querySelector(`[data-point-setting="${k}"] .pt-num-v`)).textContent;
+const shown = (panel: HTMLElement, k = "fontSize") => must(panel.querySelector<HTMLInputElement>(`[data-point-setting="${k}"] .pt-num-v`)).value;
 const stepBtn = (panel: HTMLElement, dir: "up" | "down", k = "fontSize") => must(panel.querySelector<HTMLButtonElement>(`[data-point-setting="${k}"] [data-point-step="${dir}"]`));
 const press = async (b: HTMLButtonElement) => { await act(async () => { b.click(); }); await flush(); };
 

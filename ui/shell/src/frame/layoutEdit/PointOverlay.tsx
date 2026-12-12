@@ -17,7 +17,7 @@ import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
 import { appPartFrom, changePartSetting, closePart, leavePointing, openAppSettings, openPart, openSetting, openedFrom, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
-import { appControlKind, appPartValues, appValueOf, changeAppPartSetting, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, numberRange, stepNumber, valueWords, type AppControlKind, type AppValue, type NumberRange } from "./pointAppControls";
+import { appControlKind, appPartValues, appValueOf, changeAppPartSetting, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, numberRange, rangeWords, readTypedNumber, stepNumber, typedWords, valueWords, type AppControlKind, type AppValue, type NumberRange } from "./pointAppControls";
 import { labPointLive } from "../../state/labSignals";
 import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, frameListsSeen, settingsOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
 import "./point.css";
@@ -71,6 +71,8 @@ function PointLayer() {
       if (phase === "off") return;
       if (phase === "open") {
         // The panel moves focus and arrows itself; Escape goes back to pointing, and ⌘Z (Ctrl+Z) undoes the panel's last change.
+        // While a number typed into its field waits for Enter, both are the field's own (Escape keeps the saved value).
+        if (e.target instanceof HTMLElement && e.target.hasAttribute("data-point-draft")) return;
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePart(); return; }
         if ((e.key === "z" || e.key === "Z") && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && pointUndo.peek().length) {
           e.preventDefault(); e.stopPropagation(); undoPointChange();
@@ -358,9 +360,9 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
 
 /** An app's setting that changes in place: a switch, the list its settings page shows (same words, the option as written), or a number. */
 function AppControlRow({ appId, app, s, kind, value, busy }: { appId: string; app: string; s: AppSettingInfo; kind: AppControlKind; value: AppValue; busy: boolean }) {
-  const pick = (v: AppValue) => { void changeAppPartSetting(appId, app, s, v); };
+  const pick = (v: AppValue) => changeAppPartSetting(appId, app, s, v);
   const range = kind === "number" ? numberRange(appId, s.key) : undefined;
-  if (range && typeof value === "number") return <AppNumberRow s={s} range={range} value={value} busy={busy} pick={pick} />;
+  if (range && typeof value === "number") return <AppNumberRow s={s} app={app} range={range} value={value} busy={busy} pick={pick} />;
   if (kind === "switch") {
     return (
       <div class="pt-row pt-row-sw" data-point-setting={s.key}>
@@ -383,10 +385,20 @@ function AppControlRow({ appId, app, s, kind, value, busy }: { appId: string; ap
  * An app's number with a range Mini knows (pointAppControls.ts NUMBER_RANGES): a button each way, one step a press, never past the
  * app's own bounds. A button at a bound, or while the app saves, says it is unavailable but keeps the focus, so the panel never loses
  * it to the app's frame. Arrow keys on either button step too.
+ *
+ * The value between them is a field (a spin button): the up and down arrows step as the buttons do, and a number typed there is saved
+ * only on Enter, held to the same bounds, with a line saying when a bound held it. Something that is not a number is refused with
+ * a line and saves nothing. Escape or leaving the field puts the saved value back in it and changes nothing. While something typed
+ * waits, Escape and ⌘Z are the field's own (the panel's layer leaves them to it: `data-point-draft`).
  */
-function AppNumberRow({ s, range, value, busy, pick }: { s: AppSettingInfo; range: NumberRange; value: number; busy: boolean; pick: (v: AppValue) => void }) {
+function AppNumberRow({ s, app, range, value, busy, pick }: { s: AppSettingInfo; app: string; range: NumberRange; value: number; busy: boolean; pick: (v: AppValue) => Promise<boolean> }) {
+  const ids = useFieldId("ptn");
+  const [draft, setDraft] = useState<string | null>(null);
+  const [line, setLine] = useState("");
+  const saved = valueWords(value);
+  const typing = draft !== null && draft !== saved;
   const down = stepNumber(range, value, -1), up = stepNumber(range, value, 1);
-  const go = (to: number) => { if (!busy && to !== value) pick(to); };
+  const go = (to: number) => { setDraft(null); setLine(""); if (!busy && to !== value) void pick(to); };
   const onKey = (e: KeyboardEvent) => {
     const dir = e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -1 : 0;
     if (!dir) return;
@@ -394,15 +406,53 @@ function AppNumberRow({ s, range, value, busy, pick }: { s: AppSettingInfo; rang
     e.stopPropagation();
     go(dir > 0 ? up : down);
   };
+  const commit = () => {
+    if (draft === null || busy) return;
+    const t = readTypedNumber(range, draft);
+    const words = typedWords(t, range, s.title, app);
+    setLine(words);
+    if (!t.ok) { announce(words, { key: "point" }); return; }
+    setDraft(null);
+    if (t.value === value) { announce(words || `${s.title} stays at ${saved}.`, { key: "point" }); return; }
+    // A held value is said after the change itself, which says the new value first.
+    void pick(t.value).then((ok) => { if (ok && words) announce(words, { key: "point" }); });
+  };
+  const keep = (said: boolean) => {
+    if (draft === null) return;
+    setDraft(null);
+    setLine("");
+    if (said && typing) announce(`${s.title} kept at ${saved}.`, { key: "point" });
+  };
+  const onFieldKey = (e: KeyboardEvent) => {
+    if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); commit(); return; }
+    if (e.key === "Escape" && draft !== null) { e.preventDefault(); e.stopPropagation(); keep(true); return; }
+    // Up and down step as the buttons do; left and right move the caret in what is typed.
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      e.stopPropagation();
+      go(e.key === "ArrowUp" ? up : down);
+    }
+  };
   const off = (to: number) => busy || to === value;
+  const hint = line || (typing ? `Press Enter to set ${s.title}, or Escape to keep ${saved}.` : "");
   return (
-    <div class="pt-row pt-row-sw" data-point-setting={s.key}>
-      <div class="pt-row-t" aria-hidden="true"><span class="pt-title">{s.title}</span>{s.description && <span class="pt-sub">{s.description}</span>}</div>
+    <div class="pt-row pt-row-sw pt-row-num" data-point-setting={s.key}>
+      <div class="pt-row-t" aria-hidden="true">
+        <span class="pt-title">{s.title}</span>
+        {s.description && <span class="pt-sub">{s.description}</span>}
+        {hint && <span class="pt-sub pt-num-say" data-point-say={line ? "said" : "pending"}>{hint}</span>}
+      </div>
       <fieldset class="pt-num" aria-label={s.title}>
         <button type="button" class="btn sm" data-point-step="down" aria-label={`Decrease ${s.title}`} aria-disabled={off(down) ? "true" : undefined} onClick={() => go(down)} onKeyDown={onKey}>
           <Icon name="minus" size={12} />
         </button>
-        <output class="pt-num-v">{valueWords(value)}</output>
+        <input type="text" inputMode="decimal" class="inp pt-num-v" role="spinbutton" aria-label={s.title} autoComplete="off" spellcheck={false}
+          aria-valuenow={value} aria-valuemin={range.min} aria-valuemax={range.max} aria-valuetext={saved} aria-describedby={`${ids}-h`}
+          aria-invalid={line && draft !== null ? "true" : undefined} readOnly={busy} value={draft ?? saved}
+          data-point-draft={typing ? "" : undefined}
+          onInput={(e) => { setDraft((e.target as HTMLInputElement).value); setLine(""); }}
+          onKeyDown={onFieldKey} onBlur={() => keep(true)} />
+        <span id={`${ids}-h`} class="sr-only">{`Type a number, ${rangeWords(range)}, and press Enter.`}</span>
         <button type="button" class="btn sm" data-point-step="up" aria-label={`Increase ${s.title}`} aria-disabled={off(up) ? "true" : undefined} onClick={() => go(up)} onKeyDown={onKey}>
           <Icon name="plus" size={12} />
         </button>
