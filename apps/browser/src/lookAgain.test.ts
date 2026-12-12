@@ -98,6 +98,38 @@ describe("with the switch on", () => {
     expect([...kv.m.keys()]).toEqual(["browser.lookAgainNever"]);
   });
 
+  it("reads nothing when Look Again is disabled during the site preference read", async () => {
+    const get = kv.get.bind(kv);
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    kv.get = async <T,>(key: string) => {
+      if (key === "browser.lookAgainNever") await held;
+      return get<T>(key);
+    };
+    const evaluate = page();
+    const reading = L.readAndKeep("t1", "https://news.example/story", evaluate);
+    lab(false);
+    release();
+    expect(await reading).toBe(false);
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(await L.snapshots().count()).toBe(0);
+  });
+
+  it("reads nothing if the tab becomes private while cache rules are checked", async () => {
+    let release = () => {};
+    const held = new Promise<null>(resolve => { release = () => resolve(null); });
+    const evaluate = page();
+    const cacheRules = vi.fn(() => held);
+    const reading = L.readAndKeep("t1", "https://news.example/story", evaluate, cacheRules);
+    for (let i = 0; i < 6 && !cacheRules.mock.calls.length; i++) await Promise.resolve();
+    expect(cacheRules).toHaveBeenCalledTimes(1);
+    tabs.value = { ...tabs.value, tabs: [tab({ private: true })] };
+    release();
+    expect(await reading).toBe(false);
+    expect(evaluate).not.toHaveBeenCalled();
+    expect(await L.snapshots().count()).toBe(0);
+  });
+
   it("skips sign-in pages, nearly empty pages and a page that moved on", async () => {
     L.noteLoaded("t1", page(undefined, `<form><input type="password"></form>${article()}`), 10);
     await flush();

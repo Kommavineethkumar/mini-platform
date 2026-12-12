@@ -16,8 +16,11 @@ export function LookAgainForget() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<"" | "done" | "problem">("");
   const [round, setRound] = useState(0);
+  const siteWrites = useRef(new Set<string>());
+  const [pendingSites, setPendingSites] = useState<ReadonlySet<string>>(() => new Set());
+  const [failedSite, setFailedSite] = useState<string>();
   useEffect(() => {
-    if (!on) { activeReview.current = undefined; setConfirm(undefined); return; }
+    if (!on) { activeReview.current = undefined; setConfirm(undefined); setFailedSite(undefined); return; }
     let live = true;
     snapshots().count().then((n) => { if (live) setCount(n); }, () => { if (live) setCount(null); });
     void loadNeverList();
@@ -37,6 +40,18 @@ export function LookAgainForget() {
     catch { setNote("problem"); }
     finally { inFlight.current = false; setBusy(false); setConfirm(undefined); setRound((r) => r + 1); }
   };
+  const allowSite = async (host: string) => {
+    if (!lookAgainOn.peek() || !ownNeverHosts.peek().includes(host) || siteWrites.current.has(host)) return;
+    siteWrites.current.add(host);
+    setPendingSites(new Set(siteWrites.current));
+    setFailedSite(previous => previous === host ? undefined : previous);
+    try { await keepSiteAgain(host); }
+    catch { if (lookAgainOn.peek()) setFailedSite(host); }
+    finally {
+      siteWrites.current.delete(host);
+      setPendingSites(new Set(siteWrites.current));
+    }
+  };
   return (
     <section aria-label="Look again" style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
       <span class="muted" style={{ flex: 1, minWidth: 220 }}>Look again keeps the text of {pages} on this device for up to 30 days, never from private tabs, mail, banking, health or sign-in pages, sites you signed in to through Mini, or sites you chose not to keep.</span>
@@ -53,10 +68,13 @@ export function LookAgainForget() {
         }}>Forget what Mini saw</Button>}
       {note === "done" && <p role="status" style={{ flexBasis: "100%", margin: 0 }}>Mini forgot the text of the pages it saw.</p>}
       {note === "problem" && <p role="alert" style={{ flexBasis: "100%", margin: 0 }}>Browser couldn’t confirm that everything was forgotten. Try again.</p>}
+      {failedSite && never.includes(failedSite) && <p role="alert" style={{ flexBasis: "100%", margin: 0 }}>
+        Browser couldn’t confirm the change for {failedSite}. Try again using its site button.
+      </p>}
       {never.length > 0 && (
         <div class="la-never-list" role="group" aria-label="Sites Mini never keeps">
           <span class="muted">Never kept:</span>
-          {never.map((host) => <Chip key={host} size="sm" removeLabel={`Keep pages from ${host} again`} onRemove={() => void keepSiteAgain(host).catch(() => {})}>{host}</Chip>)}
+          {never.map((host) => <Chip key={host} size="sm" removeLabel={`Keep pages from ${host} again`} disabled={pendingSites.has(host)} onRemove={() => void allowSite(host)}>{host}</Chip>)}
         </div>
       )}
       {signedIn.length > 0 && (
