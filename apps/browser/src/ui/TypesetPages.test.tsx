@@ -396,3 +396,18 @@ describe("Reader settings", () => {
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Pages")).toBe(false);
   });
 });
+
+it("scrolling the Highlights rail does not turn the underlying article page", async () => {
+  await show({ gathered: true });
+  await act(async () => { button("Show highlights").click(); });
+  const rail = must(root.querySelector(".hl-rail"), "highlights rail");
+  const wheel = async (target: Element) => {
+    await act(async () => { target.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 80 })); });
+    await settle();
+  };
+  expect(Math.abs(shownAt())).toBe(0);
+  await wheel(rail);
+  expect(Math.abs(shownAt())).toBe(0);
+  await wheel(must(root.querySelector(".ts-in p"), "article paragraph"));
+  expect(shownAt()).toBe(1);
+});
