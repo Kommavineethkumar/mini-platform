@@ -14930,3 +14930,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Check that the original tab and context are still current after reading the pin baseline. Arm scroll restore only if its navigation actually starts.
 
 **Verification:** 136 focused synthetic tests and full Browser TypeScript; no live page or native test.
+
+## Prompt 1720: Browser Open at the change keeps newer navigation
+
+**Status:** Verified on main (1fcf220f5). Not deployed.
+
+**Prompt:** Verify the source tab and account/workspace/project are unchanged after reading the comparison baseline, whether the old baseline exists or not. Do not override a newer URL or changed privacy role.
+
+**Verification:** 85 focused mock tests, Browser TypeScript and no new scoped lint diagnostics. No live navigation.
