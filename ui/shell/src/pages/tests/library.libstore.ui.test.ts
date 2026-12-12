@@ -165,6 +165,30 @@ describe("Updates tab (LIB-07)", () => {
     expect(toast).toHaveBeenCalledWith("Updated Terminal Buddy.");
   });
 
+  it("does not skip a pending first app when Update all gets two clicks before repaint", async () => {
+    vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+    const second = entry({ packageId: "dev.test.focus", name: "Focus", installed: true, updateAvailable: true, installedVersion: "1.3.0", version: "1.4.0" });
+    const review = { reviewId: "first-review", app: { id: "dev.test.term", name: "Terminal Buddy", version: "1.0.0", publisher: "fixture" },
+      scope: { kind: "user" }, capabilities: [] } as unknown as InstallReview;
+    type Update = Awaited<ReturnType<typeof api.updateApp>>;
+    let finish = (_result: Update): void => {};
+    const pending = new Promise<Update>(resolve => { finish = resolve; });
+    const update = vi.spyOn(api, "updateApp").mockReturnValueOnce(pending)
+      .mockResolvedValue({ status: "updated", app: installed() });
+    const toast = mount([safe, second]);
+    const all = button("Update all");
+    if (!all) throw new Error("Missing Update all button");
+    try {
+      await act(async () => { all.click(); all.click(); });
+      expect(update.mock.calls.map(c => c[0])).toEqual(["dev.test.term"]);
+    } finally {
+      await act(async () => { finish({ status: "review", review }); await pending; });
+    }
+    expect(update.mock.calls.map(c => c[0])).toEqual(["dev.test.term"]);
+    expect(updateReview.value?.appId).toBe("dev.test.term");
+    expect(toast).toHaveBeenCalledExactlyOnceWith("Terminal Buddy asks for more access: its review is open.");
+  });
+
   it("stops at the first review the host opens, and raises a failure as a failure", async () => {
     vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
     const other = entry({ packageId: "dev.test.focus", name: "Focus", installed: true, updateAvailable: true, installedVersion: "1.3.0", version: "1.4.0" });
