@@ -120,7 +120,7 @@ function WorkshopPane(p: WorkshopProps) {
               )}
               {localDraftKey && p.storageWorkspace &&
                 <Drafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} storageKey={localDraftKey} workspace={p.storageWorkspace}
-                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} />}
+                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} isOpen={() => !closed.current} />}
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
                   scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} isOpen={() => !closed.current} />}
@@ -261,7 +261,7 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
 }
 
 /** My private drafts: written here while ideas are open, revealed into the room once the vote opens. */
-function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
+function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
   const { session: s, kv, storageKey, workspace } = p;
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [readProblem, setReadProblem] = useState<string | null>(null);
@@ -274,6 +274,8 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
   const running = useRef(false);
   const checkedVote = useRef(false);
   const editing = useRef(false);
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -302,7 +304,7 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
   }, [kv, drafts, p.room, storageKey, workspace, s.id, s.stage, p.readOnly, p.state.status, stalled]);
 
   const save = async (change: (store: Kv) => Promise<Draft[]>) => {
-    if (!kv || editing.current) return false;
+    if (!p.isOpen() || !live.current || p.readOnly || !kv || editing.current) return false;
     editing.current = true; setSaving(true); setProblem(null);
     try {
       setDrafts(await change(kv));
