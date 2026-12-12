@@ -282,6 +282,18 @@ describe("LinkLayer", () => {
     }
   });
 
+  it.each(["composing", "IME commit", "already handled"] as const)("does not follow a PDF link on %s Enter", (mode) => {
+    const { anchors, onLink } = mount();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: mode === "composing" });
+    if (mode === "IME commit") Object.defineProperty(enter, "keyCode", { value: 229 });
+    if (mode === "already handled") enter.preventDefault();
+    anchors[0]!.dispatchEvent(enter);
+    expect(onLink).not.toHaveBeenCalled();
+    expect(enter.defaultPrevented).toBe(mode === "already handled");
+    key(anchors[0]!, "Enter");
+    expect(onLink).toHaveBeenCalledExactlyOnceWith(links[0]!.target);
+  });
+
   it("follows once on Shift+Enter too", () => {
     const { anchors, onLink } = mount();
     const e = key(anchors[0]!, "Enter", { shiftKey: true });

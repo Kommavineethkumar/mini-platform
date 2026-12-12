@@ -26,8 +26,8 @@ export function LinkLayer({ links, toBox, onLink }: LinkLayerProps): JSX.Element
           // (and on) does not, so a double click follows once.
           onClick={(e) => { e.preventDefault(); if (e.detail <= 1) onLink(l.target); }}
           onKeyDown={(e) => {
-            // Enter with Ctrl, Meta or Alt belongs to whoever binds that chord, not to the link.
-            if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;
+            // Leave Enter alone if a caller handled it, it commits composition, or it belongs to a modified shortcut.
+            if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
             // Enter (or Shift+Enter) is the link's alone: it must not also reach the Reader's window-level shortcuts.
             e.preventDefault();
             e.stopPropagation();
