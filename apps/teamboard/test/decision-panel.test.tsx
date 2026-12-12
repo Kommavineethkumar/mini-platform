@@ -191,6 +191,29 @@ describe("decisions on ordinary work", () => {
     expect(text()).toContain("Use SQLite with WAL");
   });
 
+  it("requires a fresh decision selection after switching work and records just once", async () => {
+    const a = api();
+    const panel = (task: Task) => h(WorkDecisionsPanel, { task, api: a as never, tasks: [decision, workA, workB], canEdit: true });
+    const pick = () => {
+      const select = host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]');
+      if (!select) throw new Error("Missing decision picker");
+      select.value = "dec";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    await act(async () => { render(panel(workA), host); });
+    await act(async () => { pick(); });
+    expect(btn("Record review")?.disabled).toBe(false);
+    await act(async () => { render(panel(workB), host); });
+    expect(btn("Record review")?.disabled).toBe(true);
+    await act(async () => { btn("Record review")?.click(); });
+    expect(a.recordDecisionReview).not.toHaveBeenCalled();
+
+    await act(async () => { pick(); });
+    const recordReview = btn("Record review");
+    await act(async () => { recordReview?.click(); recordReview?.click(); });
+    expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith("dec", "task", "wb");
+  });
+
   it("records a review under a decision on the board", async () => {
     const a = api();
     await showWork(a);
