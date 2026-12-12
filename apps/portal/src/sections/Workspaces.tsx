@@ -36,7 +36,9 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
   const [orders, setOrders] = useState<WorkspaceView>();
   const [pilotChecks, setPilotChecks] = useState<WorkspaceView>();
   const [dlg, setDlg] = useState<Dlg>(null);
-  const [menu, setMenu] = useState<{ kind: "agent" | "more"; x: number; y: number } | null>(null);
+  const [menu, paintMenu] = useState<{ kind: "agent" | "more"; scope: string; x: number; y: number } | null>(null);
+  const activeMenu = useRef<typeof menu>(null);
+  const setMenu = (next: typeof menu) => { activeMenu.current = next; paintMenu(next); };
   const [projectSheet, setProjectSheet] = useState<{ ws: Workspace; p: Project } | null>(null);
 
   useEffect(() => {
@@ -57,9 +59,11 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
   // A workspace is the team: its admins describe it, pick its lead and staff it from either page.
   const staffs = wsAdmin;
   const refresh = async () => { await list.reload(); await s.reloadMe(); };
+  const menuScope = JSON.stringify([s.account, org, sel]);
+  const shownMenu = menu?.scope === menuScope ? menu : null;
   const openMenu = (kind: "agent" | "more", e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setMenu(menu?.kind === kind ? null : { kind, x: r.left, y: r.bottom + 4 });
+    setMenu(shownMenu?.kind === kind ? null : { kind, scope: menuScope, x: r.left, y: r.bottom + 4 });
   };
   // The agent-operations screens for this workspace sit behind one "Agent tools" menu. Each keeps the permission it had as a button.
   const view = (): WorkspaceView => ({ account: s.account, person: s.me.user.id, org, workspace: bare(ws?.id ?? "") });
@@ -88,7 +92,7 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
             <ul class="portal-list gap" aria-label="Workspaces">
               {items.map((w) => (
                 <li key={w.id}>
-                  <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => setSel(bare(w.id))}
+                  <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => { setMenu(null); setSel(bare(w.id)); }}
                     style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                     <Tile icon="layers" size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span><span class="muted mono ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span></span>
@@ -105,15 +109,15 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
                     <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
                   {staffs && <Button kind="primary" icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
-                  {agentTools.length > 0 && <Button icon="agent" haspopup="menu" expanded={menu?.kind === "agent"} onClick={(e) => openMenu("agent", e)}>Agent tools</Button>}
-                  {editable && <IconButton icon="more" label={`More for ${ws.name}`} haspopup="menu" expanded={menu?.kind === "more"} onClick={(e) => openMenu("more", e)} />}
-                  {menu?.kind === "agent" && (
-                    <Popover x={menu.x} y={menu.y} width={290} label={`Agent tools for ${ws.name}`} onClose={() => setMenu(null)}>
-                      {agentTools.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { setMenu(null); t.open(); }}><span class="pt-mi-two"><span>{t.label}</span><span class="pt-mi-desc">{t.sub}</span></span></MenuItem>)}
+                  {agentTools.length > 0 && <Button icon="agent" haspopup="menu" expanded={shownMenu?.kind === "agent"} onClick={(e) => openMenu("agent", e)}>Agent tools</Button>}
+                  {editable && <IconButton icon="more" label={`More for ${ws.name}`} haspopup="menu" expanded={shownMenu?.kind === "more"} onClick={(e) => openMenu("more", e)} />}
+                  {shownMenu?.kind === "agent" && (
+                    <Popover x={shownMenu.x} y={shownMenu.y} width={290} label={`Agent tools for ${ws.name}`} onClose={() => setMenu(null)}>
+                      {agentTools.map((t) => <MenuItem key={t.label} icon={t.icon} onClick={() => { if (activeMenu.current !== shownMenu) return; setMenu(null); t.open(); }}><span class="pt-mi-two"><span>{t.label}</span><span class="pt-mi-desc">{t.sub}</span></span></MenuItem>)}
                     </Popover>
                   )}
-                  {menu?.kind === "more" && editable && (
-                    <Popover x={menu.x} y={menu.y} width={220} label={`More for ${ws.name}`} onClose={() => setMenu(null)}>
+                  {shownMenu?.kind === "more" && editable && (
+                    <Popover x={shownMenu.x} y={shownMenu.y} width={220} label={`More for ${ws.name}`} onClose={() => setMenu(null)}>
                       <MenuItem icon="edit" onClick={() => { setMenu(null); setDlg({ kind: "renameWs", ws }); }}>Rename</MenuItem>
                       {s.isAdmin && <><MenuSep /><MenuItem danger icon="trash" onClick={async () => {
                         setMenu(null);
