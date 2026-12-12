@@ -250,6 +250,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
   rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; tz: number; refresh: () => Promise<void>; dry: string | null; onEdit: (r: RoutineRow) => void; onNew: () => void; onHeartbeat: () => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
+  const [runningRows, setRunningRows] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -262,14 +263,14 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
   const runNow = async (r: RoutineRow) => {
     if (running.current.has(r.id)) return;
     running.current.add(r.id);
-    setBusy(r.id); setErr(null);
+    setRunningRows(new Set(running.current)); setErr(null);
     try {
       const res = await api.runNow(r.id);
       mini.ui.toast(res.skipped ? `${r.label} is already running, so this one was skipped.` : `${r.label}: ${res.record?.summary ?? "ran"}`);
       setOpen(r.id); await refresh();
     } catch (e) { setErr(explain(e)); } finally {
       running.current.delete(r.id);
-      setBusy(null);
+      setRunningRows(new Set(running.current));
     }
   };
   const remove = async (r: RoutineRow) => {
@@ -289,10 +290,12 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
     try { await api.saveRoutine({ ...r, enabled: on, ...(on ? { pausedReason: undefined } : {}), updatedAt: Date.now() }); await refresh(); } catch (e) { setErr(explain(e)); }
   };
 
+  const otherBusy = busy;
   return (
     <div class="rc-list" data-mini-region="routine-list" data-mini-region-label="Routines">
       {err && <ErrorNote error={err} />}
       {rows.map((r) => {
+        const busy = runningRows.has(r.id) ? r.id : otherBusy;
         const hb = isHeartbeat(r);
         const recipe = hb ? undefined : recipes.find((x) => x.id === r.recipeId);
         const paused = !r.enabled ? (r.pausedReason ?? r.host?.pausedReason ?? null) : null;

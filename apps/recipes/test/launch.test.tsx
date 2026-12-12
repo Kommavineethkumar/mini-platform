@@ -224,9 +224,11 @@ it("starts each routine at most once while its row is waiting for a result", asy
     const first = button(0), second = button(1);
     await act(() => { first.click(); first.click(); second.click(); });
     expect(run.mock.calls).toEqual([["first"], ["second"]]);
-    await act(() => button(0).click());
-    expect(run.mock.calls).toEqual([["first"], ["second"]]);
+    await vi.waitFor(() => expect(button(1)?.disabled).toBe(false));
+    const stillRunning = [...row(0).querySelectorAll("button")].find(b => b.textContent === "Running…");
+    expect(stillRunning?.disabled).toBe(true);
     await act(async () => { finish(); await pending; });
+    await vi.waitFor(() => expect(button(0)?.disabled).toBe(false));
     await act(() => button(0).click());
     expect(run.mock.calls).toEqual([["first"], ["second"], ["first"]]);
   } finally {
