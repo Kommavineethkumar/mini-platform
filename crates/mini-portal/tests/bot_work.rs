@@ -180,6 +180,40 @@ fn a_stale_claim_is_taken_back_by_another_host() {
     assert_eq!(work(&p, &c.rahul, &id, "claimed", "running", "host-a").0, 409);
 }
 
+#[test]
+fn a_second_attempt_on_the_same_device_excludes_the_first_report() {
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let id = p.ok(p.post(&t.tasks, &c.rahul, json!({"title": "Long one", "assignee": t.triage})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "v2:device:first"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "v2:device:first"));
+    assert_eq!(work(&p, &c.rahul, &id, "running", "claimed", "v2:device:second").0, 409, "a live run is not taken");
+    // v2:device:first went away 16 minutes ago
+    let tid = id.clone();
+    p.rt.block_on(p.portal.as_ref().unwrap().state().store.write(move |tx| {
+        let old = mini_portal::mini_contract::now_ms() - 16 * 60_000;
+        let w = TaskWork { state: WorkState::Running, wait: None, host: Some("v2:device:first".into()), claimed_at: Some(old), error: None, held: None, deferred_until: None };
+        tx.task_work_swap(&tid, WorkState::Running, WorkFence::Any, &w, old)
+    }))
+    .unwrap();
+    let renew = |host: &str| p.post(&format!("/tasks/{id}/work/renew"), &c.rahul, json!({"host": host}));
+    let report = |host: &str| p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({
+        "from": "running", "to": "done", "host": host, "report": {"body": "Sorted.", "via": "Triage"}
+    }));
+    assert_eq!(renew("v2:device:first").0, 409);
+    assert_eq!(report("v2:device:first").0, 409);
+    assert_eq!(work(&p, &c.rahul, &id, "running", "claimed", "v2:device:first").0, 409);
+    p.ok(work(&p, &c.rahul, &id, "running", "claimed", "v2:device:second"));
+    p.ok(work(&p, &c.rahul, &id, "claimed", "running", "v2:device:second"));
+    assert_eq!(renew("v2:device:first").0, 409);
+    assert_eq!(report("v2:device:first").0, 409);
+    p.ok(report("v2:device:second"));
+    assert_eq!(report("v2:device:second").0, 409);
+    let comments = p.ok(p.get(&format!("/tasks/{id}/comments"), &c.rahul));
+    assert_eq!(comments["comments"].as_array().unwrap().len(), 1);
+}
+
 /// A host renews its claim while its run goes on (waiting on approvals too), so it is not taken back; once another host has
 /// taken it back, the first host's renewals and its report are refused, and a report lands only with its move to done.
 #[test]

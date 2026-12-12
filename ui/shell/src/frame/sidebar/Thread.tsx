@@ -214,6 +214,9 @@ export function ThreadHeader({ compact = false, children }: RenderableProps<{ co
   );
 }
 
+/** How many tabs the Tabs lens lists before it shows its filter box and sort switch. Tests of the filter itself set it to 0. */
+export const tabTools = { from: 8 };
+
 // ---------------------------------------------------------------- Gravity (lab)
 
 /** The Tabs lens's order, shown only with the Gravity lab on: a radio group like the lens control (arrow keys move the choice). */
@@ -840,16 +843,19 @@ export function ThreadList({ onMenu, tabScope, search }: {
       }
     };
     const floatedTitles = lifted ? m.rows.filter((r) => lifted.has(keyOf(r.entry))).map((r) => r.entry.title) : [];
+    // Simple first: a short list needs no filter box or sort switch. They show once the list is long enough to need them,
+    // and stay while a filter is typed or a sort other than Recent is picked. ⌘K still searches every tab.
+    const tools = m.rows.length + earlierN + m.sunk.length >= tabTools.from || !!tabQuery || tabsSort.value !== "recent";
     return (
       <>
-        {(!search || search.open) && <div class="sb-filter">
+        {(search ? search.open : tools) && <div class="sb-filter">
           <Field type="search" icon="search" ariaLabel={fieldLabel} placeholder={fieldLabel} value={tabQuery} onInput={setTabQuery} onEnter={openFirst}
             trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={11} stroke={1.7} /></button> : undefined} />
         </div>}
         {/* The count, and "No tabs match": one polite live region that is always there (empty and unseen with no query), so a
             screen reader hears each new count without the list being read again. */}
         <div class={q ? "sb-sechead sb-filter-n" : "sr-only sb-filter-n"} role="status" aria-live="polite" aria-atomic="true">{line}</div>
-        {gravity && <div class="sb-filter"><SortControl /></div>}
+        {gravity && tools && <div class="sb-filter"><SortControl /></div>}
         {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} floated back up` : ""}</span>}
         {!q && shownOffer && <RelatedSunk offer={shownOffer} onBrought={focusBrought} onNotNow={focusFront} />}
         {!q && sank && <GravitySank notice={sank} all={sunkNow} now={t} onBrought={focusBrought} onShown={focusSunk} onLeft={focusFront} />}

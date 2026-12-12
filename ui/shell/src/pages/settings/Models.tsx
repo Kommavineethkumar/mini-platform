@@ -15,7 +15,7 @@ import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedS
 import { AcpRegistry } from "./AcpRegistry";
 import { AgentHarness } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, protocolOf, type RuntimePreset } from "./harnessLogic";
-import { Choice, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Choice, MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { QuotaMeters } from "./QuotaMeters";
 import { needsQuotaRefresh, quotaExpired, quotaReading, quotaText } from "./quotaMeter";
 
@@ -106,14 +106,7 @@ export function Models(props: PageProps) {
         </div>
       </SettingGroup>
 
-      <AgentHarness providers={providers.data} registrations={registrations.data} toast={props.toast}
-        onChanged={() => void registrations.reload()} onSetUp={setPreset} />
-
-      <DetectedAgents openApp={props.openApp} toast={props.toast} onChanged={() => void registrations.reload()} />
-
-      <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
-
-      <SettingGroup id="routing" title="Routing" sub="Which model handles what. A chat can override it.">
+      <SettingGroup id="routing" title="Which model does what" sub="The model Mini uses for each kind of task (routing). A chat can override it.">
         {labPremended.value && routeFix ? <ErrorState title="Some tasks are routed to a model that is gone" error={routeFix.message} fix={routeFix} />
           : routeErr ? <ErrorState title="Some tasks are routed to a model that is gone" error={routeErr.message} todo="Pick a model for each task below." /> : null}
         {labPremended.value && keyFix ? <ErrorState title="A task uses a provider with no key" error={keyFix.message} fix={keyFix} />
@@ -125,6 +118,17 @@ export function Models(props: PageProps) {
         ))}
         <ErrorNote error={route.error ?? routing.error} />
       </SettingGroup>
+
+      {/* Simple first: which assistant runs the chats and the assistants on this computer are for people who use more than
+          Mini's own. Open by itself once an assistant is registered or one is being set up. */}
+      <MoreOptions groups name="models-more" summary="More options · which assistant runs your chats, assistants on this computer, add an assistant" open={!!registrations.data?.length || !!preset}>
+        <AgentHarness providers={providers.data} registrations={registrations.data} toast={props.toast}
+          onChanged={() => void registrations.reload()} onSetUp={setPreset} />
+
+        <DetectedAgents openApp={props.openApp} toast={props.toast} onChanged={() => void registrations.reload()} />
+
+        <AcpRegistrations registrations={registrations} openApp={props.openApp} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
+      </MoreOptions>
 
       {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={() => { setAdding(false); props.toast("Provider added. Its key is in the vault."); void providers.reload(); }} />}
       {removing && (
@@ -183,7 +187,7 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
   );
 }
 
-/** Coding agents found on this Mac (signed-in ones are on by default) and providers read live from env keys. */
+/** Coding agents found on this computer (signed-in ones are on by default) and providers read live from env keys. */
 export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "openApp" | "toast"> & { onChanged?: () => void }) {
   const detected = useLoad(api.detected, []);
   useWatch(() => modelsTick.value, () => { void detected.reload(); });
@@ -202,7 +206,7 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
   };
   const view = detected.data;
 
-  return <SettingGroup id="detected" title="Detected on this Mac" sub="Coding agents you're signed in to, and API keys in your environment. Nothing is copied into the vault.">
+  return <SettingGroup id="detected" title="Found on this computer" sub="Coding assistants you're signed in to, and API keys in your environment (detected agents). Nothing is copied into the vault.">
     <Setting id="detected-rescan" title="Look again" sub={view?.locked ? "Mini is locked. Unlock it to use detected agents." : "Finds newly installed or signed-in agents."}
       control={<Button size="sm" icon="refresh" disabled={action.busy || view?.locked} onClick={async () => apply(await action.run(api.rescanDetected))}>Rescan</Button>} />
     {detected.error && !view ? <ErrorState error={detected.error} cause={detected.cause} onRetry={detected.reload} title="Mini cannot look for agents" safe="Nothing was connected or changed." />
@@ -316,13 +320,13 @@ export function AcpRegistrations({ registrations, openApp, toast, preset, onPres
     await registrations.reload();
   };
 
-  return <SettingGroup id="acp" title="Agent providers" sub="Register an installed runtime and refresh its account catalog.">
-    <Setting id="add-acp" title="Local runtime" control={<>
+  return <SettingGroup id="acp" title="Other assistants" sub="Assistants installed on this computer that Mini can start and use (agent providers).">
+    <Setting id="add-acp" title="Add an assistant" sub="Register one that is installed here (a local runtime), or find one in the ACP Registry." control={<>
       <Button size="sm" disabled={action.busy} onClick={() => {
         action.setError(undefined);
         setAdding(true);
       }}>Register agent</Button>
-      <Button size="sm" onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide registry" : "Browse ACP Registry"}</Button>
+      <Button size="sm" onClick={() => setShowRegistry((visible) => !visible)}>{showRegistry ? "Hide the list" : "Find more assistants"}</Button>
     </>} />
     {showRegistry && <AcpRegistry list={api.acpRegistry} register={async (id) => {
       const result = await api.registerAcpRegistry(id);

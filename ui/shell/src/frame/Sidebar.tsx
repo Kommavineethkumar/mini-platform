@@ -485,9 +485,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <Icon name={scoped ? "window" : "layers"} size={12} /><span class="t">{scoped ? "App only" : "All apps"}</span><span class="alt">{scoped ? "Show all" : "App only"}</span>
         </button>
       )}
-      <CairnChip rail={rail} />
-      <RehearseChip rail={rail} />
-      <CueSheetChip rail={rail} />
+      {/* Status chips share one row, so a few of them read as one line of status rather than a stack. */}
+      <div class="sb-chips">
+        <CairnChip rail={rail} />
+        <RehearseChip rail={rail} />
+        <CueSheetChip rail={rail} />
+      </div>
       {!rail && lay !== "tape" && <TimeRibbon />}
       <SidebarStatus rail={rail} />
       <div class="sb-foot" data-mini-region="shell.sidebar.footer" data-mini-region-label="Sidebar footer">

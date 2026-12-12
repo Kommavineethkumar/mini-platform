@@ -115,7 +115,8 @@ The words are part of the product. The same rules apply to UI text, errors, empt
 7. **Destructive actions** name the thing and what will be lost, and the confirm button repeats the verb in the danger style.
 8. **Numbers and time** use tabular figures (`.num`) and relative time for recent things ("2 min ago").
 9. **Names:** Mini, mini app (lower case), the host, the shell, the portal, Workspace, Project. "Library" is where apps are found; "Requests" is where decisions wait; "Activity" is the log.
-10. **No hidden agent.** When an AI or an agent acts, the UI says so (the `agent` colour and label) and the activity log names the actor.
+10. **Simple first.** Show one clear next step and keep the rest one press away; the budgets, patterns and the words to retire are in [SIMPLE_FIRST](SIMPLE_FIRST.md).
+11. **No hidden agent.** When an AI or an agent acts, the UI says so (the `agent` colour and label) and the activity log names the actor.
 
 Visual rules (tokens only, never raw colours; real `<button>`, `<input>` and `<label>`; `aria-label` on icon buttons; visible focus; Reduce Motion respected; light and dark) are in `ui/kit/src/tokens.css` and are checked by `tools/ui-audit.mjs`. App authors get the same rules in `developer/ui-guidelines.md`.
 

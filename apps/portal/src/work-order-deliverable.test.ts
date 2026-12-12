@@ -570,3 +570,36 @@ it.each(["cancel", "edit", "back"] as const)("keeps the delivery private when %s
   expect(submissions).toEqual([{ reviewBinding,draft:expect.objectContaining({ title:"Freshly reviewed report" }) }]);
   expect(fx.receipts.size).toBe(0);
 });
+
+it("distinguishes an exact undecided receipt from a failed approval and checks again read-only", async () => {
+  const copy = { ...fakeRevision(2, "Chosen report"), canReview: true };
+  let recorded = false;
+  let exactReads = 0;
+  const verdict = { decision: "accepted", reasons: [], by: { name: "Reviewer" }, at: 2 };
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (path.endsWith("/work-orders")) return { sent: [fakeOrder], received: [] };
+    if (path.endsWith("/timeline")) return fakeTimeline;
+    if (method === "POST" && path.endsWith("/revisions/2/decision")) throw { code: "network_error", status: 0, message: "Fixture lost reply" };
+    if (method === "GET" && path.endsWith("/revisions/2")) {
+      exactReads++;
+      return { ...copy, revision: { ...copy.revision, verdict: recorded ? verdict : null } };
+    }
+    throw new Error("Unexpected fixture route");
+  });
+  await show("author", "eng");
+  await click("View timeline for Fixture work (order)");
+  await choose(2);
+  await click("Accept delivery");
+  await click("Confirm delivery decision");
+  await vi.waitFor(() => expect(text()).toContain("Portal did not confirm the decision"));
+  await click("Check this exact decision");
+  await vi.waitFor(() => expect(text()).toContain("Portal has not recorded a decision for this exact revision. Nothing was sent again."));
+  expect(report()?.querySelector('[aria-label="Delivery review controls"]')).toBeNull();
+  expect(exactReads).toBe(2);
+  recorded = true;
+  await click("Check this exact decision");
+  await vi.waitFor(() => expect(text()).toContain("Portal shows the recorded decision for this exact revision."));
+  expect(text()).toContain("Accepted by Reviewer");
+  expect(exactReads).toBe(3);
+  expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+});

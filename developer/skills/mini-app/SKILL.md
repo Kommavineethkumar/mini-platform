@@ -29,6 +29,12 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 7. Pack: `mini app pack <folder>/dist --out <name>.minipkg`.
 8. Tell the person the file is ready and where it is. Installing is their decision (see below).
 
+## Keep the screen simple
+
+- One primary action per view, at most about 6 controls in a toolbar and 5 tabs; put the rest in a "More" menu or a "More options" section.
+- Plain words in labels: no ids, JSON, setting keys or command syntax. Show actions only when they apply (a selection, a non-zero count).
+- The full rule is the "Simple first" section of the UI guidelines (`developer/ui-guidelines.md`).
+
 ## Declare only what you need
 
 - List only the capabilities the app really uses. Every one is shown to the person when they install it.

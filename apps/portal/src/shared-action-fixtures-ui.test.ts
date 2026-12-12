@@ -171,3 +171,20 @@ it.skipIf(!loopback)("shares and retires from one account and previews both exac
   expect(button("Preview Engineering · revision 1")).toBeUndefined();
   expect(request.mock.calls.filter(args => args[0] === "test-recipient").every(args => args[1] === "GET")).toBe(true);
 });
+
+it("does not present an incomplete permission contract as the exact shared revision", async () => {
+  let incomplete = true;
+  request.mockImplementation(async (_acct, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/eng/1")) return incomplete ? { ...chosen, contract: { ...chosen.contract, scope: undefined } } : chosen;
+    return { offered: [row], next: null };
+  });
+  await show();
+  await click("Preview Engineering · revision 1");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not return a complete action contract"));
+  expect(root.querySelector('[aria-label="Exact action contract"]')).toBeNull();
+  incomplete = false;
+  await click("Preview Engineering · revision 1");
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Exact action contract"]')?.textContent).toContain("fixture.service-record.read"));
+  expect(root.textContent).not.toContain("Portal did not return a complete action contract");
+});

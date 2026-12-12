@@ -80,3 +80,14 @@ describe("drawing and hit-testing a kind this build does not know", () => {
     expect(exportSvg(docOf([["p:1", PH], ["a:1", rect()]]), { kind: "board" }, { palette: FIXED_PALETTE, text: FIXED_MEASURE })).not.toContain("sparkle");
   });
 });
+
+it("still draws the visible tail of a teammate's long connector label with the line offscreen", () => {
+  const text = "handoff details ".repeat(8).trim();
+  const layout = new Layout(docOf([["peer:1", connector({
+    route: "straight", from: { x: 0, y: 80 }, to: { x: 120, y: 80 }, text,
+  })]]));
+  const { g, calls } = recorder();
+  const drawn = draw(g, sceneOf(layout), { x: 390, y: 0, zoom: 1 }, { w: 80, h: 140, dpr: 1 }, FIXED_PALETTE);
+  expect(drawn).toBe(1);
+  expect(calls.some(c => c.op === "fillText" && c.args[0] === text)).toBe(true);
+});

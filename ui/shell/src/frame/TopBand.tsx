@@ -2,12 +2,13 @@ import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
-import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
+import { sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentPanelOpen, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
 import { PaneBandActions } from "./ViewActions";
 import { LayoutPickerButton } from "./LayoutPicker";
+import { PaneCountButton } from "./PaneCount";
 import { IslandCard, IslandView } from "./Island";
 import { IslandHost } from "./voice/IslandHost";
 import { takeover } from "./voice/hostState";
@@ -197,24 +198,6 @@ export function BandSearch() {
 
 const isMacKeys = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-/** One of the 1, 2, 3 pane buttons: the kit tooltip with the shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
-function PaneCountButton({ m, on }: { m: 1 | 2 | 3; on: boolean }) {
-  const label = `${m} pane${m > 1 ? "s" : ""}`;
-  const disabled = m > maxPanes.value;
-  const { anchor, tip } = useTooltip({ label, shortcut: `Mod+${m}`, disabled });
-  return (
-    <>
-      <button type="button" class="ib" aria-label={label} aria-pressed={layout.value.mode === m} {...anchor}
-        disabled={disabled} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={on ? "1" : undefined}>
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
-        </svg>
-      </button>
-      {tip}
-    </>
-  );
-}
-
 /** The Edit layout button: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
 function EditLayoutButton() {
   const label = isEditing.value ? "Stop editing the layout" : "Edit layout";
@@ -367,7 +350,9 @@ export function TopBand() {
       <SeasonChip />
       <ActiveChips />
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
-        {bv ? <PaneCountButton m={mode === 1 ? 2 : 1} on={false} /> : ([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={mode === m} />)}
+        {/* Simple first: one button splits or joins the window, and the layout menu holds the rest (1, 2 or 3 panes, arrangements,
+            saved layouts). Mod+1, Mod+2 and Mod+3 still work everywhere. */}
+        <PaneCountButton m={mode === 1 ? 2 : 1} on={false} />
         <LayoutPickerButton />
       </div>}
       {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}

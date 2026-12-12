@@ -29,11 +29,11 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
   if (api.getAccount() !== account) return null;
   return (
     <Page>
-      <PageHead icon="layers" title="Joint runs" sub="One job shared by two teams: agree in advance which workspace pays, then reconcile the same work order once."
+      <PageHead icon="layers" title="Runs with partners" sub="One job shared by two teams: agree first which workspace pays, then settle the costs once."
         right={<Button kind="primary" disabled={proposal.busy || !!proposal.pending} onClick={() => setStarting(true)}>Propose who pays</Button>} />
       {proposal.pending && <Card>
         <p>Saved check for work order {proposal.pending.order} · ceiling {money(proposal.pending.ceiling)}.</p>
-        <Button disabled={proposal.busy} onClick={() => void proposal.check().then(ok => { if (ok) { setStarting(false); void res.reload(); } })}>Check proposal receipt</Button>
+        <Button disabled={proposal.busy} onClick={() => void proposal.check().then(ok => { if (ok) { setStarting(false); void res.reload(); } })}>Check that the proposal was saved</Button>
       </Card>}
       {proposal.error && <div role="alert">{proposal.error}{" "}
         {proposal.canRetryLoad && <Button size="sm" onClick={proposal.retryLoad}>Retry saved proposal check</Button>}
@@ -95,7 +95,7 @@ function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit
           options={[{ value: "", label: orderRes.loading ? "Loading accepted work orders…" : "Choose the exact work order…" },
             ...orders.map(order => ({ value: order.id, label: `${order.objective} · ${order.to.name} (${order.id})` }))]}
           onChange={set("workOrderId")} />
-        <Select label="Sponsor (the one that pays)" disabled={locked} value={d.sponsorId} options={options} onChange={set("sponsorId")} />
+        <Select label="Who pays (the sponsor)" disabled={locked} value={d.sponsorId} options={options} onChange={set("sponsorId")} />
         <Field label="Cost ceiling (USD)" disabled={locked} value={d.ceilingUsd} onInput={set("ceilingUsd")} error={err("ceiling")} />
         <Field label="Model (for the estimate)" disabled={locked} mono value={d.model} onInput={set("model")} />
         <Field label="Expected input tokens" disabled={locked} value={d.inputTokens} onInput={set("inputTokens")} error={err("inputTokens")} />
@@ -146,7 +146,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
       {r.roles.sponsor && r.state === "proposed" && <Note icon="info">{sponsorLine(r)}</Note>}
       {r.roles.sponsor && approval.pending && <div>
         <p>Saved approval check for {approval.pending.order} · ceiling {money(approval.pending.ceiling)}.</p>
-        <Button disabled={approval.busy} onClick={() => void approval.check().then(ok => { if (ok) onChanged(); })}>Check approval receipt</Button>
+        <Button disabled={approval.busy} onClick={() => void approval.check().then(ok => { if (ok) onChanged(); })}>Check that the approval was saved</Button>
       </div>}
       {r.roles.sponsor && approval.error && <div role="alert">{approval.error}{" "}
         {approval.canRetryLoad && <Button size="sm" onClick={approval.retryLoad}>Retry saved approval check</Button>}
@@ -154,7 +154,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
       {r.roles.sponsor && approval.receipt && <p role="status">Approval recorded for {approval.receipt.reviewed.order} · original reservation {money(approval.receipt.reviewed.ceiling)}.</p>}
       {settlement.pending && <div>
         <p>Saved settlement check for {settlement.pending.order}.</p>
-        <Button disabled={settlement.busy} onClick={() => void settlement.check().then(ok => { if (ok) onChanged(); })}>Check settlement receipt</Button>
+        <Button disabled={settlement.busy} onClick={() => void settlement.check().then(ok => { if (ok) onChanged(); })}>Check that the costs were settled</Button>
       </div>}
       {settlement.error && <div role="alert">{settlement.error}{" "}
         {settlement.canRetryLoad && <Button size="sm" onClick={settlement.retryLoad}>Retry saved settlement check</Button>}
@@ -190,7 +190,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
         {can.approve && <Button kind="primary" disabled={busy || approval.busy || !approval.ready || !!approval.pending || r.capacity?.fits === false} onClick={() => void approval.submit(r).then(ok => { if (ok) onChanged(); })}>Approve and reserve</Button>}
         {can.reconcile && r.settlementReview && <Button
           disabled={busy || !settlement.ready || settlement.busy || !!settlement.pending || settlement.refused === r.settlementReview}
-          onClick={() => void settlement.submit(r).then(ok => { if (ok) onChanged(); })}>Reconcile</Button>}
+          onClick={() => void settlement.submit(r).then(ok => { if (ok) onChanged(); })} title="Reconcile: compare the reserved cost with what was spent">Settle costs</Button>}
         {can.cancel && <Button disabled={busy} onClick={cancel}>Cancel</Button>}
       </div>
     </Card>

@@ -6,7 +6,7 @@ export type ProviderKind = ModelProvider["kind"];
 export const PROVIDER_KINDS: { value: ProviderKind; label: string; keyed: boolean; defaultUrl?: string; sample: string; sub: string }[] = [
   { value: "anthropic", label: "Anthropic", keyed: true, sample: "claude-sonnet-4-5", sub: "Claude models with an API key" },
   { value: "openai", label: "OpenAI", keyed: true, sample: "gpt-5", sub: "GPT models with an API key" },
-  { value: "ollama", label: "Ollama", keyed: false, defaultUrl: "http://localhost:11434", sample: "llama3.3", sub: "Models running on this Mac" },
+  { value: "ollama", label: "Ollama", keyed: false, defaultUrl: "http://localhost:11434", sample: "llama3.3", sub: "Models running on this computer" },
   { value: "openai_compatible", label: "OpenAI-compatible", keyed: true, defaultUrl: "https://", sample: "my-model", sub: "Any server that speaks the OpenAI API" },
 ];
 export const kindLabel = (k: ProviderKind) => PROVIDER_KINDS.find((p) => p.value === k)?.label ?? k;
@@ -65,7 +65,7 @@ export const ROUTING_TASKS: { key: string; title: string; sub: string }[] = [
   { key: "chat", title: "Chat and quick answers", sub: "Fast and cheap" },
   { key: "agent", title: "Agent tasks", sub: "The default for runs" },
   { key: "code", title: "Code and review", sub: "Slower, stronger" },
-  { key: "private", title: "Private tabs and vault", sub: "Can stay on this Mac" },
+  { key: "private", title: "Private tabs and vault", sub: "Can stay on this computer" },
 ];
 
 /** Model names across providers, each once. */

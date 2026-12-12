@@ -106,7 +106,7 @@ it("a section inside a nav item marks the item and shows its tabs; the bar names
   await mount(session(go, "devices", { badges: { approvals: 0, catalog: 0, devices: 2, members: 3, invited: 0 } } as Partial<Session>));
   expect(root.querySelector(".portal-topbar h1")?.textContent).toBe("People and access");
   expect(root.querySelector(".portal-navtabs [role='tablist']")?.getAttribute("aria-label")).toBe("People and access");
-  expect(tabs().map((t) => t.textContent)).toEqual(["Members3", "Offboarding", "Groups and roles", "Devices2"]);
+  expect(tabs().map((t) => t.textContent)).toEqual(["Members3, 3 waiting", "Offboarding", "Groups and roles", "Devices2, 2 waiting"]);
   expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toContain("Devices");
   expect(root.querySelector("main")?.getAttribute("aria-label")).toBe("Devices");
   expect(root.querySelector("main")?.textContent).toContain("devices body");

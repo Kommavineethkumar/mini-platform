@@ -98,7 +98,7 @@ describe("a hand-off draft in a new chat and a starter", () => {
     expect(box().value).toBe("Why did this fail?");
     expect(c.state.attachments).toHaveLength(1);
 
-    const chip = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.textContent === "/triage-tasks")!;
+    const chip = must([...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.dataset.slug === "triage-tasks"));
     await act(async () => { chip.click(); });
     await settle(c);
 

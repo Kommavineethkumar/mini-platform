@@ -6,7 +6,7 @@ import type { Device, Listing } from "./types";
 export type QueueKind = "listings" | "agent" | "devices" | "joint" | "project";
 export const QUEUE_KINDS: readonly QueueKind[] = ["listings", "agent", "devices", "joint", "project"];
 export const KIND_LABEL: Record<QueueKind, string> = {
-  listings: "Listings", agent: "Agent requests", devices: "Devices", joint: "Joint runs", project: "Project access",
+  listings: "Listings", agent: "Agent requests", devices: "Devices", joint: "Runs with partners", project: "Project access",
 };
 export type QueueCounts = Record<QueueKind, number>;
 

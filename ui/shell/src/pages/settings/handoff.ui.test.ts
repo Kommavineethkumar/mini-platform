@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Settings › Hand-off (Cairn's page): says stones stay on this Mac, "Keep my stones" is off by default and saves the core
+// Settings › Hand-off (Cairn's page): says stones stay on this computer, "Keep my stones" is off by default and saves the core
 // setting, each kept stone is listed with where it waits, and a paired device can be revoked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -37,14 +37,14 @@ afterEach(() => {
 });
 
 describe("Settings › Hand-off", () => {
-  it("lists kept stones and paired devices, and says stones stay on this Mac", async () => {
+  it("lists kept stones and paired devices, and says stones stay on this computer", async () => {
     act(() => { labCairn.value = true; });
     act(() => render(h(Handoff, props), root));
     await settle();
     expect(root.textContent).toContain(HANDOFF_STAY);
     expect(root.textContent).toContain("Private windows never draft a stone.");
     expect(root.textContent).toContain("Pick up the edit in Venue shortlist.");
-    expect(root.textContent).toContain("Notes: Venue shortlist · waits on this Mac");
+    expect(root.textContent).toContain("Notes: Venue shortlist · waits on this computer");
     expect(root.textContent).toContain("Pixel");
     expect(root.textContent).toContain("holds no stones");
     expect(root.textContent).not.toContain("Cairn is off");

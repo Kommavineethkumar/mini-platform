@@ -381,9 +381,9 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
         <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
         <div data-voice-row="provider">
-          <SettingRow title="Recognition"
+          <SettingRow title="Speech recognition"
             sub={providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton></> : <>Currently using {v.state.engineLabel || "automatic"}. Audio goes only to the provider you pick.</>}
-            control={<Select label="Recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
+            control={<Select label="Speech recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
         </div>
         {packs && packs.items.length > 0 && (
           <section class="packs" aria-label="Speech on this device">
@@ -400,7 +400,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
           <SettingRow title="How much to say" sub={ownVoice ? <>Labs. Each step's title is sent as text to {speaker.label} to be spoken.</> : "Labs. One line when your words go to the Agent, or a short line for each step it takes."}
             control={<Select label="How much to say" width={150} value={cfg.narration} disabled={!canSpeak || !cfg.speakReplies || !cfg.narrate} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} onChange={(x) => save({ narration: x === "steps" ? "steps" : "line" })} />} />
         )}
-        <SettingRow title="Spoken replies" sub={canSpeak ? "Read confirmations aloud." : <>This browser has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={cfg.speakReplies} label="Spoken replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
+        <SettingRow title="Speak replies" sub={canSpeak ? "Read confirmations aloud." : <>This browser has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title="Speak with"
           sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : "The browser's voice works offline. A provider with a text-to-speech model can speak instead."}
           control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} />

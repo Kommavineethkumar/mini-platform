@@ -52,6 +52,33 @@ beforeEach(async () => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
+it("navigates visible file-tree rows with arrow keys and Home or End without opening them", async () => {
+  const row = (path: string): HTMLButtonElement => {
+    const button = root.querySelector<HTMLButtonElement>(`.trow[title="${path}"]`);
+    if (!button) throw new Error(`Missing file tree row: ${path}`);
+    return button;
+  };
+  const key = (key: string, init: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    act(() => { document.activeElement?.dispatchEvent(e); });
+    return e;
+  };
+  row("d1").focus();
+  expect(key("ArrowDown").defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(row("d1/x.txt"));
+  expect(key("ArrowDown", { ctrlKey: true }).defaultPrevented).toBe(false);
+  expect(document.activeElement).toBe(row("d1/x.txt"));
+  key("ArrowDown");
+  expect(document.activeElement).toBe(row("d2"));
+  key("End");
+  expect(document.activeElement).toBe(row("b.txt"));
+  key("ArrowUp");
+  expect(document.activeElement).toBe(row("a.txt"));
+  key("Home");
+  expect(document.activeElement).toBe(row("d1"));
+  expect(mocks.read).not.toHaveBeenCalled();
+});
+
 it("one return to the app probes each open file once and lists each shown folder once", async () => {
   await comeBack();
   await vi.waitFor(() => {

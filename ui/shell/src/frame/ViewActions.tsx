@@ -54,19 +54,21 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   );
 }
 
-/** Pop out + View options, wherever the view's name is drawn. The menu opens under its button, kept inside the window. */
-export function ViewActions({ item }: { item: ViewItem }) {
+/** Pop out + View options, wherever the view's name is drawn. The menu opens under its button, kept inside the window.
+ *  `popOutButton={false}` leaves out the Pop out icon where space is tight (the top band); the menu still has it as Open in new window. */
+export function ViewActions({ item, popOutButton = true }: { item: ViewItem; popOutButton?: boolean }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
-      <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />
+      {popOutButton && <IconButton icon="popout" label="Pop out" onClick={() => popOut({ appId: item.appId, viewId: item.viewId, params: item.params })} />}
       <IconButton icon="more" label="View options" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU_W), y: r.bottom + 4 }); }} />
       {menu && <PaneMenu item={item} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </>
   );
 }
 
-/** A lone view's controls in the top band, on the right after the band's drag space (frame/TopBand.tsx). */
+/** A lone view's controls in the top band, on the right after the band's drag space (frame/TopBand.tsx). Simple first: the band
+ *  is busy, so only View options shows here; Pop out is its first item, Open in new window. */
 export function PaneBandActions({ item }: { item: ViewItem }) {
-  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><ViewActions item={item} /></div>;
+  return <div class="tb-view nodrag" role="group" aria-label={`${itemTitle(item).app} view`}><ViewActions item={item} popOutButton={false} /></div>;
 }

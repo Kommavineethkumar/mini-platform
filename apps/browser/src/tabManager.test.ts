@@ -293,3 +293,22 @@ describe("createTabManager", () => {
     m.stop();
   });
 });
+
+it("protects a blurred image-only rich-text draft without treating an empty editor as dirty", () => {
+  const draft = document.createElement("div");
+  draft.setAttribute("contenteditable", "true");
+  const outside = document.createElement("button");
+  document.body.append(draft, outside);
+  try {
+    const dirty = new Function(`return ${FORM_DIRTY_SCRIPT}`);
+    outside.focus();
+    expect(document.activeElement).toBe(outside);
+    draft.innerHTML = "<p><br></p>";
+    expect(dirty()).toBe(false);
+    draft.innerHTML = '<p><img alt=""></p>';
+    expect(draft.textContent).toBe("");
+    expect(dirty()).toBe(true);
+    draft.setAttribute("contenteditable", "false");
+    expect(dirty()).toBe(false);
+  } finally { draft.remove(); outside.remove(); }
+});

@@ -24,10 +24,12 @@ it("does not offer projects from the previous workspace while the new workspace 
   try {
     await act(() => render(h(Groups, {}), root));
     await vi.waitFor(() => expect(root.textContent).toContain("Editing workspace old"));
-    const level = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Project members")!;
+    const level = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Project members");
+    if (!level) throw new Error("Missing Project members button");
     await act(() => level.click());
     await vi.waitFor(() => expect(root.textContent).toContain("Editing project previous-project"));
-    const workspace = root.querySelector("select")!;
+    const workspace = root.querySelector("select");
+    if (!workspace) throw new Error("Missing workspace selector");
     await act(() => { workspace.value = "current"; workspace.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(projects).toHaveBeenCalledWith("current");
     expect(root.textContent).not.toContain("Previous project");

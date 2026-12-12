@@ -15,7 +15,11 @@ it("cannot copy a different room's replacement note from a stale crossing form",
     closeCrossing: vi.fn(),
   };
   const show = () => act(() => { render(<CustomsNote c={c as unknown as Controller} />, root); });
-  const click = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!.click();
+  const click = (text: string) => {
+    const button = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+    if (!button) throw new Error(`Missing ${text} button`);
+    button.click();
+  };
   try {
     await show();
     c.state.customsCrossing = draft("replacement");

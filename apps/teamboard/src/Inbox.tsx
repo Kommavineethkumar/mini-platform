@@ -187,6 +187,12 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   }, [convs, msgs, previewScope, fetched]);
 
   const [openId, setOpenId] = useState<string | null>(null);
+  const navigation = useMemo(() => ({ open: true, revision: 0 }), [msgs]);
+  useLayoutEffect(() => {
+    navigation.open = true;
+    return () => { navigation.open = false; };
+  }, [navigation]);
+  const chooseConversation = (id: string | null) => { navigation.revision++; setOpenId(id); };
 
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
@@ -233,15 +239,19 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
 
-  const opened = (c: Conversation) => {
+  const opened = (c: Conversation, navigate = true) => {
+    if (!navigation.open) return;
     learn(c.names);
     setConvs((list) => (list.some((x) => x.id === c.id) ? list : [c as MailItem, ...list]));
-    setOpenId(c.id);
+    if (navigate) chooseConversation(c.id);
     void load();
   };
   const dm = async (a: Address) => {
-    if (a === me) return;
-    try { opened(await msgs.create({ kind: "dm", members: [a] })); } catch (e) { mini.ui.toast(say(e)); }
+    if (a === me || !navigation.open) return;
+    const ticket = ++navigation.revision;
+    const current = () => navigation.open && navigation.revision === ticket;
+    try { opened(await msgs.create({ kind: "dm", members: [a] }), current()); }
+    catch (e) { if (current()) mini.ui.toast(say(e)); }
   };
 
   const list = (
@@ -273,7 +283,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const remote = c.members.some((a) => addressParts(a)?.host);
             return (
               <li key={c.id}>
-                <button type="button" class="tb-in-row" aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => setOpenId(c.id)}
+                <button type="button" class="tb-in-row" aria-current={c.id === openId ? "true" : undefined} data-unread={unread ? "" : undefined} onClick={() => chooseConversation(c.id)}
                   aria-label={`${KIND_LABEL[c.kind]}: ${title}${unread ? `, ${unread} unread` : ""}${line ? `. ${line}` : ""}`}>
                   <span class="tb-in-icon" aria-hidden="true"><Icon name={KIND_ICON[c.kind]} size={14} /></span>
                   <span class="tb-in-main">
@@ -296,8 +306,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
 
   const thread = openId ? (
     <Thread key={openId} cid={openId} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
-      onRead={markedRead} onBack={narrow ? () => setOpenId(null) : undefined} onDm={dm}
-      onLeft={() => { setOpenId(null); void load(); }} onChanged={load} />
+      onRead={markedRead} onBack={narrow ? () => chooseConversation(null) : undefined} onDm={dm}
+      onLeft={() => { chooseConversation(null); void load(); }} onChanged={load} />
   ) : (
     <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
   );

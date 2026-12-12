@@ -50,15 +50,29 @@ afterEach(() => {
 });
 
 describe("the band's arrange picker", () => {
-  it("sits with the pane-count switch, which keeps its buttons", () => {
+  it("sits with one split button, and holds the 1, 2, 3 pane choice itself", () => {
+    // Simple first: the band shows one button that splits (or goes back to one pane) and the menu; the menu has the rest.
     const group = $('.tb-layouts[aria-label="Layout"]');
-    expect([...group.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["1 pane", "2 panes", "3 panes", "Arrange and saved layouts"]);
+    const labels = [...group.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+    expect(labels).toHaveLength(2);
+    expect(labels[0]).toBe(layout.value.mode === 1 ? "2 panes" : "1 pane");
+    expect(labels[1]).toBe("Arrange and saved layouts");
     const btn = $('[aria-label="Arrange and saved layouts"]');
     expect(btn.getAttribute("aria-haspopup")).toBe("menu");
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     openPicker();
     expect(btn.getAttribute("aria-expanded")).toBe("true");
-    expect(picker()).not.toBeNull();
+    const panes = picker()?.querySelector(".lp-panes");
+    expect([...(panes?.querySelectorAll("button") ?? [])].map((b) => b.getAttribute("aria-label"))).toEqual(["1 pane", "2 panes", "3 panes"]);
+    expect(panes?.querySelector(`[aria-checked="true"]`)?.getAttribute("aria-label")).toBe(layout.value.mode === 1 ? "1 pane" : `${layout.value.mode} panes`);
+  });
+
+  it("changes how many panes show from the menu, and the band's split button follows", () => {
+    show({ mode: 1, items: [term, notes] });
+    openPicker();
+    click(picker()?.querySelector('.lp-panes [aria-label="3 panes"]') ?? null);
+    expect(layout.value.mode).toBe(3);
+    expect($('.tb-layouts[aria-label="Layout"] .ib').getAttribute("aria-label")).toBe("1 pane");
   });
 
   it("previews every arrangement and applies one in a click", () => {

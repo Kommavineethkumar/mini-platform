@@ -119,7 +119,7 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
             <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
               <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>
               {fallback.view.hasText
-                ? <p tabIndex={0} style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>
+                ? <p style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>
                 : <p>This page has no text layer (it looks like a scan). Install Reader to see the page itself.</p>}
             </section>
           )}

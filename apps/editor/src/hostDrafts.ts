@@ -1,0 +1,123 @@
+// File drafts belong to the workspace, even when the Editor runs in an opaque-origin frame.
+// Each write starts with the exact version this view opened or last persisted.
+import { DraftStore, type Draft } from "./drafts";
+import type { SessionKv } from "./session";
+
+interface HostKv extends SessionKv {
+  compareExchange?(key: string, expected: unknown, next: unknown, workspace?: string): Promise<boolean | undefined>;
+}
+
+export interface FileDraft extends Draft { external?: boolean; base?: string }
+// Coarse file timestamps can hide two edits in one second. Detect ordinary content
+// changes without storing a second full copy of the disk text in every draft.
+export function baseRevision(text: string): string {
+  const normalized = text.replace(/\r\n?/g, "\n");
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i++) hash = Math.imul(hash ^ normalized.charCodeAt(i), 16777619);
+  return normalized.length + "/" + (hash >>> 0).toString(16);
+}
+export const fileDraftKey = (path: string) => `mini.editor.fileDraft.v2:${path}`;
+const entry = (ws: string, path: string) => JSON.stringify([ws, path]);
+const valid = (v: unknown): v is FileDraft => {
+  if (!v || typeof v !== "object") return false;
+  const d = v as Partial<FileDraft>;
+  return typeof d.text === "string" && Number.isFinite(d.at) && Number.isFinite(d.mtime);
+};
+
+export class HostDraftStore {
+  private base = new Map<string, FileDraft | undefined>();
+  private pending = new Map<string, Promise<void>>();
+  private failed = new Set<string>();
+  constructor(private kv: HostKv | undefined, private legacy: DraftStore,
+    private report: (ws: string, path: string, problem: string | null) => void) {}
+
+  async load(ws: string, path: string): Promise<FileDraft | null> {
+    const id = entry(ws, path);
+    await this.settled(ws, path);
+    if (!this.kv) return this.legacy.load(ws, path);
+    try {
+      const raw = await this.kv.get(fileDraftKey(path), ws);
+      const value = valid(raw) ? raw : undefined;
+      if (raw != null && !value) throw new Error("Unrecognised draft format.");
+      this.base.set(id, value);
+      this.failed.delete(id);
+      this.report(ws, path, null);
+      return value ?? this.legacy.load(ws, path);
+    } catch {
+      this.failed.add(id);
+      this.report(ws, path, "Could not check for a previous draft. Save a copy before leaving the Editor.");
+      return this.legacy.load(ws, path);
+    }
+  }
+
+  // A duplicate is safe to delete only after a successful read. Do not change this view's
+  // expected revision when another pane asks whether it is safe to delete a copy.
+  async hasDraft(ws: string, path: string): Promise<boolean> {
+    await this.settled(ws, path);
+    if (this.failed.has(entry(ws, path)) || this.legacy.load(ws, path)) return true;
+    try { return (await this.kv?.get(fileDraftKey(path), ws)) != null; }
+    catch { return true; }
+  }
+
+  // A snippet saved under a new name has no prior revision in this view. A concurrent
+  // draft under that name still wins the first compare-and-exchange.
+  created(ws: string, path: string) { this.base.set(entry(ws, path), undefined); }
+
+  async confirmed(ws: string, path: string, text: string): Promise<boolean> {
+    await this.settled(ws, path);
+    const id = entry(ws, path);
+    if (this.failed.has(id) || this.base.get(id)?.text !== text) return false;
+    // A second view might have published a different draft since our last acknowledgement.
+    try {
+      const current = await this.kv?.get(fileDraftKey(path), ws);
+      return valid(current) && current.text === text;
+    } catch { return false; }
+  }
+
+  save(ws: string, path: string, text: string, mtime: number, external = false, base?: string) {
+    this.enqueue(ws, path, { text, mtime, at: Date.now(), ...(base ? { base } : {}), ...(external ? { external: true } : {}) });
+  }
+
+  clear(ws: string, path: string) { this.enqueue(ws, path, undefined); }
+
+  async settled(ws: string, path: string): Promise<void> {
+    const id = entry(ws, path);
+    while (this.pending.has(id)) await this.pending.get(id);
+  }
+
+  private enqueue(ws: string, path: string, value: FileDraft | undefined) {
+    if (path.startsWith("draft:")) return; // snippets have no path to reopen
+    const id = entry(ws, path), key = fileDraftKey(path), kv = this.kv;
+    const write = async () => {
+      if (!kv) {
+        if (!value) this.legacy.clear(ws, path);
+        else if (!this.legacy.save(ws, path, value.text, value.mtime)) throw new Error("Storage unavailable.");
+        return;
+      }
+      // A failed initial read must never turn into an unconditional overwrite.
+      if (!this.base.has(id)) throw new Error("Unknown draft revision.");
+      const previous = this.base.get(id);
+      if (value || previous) {
+        if (kv.compareExchange) {
+          const swapped = await kv.compareExchange(key, previous, value, ws);
+          if (swapped !== true) throw new Error("Could not confirm draft revision.");
+        } else if (value) await kv.set(key, value, ws);
+        else await kv.delete(key, ws);
+      }
+      this.base.set(id, value);
+      this.legacy.clear(ws, path);
+    };
+    const previous = this.pending.get(id);
+    // With no preceding save, issue the host request immediately, including on pagehide.
+    const next: Promise<void> = (previous ? previous.then(write) : write()).then(() => {
+      this.failed.delete(id);
+      this.report(ws, path, null);
+    }, () => {
+      this.failed.add(id);
+      this.report(ws, path, value
+        ? "Could not save a recovery draft. Save the file or a copy before closing this view."
+        : "Could not clear the recovery draft. Check both versions when reopening this file.");
+    }).finally(() => { if (this.pending.get(id) === next) this.pending.delete(id); });
+    this.pending.set(id, next);
+  }
+}

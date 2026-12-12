@@ -335,10 +335,10 @@ describe("Channels settings", () => {
     channels = [ready(), slack({ hasToken: true, enabled: true, state: "on" })];
     await mount();
     await click("Remove", found(root.querySelector('[data-setting="channel-telegram"]'), "the Telegram card"));
-    expect(dialog().textContent).toContain("This deletes the bot token from this Mac, disconnects every account and ends their conversations.");
+    expect(dialog().textContent).toContain("This deletes the bot token from this computer, disconnects every account and ends their conversations.");
     await click("Cancel", dialog());
     await click("Remove", found(root.querySelector('[data-setting="channel-slack"]'), "the Slack card"));
-    expect(dialog().textContent).toContain("This deletes the credentials from this Mac, disconnects every account and ends their conversations.");
+    expect(dialog().textContent).toContain("This deletes the credentials from this computer, disconnects every account and ends their conversations.");
   });
 
   it("lists a platform that cannot run here with the reason and nothing to press", async () => {

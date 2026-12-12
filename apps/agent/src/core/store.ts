@@ -233,6 +233,8 @@ function accountRun(c: Conversation, run: Run, now: number, trigger?: ClaimTrigg
 
 export const K = {
   convIndex: "conversations",
+  /** Unfinished chats displaced from the recent list. Contains only identities, never transcripts or run payloads. */
+  recoveryChats: "conversations-recovery-v1",
   /** Chats that may be missing from `convIndex` (`IndexMark[]`, see `AgentStore.reconcileIndex`). */
   convIndexPending: "conversations-pending",
   conv: (id: string) => `conv:${id}`,
@@ -493,6 +495,12 @@ export function checkpointRefs(checkpoints: readonly RunCheckpoint[] | undefined
 }
 
 const MAX_INDEX = 500;
+type RecoveryChat = { id: string; runId: string };
+
+function recoveryChat(c: Pick<ConversationSummary, "id" | "lastRunId" | "lastStatus">): RecoveryChat | undefined {
+  return c.lastRunId && (c.lastStatus === "running" || c.lastStatus === "waiting" || c.lastStatus === "interrupted")
+    ? { id: c.id, runId: c.lastRunId } : undefined;
+}
 
 /** The most past chats a bot keeps (`AgentStore.startBotFresh`); at the limit a fresh start is refused, never an old chat dropped. */
 export const BOT_PAST_MAX = 20;
@@ -1030,11 +1038,11 @@ export class AgentStore {
     return Array.isArray(v) ? (v as ReconcileLogEntry[]) : [];
   }
 
-  private async updateIndex<T>(key: string, update: (items: T[]) => T[]): Promise<void> {
+  private async updateIndex<T>(key: string, update: (items: T[]) => T[] | Promise<T[]>): Promise<void> {
     await this.serial(key, async () => {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<T[]>(key);
-        const next = update(Array.isArray(current) ? current : []);
+        const next = await update(Array.isArray(current) ? current : []);
         // Older hosts cannot atomically maintain indexes (`swapOrSet`). Bot claims themselves never fall back.
         if (await swapOrSet(this.kv, key, current, next)) return;
       }
@@ -1292,6 +1300,8 @@ export class AgentStore {
   private async settleDeleted(id: string, markers: RepairMarker[]): Promise<void> {
     for (const m of markers) if (m.attempt) await this.fenceAttempt(id, m.attempt);
     await this.deleteRecord(id);
+    await updateKv<RecoveryChat[]>(this.kv, K.recoveryChats, (rows) =>
+      rows?.some((row) => row.id === id) ? rows.filter((row) => row.id !== id) : undefined);
     // The list entry goes last: a failure here leaves the markers, so a reconciler tries the whole thing again.
     await this.updateIndex<ConversationSummary>(K.convIndex, (list) => list.filter((x) => x.id !== id));
     for (const m of markers) await this.removeMarker(m);
@@ -1377,7 +1387,7 @@ export class AgentStore {
     } else {
       throw initialIndex.err;
     }
-    const list = Array.isArray(v) ? v : [];
+    const list = await this.withRecoveryChats(Array.isArray(v) ? v : []);
     const digests = mutated
       ? await this.catalogDigests()
       : initialDigests.ok
@@ -1385,6 +1395,56 @@ export class AgentStore {
         : (() => { throw initialDigests.err; })();
     const back = await this.writtenBackByOlderVersions(list, digests);
     return back.size ? list.filter((x) => !back.has(x.id)) : list;
+  }
+
+  /**
+   * Both the chat and run lists are bounded. Before a chat's last route to an unfinished run can leave
+   * the chat index, save its identity separately. A failed write stops the index swap and keeps its
+   * existing repair mark. On a lost race the extra identity is harmless: readers consult the chat.
+   * This also protects unfinished entries written by earlier versions as they age out.
+   */
+  private async upsertChat(list: ConversationSummary[], item: ConversationSummary): Promise<ConversationSummary[]> {
+    const next = upsert(list, item, (c) => c.updatedAt);
+    if (list.length < MAX_INDEX) return next;
+    const kept = new Set(next.map((c) => c.id));
+    const displaced = [...list.filter((c) => c.id !== item.id), item]
+      .filter((c) => !kept.has(c.id)).map(recoveryChat).filter((r): r is RecoveryChat => !!r);
+    if (displaced.length) await this.rememberRecoveryChats(displaced);
+    return next;
+  }
+
+  private async rememberRecoveryChats(displaced: RecoveryChat[]): Promise<void> {
+    await updateKv<RecoveryChat[]>(this.kv, K.recoveryChats, (rows = []) => {
+      const add = displaced.filter((r) => !rows.some((row) => row.id === r.id && row.runId === r.runId));
+      return add.length ? [...rows, ...add] : undefined;
+    });
+  }
+
+  /** Reopen only displaced, still-current chats. A stale cleanup must never remove another writer's new run. */
+  private async withRecoveryChats(recent: ConversationSummary[]): Promise<ConversationSummary[]> {
+    const rows = await this.kv.get<RecoveryChat[]>(K.recoveryChats);
+    if (!rows?.length) return recent;
+    const listed = new Map(recent.map((c) => [c.id, c]));
+    const keep: RecoveryChat[] = [];
+    for (const row of rows) {
+      const seen = listed.get(row.id);
+      if (seen && seen.lastRunId === row.runId && recoveryChat(seen)) {
+        keep.push(row);
+        continue;
+      }
+      const chat = await this.getConversation(row.id);
+      const deletion = await this.kv.get<unknown>(tombstoneKey(row.id));
+      // A pending deletion still needs a route back for retries even if the record is already gone.
+      const pending = asTombstone(deletion);
+      if (deletion !== undefined && !pending?.pending) continue;
+      const summary = chat ? convSummary(chat) : pending?.summary;
+      if (!summary || summary.id !== row.id || summary.lastRunId !== row.runId || !recoveryChat(summary)) continue;
+      keep.push(row);
+      if (!seen) listed.set(row.id, summary);
+    }
+    // A concurrent registration or a failed cleanup simply leaves extra work for the next read.
+    if (keep.length !== rows.length) await this.tryCas(K.recoveryChats, rows, keep).catch(() => undefined);
+    return listed.size === recent.length ? recent : [...listed.values()].sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   /**
@@ -1605,7 +1665,7 @@ export class AgentStore {
         const current = await this.kv.get<ConversationSummary[]>(K.convIndex);
         const list = Array.isArray(current) ? current : [];
         const stored = bareRecord(await this.rawRecord(id));
-        const next = stored ? upsert(list, convSummary(stored), (x) => x.updatedAt) : list.filter((x) => x.id !== id);
+        const next = stored ? await this.upsertChat(list, convSummary(stored)) : list.filter((x) => x.id !== id);
         if (JSON.stringify(next) === JSON.stringify(list) && Array.isArray(current)) return;
         if (await this.swap(K.convIndex, current ?? undefined, next)) return;
       }
@@ -1715,7 +1775,7 @@ export class AgentStore {
       }
       const stored = bareRecord(await this.rawRecord(id));
       if (stored) {
-        await this.updateIndex<ConversationSummary>(K.convIndex, (list) => upsert(list, convSummary(stored), (x) => x.updatedAt));
+        await this.updateIndex<ConversationSummary>(K.convIndex, (list) => this.upsertChat(list, convSummary(stored)));
         // A deletion that landed while this ran: its deleter may have cleaned up before the entry above was written.
         const late = await this.deletionState(id);
         if (late === "pending") return this.keepDeletionRoute(id, markers);
@@ -1736,7 +1796,7 @@ export class AgentStore {
     for (const m of markers) if (m.attempt) await this.fenceAttempt(id, m.attempt);
     const stored = bareRecord(await this.rawRecord(id));
     const summary = stored ? convSummary(stored) : asTombstone(await this.kv.get<unknown>(tombstoneKey(id)))?.summary;
-    if (summary) await this.updateIndex<ConversationSummary>(K.convIndex, (list) => (list.some((x) => x.id === id) ? list : upsert(list, summary, (x) => x.updatedAt)));
+    if (summary) await this.updateIndex<ConversationSummary>(K.convIndex, (list) => (list.some((x) => x.id === id) ? list : this.upsertChat(list, summary)));
     for (const m of markers) if (m.attempt || this.now() - m.at >= REPAIR_GRACE_MS) await this.removeMarker(m);
     // Its deleter may have finished meanwhile (after taking the entry out): what was put back above goes again. One that
     // finishes after this read takes the entry out itself once it is done (`completeDeletion`).
@@ -2620,10 +2680,19 @@ export class AgentStore {
     const signature = indexSignature(r);
     if (this.indexed.get(r.id) === signature) return;
     let evicted: RunSummary[] = [];
-    await this.updateIndex<RunSummary>(K.runIndex, (list) => {
+    await this.updateIndex<RunSummary>(K.runIndex, async (list) => {
       const next = upsert(list, runSummary(r), (x) => x.startedAt);
       const kept = new Set(next.map((x) => x.id));
-      evicted = list.filter((x) => x && !kept.has(x.id) && x.id !== r.id && TERMINAL.has(x.status));
+      const displaced = list.filter((x) => x && !kept.has(x.id) && x.id !== r.id);
+      evicted = displaced.filter((x) => TERMINAL.has(x.status));
+      // An older version may already have dropped a chat while its unfinished run is still listed.
+      // Preserve that last route on upgrade too, before committing the run index swap.
+      const unfinished = displaced.filter((x) => !x.parentRunId && !TERMINAL.has(x.status));
+      if (unfinished.length) {
+        const chats = await this.kv.get<ConversationSummary[]>(K.convIndex);
+        const missing = unfinished.filter((x) => !chats?.some((c) => c.id === x.conversationId && c.lastRunId === x.id && recoveryChat(c)));
+        if (missing.length) await this.rememberRecoveryChats(missing.map((x) => ({ id: x.conversationId, runId: x.id })));
+      }
       return next;
     });
     if (isRunTombstone(await this.kv.get<unknown>(K.run(r.id)))) {

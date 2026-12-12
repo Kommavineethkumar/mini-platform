@@ -278,6 +278,19 @@ fn wire_op(e: &CollabEntryRow) -> Value {
     }
 }
 
+// Keep a deletion marker outside the room, so dropping all its rows cannot make it look like an
+// empty backup. Only a hash of the address and an opaque id survive. Never mint an id on creation:
+// a backup taken before the first write must accept recovery of that write.
+fn generation_key(key: &CollabRoomKey) -> String {
+    let address = json!([key.org_id, key.scope_kind, key.scope_id, key.app_id, key.room]);
+    format!("collab.generation.{}", super::hash_token(&address.to_string()))
+}
+
+fn generation(tx: &mut dyn Tx, key: &CollabRoomKey) -> MiniResult<String> {
+    if let Some(id) = tx.portal_setting(&generation_key(key))? { return Ok(id); }
+    Ok(tx.collab_room_cursor(key)?.map(|(_, id)| id).unwrap_or_else(|| "initial".into()))
+}
+
 /// `GET …/{room}?since=<seq>`: the whole document, or (with a cursor the room still covers) the ops after it.
 pub fn load(tx: &mut dyn Tx, user: &User, p: &RoomPath, since: Option<i64>) -> MiniResult<Value> {
     let (room, roles) = open(tx, user, p)?;
@@ -285,7 +298,7 @@ pub fn load(tx: &mut dyn Tx, user: &User, p: &RoomPath, since: Option<i64>) -> M
     let head = cursor.as_ref().map_or(0, |(head, _)| *head);
     let since = since.unwrap_or(0).max(0);
     let mut out = json!({"v": 1, "room": room.key.room, "head": head, "role": perm::collab_role(&roles), "capabilities": capabilities(&roles)});
-    if let Some((_, generation)) = cursor { out["roomGeneration"] = json!(generation); }
+    out["roomGeneration"] = json!(generation(tx, &room.key)?);
     // A cursor ahead of the head belongs to a room that was dropped since: the caller gets the document again.
     // A guest change can hide or reveal an unchanged step. Refresh all three
     // entries together so a delta cannot leave the previous audience's view.
@@ -316,16 +329,31 @@ pub fn load(tx: &mut dyn Tx, user: &User, p: &RoomPath, since: Option<i64>) -> M
 enum Op {
     Set { id: String, value: Value, if_seq: Option<Value>, base: Option<Value> },
     Del { id: String, if_seq: Option<Value> },
-    Arr { key: String, value: Value },
+    Arr { key: String, value: Value, if_seq: Option<Value> },
 }
 
 fn parse_op(v: &Value) -> Option<Op> {
     let text = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| valid_id(s)).map(String::from);
     let if_seq = v.get("ifSeq").filter(|x| !x.is_null()).cloned();
-    match v.get("op").and_then(Value::as_str)? {
+    // A distinct op tag makes older portals reject a replay instead of ignoring its condition.
+    let tag = v.get("op")?.as_str()?;
+    let kind = if tag == "restore" {
+        let original = v.get("restoreOp")?.as_str()?;
+        if if_seq.is_none() || v.get("base").is_some() {
+            return None;
+        }
+        original
+    } else {
+        tag
+    };
+    match kind {
         "set" => Some(Op::Set { id: text("id")?, value: v.get("value")?.clone(), if_seq, base:v.get("base").cloned() }),
         "del" => Some(Op::Del { id: text("id")?, if_seq }),
-        "arr" => Some(Op::Arr { key: text("key")?, value: v.get("value").cloned().unwrap_or(Value::Null) }),
+        "arr" => Some(Op::Arr {
+            key: text("key")?,
+            value: v.get("value").cloned().unwrap_or(Value::Null),
+            if_seq: if tag == "restore" { if_seq } else { None },
+        }),
         _ => None,
     }
 }
@@ -442,33 +470,38 @@ fn send_with_limit(
     }
 
     let now = now_ms();
-    let (mut head, mut generation) = tx.collab_room_cursor(&room.key)?.unzip();
+    let room_generation = generation(tx, &room.key)?;
+    let mut head = tx.collab_room_head(&room.key)?;
     let (mut applied, mut rejected, mut numbered) = (Vec::new(), Vec::new(), Vec::new());
     for (i, op) in ops.into_iter().enumerate() {
         let Some(op) = op else {
             rejected.push(json!({"i": i, "code": "invalid"}));
             continue;
         };
-        // Offline queues may contain writes from both sides of a room deletion.
-        if let Some(expected) = input.ops[i].get("roomGeneration") {
-            if generation.is_none() || expected.as_str() != generation.as_deref() {
-                rejected.push(json!({"i": i, "code": "room_replaced"}));
-                continue;
-            }
+        // Read and check in the write transaction. The room may have been deleted since GET.
+        let raw = &input.ops[i];
+        let guarded = raw["op"] == "restore" || raw.get("roomGeneration").is_some();
+        if guarded && raw["roomGeneration"].as_str() != Some(room_generation.as_str()) {
+            let code = if raw["op"] == "restore" { "room_changed" } else { "room_replaced" };
+            rejected.push(json!({"i": i, "code": code}));
+            continue;
         }
         let (ns, key, mut value, tomb, if_seq, base) = match op {
             Op::Set { id, value, if_seq, base } => ("e", id, value, false, if_seq, base),
             Op::Del { id, if_seq } => ("e", id, Value::Null, true, if_seq, None),
-            Op::Arr { key, value } => {
+            Op::Arr { key, value, if_seq } => {
                 let tomb = value.is_null();
-                ("a", key, value, tomb, None, None)
+                ("a", key, value, tomb, if_seq, None)
             }
         };
         let original_value = value.clone();
         let previous = tx.collab_entry(&room.key, ns, &key)?;
         let live = previous.as_ref().filter(|row| !row.tomb);
+        // A restore must see the exact row from GET. A new tombstone is a concurrent deletion, even
+        // if the backup contained no live row. Ordinary creates still treat tombstones as absent.
+        let observed = if raw["op"] == "restore" { previous.as_ref() } else { live };
+        let seq_changed = if_seq.is_some_and(|expected| expected.as_i64() != Some(observed.map_or(0, |row| row.seq)));
         // An edit's base can predate its ifSeq. Check the value the edit actually started from too.
-        let seq_changed = if_seq.is_some_and(|expected| expected.as_i64() != Some(live.map_or(0, |row| row.seq)));
         let base_changed = base.as_ref().is_some_and(|base| live.map(|row| &row.value) != Some(base));
         if seq_changed || base_changed {
             let merged = base.as_ref().zip(live).and_then(|(base, row)| collab_merge::merge(base, &value, &row.value));
@@ -496,7 +529,7 @@ fn send_with_limit(
             Some(h) => h + 1,
             None => {
                 tx.collab_room_create(&room.key, now)?;
-                generation = tx.collab_room_cursor(&room.key)?.map(|(_, id)| id);
+                tx.put_portal_setting(&generation_key(&room.key), &room_generation)?;
                 1
             }
         };
@@ -512,7 +545,7 @@ fn send_with_limit(
         numbered.push(wire_op(&row));
     }
     let head = head.unwrap_or(0);
-    let answer = json!({"head": head, "roomGeneration": generation, "applied": applied, "rejected": rejected});
+    let answer = json!({"head": head, "applied": applied, "rejected": rejected, "roomGeneration": room_generation});
     if numbered.is_empty() {
         return Ok((answer, None));
     }
@@ -527,10 +560,10 @@ fn send_with_limit(
         ));
     }
     let session = input.session.filter(|s| valid_id(s)).unwrap_or_default();
-    let mut data = json!({"head": head, "roomGeneration": generation, "session": session, "ops": numbered});
+    let mut data = json!({"head": head, "roomGeneration": room_generation, "session": session, "ops": numbered});
     // Scope-wide notifications also reach uninvited members and replay readers.
     if walkthrough || data.to_string().len() > INLINE_OPS_BYTES {
-        data = json!({"head": head, "roomGeneration": generation, "session": session});
+        data = json!({"head": head, "roomGeneration": room_generation, "session": session});
     }
     Ok((answer, Some(room.draft(user, data))))
 }
@@ -897,6 +930,8 @@ pub fn delete(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<(Value, 
     let (room, _) = open(tx, user, p)?;
     perm::require(tx, user, Perm::ManageCollab, &room.target)?;
     let deleted = tx.collab_delete_room(&room.key)?;
+    // Even an empty room may have an interrupted recovery waiting on a device.
+    tx.put_portal_setting(&generation_key(&room.key), &mini_contract::new_id("room"))?;
     if deleted {
         audit(
             tx,

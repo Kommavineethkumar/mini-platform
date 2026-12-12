@@ -33,7 +33,7 @@ const teamSummary = () => document.body.querySelector('[aria-label="Comparison b
 const button = (name: string) => [...document.body.querySelectorAll("button")].find(b => b.textContent === name);
 async function show() {
   await act(async () => { render(h(Gateway, {}), root); });
-  await vi.waitFor(() => expect(content()).toContain("AI Gateway"));
+  await vi.waitFor(() => expect(content()).toContain("AI budgets"));
 }
 async function open() { await act(async () => { button("Open rehearsal file")?.click(); }); }
 async function choose(text: string | Promise<string>) {

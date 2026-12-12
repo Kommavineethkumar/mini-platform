@@ -96,5 +96,6 @@ it("keeps a visible closed-tab row bound to its original profile when another cl
   const first: ClosedTab = { url: "https://docs.example/start", title: "Project A", closedAt: 100, tabId: "project_a", profile: "project-a" };
   const second: ClosedTab = { ...first, title: "Project B", tabId: "project_b", profile: "project-b" };
   const [shown] = closedIds([first]);
-  expect(takeClosedById([second, first], [shown!])).toEqual({ taken: [first], rest: [second] });
+  if (!shown) throw new Error("Missing closed-tab row ID");
+  expect(takeClosedById([second, first], [shown])).toEqual({ taken: [first], rest: [second] });
 });

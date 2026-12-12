@@ -16,8 +16,9 @@ it("does not send a competing bot-sharing choice before the first one settles", 
   reload.mockResolvedValue(undefined);
   try {
     await act(() => render(h(BotSharing, { editable: true }), root));
-    const toggle = root.querySelector<HTMLButtonElement>('[role="switch"]')!;
-    const defaults = [...root.querySelectorAll("button")].find(button => button.textContent?.includes("portal's default"))!;
+    const toggle = root.querySelector<HTMLButtonElement>('[role="switch"]');
+    const defaults = [...root.querySelectorAll("button")].find(button => button.textContent?.includes("portal's default"));
+    if (!toggle || !defaults) throw new Error("Missing bot sharing switch or defaults button");
     await act(() => { toggle.click(); defaults.click(); });
     expect(patch).toHaveBeenCalledExactlyOnceWith("fixture", { sharedBots: false });
     expect(toggle.disabled).toBe(true);

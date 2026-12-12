@@ -47,19 +47,21 @@ describe("Settings › Window › Start in the launcher strip (SHL-25)", () => {
     await mount();
     const group = must(row().closest(".set-group") ?? row().parentElement?.parentElement, "the row's group");
     expect(group.textContent).toContain("Window");
-    expect(row().querySelector(".ti")?.textContent).toContain("Start in the launcher strip");
+    expect(row().querySelector(".ti")?.textContent).toContain("Start with the sidebar only");
     expect(row().querySelector(".su")?.textContent).toBe("Open Mini as a 300 px strip when it has no panes to restore. From the next start.");
-    expect(toggle().getAttribute("aria-label")).toBe("Start in the launcher strip");
+    expect(toggle().getAttribute("aria-label")).toBe("Start with the sidebar only");
     expect(toggle().getAttribute("aria-checked")).toBe("false");
   });
 
-  it("names the setting it changes one press away", async () => {
+  it("says more one press away, in plain words and without the setting's key", async () => {
     await mount();
-    const about = must(row().querySelector<HTMLButtonElement>('[aria-label="About Start in the launcher strip"]'), "the row's help button");
+    const about = must(row().querySelector<HTMLButtonElement>('[aria-label="About Start with the sidebar only"]'), "the row's help button");
     await act(async () => { about.click(); });
     expect(about.getAttribute("aria-expanded")).toBe("true");
     expect(row().nextElementSibling?.getAttribute("role")).toBe("note");
-    expect(row().nextElementSibling?.textContent).toContain("Setting: shell.startInStrip.");
+    expect(row().nextElementSibling?.textContent).toContain("Only the sidebar shows");
+    // Simple first: a raw setting key is never shown to people.
+    expect(row().nextElementSibling?.textContent).not.toContain("shell.startInStrip");
   });
 
   it("reads the setting stored flat or nested", async () => {

@@ -33,7 +33,7 @@ export const NAME_MAX = 80;
 export const CHOICE_TEXT: Record<RemoveChoice, { label: string; sub: string }> = {
   keep: {
     label: "Remove it, keep its data",
-    sub: "Mini keeps its name, folder and layout on this Mac, so you can add it back from this page.",
+    sub: "Mini keeps its name, folder and layout on this computer, so you can add it back from this page.",
   },
   delete: {
     label: "Remove it and delete its data",
@@ -105,7 +105,7 @@ export function deleteConfirmed(typed: string, name: string): boolean {
 
 /** The toast after a removal. */
 export function removedText(choice: RemoveChoice, name: string): string {
-  return choice === "keep" ? `Removed “${name}”. Its data is kept on this Mac.` : `Removed “${name}” and deleted its data.`;
+  return choice === "keep" ? `Removed “${name}”. Its data is kept on this computer.` : `Removed “${name}” and deleted its data.`;
 }
 
 /** The toast after adding one back. */

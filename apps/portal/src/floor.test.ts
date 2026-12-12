@@ -93,7 +93,7 @@ describe("an admin's floor", () => {
     expect(room("ws_platform").compute).toEqual({ running: 2, queued: 3 });
     expect(f.fixtures.map((x) => [x.kind, x.name, x.line, x.alert, x.open?.section])).toEqual([
       ["compute", "Build farm", "1 runner online · 2 running · 3 waiting", false, "compute"],
-      ["gateway", "AI Gateway", "$40.00 of $100.00 this month", false, "gateway"],
+      ["gateway", "AI budgets", "$40.00 of $100.00 this month", false, "gateway"],
     ]);
   });
 

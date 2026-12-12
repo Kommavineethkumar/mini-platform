@@ -40,9 +40,9 @@ export const SETTINGS_NAV: readonly NavItem[] = [
   { id: "agent", label: "Agent", icon: "agent", tabs: [
     { section: "agent", label: "Access", keywords: ["rules", "approvals", "permissions", "ask mode", "trust", "ledger"] },
     { section: "models", label: "Models", keywords: ["providers", "api key", "ollama", "anthropic", "openai", "harness"] },
-    { section: "lasso", label: "Lasso", keywords: ["selection", "summarize", "translate", "explain"] },
+    { section: "lasso", label: "Selection shortcuts", keywords: ["lasso", "selection", "summarize", "translate", "explain"] },
     { section: "agents", label: "Connected agents", keywords: ["outside agents", "external", "cli", "mcp clients"], advanced: true },
-    { section: "mcp-servers", label: "MCP servers", keywords: ["mcp", "tools", "servers"], advanced: true },
+    { section: "mcp-servers", label: "Tools for the agent", keywords: ["mcp servers", "mcp", "tools", "servers"], advanced: true },
   ] },
   { id: "privacy", label: "Privacy and security", icon: "lock", tabs: [
     { section: "privacy", label: "Privacy and data", keywords: ["encryption", "lock", "passphrase", "backup", "history", "clipboard", "retention"] },
@@ -56,13 +56,13 @@ export const SETTINGS_NAV: readonly NavItem[] = [
     { section: "shortcuts", label: "Shortcuts", keywords: ["keyboard", "keys", "hotkeys", "hyper key"] },
   ] },
   { id: "devices", label: "Devices and remote access", icon: "laptop", tabs: [
-    { section: "relay", label: "Mini Relay", keywords: ["remote access", "tunnel", "pairing", "phone", "cloudflare"] },
+    { section: "relay", label: "Use Mini remotely", keywords: ["mini relay", "relay", "remote access", "tunnel", "pairing", "phone", "cloudflare"] },
     { section: "channels", label: "Channels", keywords: ["telegram", "chat app", "messaging", "bot"] },
     { section: "handoff", label: "Hand-off", keywords: ["cairn", "stones", "paired devices"], lab: "cairn" },
   ] },
   { id: "advanced", label: "Advanced", icon: "cpu", tabs: [
     { section: "engine", label: "Browser engine", keywords: ["webkit", "chromium", "engine packs"] },
-    { section: "running", label: "Running", keywords: ["services", "background tasks"] },
+    { section: "running", label: "Background tasks", keywords: ["running", "services"] },
     { section: "diagnostics", label: "Diagnostics", keywords: ["logs", "memory", "processor", "disk", "system monitor"] },
     { section: "developer", label: "Developer", keywords: ["dev", "link", "publish", "install from file"] },
     { section: "labs", label: "Labs", keywords: ["experiments", "new ideas"] },

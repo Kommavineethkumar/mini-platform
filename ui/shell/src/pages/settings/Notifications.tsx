@@ -67,7 +67,7 @@ export function Notifications(props: PageProps) {
         )}
       </SettingGroup>
       {info?.supported && rows.length > 0 && (
-        <SettingGroup id="notification-apps" title="Per app" sub="Mini's own apps are on; others stay off until you allow them. Requests are always included.">
+        <SettingGroup id="notification-apps" title="Notifications from each app" sub="Mini's own apps are on; others stay off until you allow them. Requests are always included.">
           {rows.map((r) => (
             <Setting key={r.appId} title={r.name}
               sub={r.enabled ? (r.details ? "Notifies, with details" : "Notifies, short line only") : "Off"}

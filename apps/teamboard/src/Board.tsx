@@ -179,7 +179,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("everyone");
   const [kind, setKind] = useState<KindFilter>("all");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, paintOpenId] = useState<string | null>(null);
+  const openEpoch = useRef(0);
+  const setOpenId = useCallback((id: string | null) => { openEpoch.current++; paintOpenId(id); }, []);
+  useLayoutEffect(() => () => { openEpoch.current++; }, [api]);
   const presenceRoom = useBoardPresence(!personal, openId);
   const [adding, setAdding] = useState<string | null>(null);
   const quickAddFlight = useRef(false);
@@ -374,24 +377,41 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const chooseSort = (key: string) => { const s = nextSort(sort, key); setSort(s); savePrefs(view, s); };
 
-  // a task named in the view params (from My tasks) opens its sheet once the board is there
-  const wanted = useRef(taskParam(mini.view.params));
-  useEffect(() => {
-    const off = mini.on("command", (c) => {
-      const t = taskParam((c as { args?: unknown }).args);
-      if (t) { wanted.current = t; setWantTick((n) => n + 1); }
-    });
-    return off;
-  }, []);
-  // …and so is a task picked in the shell's sidebar
-  useEffect(() => onSidebarActivate((id) => { wanted.current = id; setWantTick((n) => n + 1); }), []);
+  // A task named in view params opens after its board loads.
+  const initialTask = taskParam(mini.view.params);
+  const wanted = useRef<{ id: string; sidebar: boolean; epoch: number } | undefined>(
+    initialTask ? { id: initialTask, sidebar: false, epoch: openEpoch.current } : undefined,
+  );
+  const queueOpen = (id: string, sidebar: boolean) => {
+    wanted.current = { id, sidebar, epoch: ++openEpoch.current };
+    setWantTick((n) => n + 1);
+  };
+  useEffect(() => mini.on("command", (c) => {
+    const t = taskParam((c as { args?: unknown }).args);
+    if (t) queueOpen(t, false);
+  }), []);
+  useEffect(() => onSidebarActivate(id => queueOpen(id, true)), []);
   useEffect(() => {
     if (!data || !wanted.current) return;
-    const id = wanted.current;
+    const { id, sidebar, epoch } = wanted.current;
     wanted.current = undefined;
-    if (data.tasks.some((t) => t.id === id)) setOpenId(id);
-    else mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
-  }, [data, wantTick]);
+    const current = () => openEpoch.current === epoch;
+    if (!current()) return;
+    if (data.tasks.some(t => t.id === id)) { setOpenId(id); return; }
+    const missing = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
+    if (!sidebar || personal) { missing(); return; }
+    // Sidebar entries span projects in this workspace. Only a still-assigned exact card can redirect the board.
+    void api.orgTasks({ assignee: "me" }).then(rows => {
+      if (!current()) return;
+      const task = rows.find(row => row.id === id && !row.done);
+      const workspace = bare(ctx.workspace), project = bare(task?.scope.project?.id);
+      if (!task || bare(task.scope.workspace.id) !== workspace || project === bare(ctx.project)) { missing(); return; }
+      mini.ui.openView({
+        view: "main", params: { task: id },
+        context: { account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) },
+      });
+    }).catch(() => { if (current()) missing(); });
+  }, [data, wantTick, api, personal, ctx.account, ctx.org, ctx.workspace, ctx.project, setOpenId]);
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
   const viewTitle = VIEW_TITLES[view];

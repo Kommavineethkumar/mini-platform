@@ -464,6 +464,10 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sb-scope:hover { background: var(--c-row-hov-c, var(--sb-fill2)); color: var(--sb-label); }
 .sb-scope .t { font-weight: var(--fw-semibold); color: var(--sb-label); }
 .sb-scope .alt::before { content: "·"; margin-right: var(--sp-15); color: var(--sb-label3); }
+.sb-chips { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-15); padding: 0 var(--sp-3); }
+.sb-chips:empty { display: none; }
+.sb-chips > .sb-scope { margin-left: 0; margin-right: 0; }
+.sidebar.rail .sb-chips { flex-direction: column; padding: 0; }
 @media (forced-colors: active) { .sb-scope { background: Canvas; color: CanvasText; border: 1px solid ButtonBorder; } }
 
 /* ---------------------------------------------------------------- pinned layouts (frame/sidebar/PinnedLayouts.tsx)

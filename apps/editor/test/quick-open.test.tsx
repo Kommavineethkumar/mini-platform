@@ -2,6 +2,7 @@
 import { expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { fuzzy } from "../src/fuzzy";
 import { QuickOpen } from "../src/QuickOpen";
 
 /** The element the test expects, or a clear failure. */
@@ -189,6 +190,24 @@ it.each(["Escape", "outside click"])("retires Quick Open selections after %s", (
     act(() => draw("fresh"));
     act(() => { key(must(root.querySelector("input")), "Enter"); });
     expect(pick).toHaveBeenCalledExactlyOnceWith("first.txt");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("does not discard a match by preferring a later word start that cannot finish the query", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn();
+  try {
+    act(() => render(<QuickOpen files={["cab_archive.txt"]} open={[]} loading={false} truncated={false} onPick={pick} onClose={() => {}} />, root));
+    const input = must(root.querySelector("input"));
+    act(() => { input.value = "ab"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.querySelector('[role="option"]')?.textContent).toContain("cab_archive.txt");
+    expect(fuzzy("ab", "cab_archive.txt")?.positions).toEqual([1, 2]);
+    act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("cab_archive.txt");
   } finally {
     act(() => render(null, root));
     root.remove();

@@ -63,7 +63,12 @@ export function answerShareJournal(portal: AnswerSharePortal, kv: KvStore, revie
       const entry = await kv.get<Entry>(key);
       if (!current()) return stale();
       if (!entry) return { state: "not-started" };
-      if (!sameTarget(entry.attempt, target) || !(await stillEligible())) return stale();
+      if (!sameTarget(entry.attempt, target)) return stale();
+      const support = await answerShareSupport(portal, target);
+      if (!current()) return stale();
+      if (support.state === "unconfirmed") return unconfirmed();
+      // Recovery only reads this saved attempt. Labels can change, but account, project and author cannot.
+      if (support.state !== "supported" || !sameTarget(entry.attempt, support.target)) return stale();
       try { return await settle(key, entry, await readAnswerShareReceipt(portal, entry.attempt)); }
       catch { return current() ? unconfirmed() : stale(); }
     },

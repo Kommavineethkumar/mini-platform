@@ -594,7 +594,7 @@ it("lets a keyboard user read past the first 240 characters before choosing a co
   try {
     await act(async () => render(<ConflictBanner conflict={{ id: "n1", sentence: "Versions conflict", theirs: text, deleted: false }} onChoose={onChoose} />, fixture));
     const quote = fixture.querySelector<HTMLElement>('.conflict-theirs');
-    expect(quote?.textContent).toBe("Their version: " + text);
+    expect(quote?.textContent).toBe(`Their version: ${text}`);
     expect(quote?.tabIndex).toBe(0);
     expect(onChoose).not.toHaveBeenCalled();
   } finally {

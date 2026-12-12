@@ -3,7 +3,7 @@ import type { Kv } from "./caps";
 import { CollabError } from "./errors";
 import { isRecord } from "./protocol";
 
-interface RecordValue { id: string; op: WireOp; rebase?: true; notBefore?: number }
+interface RecordValue { id: string; op: WireOp; rebase?: true; notBefore?: number; roomGeneration?: string }
 export interface Draft { key: string; stored: RecordValue; op: WireOp }
 
 // A portal request has a 30 s deadline. Renew before sending a batch so a crashed view's lock can be recovered.
@@ -68,6 +68,7 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
     if (!isRecord(value) || typeof value.id !== "string" || !validOp(value.op)) return;
     return { id: value.id, op: value.op, ...(value.rebase === true ? { rebase: true } : {}),
       ...(typeof value.notBefore === "number" ? { notBefore: value.notBefore } : {}),
+      ...(typeof value.roomGeneration === "string" ? { roomGeneration: value.roomGeneration } : {}),
     };
   }
 
@@ -127,10 +128,11 @@ export function collabOutbox(kv: Kv, prefix: string, workspace: string, validOp:
     }).sort(compareOrder);
   }
 
-  async function enqueue(order: number, op: WireOp, prior: Draft | undefined, rebase: boolean, retryAt: number, stage: (draft: Draft) => void): Promise<Draft> {
+  async function enqueue(order: number, op: WireOp, prior: Draft | undefined, rebase: boolean, retryAt: number, stage: (draft: Draft) => void, roomGeneration?: string): Promise<Draft> {
     const notBefore = Math.max(retryAt, prior?.stored.notBefore ?? 0);
     const stored: RecordValue = { id: `1-${stamp(order)}-${writer}`, op: { ...op }, ...(rebase ? { rebase: true } : {}),
       ...(notBefore > Date.now() ? { notBefore } : {}),
+      ...(roomGeneration ? { roomGeneration } : {}),
     };
     const key = `${records}${stored.id}`;
     const draft = { key, stored, op };

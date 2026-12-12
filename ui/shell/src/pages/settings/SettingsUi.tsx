@@ -1,5 +1,5 @@
 import { createContext, type ComponentChildren } from "preact";
-import { useContext, useState } from "preact/hooks";
+import { useContext, useEffect, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Icon, IconButton, MenuItem, Popover, textPx } from "@mini/kit";
 import "./settingsUi.css";
@@ -111,6 +111,24 @@ export function Setting({ id, title, sub, help, control, lock }: { id?: string; 
   );
 }
 
+/**
+ * Simple first (docs/dev/SIMPLE_FIRST.md): the rows most people never change, under one disclosure. It is the page's own
+ * `<details class="set-disc">`, so the rows stay in the page and `focusSetting` opens it around a row search jumps to.
+ * `open` says that something inside already differs from its default or needs attention: the disclosure then opens by
+ * itself, and it never closes by itself (a person changing a value back is still looking at it).
+ * `groups` is for whole cards inside (they get the page's spacing); without it the rows sit inside the card they belong to.
+ */
+export function MoreOptions({ summary = "More options", open: want = false, groups, name, children }: { summary?: ComponentChildren; open?: boolean; groups?: boolean; name?: string; children?: ComponentChildren }) {
+  const [open, setOpen] = useState(want);
+  useEffect(() => { if (want) setOpen(true); }, [want]);
+  return (
+    <details class="set-disc" data-more={name} open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>{summary}</summary>
+      {groups ? <div class="set-disc-groups">{children}</div> : children}
+    </details>
+  );
+}
+
 // ---------------------------------------------------------------- settings your organisation sets (flow SET-35)
 
 /**
@@ -150,6 +168,9 @@ export function settingEl(id: string, root: ParentNode = document): HTMLElement 
 export function focusSetting(id: string, root: ParentNode = document, ms = 1800): boolean {
   const el = settingEl(id, root);
   if (!el) return false;
+  // Simple first: a row may sit inside a closed "More options" disclosure. Open every one around it, so a search hit or a
+  // link always lands on something the person can see.
+  for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
   el.scrollIntoView?.({ block: "center", behavior: "smooth" });
   el.classList.remove("set-flash");
   void el.offsetWidth; // restart the animation when the same row is found twice
