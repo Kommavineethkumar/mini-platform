@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { CHECKPOINT_PREFIX, MAX_CHECKPOINTS, SNAPSHOT_PREFIX, contentHash, type Checkpoint } from "../src/core";
+import { CHECKPOINT_PREFIX, MAX_CHECKPOINTS, RECENT_KEY, SNAPSHOT_PREFIX, contentHash, type Checkpoint } from "../src/core";
 import { fakeCtx } from "./fake-ctx";
 
 function deferred() {
@@ -9,6 +9,62 @@ function deferred() {
   const promise = new Promise<void>((done) => { resolve = done; });
   return { promise, resolve };
 }
+
+function withUnavailableRecent(initial: Record<string, string>, refuse: "get" | "set") {
+  const f = fakeCtx(initial);
+  const base = f.ctx.cap.bind(f.ctx);
+  const tried = vi.fn();
+  f.ctx.cap = async <T>(capability: string, op: string, args?: unknown) => {
+    if (capability === "storage.kv" && op === refuse && (args as { key?: string })?.key === RECENT_KEY) {
+      tried(op);
+      throw new Error("Recent history unavailable");
+    }
+    return base<T>(capability, op, args);
+  };
+  return { ...f, tried };
+}
+
+describe("Files when Recent history is unavailable", () => {
+  it.each(["get", "set"] as const)("opens readable text and PDFs when the Recent %s fails", async op => {
+    const { ctx, tried } = withUnavailableRecent({ "a.txt": "Fixture text", "b.pdf": "pdf" }, op);
+    await expect(worker["files.read.v1"]({ path: "a.txt" }, ctx)).resolves.toMatchObject({
+      preview: { kind: "text", content: "Fixture text" }, revision: contentHash("Fixture text"),
+    });
+    await expect(worker["files.read.v1"]({ path: "b.pdf" }, ctx)).resolves.toMatchObject({ preview: { kind: "pdf" } });
+    expect(tried).toHaveBeenCalledTimes(2);
+  });
+
+  it("confirms the exact saved revision and its Undo, without replaying the write when Recent fails", async () => {
+    const path = "notes.txt";
+    const { ctx, files, calls, tried } = withUnavailableRecent({ [path]: "before" }, "set");
+    const saved = await worker["files.write.v1"]({ path, content: "after", expectedRevision: contentHash("before") }, ctx);
+    expect(saved).toMatchObject({
+      revision: contentHash("after"),
+      checkpointId: expect.any(String),
+      undo: { action: "files.checkpoint.restore.v1", input: { review: { path, currentHash: contentHash("after") } } },
+    });
+    expect(files.get(path)?.content).toBe("after");
+    expect(calls.filter(c => c.capability === "host.fs" && c.op === "write")).toHaveLength(1);
+    expect(tried).toHaveBeenCalledOnce();
+  });
+
+  it("confirms a completed restore and the safety copy keeping the replaced text when Recent fails", async () => {
+    const path = "notes.txt";
+    const { ctx, files, calls, tried } = withUnavailableRecent({ [path]: "old checkpoint text" }, "get");
+    const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path }, ctx);
+    files.set(path, { content: "keep this edit", kind: "file", mtime: 102 });
+    const diff = await worker["files.checkpoint.diff.v1"]({ id: checkpoint.id }, ctx);
+    const restored = await worker["files.checkpoint.restore.v1"]({ id: checkpoint.id, review: diff.review }, ctx);
+    expect(restored).toMatchObject({
+      restored: true, path, safetyCheckpointId: expect.any(String),
+      undo: { action: "files.checkpoint.restore.v1", input: { id: restored.safetyCheckpointId } },
+    });
+    expect((await worker["files.checkpoint.diff.v1"]({ id: restored.safetyCheckpointId ?? "missing" }, ctx)).diff).toContain("-keep this edit");
+    expect(files.get(path)?.content).toBe("old checkpoint text");
+    expect(calls.filter(c => c.capability === "host.fs" && c.op === "write")).toHaveLength(1);
+    expect(tried).toHaveBeenCalledOnce();
+  });
+});
 
 describe("worker and manifest", () => {
   it("implements all and only the declared worker actions with accurate side effects", () => {
