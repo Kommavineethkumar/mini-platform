@@ -137,8 +137,8 @@ it("a usage-only refresh updates the totals without losing a typed budget", asyn
 
 it("reopens an unreadable saved Gateway correction check without recording it again", async () => {
   const request = normGatewayRequest({ id: "correction-fixture", workspaceId: "ws-1", reason: "usage_attested_correction" });
-  const address = fx.context.workspace + "gateway-estimate-correction:" + createHash("sha256")
-    .update(JSON.stringify([fx.account, fx.person, fx.org, fx.context.workspace, request.id])).digest("hex");
+  const address = `${fx.context.workspace}gateway-estimate-correction:${createHash("sha256")
+    .update(JSON.stringify([fx.account, fx.person, fx.org, fx.context.workspace, request.id])).digest("hex")}`;
   const saved = { witness: "a".repeat(64) };
   fx.kv.set(address, saved);
   fx.kvRead.mockRejectedValueOnce(new Error("Temporary local read failure"));

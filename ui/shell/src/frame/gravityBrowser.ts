@@ -25,6 +25,11 @@
 // Notes, the Editor and the Reader also post `gravity.place` with the sidebar row id of the pinned item open in their pane
 // (state/gravityPlacePaneMsg.ts), so going back to a place opens it in the pane that already shows it (state/gravityPlacePane.ts).
 // Dropped from any other app and while the lab is off; a reloaded frame's word is forgotten, and turning the lab off forgets all.
+//
+// The Browser posts `gravity.spots`: for each place it keeps on a pinned tab, roughly how far down its page the spot is (a
+// share in twentieths, never the page's words or offsets; state/gravitySpotsMsg.ts), so the Places section can draw a small page
+// with the spot marked (state/gravitySpots.ts). Read only from the Browser while the lab is on; its newest word replaces the
+// last, and turning the lab off forgets it.
 import { effect } from "@preact/signals";
 import { labGravity } from "../state/labSignals";
 import { clearFrontNotes, noteFront } from "../state/gravityFront";
@@ -33,6 +38,7 @@ import { clearSoonEvents, scheduleSoon } from "../state/gravitySoon";
 import { SOON_SCHEDULE_APP } from "../state/gravitySoonMsg";
 import { clearPlacePanes, placeShown } from "../state/gravityPlacePane";
 import { PLACE_PANE_APPS } from "../state/gravityPlacePaneMsg";
+import { clearPlaceMarks, setPlaceMarks } from "../state/gravitySpots";
 import { broadcast, onFrameReady, post, tapFrameMessages } from "./bridge";
 
 /** The Browser app (its manifest id). */
@@ -68,7 +74,7 @@ export function wireGravityBrowser(): void {
     if (last === undefined && !on) { last = on; return; }
     if (on === last) return;
     last = on;
-    if (!on) { clearFrontNotes(); clearSoonEvents(); clearPlacePanes(); }
+    if (!on) { clearFrontNotes(); clearSoonEvents(); clearPlacePanes(); clearPlaceMarks(); }
     broadcast(message(on), (c) => told(c.appId));
   });
   // A new Browser, Notes, Schedule, Editor or Reader document (first load or a reload) starts off; it hears only while the lab is on. A reloaded Notes
@@ -86,5 +92,6 @@ export function wireGravityBrowser(): void {
     }
     else if (msg.type === "gravity.soon" && ctx.appId === SOON_SCHEDULE_APP) scheduleSoon(ctx.itemId, msg.events);
     else if (msg.type === "gravity.place" && PLACE_PANE_APPS.includes(ctx.appId)) placeShown(ctx.itemId, ctx.appId, msg.row);
+    else if (msg.type === "gravity.spots" && ctx.appId === BROWSER_APP) setPlaceMarks(msg.marks);
   });
 }

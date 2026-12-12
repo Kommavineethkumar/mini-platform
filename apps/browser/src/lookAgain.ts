@@ -30,7 +30,7 @@ import {
   type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
 } from "./core/lookAgain";
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
-import { HISTORY_TIE_GRACE_MS, tieVerdict, visitBook, visitFor } from "./core/lookAgainHistoryTie";
+import { HISTORY_CLEARED_COMMAND, HISTORY_TIE_GRACE_MS, clearedVerdict, readHistoryCleared, tieVerdict, visitBook, visitFor, type HistoryCleared } from "./core/lookAgainHistoryTie";
 import { addSeen, changeIds, unseenCount } from "./core/lookAgainSeen";
 import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
 import { rewritePairs } from "./core/lookAgainBefore";
@@ -273,16 +273,19 @@ export const TIE_EVERY_MS = 20_000;
  * retention, a project profile cleared). Reads the list as stored, not as this view last saw it, since the deletion may have been
  * made elsewhere. A page read in the last minute is asked about again a minute later. Answers how many pages went.
  */
-export function tieToHistory(now: () => number = Date.now): Promise<number> {
-  if (tieRunning) return tieRunning;
+export function tieToHistory(now: () => number = Date.now, cleared?: HistoryCleared): Promise<number> {
+  // A check under way read the list before the clear: the shell's word runs one more after it.
+  if (tieRunning) return cleared ? tieRunning.catch(() => 0).then(() => tieToHistory(now, cleared)) : tieRunning;
   tieLast = now();
   const run = (async () => {
-    const book = visitBook(await kvNow().get<unknown>(KV.history));
-    if (!book) return 0;
+    let raw: unknown;
+    try { raw = await kvNow().get<unknown>(KV.history); } catch (e) { if (!cleared) throw e; }
+    const book = visitBook(raw);
+    if (!book && !cleared) return 0;
     const t = now();
     let wait = false;
     const gone = await snapshots().forgetRows((row) => {
-      const v = tieVerdict(row, book, t);
+      const v = cleared ? clearedVerdict(row, book, t, cleared) : book ? tieVerdict(row, book, t) : "keep";
       if (v === "wait") wait = true;
       return v === "forget";
     });
@@ -300,6 +303,12 @@ function tieOnReturn() {
   if (!ready.peek() || !lookAgainOn.peek()) return;
   if (Date.now() - tieLast < TIE_EVERY_MS) return;
   void tieToHistory().catch(() => {});
+}
+
+/** The shell said browsing data was deleted (Settings › Privacy, or the data receipt): check against History now, unthrottled. */
+function tieOnClear(cleared: HistoryCleared) {
+  if (!ready.peek() || !lookAgainOn.peek()) return;
+  void tieToHistory(Date.now, cleared).catch(() => {});
 }
 
 /** Tests: start the history check afresh. */
@@ -938,6 +947,12 @@ export function startLookAgain(): () => void {
     if (visible) { shown = true; tieOnReturn(); }
     else if (v === false || (v as { visible?: unknown } | null)?.visible === false) { leaveFront(); shown = false; }
   });
+  // Deleted in Settings while this Browser was in view: the shell says which range, and the check runs at once.
+  const offCleared = mini.on?.("command", (cmd: { name?: string; args?: unknown } | null) => {
+    if (cmd?.name !== HISTORY_CLEARED_COMMAND) return;
+    const word = readHistoryCleared(cmd.args);
+    if (word) tieOnClear(word);
+  });
   const onFocus = () => tieOnReturn();
   if (typeof window !== "undefined") window.addEventListener("focus", onFocus);
   // A sign-in through the Browser's own controls: that site's pages are kept no more (core/lookAgainSignedIn.ts).
@@ -946,6 +961,7 @@ export function startLookAgain(): () => void {
     stopMarks(); stop(); stopFront(); offSignedIn();
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onHidden);
     if (typeof offVisible === "function") offVisible();
+    if (typeof offCleared === "function") offCleared();
     if (typeof window !== "undefined") window.removeEventListener("focus", onFocus);
     if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }
   };

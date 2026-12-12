@@ -143,7 +143,7 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     await tick();
     expect(sdk.order).toEqual([`kv.set ${spotKey("n_2")}`, "update n_2"]);
     expect(sdk.kv.get(spotKey("n_2"))).toMatchObject({ after: "body", sel: 0 });
-    const unpin = host.querySelector<HTMLButtonElement>('button[aria-label="Unpin note"]')!;
+    const unpin = host.querySelector('button[aria-label="Unpin note"]') as HTMLButtonElement;
     await act(() => unpin.click());
     await tick();
     expect(sdk.order).toEqual([`kv.set ${spotKey("n_2")}`, "update n_2", "update n_2"]);
@@ -155,10 +155,10 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     let finish!: () => void;
     const wait = new Promise<void>(resolve => { finish = resolve; });
     sdk.holdSpot = wait;
-    const pin = host.querySelector<HTMLButtonElement>('button[aria-label="Pin note"]')!;
+    const pin = host.querySelector('button[aria-label="Pin note"]') as HTMLButtonElement;
     try {
       await act(() => pin.click());
-      await vi.waitFor(() => expect(sdk.order).toContain("kv.set " + spotKey("n_2")));
+      await vi.waitFor(() => expect(sdk.order).toContain(`kv.set ${spotKey("n_2")}`));
       sdk.activeWorkspace = "local:ws_2";
       await act(() => finish());
       await tick();

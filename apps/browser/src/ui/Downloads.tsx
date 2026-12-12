@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
 import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownloads, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload, reviewedDownload } from "../live";
@@ -13,8 +13,18 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
   const finished = list.filter(d => d.state !== "started");
   const cancelling = cancellingDownloads.value;
   const opening = openingDownloads.value;
-  useEffect(() => { downloadsUnseen.value = 0; void loadDownloads(); }, []);
   const live = useRef(true);
+  const reading = useRef(false);
+  const [history, setHistory] = useState<"loading" | "ready" | "unavailable">("loading");
+  const readHistory = async () => {
+    if (!live.current || reading.current) return;
+    reading.current = true;
+    setHistory("loading");
+    const ok = await loadDownloads();
+    reading.current = false;
+    if (live.current) setHistory(ok ? "ready" : "unavailable");
+  };
+  useEffect(() => { downloadsUnseen.value = 0; void readHistory(); }, []);
   useLayoutEffect(() => {
     live.current = true;
     return () => { live.current = false; };
@@ -33,7 +43,10 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         {downloadsLandOn.value && <Button size="sm" kind="ghost" icon="box" onClick={() => actOnList(() => { close(); void openShelf(); })}>Shelf</Button>}
         {finished.length > 0 && <Button size="sm" kind="ghost" onClick={() => actOnList(() => clearDownloads(finished))}>Clear</Button>}
       </div>
-      {list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
+      {history === "loading" && list.length === 0 && <EmptyPanel size="compact" kind="loading" title="Loading downloads…" />}
+      {history === "unavailable" && <EmptyPanel size="compact" kind="error" title="Saved downloads couldn’t be loaded"
+        action={{ label: "Retry downloads", icon: "refresh", onClick: () => void readHistory() }} />}
+      {history === "ready" && list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {list.map((d) => {
         // Labs, Ask from where it asked, round sixty (core/askDownload.ts): where this download came from, while the row is listed.
         const origin = d.private ? undefined : downloadOriginOf(d.id);
@@ -53,7 +66,10 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
             if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
           }} />}
           {d.state === "started" && <Button size="sm" kind="ghost" disabled={cancelling.includes(d.id)} onClick={() => actOnList(() => void cancelDownload(d.id))}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
-          <IconButton icon="x" label={`Remove ${d.name} from the list`} size={13} onClick={() => actOnList(() => removeDownload(d.id))} />
+          <IconButton icon="x" label={`Remove ${d.name} from the list`} size={13} onClick={() => actOnList(() => {
+            const row = downloads.peek().find(item => item.id === d.id);
+            if (row?.state === d.state && row.path === d.path && row.downloadId === d.downloadId) removeDownload(d.id);
+          })} />
         </div>
         );
       })}

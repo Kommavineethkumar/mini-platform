@@ -23,7 +23,7 @@ it("checks the checkpoint ID edited just before the saved-status submit", async 
   const read = vi.fn().mockRejectedValue(new Error("Fixture checkpoint unavailable"));
   const c = { mini: { on: () => () => {} }, canPreviewTaskGraphProgress: () => true,
     readSavedAgentProgress: read } as unknown as Controller;
-  const first = "agp_" + "a".repeat(32), second = "agp_" + "b".repeat(32);
+  const first = `agp_${"a".repeat(32)}`, second = `agp_${"b".repeat(32)}`;
   try {
     await act(() => render(<SavedAgentProgress c={c} />, root));
     const form = need(root.querySelector("form"), "checkpoint form");
@@ -50,7 +50,7 @@ it("retires the old Agent checkpoint revocation control as soon as the ID change
   const revocation = vi.fn().mockResolvedValue(true);
   const c = { mini: { on: () => () => {} }, canPreviewTaskGraphProgress: () => true,
     readSavedAgentProgress: read, checkAgentProgressRevocation: revocation } as unknown as Controller;
-  const first = "agp_" + "a".repeat(32), second = "agp_" + "b".repeat(32);
+  const first = `agp_${"a".repeat(32)}`, second = `agp_${"b".repeat(32)}`;
   const revokeCheck = () => [...root.querySelectorAll("button")].find(b => b.textContent === "If you shared it, check revocation");
   try {
     await act(() => render(<SavedAgentProgress c={c} />, root));
@@ -1144,8 +1144,8 @@ describe("task graph in the Agent app", () => {
     const scope = {account:"fixture-account",workspace:"fixture-account/ws",org:"fixture-org",project:"fixture-project"};
     const otherScope = { ...scope, project:"other-project" };
     const { c, mini, kv, requests, done } = await make(GRAPH, undefined, mini => { mini.context = scope; });
-    const pendingKey = (project: string) => "agent.progress.pending.v1:" + createHash("sha256")
-      .update(JSON.stringify([scope.account, scope.org, scope.workspace, project])).digest("hex");
+    const pendingKey = (project: string) => `agent.progress.pending.v1:${createHash("sha256")
+      .update(JSON.stringify([scope.account, scope.org, scope.workspace, project])).digest("hex")}`;
     const marker = { requestKey:"3".repeat(32), witness:"a".repeat(64) };
     const unrelated = { requestKey:"4".repeat(32), witness:"b".repeat(64) };
     kv.set(pendingKey(scope.project), marker);

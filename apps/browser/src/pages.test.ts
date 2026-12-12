@@ -719,6 +719,31 @@ describe("pop-ups, downloads, prompts", () => {
     }
   });
 
+  it("Ask from where it asked on: a pop-up sent on to another site as it opens keeps where it came from", async () => {
+    const live = await L();
+    const W = await import("./askWhere");
+    live.toasts.value = []; W.popupFroms.value = [];
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    const anchor = vi.fn(async (..._a: unknown[]) => ({ kind: "element", box: { x: 4, y: 4, w: 90, h: 24 }, name: "Sign in", vw: 800, vh: 600 }));
+    const withAnchor = wv as typeof wv & { anchor?: typeof anchor };
+    withAnchor.anchor = anchor;
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(handler).toBeTruthy());
+      emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://a.example/auth/start" });
+      await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://a.example/auth/start")).toBe(true));
+      const pop = S.tabs.value.tabs.find((t) => t.url === "https://a.example/auth/start");
+      if (!pop) throw new Error("missing pop-up tab");
+      await vi.waitFor(() => expect(W.popupFromOf(pop.id)).toBeTruthy());
+      const popWv = await vi.waitFor(() => { const id = P.pages.value[pop.id]?.wvId; if (!id) throw new Error("no page yet"); return id; });
+      emit({ type: "webview.event", id: popWv, event: "navigated", url: "https://accounts.example/signin" });
+      expect(W.popupFromOf(pop.id)).toMatchObject({ opener: "a.example", origin: "https://accounts.example", via: "https://a.example" });
+    } finally {
+      delete withAnchor.anchor;
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+    }
+  });
+
   it("Ask from where it asked on: a download goes on as before, and its note names what was just used on the page", async () => {
     const live = await L();
     const W = await import("./askWhere");

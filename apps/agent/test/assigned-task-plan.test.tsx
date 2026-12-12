@@ -68,13 +68,13 @@ it("retries private revision records without saving or publishing", async () => 
   const f = fixture(seed, portal);
   const scope = [source.account, source.hostWorkspace, source.projectId, source.ownerId, source.taskId, source.admissionId,
     source.originalResultId, source.reviewedRevision, source.feedbackRecordedAt];
-  const address = "assigned-plan-revision:" + createHash("sha256").update(JSON.stringify(scope)).digest("hex");
+  const address = `assigned-plan-revision:${createHash("sha256").update(JSON.stringify(scope)).digest("hex")}`;
   const publication = { id: "saved-revision", digest: "d".repeat(64), previewDigest: "e".repeat(64) };
-  f.journal.set(address + ":publication", publication);
+  f.journal.set(`${address}:publication`, publication);
   const original = f.mini.kv.get;
   let failed = false;
   const read = vi.fn(((k: string) => {
-    if (k === address + ":publication" && !failed) { failed = true; return Promise.reject(new Error("Unavailable")); }
+    if (k === `${address}:publication` && !failed) { failed = true; return Promise.reject(new Error("Unavailable")); }
     return original(k);
   }) as typeof original);
   f.mini.kv.get = read as typeof original;
@@ -85,8 +85,8 @@ it("retries private revision records without saving or publishing", async () => 
   const retry = need(button("Retry private revision check"), "retry");
   await act(() => { retry.click(); retry.click(); });
   await vi.waitFor(() => expect(button("Check revision publication")?.disabled).toBe(false));
-  expect(read.mock.calls.filter(([k]) => k === address + ":publication")).toHaveLength(2);
-  expect(f.journal.get(address + ":publication")).toEqual(publication);
+  expect(read.mock.calls.filter(([k]) => k === `${address}:publication`)).toHaveLength(2);
+  expect(f.journal.get(`${address}:publication`)).toEqual(publication);
   expect(portal).not.toHaveBeenCalled();
   expect(f.complete).not.toHaveBeenCalled();
 });
@@ -276,9 +276,9 @@ it("retries the private Agent send list without falsely reporting it empty", asy
   const f = fixture(seed, calls);
   const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
   const item = hash(seed);
-  const index = "assigned-review-checks.v1." + hash([seed.account, seed.orgId, seed.hostWorkspace, seed.projectId, seed.assigneeId]);
+  const index = `assigned-review-checks.v1.${hash([seed.account, seed.orgId, seed.hostWorkspace, seed.projectId, seed.assigneeId])}`;
   f.journal.set(index, [{ id: item, at: Date.now(), ref: seed }]);
-  f.journal.set("assigned-plan.v1." + item, { v: 1, operationId: "d54f97e8-7414-4fae-9c99-e2e6bd40ce86",
+  f.journal.set(`assigned-plan.v1.${item}`, { v: 1, operationId: "d54f97e8-7414-4fae-9c99-e2e6bd40ce86",
     intentDigest: "a".repeat(64), planSave: { admissionId: "held", digest: "b".repeat(64) },
     reviewSend: { admissionId: "held", resultId: "result", reviewerId: "reviewer", reviewColumn: "review",
       previewDigest: "c".repeat(64), workflowRevision: "workflow" } });

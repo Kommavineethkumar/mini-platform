@@ -66,7 +66,7 @@ const opts = () => [...(picker()?.options ?? [])].map(option => option.value);
 
 it("retries an unreadable saved proposal check without re-sending the proposal", async () => {
   const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-  const address = "joint-fixturejoint-proposal:" + hash(["requester", "asker", "org", "joint-fixture"]);
+  const address = `joint-fixturejoint-proposal:${hash(["requester", "asker", "org", "joint-fixture"])}`;
   const saved = { id: "jr-12345678-1234-1234-1234-123456789abc", order: "older-order", from: "first", to: "producing",
     sponsor: "sponsor", ceiling: 50000, estimate: hash([null, null, null]) };
   fx.saved.set(address, saved);
@@ -94,12 +94,12 @@ it("retries an unreadable saved proposal check without re-sending the proposal",
 it.each(["approval", "settlement"])("retries a saved %s check without making the decision again", async (decision) => {
   const id = "joint-older";
   const hash = createHash("sha256").update(JSON.stringify(["sponsor", "fin", "org", "joint-fixture", id])).digest("hex");
-  const prefix = "joint-" + decision;
-  const address = "joint-fixture" + prefix + ":" + hash;
+  const prefix = `joint-${decision}`;
+  const address = `joint-fixture${prefix}:${hash}`;
   const saved = { order: "earlier-order", from: "first", to: "producing", sponsor: "sponsor", ceiling: 50000,
     ...(decision === "settlement" ? { settlement: "a".repeat(64) } : {}) };
   fx.saved.set(address, saved);
-  fx.get.mockImplementation(async (key: string) => { if (key.startsWith(prefix + ":")) throw new Error("Could not read"); });
+  fx.get.mockImplementation(async (key: string) => { if (key.startsWith(`${prefix}:`)) throw new Error("Could not read"); });
   const workspace = (id: string) => ({ id, name: id });
   fx.request.mockImplementation(async (_account, method, path) => {
     expect(method).toBe("GET");
@@ -110,12 +110,12 @@ it.each(["approval", "settlement"])("retries a saved %s check without making the
       ceilingMicros: saved.ceiling, roles: { sponsor: true }, events: [], attempts: [], settlementReview: saved.settlement }] };
   });
   await show("sponsor", "org", "fin");
-  await vi.waitFor(() => expect(root.textContent).toContain("couldn’t read the saved " + decision + " check"));
+  await vi.waitFor(() => expect(root.textContent).toContain(`couldn’t read the saved ${decision} check`));
   const action = decision === "approval" ? "Approve and reserve" : "Reconcile";
   expect(button(action)?.disabled).toBe(true);
   fx.get.mockImplementation(async () => undefined);
-  await click("Retry saved " + decision + " check");
-  await vi.waitFor(() => expect(button("Check " + decision + " receipt")?.disabled).toBe(false));
+  await click(`Retry saved ${decision} check`);
+  await vi.waitFor(() => expect(button(`Check ${decision} receipt`)?.disabled).toBe(false));
   expect(button(action)?.disabled).toBe(true);
   expect(fx.saved.get(address)).toEqual(saved);
   expect(fx.request.mock.calls.every(call => call[1] === "GET" && !call[2].endsWith(id))).toBe(true);

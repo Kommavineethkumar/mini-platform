@@ -55,7 +55,8 @@ function recipesApp() {
     return (await h(input, ctx)) as Answer;
   };
   const routines = () => [...rows.entries()].filter(([k]) => k.startsWith("routine:")).map(([, v]) => v as Record<string, unknown>);
-  return { run, routines, schedules };
+  const recipe = (id: string) => rows.get(`recipe:${id}`) as (Record<string, unknown> & { title?: string; actions?: string[] }) | undefined;
+  return { run, routines, schedules, recipe };
 }
 
 function stub(settings: Record<string, unknown>, app: ReturnType<typeof recipesApp>) {
@@ -234,6 +235,92 @@ describe("Replay: a routine a run set up is taken back through Recipes", () => {
     expect(await c.replayInverseRun(must(c.state.conv), "r1:h1")).toEqual({ ok: false, reason: "Replay is off." });
     expect(calls).toEqual([]);
     expect(app.routines()).toHaveLength(1);
+  });
+});
+
+// Deleting a recipe and saving over one: Recipes keeps it as it was and answers with putting it back, so these steps are
+// taken back through Recipes too, and the put back's own answer gives the Undo.
+const RECIPE = { title: "Q3 check", mode: "ask", actions: ["notes.create.v1"], steps: [{ label: "save", action: "notes.create.v1", input: { text: "y" } }] };
+const DROPPED = "Delete the recipe Q3 check";
+const WIDENED = "Save the recipe Q3 check";
+
+async function setupRecipe(kind: "deleted" | "replaced") {
+  const app = recipesApp();
+  const first = (await app.run("recipes.save.v1", { recipe: RECIPE })) as Answer & { recipe: { id: string; updatedAt: number } };
+  const id = first.recipe.id;
+  await new Promise((r) => setTimeout(r, 2));
+  const input = kind === "deleted" ? { id } : { recipe: { ...RECIPE, id, title: "Q3 check, wider", actions: ["notes.create.v1", "files.write.v1"] } };
+  const action = kind === "deleted" ? "recipes.delete.v1" : "recipes.save.v1";
+  const output = await app.run(action, input);
+  const s = stub({ labsReplay: true }, app);
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  await c.store.saveRun(run("r0"));
+  const title = kind === "deleted" ? DROPPED : WIDENED;
+  await c.store.saveRun(run("r1", [tool("h1", action, { title, risk: kind === "deleted" ? "destructive" : "write_local", input, output })]));
+  await c.store.saveConversation(chat(), { raw: true });
+  c.set({ convs: await c.store.listConversations() });
+  await act(async () => { await c.open("conv_1"); });
+  return { c, app, id, title, first, ...s };
+}
+
+describe("Replay: a recipe a run deleted or saved over is taken back through Recipes", () => {
+  it("a deleted recipe comes back as it was, and Undo deletes it again", async () => {
+    const { c, app, id, first, calls } = await setupRecipe("deleted");
+    expect(app.recipe(id)).toBeUndefined();
+    await show(c);
+    await click(btn("Replay"));
+    await settleUntil(() => steps().some((s) => s.textContent?.includes(DROPPED)));
+    expect(marks()).toEqual(["Its app can take it back"]);
+    await click(steps().find((s) => s.textContent?.includes(DROPPED)));
+    await settleUntil(() => !!inPanel("Take back this step"));
+    await click(inPanel("Take back this step"));
+    await settleUntil(() => !!inPanel("Take it back"));
+    expect(panel()?.textContent).toContain("Recipes takes it back with its own action, Put back a recipe: Put the recipe “Q3 check” back.");
+    expect(calls).toEqual([]);
+
+    await click(inPanel("Take it back"));
+    await settleUntil(() => !!panel()?.textContent?.includes("Taken back by Recipes."));
+    expect(calls.map(([a]) => a)).toEqual(["recipes.restore.v1"]);
+    expect(app.recipe(id)).toEqual(first.recipe);
+
+    await click(inPanel("Undo"));
+    await settleUntil(() => !!panel()?.textContent?.includes("Undone"));
+    expect(calls.at(-1)).toEqual(["recipes.delete.v1", { id, expectedUpdatedAt: first.recipe.updatedAt }]);
+    expect(app.recipe(id)).toBeUndefined();
+  });
+
+  it("a recipe saved over gets its earlier version back, and Undo puts the later one back", async () => {
+    const { c, app, id, first, calls } = await setupRecipe("replaced");
+    expect(app.recipe(id)?.actions).toEqual(["notes.create.v1", "files.write.v1"]);
+    await show(c);
+    await openAtStep(WIDENED);
+    await click(inPanel("Take back this step"));
+    await settleUntil(() => !!inPanel("Take it back"));
+    expect(panel()?.textContent).toContain("Put the recipe “Q3 check” back as it was before.");
+    await click(inPanel("Take it back"));
+    await settleUntil(() => !!panel()?.textContent?.includes("Taken back by Recipes."));
+    expect(calls.map(([a]) => a)).toEqual(["recipes.restore.v1"]);
+    expect(app.recipe(id)).toEqual(first.recipe);
+
+    await click(inPanel("Undo"));
+    await settleUntil(() => !!panel()?.textContent?.includes("Undone"));
+    expect(app.recipe(id)?.title).toBe("Q3 check, wider");
+  });
+
+  it("leaves a recipe changed since as it is, and says why", async () => {
+    const { c, app, id } = await setupRecipe("replaced");
+    await new Promise((r) => setTimeout(r, 2));
+    await app.run("recipes.save.v1", { recipe: { ...RECIPE, id, title: "Edited by hand" } });
+    await show(c);
+    await openAtStep(WIDENED);
+    await click(inPanel("Take back this step"));
+    await settleUntil(() => !!inPanel("Take it back"));
+    await click(inPanel("Take it back"));
+    await settleUntil(() => !!panel()?.querySelector('[role="alert"]'));
+    expect(panel()?.textContent).toContain("That recipe changed since, so it was left as it is.");
+    expect(app.recipe(id)?.title).toBe("Edited by hand");
   });
 });
 
