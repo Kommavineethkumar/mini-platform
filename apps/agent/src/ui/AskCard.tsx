@@ -123,7 +123,18 @@ function useSwappedInput(c: Controller, requestId: string | undefined, rev: numb
  * What and Where lines and the Undo glyph, from the host's card when the request has one, then Review. The shell decides,
  * never this pane: the only button is Review, which opens the shell's dialog over this pane (`request.review`).
  */
-export function RequestCard({ step, c, runId }: { step: Step; c: Controller; runId?: string }) {
+/**
+ * Who asks, as the card's badge names it after "Agent": a sub-agent's name (`source`), a bot's in its own chat, else
+ * "Agent" again, because the kit's badge always prints a name after the who-word.
+ */
+export function requestSource(c: Pick<Controller, "state"> | undefined, source?: string): string {
+  const named = source?.trim();
+  if (named) return named;
+  const conv = (c?.state as Controller["state"] | undefined)?.conv;
+  return conv?.bot ? conv.title.trim() || "This bot" : "Agent";
+}
+
+export function RequestCard({ step, c, runId, source }: { step: Step; c: Controller; runId?: string; /** Who asks, for a sub-agent's request. */ source?: string }) {
   // Stain (labs): a swap rewrote the waiting call on the host, so the card and the preview are read again from the host;
   // until that read is back the step's own (now old) input is not shown.
   const swaps = step.request && typeof (c as Partial<Controller>).stainSwapsOf === "function" ? c.stainSwapsOf(step.request).length : 0;
@@ -189,7 +200,7 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
   const title = card?.title ?? step.title.split(" · ")[0];
   return (
     <div class="req-thread req-card">
-      <ApprovalCard class="req" variant="compact" who="agent" source="Agent" title={title}
+      <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
         what={card ? card.what.text : hint ? { text: step.title, sub: hint } : step.title} where={card ? card.where.text : where}

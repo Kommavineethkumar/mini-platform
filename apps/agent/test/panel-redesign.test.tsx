@@ -479,7 +479,9 @@ describe("what a run left, drawn", () => {
     await show(c);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     // While the run is going the strip is the one place its sub-agents show: no result card, no faces on the activity line.
-    expect(one(".ag-strip .ag-face-stack")).not.toBeNull();
+    // The going piece's chip carries its face; the strip's button keeps the count and no stack that repeats it.
+    expect(one(".ag-strip .ag-strip-chip .ag-face")).not.toBeNull();
+    expect(maybe(".ag-strip .ag-face-stack")).toBeNull();
     expect(maybe('.pn-card[data-result="agents"]')).toBeNull();
     expect(maybe(".pn-results")).toBeNull();
     expect(maybe(".pn-act-line .ag-face-stack")).toBeNull();

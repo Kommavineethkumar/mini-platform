@@ -12,6 +12,7 @@ import { reviewRequest } from "../askBridge";
 import { BotFace } from "../BotFace";
 import { starterLive } from "../bots/startedWork";
 import { botName } from "../bots/Thread";
+import { childRequest, shownRunStatus, type ChildRequest } from "../childRequests";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
@@ -155,13 +156,16 @@ export function Activity({ c, run }: { c: Controller; run: Run }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const tools = toolsOf(run);
-  const live = run.status === "running";
-  const going = live || run.status === "waiting";
+  // A run held only on a sub-agent that waits on the person waits for you too (`shownRunStatus`).
+  const view = (c as Partial<Controller>).state;
+  const status = (view?.runs ? shownRunStatus(view, run) : undefined) ?? run.status;
+  const live = status === "running";
+  const going = live || status === "waiting";
   // A run that took no step and ended well has nothing to say here: its reply stands alone. Any other still says how
   // it stands (stopped, interrupted, failed, waiting), as a line that does not open.
   if (!tools.length && run.status === "done") return null;
-  const waits = run.status === "waiting";
-  const text = going ? liveLine(run, tools) : tools.length ? activitySummary(run, tools) : (STATUS_LABEL[run.status] ?? run.status);
+  const waits = status === "waiting";
+  const text = going ? liveLine({ status }, tools) : tools.length ? activitySummary(run, tools) : (STATUS_LABEL[run.status] ?? run.status);
   const inner = (
     <>
       {/* Work that ended well needs no mark: the words say it. */}
@@ -299,19 +303,24 @@ export function handoffLine(step: Pick<Step, "virtual" | "title" | "ask">): stri
   return "It needs your approval before it can go on.";
 }
 
-/** The task is paused on the person: who needs them, for what, and the card that answers it. */
-export function HandoffCard({ c, conv, step }: { c: Controller; conv: Conversation | undefined; step: Step }) {
+/**
+ * The task is paused on the person: who needs them, for what, and the card that answers it. With `child` the step is a
+ * sub-agent's: the sentence names it, and the card answers the sub-agent's own request (by its id, as askBridge does).
+ */
+export function HandoffCard({ c, conv, step, child }: { c: Controller; conv: Conversation | undefined; step: Step; child?: Pick<ChildRequest, "name" | "run"> }) {
   const id = useId();
+  const ask = step.virtual === "ask" || (!!child && !!step.ask);
+  const line = child ? handoffLine({ ...step, virtual: ask ? "ask" : step.virtual }).replace(/^It /, `${child.name} `) : handoffLine(step);
   return (
-    <section class="pn-handoff" aria-labelledby={id} data-handoff={step.virtual === "ask" ? "ask" : "request"}>
+    <section class="pn-handoff" aria-labelledby={id} data-handoff={ask ? "ask" : "request"} data-child-run={child?.run.id}>
       <div class="pn-handoff-head">
         <div class="pn-handoff-title">
           <span class="pn-dot" aria-hidden="true" />
           <h3 id={id} class="pn-handoff-t">{conv?.bot ? `${botName(conv)} needs you` : "The agent needs you"}</h3>
         </div>
-        <p class="pn-handoff-s">{handoffLine(step)} The task is paused until you answer.</p>
+        <p class="pn-handoff-s">{line} The task is paused until you answer.</p>
       </div>
-      {step.virtual === "ask" ? <AskCard key={step.id} step={step} c={c} /> : <RequestCard key={step.id} step={step} c={c} />}
+      {ask ? <AskCard key={step.id} step={step} c={c} /> : <RequestCard key={step.id} step={step} c={c} {...(child ? { runId: child.run.id, source: child.name } : {})} />}
     </section>
   );
 }
@@ -330,6 +339,16 @@ export function handoffStep(s: Pick<UiState, "session" | "sessions">, run: Run |
   if (s.session.running && s.session.runId === run.id) return step;
   if (run.resume?.heartbeatAt === undefined) return step;
   return starterLive(s, run, now) ? step : undefined;
+}
+
+/**
+ * A request one of the run's sub-agents holds on the person, while the run itself waits on nothing of its own and is live
+ * as `handoffStep` proves it. The family proves each piece below it the same way (`runFamily`).
+ */
+export function handoffChild(s: UiState, run: Run | undefined, own: Step | undefined, now = Date.now()): ChildRequest | undefined {
+  if (!run || own || (run.status !== "waiting" && run.status !== "running")) return undefined;
+  const live = (s.session.running && s.session.runId === run.id) || run.resume?.heartbeatAt === undefined || starterLive(s, run, now);
+  return live ? childRequest(s, run, now) : undefined;
 }
 
 /**
@@ -379,6 +398,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
   const past = turns.slice(0, -1);
   const start = Math.max(0, past.length - PAST_WINDOW - extra);
   const waiting = handoffStep(s, run);
+  const child = handoffChild(s, run, waiting);
   const leftOpen = leftOpenRequest(run, waiting);
   // Sub-runs load after the rows are drawn: the count tells a row to read who helped again.
   const loaded = Object.keys(s.runs).length;
@@ -407,8 +427,9 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <Notes notes={current.notes} />
         <TurnRuns c={c} s={s} turn={current} conv={conv} />
       </div>
-      {run && <AllowedLine c={c} run={run} request={waiting?.request ?? leftOpen} />}
+      {run && <AllowedLine c={c} run={run} request={waiting?.request ?? child?.step.request ?? leftOpen} />}
       {run && waiting && <HandoffCard c={c} conv={conv} step={waiting} />}
+      {run && child && <HandoffCard key={`${child.run.id}:${child.step.id}`} c={c} conv={conv} step={child.step} child={child} />}
       {leftOpen && (
         <p class="pn-left-open" role="note">
           <span>This run ended while a request was open. It may still be waiting in Requests.</span>

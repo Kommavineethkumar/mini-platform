@@ -138,10 +138,11 @@ describe("a small bot face", () => {
   const look = (el: Element | null) => ({ cls: el?.className, letter: (el as HTMLElement | null)?.style.getPropertyValue("--ag-bot-letter") ?? "" });
   const conv = (over: Record<string, unknown> = {}) => ({ id: "conv_bot", title: "relay", bot: { id: "conv_bot" }, ...over }) as unknown as Parameters<typeof BotFace>[0]["bot"];
 
-  it("falls back to the first letter of the bot's name, upper-cased, at flat sizes only", () => {
+  it("falls back to the first letter of the bot's name, upper-cased, at every size", () => {
     expect(botFallbackGlyph({}, "scout", "xs")).toBe("S");
     expect(botFallbackGlyph({}, "  édith", "sm")).toBe("É");
-    expect(botFallbackGlyph({}, "scout", "md")).toBeUndefined(); // the orb is drawn from 28px up
+    expect(botFallbackGlyph({}, "scout", "md")).toBe("S"); // the orb wears it too, so chip and row show one bot
+    expect(botFallbackGlyph({}, "scout", "hero")).toBe("S");
     expect(botFallbackGlyph({ glyph: "✦" }, "scout", "xs")).toBeUndefined();
     expect(botFallbackGlyph({ src: "blob:x" }, "scout", "xs")).toBeUndefined();
     expect(botFallbackGlyph({}, "", "xs")).toBeUndefined();
@@ -156,12 +157,79 @@ describe("a small bot face", () => {
     expect(css).toContain(".mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, \"\");");
   });
 
-  it("keeps the orb at larger sizes and a chosen glyph at any size", async () => {
-    await act(() => render(<BotFace s={s} bot={conv()} size="md" />, root));
-    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot", letter: "" });
+  it("keeps the orb at larger sizes with the same letter on it, and a chosen glyph or picture at any size", async () => {
+    for (const size of ["md", "lg", "xl"] as const) {
+      await act(() => render(<BotFace s={s} bot={conv()} size={size} />, root));
+      const face = root.querySelector(".mini-bot");
+      expect(look(face)).toEqual({ cls: "mini-bot ag-bot-letter", letter: '"R"' });
+      expect(face?.hasAttribute("data-plain")).toBe(false); // the generated orb, not a disc
+      expect(root.textContent).toBe("");
+    }
+    await act(() => render(<BotFace s={s} bot={conv()} size="md" label="Relay" />, root));
+    expect(root.querySelector(".mini-bot")?.getAttribute("aria-label")).toBe("Relay");
+    expect(root.textContent).toBe("");
     await act(() => render(<BotFace s={s} bot={conv({ botIdentity: { look: { seed: "x", glyph: "✦" } } })} size="xs" />, root));
     expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot", letter: "" });
     expect(root.querySelector(".mini-bot-glyph")?.textContent).toBe("✦");
+  });
+});
+
+describe("one bot, one identity at every size", () => {
+  const rule = (start: string) => css.split("\n").find((l) => l.startsWith(start)) ?? "";
+  it("draws the small disc and the orb's base from one face tone, the tile's too", () => {
+    expect(css).toContain(":root { --ag-bot-tone-l: var(--bot-deep-l); --ag-bot-tone-lite-l: var(--bot-mid-l); }");
+    // In dark the kit's own base: the deep tone turned yellow and orange hues olive and brown.
+    expect(css).toContain(".dark { --ag-bot-tone-l: var(--bot-mid-l); --ag-bot-tone-lite-l: var(--bot-lite-l); }");
+    expect(rule(".mini-bot.ag-bot-letter {")).toContain("--bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l);");
+    expect(rule('.ag-face[data-shape="tile"] .mini-bot {')).toContain("--bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l);");
+    // The letter is not limited to the flat disc, and is white on both.
+    expect(rule(".mini-bot.ag-bot-letter .mini-bot-art::after {")).toContain("color: var(--on-badge)");
+    expect(rule(".mini-bot.ag-bot-letter:not([data-flat]) .mini-bot-art::after {")).toContain("font-size: calc(var(--bot-size) * .44)");
+    expect(css).not.toMatch(/\.ag-bot-letter\[data-flat\]/);
+  });
+
+  it("a fleet row draws the same face as the chat list: the initial on the bot's own look", async () => {
+    const { FleetFace } = await import("../src/ui/bots/Fleet");
+    const b = { id: "bot_1", title: "scout", role: "Research", mode: "ask" as const, enabled: true, paused: false, circuitState: "closed" as const, consecutiveFailures: 0, deadLetterCount: 0, triggerCount: 1, updatedAt: 1, look: { seed: "scout-seed", hue: 200 } };
+    await act(() => render(<FleetFace s={{ botPictures: {} }} b={b} />, root));
+    const face = root.querySelector<HTMLElement>(".mini-bot");
+    expect(face?.className).toBe("mini-bot ag-bot-letter");
+    expect(face?.style.getPropertyValue("--ag-bot-letter")).toBe('"S"');
+    expect(face?.style.getPropertyValue("--bot-h")).toBe("200");
+    expect(root.textContent).toBe("");
+  });
+});
+
+describe("state marks are told apart by shape as well as colour", () => {
+  const rule = (start: string) => css.split("\n").find((l) => l.startsWith(start)) ?? "";
+  it("working is a plain pip, waiting a larger ringed dot in the same agent colour, trouble a danger diamond", () => {
+    expect(rule(".ag-face-pip {")).toContain("background: var(--agent)");
+    const waiting = rule('.ag-face-state[data-state="needs-you"] {');
+    expect(waiting).toContain("width: 44%");
+    expect(waiting).toContain("0 0 0 var(--sp-05) var(--agent)"); // the halo ring
+    expect(css).not.toContain("var(--warn)"); // no near-orange second colour
+    expect(rule('.ag-face-state[data-state="trouble"] {')).toContain("transform: rotate(45deg)");
+    expect(rule('.ag-face-state[data-state="trouble"] .ag-face-pip {')).toContain("background: var(--danger)");
+    // The strip's attention dot is the waiting dot's shape and colour.
+    expect(rule(".ag-attn-dot {")).toContain("0 0 0 var(--sp-05) var(--agent)");
+    // Forced colours keep the waiting ring as an outline.
+    expect(css).toContain('.ag-face-state[data-state="needs-you"], .ag-attn-dot { forced-color-adjust: none; background: CanvasText; outline: 1px solid CanvasText;');
+  });
+
+  it("a waiting row's state word and a waiting chip's are the agent ink", () => {
+    expect(rule('.ag-strip-chip[data-state="waiting"] .ag-strip-state {')).toContain("color: var(--agent-ink)");
+    expect(rule('.ag-agent-row[data-going] :is(.ag-agent-state, .ag-agent-time) {')).toContain("color: var(--agent-ink)");
+  });
+
+  it("a chip's hover and press change its fill, never its words' colour; only :focus-visible rings", () => {
+    expect(css).not.toMatch(/\.ag-strip-chip:(hover|active|focus)[^{]*\{[^}]*\bcolor:/);
+    expect(rule(".ag-strip-chip:hover::after {")).toContain("opacity: 1");
+    expect(css).toContain(":is(.ag-strip-open, .ag-strip-chip):focus:not(:focus-visible) { outline: none; }");
+  });
+
+  it("an opened sub-agent's step gives its title the room: the action id is capped, and gone in a narrow column", () => {
+    expect(css).toContain(".ag-agent-steps .step .a { max-width: 30%; }");
+    expect(css).toContain("@container (max-width: 22rem) { .ag-agent-steps .step .a { display: none; } }");
   });
 });
 

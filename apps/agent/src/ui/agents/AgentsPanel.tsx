@@ -9,7 +9,7 @@ import { replyText } from "../copy";
 import { Markdown } from "../markdown";
 import { StepList } from "../parts";
 import { AgentFace } from "./AgentFace";
-import { agentGoing, agentStateWord, familyCounts, familyLine, roleName, rolePill, sortFamily, type AgentNode } from "./family";
+import { agentElapsedLabel, agentGoing, agentStateWord, familyCounts, familyLine, roleName, rolePill, sortFamily, type AgentNode } from "./family";
 import { AgentTime, AgentViewContext, agentElapsed, agentPath, useFamily } from "./view";
 
 const LOST = "The run that started it ended before it reported back.";
@@ -91,7 +91,8 @@ function AgentDetail({ c, s, node, above, onOpen, onBack }: RowProps & { above: 
   const runId = node.runId;
   const role = rolePill(node.name, roleWord(node));
   const facts: [string, ComponentChildren][] = [["Status", agentStateWord(node)]];
-  if (timed) facts.push([going ? "Running for" : "Took", <AgentTime key="t" node={node} />]);
+  // Labelled by what the time is: working, waiting on the person, or taken. A queued piece has no time (Status says Queued).
+  if (timed) facts.push([agentElapsedLabel(node), <AgentTime key="t" node={node} />]);
   if (node.steps !== undefined) facts.push(["Steps", String(node.steps)]);
   if (node.tokens) facts.push(["Tokens", kTokens(node.tokens)]);
   if (node.model) facts.push(["Model", node.model]);

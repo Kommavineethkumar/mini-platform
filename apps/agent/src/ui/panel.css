@@ -76,12 +76,12 @@
 
 /* Activity: a run's steps under one line. Ended, it is a quiet line of small type that hugs its words ("Worked for
    3m 46s · 7 steps") with the chevron beside them. Going, it is the live status, and quieter than the reply it sits
-   above: body size, medium weight, second ink, its words breathing while a soft band crosses them; the time beside it
-   stays small and muted. Waiting on the person it is muted words with no mark (the handoff card carries the one dot).
+   above: body size, medium weight, second ink, beside its spinner, its words gently breathing (opacity only, no band
+   or wash crosses them); the time beside it stays small and muted. Waiting on the person it is muted words with no mark (the handoff card carries the one dot).
    The line starts at the reply's left edge and takes no fill when pointed at or opened: its words turn to ink, and the
    steps under it say it is open. Only opacity and transform move, and both stop under Reduce Motion. */
 .ag-panel .pn-act { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.ag-panel .pn-act-line { position: relative; overflow: hidden; align-self: flex-start; width: auto; max-width: 100%; gap: var(--sp-15); padding: 0; font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.ag-panel .pn-act-line { align-self: flex-start; width: auto; max-width: 100%; gap: var(--sp-15); padding: 0; font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .ag-panel button.pn-act-line:hover { background: transparent; }
 .ag-panel .pn-act-line .pn-act-t { flex: 0 1 auto; }
 .ag-panel .pn-act[data-going] .pn-act-line { color: var(--ink2); font-size: var(--fs-body); font-weight: var(--fw-medium); }
@@ -89,7 +89,6 @@
 .ag-panel .pn-act[data-waiting] .pn-act-line { color: var(--muted); }
 .ag-panel .pn-act[data-going] .pn-act-line [role="timer"] { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; color: var(--muted); }
 .ag-panel .pn-act[data-live] .pn-act-t { animation: pn-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
-.ag-panel .pn-act[data-live] .pn-act-line::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent, var(--agent-wash), transparent); transform: translateX(-100%); animation: pn-sweep var(--dur-loop-slow) var(--ease-linear) infinite; }
 /* Opened: plain rows of a small icon and a quiet label. No panel behind the list and no rule down its side. */
 .ag-panel .pn-act-steps { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .ag-panel .pn-act-steps .steps { padding: 0; gap: 0; background: transparent; box-shadow: none; }
@@ -101,8 +100,7 @@
 .ag-panel .pn-act-steps .explore-body { margin-left: var(--sp-4); padding-left: 0; border-left: 0; }
 /* The tool call in hand shimmers in the opened list too. */
 .ag-panel .pn-act-steps :is(.step.running, .explore.live .explore-head) .t { animation: pn-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
-@keyframes pn-breathe { from { opacity: 1; } to { opacity: .55; } }
-@keyframes pn-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes pn-breathe { from { opacity: 1; } to { opacity: .6; } }
 
 /* What an ended run left: one compact card each for its files, its sources and its sub-agents. Each is a button. */
 .ag-panel .pn-results { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
@@ -115,11 +113,13 @@
 .ag-panel .pn-card-t { flex: none; color: var(--muted); white-space: nowrap; }
 .ag-panel .pn-card-s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; color: var(--ink); }
 
-/* Jump to latest, for a reader who scrolled up: the strip has no height of its own. It lays a fade of the panel's
-   ground over the foot of the thread, so the lines there dim out instead of being cut, and floats a small pill on it,
-   centred, with the popover's fill and shadow. */
-.ag-panel .pn-jump { position: relative; height: 0; display: flex; justify-content: center; }
-.ag-panel .pn-jump::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--sp-12); pointer-events: none; background: linear-gradient(to top, var(--ground), transparent); }
+/* Jump to latest, for a reader who scrolled up: the strip has no height of its own. It lays the panel's ground (the
+   page's --ground: the panel paints no surface of its own) over the foot of the thread, solid from the bottom up to the
+   pill's top edge and fading out above it, so the pill never sits on legible words and the lines above dim out instead
+   of being cut. Under Liquid Glass the ground is transparent: the fade is then nothing and the pill stands alone, with
+   the popover's fill and shadow. */
+.ag-panel .pn-jump { --pn-jump-solid: calc(var(--sp-2) + var(--hit-sm)); position: relative; height: 0; display: flex; justify-content: center; }
+.ag-panel .pn-jump::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--pn-jump-solid) + var(--sp-8)); pointer-events: none; background: linear-gradient(to top, var(--ground) var(--pn-jump-solid), transparent); }
 .ag-panel .pn-jump > .btn { position: absolute; bottom: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-3) 0 var(--sp-25); gap: var(--sp-1); border-radius: var(--c-btn-r, var(--r-pill)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink2); font-size: var(--fs-sm); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .ag-panel .pn-jump > .btn:hover:not(:disabled) { background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); }
 
@@ -152,50 +152,23 @@
 .ag-panel .pn-left-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin: 0; padding: 0 var(--sp-15); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 
 /* The composer, as the panel wears it: a raised, well-rounded box under a soft shadow, with no line around it. The
-   send and stop buttons are ink circles; the agent's colour stays out of it. (Its focus and drop states are agent.css's.) */
+   send and stop buttons are ink circles; the agent's colour stays out of it. (Its focus and drop states, and its tool
+   row, are agent.css's.) */
 .ag-panel .composer:not(.hero) { border-radius: var(--r-3xl); background: var(--raised); padding: var(--sp-25) var(--sp-25) var(--sp-2) var(--sp-3); }
 .ag-panel .composer:not(.hero):not(:focus-within):not(.drag) { box-shadow: var(--hover-shadow); }
 .ag-panel .composer textarea::placeholder { color: var(--faint); opacity: 1; }
 .ag-panel .composer:not(.hero) .send { border-radius: var(--r-round); background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 .ag-panel .composer:not(.hero) .send:not(.stop):disabled { background: var(--fill2); color: var(--faint); }
-/* The tool row: Send (and Stop beside it) are held at its right end, out of the row's flow, so no width can send them
-   to a row of their own; the chips keep the room left of them and wrap among themselves only when they must. The
-   model's name gives way first (it shortens, then goes: the button's label and tip still say it).
-   "Review context" (the row's one kit button, there only while a draft is typed and nothing runs) is not one of the
-   tools: it is a quiet line of its own above them, so a first keystroke adds that line over the tools and moves
-   neither them nor Send. The ::before is the line break after it, and the margin takes back the row gap that break adds. */
-.ag-panel .composer:not(.hero) .bar { --pn-send: var(--hit); --pn-send-gap: var(--sp-15); position: relative; flex-wrap: wrap; min-height: var(--pn-send); padding-inline-end: calc(var(--pn-send) + var(--pn-send-gap)); }
-.ag-panel .composer:not(.hero) .bar > .btn { order: -2; min-height: var(--hit-sm); min-width: 0; margin-bottom: calc(var(--sp-1) * -1); padding: 0 var(--sp-15); color: var(--muted); font-weight: var(--fw-regular); }
-.ag-panel .composer:not(.hero) .bar > .btn:hover:not(:disabled) { color: var(--ink); }
-.ag-panel .composer:not(.hero) .bar:has(> .btn)::before { content: ""; order: -1; flex: 0 0 100%; height: 0; }
-.ag-panel .composer:not(.hero) .bar:has(> .send.stop) { padding-inline-end: calc((var(--pn-send) + var(--pn-send-gap)) * 2); }
-.ag-panel .composer:not(.hero) .bar > .send { position: absolute; inset-inline-end: 0; bottom: 0; width: var(--pn-send); height: var(--pn-send); }
-.ag-panel .composer:not(.hero) .bar > .send.stop { inset-inline-end: calc(var(--pn-send) + var(--pn-send-gap)); }
-.ag-panel .composer:not(.hero) .bar > .pick-model { flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content; }
-@container ag-composer (max-width: 360px) {
-  .ag-panel .composer:not(.hero) .bar { --pn-send-gap: var(--sp-1); column-gap: var(--sp-1); }
-  .ag-panel .composer:not(.hero) .bar .pick { padding: 0 var(--sp-15); }
-  .ag-panel .composer:not(.hero) .bar .meter-bar { display: none; }
-  .ag-panel .composer:not(.hero) .bar:has(> .send.stop) > .pick-model { flex: none; min-width: 0; }
-  .ag-panel .composer:not(.hero) .bar:has(> .send.stop) > .pick-model :is(.pick-label, .pick-sep) { display: none; }
-}
-@container ag-composer (max-width: 325px) {
-  .ag-panel .composer:not(.hero) .bar > .pick-model { flex: none; min-width: 0; }
-  .ag-panel .composer:not(.hero) .bar > .pick-model :is(.pick-label, .pick-sep) { display: none; }
-}
 
 /* Reduce Motion (the in-app setting, or the system's unless the person picked Full): the loops stop. */
 :root[data-motion="reduced"] .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps :is(.step.running, .explore.live .explore-head) .t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-jump > .btn) { animation: none; }
 :root[data-motion="reduced"] .ag-panel .pn-card > svg { transition: none; transform: none; }
-:root[data-motion="reduced"] .ag-panel .pn-act[data-live] .pn-act-line::after { animation: none; display: none; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps :is(.step.running, .explore.live .explore-head) .t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-jump > .btn) { animation: none; }
   :root:not([data-motion="full"]) .ag-panel .pn-card > svg { transition: none; transform: none; }
-  :root:not([data-motion="full"]) .ag-panel .pn-act[data-live] .pn-act-line::after { animation: none; display: none; }
 }
 @media (forced-colors: active) {
   .ag-panel .pn-dot { border: 1px solid CanvasText; }
   .ag-panel .pn-jump::before { display: none; }
   .ag-panel .pn-jump > .btn { border: 1px solid CanvasText; }
-  .ag-panel .pn-act[data-live] .pn-act-line::after { display: none; }
 }

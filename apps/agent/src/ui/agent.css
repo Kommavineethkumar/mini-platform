@@ -29,6 +29,13 @@ body { background: var(--ground); overflow: hidden; }
    and what follows in the column (the sub-agents strip, the composer) stays on screen. The rail is placed against it. */
 .ag-thread-pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+/* The chat's thread meets the strip and the composer under a short fade, not a hard cut: a mask on the scroller (no
+   colour of its own, so it suits every surface and material). The thread's foot padding is never less than the fade,
+   so scrolled to the end its last line stands clear of it. It joins the kit's top fade while there is more above. */
+.ag-thread-pane > .ag-scroll { --ag-foot-fade: var(--sp-4); -webkit-mask-image: linear-gradient(to top, transparent, black var(--ag-foot-fade)); mask-image: linear-gradient(to top, transparent, black var(--ag-foot-fade)); }
+.ag-thread-pane > .ag-scroll.mini-scroll-fade-top:is([data-more="above"], [data-more="both"]) { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--ag-foot-fade)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--ag-foot-fade)), transparent); }
+:root[data-contrast="more"] .ag-thread-pane > .ag-scroll.ag-scroll { -webkit-mask-image: none; mask-image: none; }
+@media (forced-colors: active) { .ag-thread-pane > .ag-scroll.ag-scroll.ag-scroll { -webkit-mask-image: none; mask-image: none; } }
 .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-35); }
 .ag-panel .ag-thread { padding: var(--sp-35) var(--sp-3) 18px; gap: var(--sp-3); }
 /* No content-visibility on thread rows: Chat.tsx already mounts only the latest turns, and a guessed height for unseen rows would drift the spot restore and scroll-to-item offsets, which measure real row boxes. */
@@ -120,19 +127,41 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .composer:focus-within { box-shadow: 0 0 0 2px var(--progress); }
 .composer .bar { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 /* The toolbar stays one row: the model name gives way first (it ellipsizes), then Research and Ensemble keep only their
-   icons; only a very narrow composer wraps. */
+   icons; only a narrow composer wraps. Send (and Stop beside it) are held at the row's right end, out of its flow, with
+   their room reserved at the end of every row, so no width and no state can send them to a row of their own: they sit
+   at the right of the last row of tools. In a wrapping row the model's name gives way first (it shortens, then goes:
+   the button's label and tip still say it). The chat and the side panel share this; the panel only dresses Send. */
 .composer:not(.hero) { container: ag-composer / inline-size; }
-.composer:not(.hero) .bar { flex-wrap: nowrap; min-width: 0; }
+.composer:not(.hero) .bar { flex-wrap: nowrap; min-width: 0; --ag-send: var(--hit); --ag-send-gap: var(--sp-15); position: relative; min-height: var(--ag-send); padding-inline-end: calc(var(--ag-send) + var(--ag-send-gap)); }
+.composer:not(.hero) .bar:has(> .send.stop) { padding-inline-end: calc((var(--ag-send) + var(--ag-send-gap)) * 2); }
 .composer:not(.hero) .bar > * { flex: none; }
+.composer:not(.hero) .bar > .send { position: absolute; inset-inline-end: 0; bottom: 0; width: var(--ag-send); height: var(--ag-send); }
+.composer:not(.hero) .bar > .send.stop { inset-inline-end: calc(var(--ag-send) + var(--ag-send-gap)); }
 .composer:not(.hero) .bar > .pick-model { flex: 0 1 auto; min-width: 0; display: inline-flex; }
 .pick-model > .pick { max-width: 100%; min-width: 0; }
 .pick-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* "Review context" (there only while a draft is typed and nothing runs) is a quiet text button. In the compact composer
+   it is pushed to the right end of the chips row above the box, and takes that row's height, so a first keystroke adds no line. */
+.composer .btn.composer-review { min-width: 0; padding: 0 var(--sp-15); color: var(--muted); font-weight: var(--fw-regular); }
+.composer .btn.composer-review:hover:not(:disabled) { color: var(--ink); }
+.composer .chips > .chips-end { margin-inline-start: auto; min-height: 0; }
 @container ag-composer (max-width: 700px) {
   .composer .pick-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @container ag-composer (max-width: 500px) {
   .composer:not(.hero) .bar { flex-wrap: wrap; }
-  .composer:not(.hero) .bar > .pick-model { max-width: 50%; }
+  .composer:not(.hero) .bar > .pick-model { flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content; }
+}
+@container ag-composer (max-width: 360px) {
+  .composer:not(.hero) .bar { --ag-send-gap: var(--sp-1); column-gap: var(--sp-1); }
+  .composer:not(.hero) .bar .pick, .composer:not(.hero) .bar > .composer-review { padding: 0 var(--sp-15); }
+  .composer:not(.hero) .bar .meter-bar { display: none; }
+  .composer:not(.hero) .bar:has(> .send.stop) > .pick-model { flex: none; min-width: 0; }
+  .composer:not(.hero) .bar:has(> .send.stop) > .pick-model :is(.pick-label, .pick-sep) { display: none; }
+}
+@container ag-composer (max-width: 325px) {
+  .composer:not(.hero) .bar > .pick-model { flex: none; min-width: 0; }
+  .composer:not(.hero) .bar > .pick-model :is(.pick-label, .pick-sep) { display: none; }
 }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pick { height: 24px; padding: 0 var(--sp-2); border-radius: var(--c-chip-r, var(--r-sm)); border: 0; background: var(--fill2); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 5px; color: var(--ink); white-space: nowrap; }
@@ -616,7 +645,14 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-status-dot.unread { background: var(--agent); }
 .ag-insp-tabs { scrollbar-width: none; }
 .ag-insp-tabs::-webkit-scrollbar { display: none; }
-.ag-insp-tabs .mini-tabs { gap: var(--sp-3); }
+.ag-insp-tabs .mini-tabs { gap: var(--sp-3); --ag-tabs-fade: var(--sp-12); scroll-padding-inline: var(--ag-tabs-fade); }
+/* More tabs than the column holds: the row scrolls (the open tab is kept in view, clear of the fade), and the cut edge
+   fades over a tab's width, so a label at the edge reads as "more this way", not as a word cut short. */
+.ag-insp-tabs .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-fade)), transparent); mask-image: linear-gradient(to right, black calc(100% - var(--ag-tabs-fade)), transparent); }
+.ag-insp-tabs .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-fade)), transparent); mask-image: linear-gradient(to left, black calc(100% - var(--ag-tabs-fade)), transparent); }
+.ag-insp-tabs .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black var(--ag-tabs-fade), black calc(100% - var(--ag-tabs-fade)), transparent); mask-image: linear-gradient(to right, transparent, black var(--ag-tabs-fade), black calc(100% - var(--ag-tabs-fade)), transparent); }
+:root[data-contrast="more"] .ag-insp-tabs .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
+@media (forced-colors: active) { .ag-insp-tabs .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
 .ag-fork-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-fork-badge { max-width: 100%; min-width: 0; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-badge-r, var(--r-pill)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
 .ag-folder-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
@@ -738,6 +774,11 @@ button.bot-working-open:hover { background: var(--wash); }
 .steps-toggle:hover { background: var(--hover); box-shadow: var(--c-btn-hov-sh, none); }
 .subagent-card, .sub-card { padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 0 var(--agent-line); }
 .run-foot { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The run's summary and its cost and model read as one line of words that wraps like text: the "·" that opens the
+   cost (parts.tsx) is held to the summary by an unbreakable space, so a wrap breaks after it and never leaves it alone
+   at the start of a line. */
+.run-foot > :is(.run-summary, .run-summary + .num) { display: contents; }
+.run-foot > .run-summary:has(+ .num)::after { content: "\00a0"; }
 .run-step-detail { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
 .run-attempts { list-style: none; margin: var(--sp-15) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 /* Each attempt is a column (its line, then its error): left-aligned under the Attempts caption like the rest of the run. */

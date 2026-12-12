@@ -7,21 +7,26 @@
 .ag-face-stack > .mini-bot { border-radius: var(--r-round); }
 .ag-face-more { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
 
+/* One tone for a face's colour, shared by a sub-agent's tile, a bot's small disc and the base of a bot's orb, so one
+   bot reads as one bot at every size. In light it is the kit's deep tone (--bot-deep-l .58): the mark and the initial,
+   white in both themes (--on-badge: ink on a coloured fill, never recomputed from the accent), hold about 4.3:1 on it;
+   the kit's base (.74) is the highlight. In dark it is the kit's own base (--bot-mid-l .6, about 3.9:1 for white), with
+   the kit's light tone (.8) as the highlight: the deep tone (.42) turned yellow and orange hues olive and brown there.
+   Lightness only, from the kit's own tokens; chroma and hue stay the bot's (--bot-art-c, --bot-h). Computed where the
+   theme sets the kit's tones, so a face inside reads plain numbers. */
+:root { --ag-bot-tone-l: var(--bot-deep-l); --ag-bot-tone-lite-l: var(--bot-mid-l); }
+.dark { --ag-bot-tone-l: var(--bot-mid-l); --ag-bot-tone-lite-l: var(--bot-lite-l); }
+
 /* A sub-agent's face: the kit's avatar squared off into a tile, with the role's mark on top (a bot working as a
-   sub-agent keeps its round face, data-shape="round", and wears only the state dot). The tile's ground is one
-   step deeper than a bot's disc (the kit's deep tone as its base, its base as the highlights) so the mark, white in
-   both themes (--on-badge: ink on a coloured fill, never recomputed from the accent), holds about 4:1 on it in light
-   and more in dark; white on the kit's own base was near 2:1 in light, and the ground colour was near-black in dark. */
+   sub-agent keeps its round face, data-shape="round", and wears only the state dot). */
 .ag-face, .nc-face { position: relative; display: inline-flex; flex: none; vertical-align: middle; }
-/* Two steps, because a property set beside --bot-mid-l would read the new value: the wrapper keeps the kit's base, the avatar inside takes it as its highlight. */
-.ag-face { --ag-tile-lite: var(--bot-mid-l); }
-.ag-face[data-shape="tile"] .mini-bot { --bot-mid-l: var(--bot-deep-l); --bot-lite-l: var(--ag-tile-lite); }
+.ag-face[data-shape="tile"] .mini-bot { --bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l); }
 .ag-face[data-shape="tile"] .mini-bot, .ag-face[data-shape="tile"] .mini-bot-art { border-radius: var(--r-sm); }
 .ag-face[data-shape="tile"][data-size="md"] .mini-bot, .ag-face[data-shape="tile"][data-size="md"] .mini-bot-art { border-radius: var(--r-md); }
 .ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot, .ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot-art { border-radius: var(--r-xl); }
 /* A tile is one flat colour at every size: the kit draws its three soft shapes from 28px up, which made a large tile
    a different (and for some hues muddy) thing from its small one. The fill is the kit's own for a flat disc, in the
-   tile's deepened tone. A bot keeps its orb. */
+   face tone above. A bot keeps its orb. */
 .ag-face[data-shape="tile"] .mini-bot:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
 /* One state mark at every size: the kit's ring and badge are hidden here and the dot below says the state. The
    artwork neither steps back for the hidden ring nor pulses while thinking (the dot says it). */
@@ -30,26 +35,37 @@
 .ag-face-mark { position: absolute; inset: 0; display: grid; place-items: center; color: var(--on-badge); pointer-events: none; }
 .ag-face:has(.mini-bot[data-state="paused"]) .ag-face-mark { opacity: .7; }
 /* The state dot: on the corner, about a third of the face, ringed in the surface so it reads apart from the tile.
-   The dot itself is the surface's colour and holds a pip of the state's colour, so a working pip can breathe by its
-   size alone and is never faint. Working breathes; waiting on the person is the warning colour; a problem is the danger colour; paused is muted; a
-   queued piece (thinking) is hollow. Nothing is drawn for a face at rest. */
+   The dot itself is the surface's colour and holds a pip of the state's colour. Each state has its own shape as well
+   as its colour, so none rests on colour alone:
+     working    a plain pip in the agent colour that breathes by its size;
+     needs-you  larger and still, in the same agent colour (the kit's needs-you ring and badge, and the "Waiting for
+                you" pill's ink, are the agent colour too), with a halo ring outside the surface ring: a ringed dot;
+     trouble    a diamond in the danger colour (the kit's alert badge);
+     paused     a muted pip;  thinking (queued)  hollow.
+   Nothing is drawn for a face at rest. */
 .ag-face-state { position: absolute; right: calc(var(--sp-05) * -1); bottom: calc(var(--sp-05) * -1); box-sizing: border-box; width: 36%; height: 36%; min-width: var(--sp-15); min-height: var(--sp-15); border-radius: var(--r-round); background: var(--bot-ground, var(--ground-solid)); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)); pointer-events: none; }
 .ag-face-pip { position: absolute; inset: 0; border-radius: var(--r-round); background: var(--agent); }
 /* On a round face the box's corner is outside the disc: the dot sits in, on the disc's edge. */
 .ag-face[data-shape="round"] .ag-face-state { right: 0; bottom: 0; }
 :is(.ag-face:is([data-size="md"], [data-size="lg"], [data-size="xl"], [data-size="hero"]), .nc-face[data-size="md"]) .ag-face-state { width: 32%; height: 32%; box-shadow: 0 0 0 var(--sp-05) var(--bot-ground, var(--ground-solid)); }
-.ag-face-state[data-state="needs-you"] .ag-face-pip { background: var(--warn); }
-.ag-face-state[data-state="trouble"] .ag-face-pip { background: var(--danger); }
+.ag-face-state[data-state="needs-you"] { width: 44%; height: 44%; min-width: var(--sp-2); min-height: var(--sp-2); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
+:is(.ag-face:is([data-size="md"], [data-size="lg"], [data-size="xl"], [data-size="hero"]), .nc-face[data-size="md"]) .ag-face-state[data-state="needs-you"] { width: 38%; height: 38%; box-shadow: 0 0 0 var(--sp-05) var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-1) var(--agent); }
+.ag-face-state[data-state="trouble"] { border-radius: 0; transform: rotate(45deg) scale(.85); }
+.ag-face-state[data-state="trouble"] .ag-face-pip { border-radius: 0; background: var(--danger); }
 .ag-face-state[data-state="paused"] .ag-face-pip { background: var(--muted); }
 .ag-face-state[data-state="thinking"] { border: 1px solid var(--agent); }
 .ag-face-state[data-state="thinking"] .ag-face-pip { display: none; }
 
+/* The attention dot beside the strip's count while someone waits on the person: the needs-you dot's own shape and colour. */
+.ag-attn-dot { flex: none; box-sizing: border-box; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
 
-/* A small bot face with no glyph and no picture (BotFace.tsx): the first letter of its name on its disc, so two bots
-   of near hues are told apart where the kit draws a plain disc. The disc takes the artwork's deep tone so the letter,
-   white in both themes (--on-badge), holds about 4:1 on it; its size follows the avatar's, like the kit's glyph. */
-.mini-bot.ag-bot-letter { --bot-mid-l: var(--bot-deep-l); }
+/* A bot with no glyph and no picture (BotFace.tsx) wears the first letter of its name at every size, on the face
+   tone above: a flat disc up to 24px, and from 28px the kit's orb with the tone as its base (its deep shapes stay the
+   kit's, the face tone's highlight is its light shapes), so the chip and the row beside it show one bot. The letter is
+   white (--on-badge); its size follows the avatar's, like the kit's glyph (a little smaller on the orb, inside its ring). */
+.mini-bot.ag-bot-letter { --bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l); }
 .mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, ""); font-size: calc(var(--bot-size) * .56); font-weight: var(--fw-semibold); line-height: 1; color: var(--on-badge); }
+.mini-bot.ag-bot-letter:not([data-flat]) .mini-bot-art::after { font-size: calc(var(--bot-size) * .44); }
 @media (forced-colors: active) { .mini-bot.ag-bot-letter .mini-bot-art::after { color: CanvasText; } }
 
 
@@ -77,6 +93,9 @@
 .ag-agent-row[data-going] .ag-agent-name { color: var(--ink); font-weight: var(--fw-semibold); }
 .ag-agent-row[data-going] :is(.ag-agent-state, .ag-agent-time) { color: var(--agent-ink); }
 .ag-agent-row:is([data-state="failed"], [data-state="lost"]) .ag-agent-state { color: var(--danger-ink); }
+/* Waiting on the person: the same agent ink as working (the kit's needs-you colour, and the pill's), told apart by its
+   words, its weight and its face's ringed dot rather than by a second, near orange. */
+.ag-agent-row[data-state="waiting"]:not([data-queued]) .ag-agent-state { font-weight: var(--fw-semibold); }
 .ag-agent-l2 { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-agent-row[data-state="failed"] .ag-agent-l2 { color: var(--danger-ink); }
 /* Stop and the trace. On a going row they sit at the end, in the row's flow. On any other row they take no room, so
@@ -112,7 +131,11 @@
 .ag-agent-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .ag-agent-detail-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); }
 .ag-agent-sec { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
-.ag-agent-steps { min-width: 0; }
+/* The opened sub-agent's steps sit in a narrow column: a step's title comes first. Its action id gets a smaller share
+   than elsewhere (agent.css gives it up to 45%), and none at all where the column is narrow; the trace keeps it. */
+.ag-agent-steps { min-width: 0; container-type: inline-size; }
+.ag-agent-steps .step .a { max-width: 30%; }
+@container (max-width: 22rem) { .ag-agent-steps .step .a { display: none; } }
 .ag-agent-none { color: var(--muted); }
 .ag-agent-reply { min-width: 0; overflow-wrap: anywhere; }
 .ag-agents-earlier { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
@@ -128,11 +151,20 @@
 /* The button is pulled back by its own side padding, so the faces (not its hover fill) stand on the composer's edge. */
 .ag-strip-open { margin-left: calc(var(--sp-15) * -1); padding: var(--sp-1) var(--sp-15); border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); }
 .ag-strip-open:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+.ag-strip-open:active { background: var(--press); }
 .ag-strip-chips { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
 .ag-strip-chip { padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--ink); max-width: 100%; }
-.ag-strip-chip:hover { color: var(--agent-ink); }
 .ag-strip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-strip-state, .ag-strip-time, .ag-strip-more { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ag-strip-chip[data-state="waiting"] .ag-strip-state { color: var(--agent-ink); font-weight: var(--fw-semibold); }
+/* A chip under the pointer or pressed changes its fill only, never its words' colour (a text tint stayed on the last
+   chip pressed while the pointer rested there, so one chip read orange beside a grey one). The keyboard's ring is
+   :focus-visible's alone; a plain :focus draws nothing. */
+.ag-strip-chip { position: relative; }
+.ag-strip-chip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--hover); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.ag-strip-chip:hover::after { opacity: 1; }
+.ag-strip-chip:active::after { background: var(--press); opacity: 1; }
+:is(.ag-strip-open, .ag-strip-chip):focus:not(:focus-visible) { outline: none; }
 :is(.ag-strip-open, .ag-strip-chip):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* A sub-agent on its card in the transcript: its face, then who it is. */
@@ -148,10 +180,10 @@
 .ag-agent-steps .step.running .t { animation: ag-working var(--dur-loop-slow) var(--ease-in-out) infinite; }
 .ag-face-state[data-state="working"] .ag-face-pip { animation: ag-pip var(--dur-loop) var(--ease-in-out) infinite; }
 :root[data-motion="reduced"] :is(.ag-agent-steps .step.running .t, .ag-face-state[data-state="working"] .ag-face-pip) { animation: none; }
-:root[data-motion="reduced"] .ag-agent-acts { transition: none; }
+:root[data-motion="reduced"] .ag-agent-acts, :root[data-motion="reduced"] .ag-strip-chip::after { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) :is(.ag-agent-steps .step.running .t, .ag-face-state[data-state="working"] .ag-face-pip) { animation: none; }
-  :root:not([data-motion="full"]) .ag-agent-acts { transition: none; }
+  :root:not([data-motion="full"]) .ag-agent-acts, :root:not([data-motion="full"]) .ag-strip-chip::after { transition: none; }
 }
 @media (forced-colors: active) {
   .ag-agent-open:focus-visible, :is(.ag-strip-open, .ag-strip-chip):focus-visible { outline-color: Highlight; }
@@ -160,4 +192,5 @@
   .ag-face-pip { forced-color-adjust: none; background: CanvasText; }
   .ag-face-state[data-state="trouble"] .ag-face-pip { background: Highlight; }
   .ag-face-state[data-state="thinking"] { border-color: CanvasText; }
+  .ag-face-state[data-state="needs-you"], .ag-attn-dot { forced-color-adjust: none; background: CanvasText; outline: 1px solid CanvasText; outline-offset: 1px; box-shadow: none; }
 }

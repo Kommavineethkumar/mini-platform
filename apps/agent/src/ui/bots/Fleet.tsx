@@ -1,11 +1,12 @@
 // Fleet Home: every bot's state at a glance, ready-made bots in one click, and packs in and out as `.bot.json`.
 // AGT-48: the chips Needs you / Idle / Scheduled filter the list, and a "Next run" column says when each bot runs next;
 // each row keeps its detailed state (Circuit open, Needs attention, Recovering, Paused, On demand, Healthy).
-import { BotAvatar, Button, Checkbox, Chip, ChipGroup, EmptyPanel, Icon, Spinner } from "@mini/kit";
+import { Button, Checkbox, Chip, ChipGroup, EmptyPanel, Icon, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
 import { type BotTone, TILE_WORDS, botHealth, failedRunsWait, failuresInARow, runtimeStanding, scopeLabel, whenText } from "../bot";
+import { BotLookFace } from "../BotFace";
 import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
 import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState, type FleetBot } from "./actions";
@@ -202,7 +203,8 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
  */
 export function FleetFace({ s, b }: { s: Pick<UiState, "botPictures">; b: BotRuntimeState }) {
   const src = b.look?.picture ? s.botPictures?.[b.id]?.src : undefined;
-  return <BotAvatar seed={b.look?.seed || b.id} {...(b.look?.hue !== undefined ? { hue: b.look.hue } : {})} {...(b.look?.glyph ? { glyph: b.look.glyph } : {})} {...(src ? { src } : {})} state={runtimeStanding(b).state} size="sm" />;
+  // The shared face (BotFace.tsx): the same orb or disc, tone and initial the chat list draws for this bot.
+  return <BotLookFace look={{ seed: b.look?.seed || b.id, ...(b.look?.hue !== undefined ? { hue: b.look.hue } : {}), ...(b.look?.glyph ? { glyph: b.look.glyph } : {}), ...(src ? { src } : {}) }} title={b.title} state={runtimeStanding(b).state} size="sm" />;
 }
 
 /** The fleet at a glance. `onStart` opens the create flow on a template: a ready-made bot is made there, not on a click here. */

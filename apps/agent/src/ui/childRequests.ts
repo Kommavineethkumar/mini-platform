@@ -1,0 +1,90 @@
+// What a run's sub-agents wait on the person for. A sub-agent that calls an action needing approval, or asks a question,
+// holds its own run on the person while the run that started it only waits on the sub-agent: the request is the child's,
+// raised on the host under the child's run and answered there by request id (askBridge), so the parent's view can show
+// the same card and the same review the child's own view would. Pure: read from the runs this view already holds, with
+// each piece's liveness proved the way the Agents list proves it (`runFamily`), so a dead run's stale step is never
+// offered as live.
+import type { Run, RunStatus, Step } from "../core/types";
+import { fanoutChildId, flatFamily, runFamily, type AgentNode, type FamilyView } from "./agents/family";
+
+/** One request a sub-agent holds on the person. */
+export interface ChildRequest {
+  /** The sub-agent's own run, whose step waits. */
+  run: Run;
+  /** The step that waits: a request to allow an action (`request`) or a question (`ask`). */
+  step: Step;
+  /** Who asks, as the Agents list names it ("Worker", a bot's name). */
+  name: string;
+  /** The piece in the root run's family. */
+  node: AgentNode;
+  /** The root run's own step the request came up through (the delegate or parallel step), when it is one. */
+  viaStepId?: string;
+}
+
+/** The step a run waits on the person for: open, with a request or a question, and not expired. */
+export function heldStep(run: Pick<Run, "status" | "steps"> | undefined, now: number): Step | undefined {
+  if (run?.status !== "waiting") return undefined;
+  return run.steps.find((x) => x.kind === "tool" && x.status === "waiting" && (!!x.request || !!x.ask)
+    && !(x.requestExpiresAt !== undefined && x.requestExpiresAt <= now));
+}
+
+/** The root run's own step a top-level piece of its family was read from. */
+function viaStep(root: Run, node: AgentNode): string | undefined {
+  for (const step of root.steps) {
+    if (step.id === node.id) return step.id;
+    if (step.children?.some((ch) => fanoutChildId(step.id, ch.id) === node.id)) return step.id;
+  }
+  return undefined;
+}
+
+/**
+ * Every request the sub-agents under `root` hold on the person, outermost first: a piece counts while the family says
+ * it is waiting (its starter is live, its own run is open), its run is loaded and says it waits, and a step of it waits
+ * with a request or a question. The tree is depth-capped and cycle-safe (`runFamily`).
+ */
+export function childRequests(view: FamilyView, root: Run | undefined, now = Date.now()): ChildRequest[] {
+  if (!root) return [];
+  const out: ChildRequest[] = [];
+  for (const top of runFamily(view, root, now)) {
+    const via = viaStep(root, top);
+    for (const node of flatFamily([top])) {
+      if (node.state !== "waiting" || node.queued || !node.runId) continue;
+      const run = view.runs[node.runId];
+      const step = heldStep(run, now);
+      if (!run || !step) continue;
+      out.push({ run, step, name: node.name, node, ...(via ? { viaStepId: via } : {}) });
+    }
+  }
+  return out;
+}
+
+/** The first request a run's sub-agents hold on the person, if any. */
+export const childRequest = (view: FamilyView, root: Run | undefined, now = Date.now()): ChildRequest | undefined => childRequests(view, root, now)[0];
+
+/** Whether a step of a run hands work to a sub-agent (a sub-task, a hand-off, a parallel step). */
+const handsOff = (step: Step): boolean => !!step.subRunId || !!step.children?.length || step.virtual === "delegate" || step.virtual === "handoff" || step.virtualKind === "fanout";
+
+/**
+ * A run's status as a person should read it. A run that is going, but only because it waits on a sub-agent that is
+ * held on the person, waits for you: every step it has open hands work to a sub-agent, and one of those asks. A run that
+ * is also doing something of its own (a tool of its own, or thinking with no step open) keeps its own status.
+ */
+export function shownRunStatus(view: FamilyView, run: Run | undefined, now = Date.now()): RunStatus | undefined {
+  if (!run) return undefined;
+  if (run.status !== "running") return run.status;
+  // A run read from a partial record (a bot's standing) may carry no steps.
+  const open = (run.steps ?? []).filter((x) => x.kind === "tool" && (x.status === "running" || x.status === "waiting"));
+  if (!open.length || !open.every(handsOff)) return run.status;
+  return childRequest(view, run, now) ? "waiting" : run.status;
+}
+
+/** The lead line over a sub-agent's card: who asks, and for what. */
+export function childAskLine(req: Pick<ChildRequest, "name" | "step">): string {
+  if (req.step.virtual === "ask" || req.step.ask) {
+    const kind = req.step.ask?.waitFor?.kind;
+    if (kind === "sign-in") return `${req.name} needs you to sign in`;
+    if (kind === "mfa" || kind === "captcha") return `${req.name} needs you to do a check`;
+    return `${req.name} has a question for you`;
+  }
+  return `${req.name} needs your approval`;
+}

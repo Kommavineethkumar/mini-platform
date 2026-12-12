@@ -8,7 +8,7 @@ import type { Run } from "../../core/types";
 import { starterLive } from "../bots/startedWork";
 import type { Controller, UiState } from "../controller";
 import { LiveDur, useNow } from "../run/RunClock";
-import { agentGoing, elapsedWords, familyUnloaded, runFamily, tookWords, type AgentNode } from "./family";
+import { agentElapsedLabel, agentGoing, elapsedWords, familyUnloaded, runFamily, tookWords, type AgentNode } from "./family";
 
 /**
  * Opens a sub-agent in the Agents list: the run that started it, and the piece's id in that run's family. Absent where
@@ -75,7 +75,8 @@ export function agentElapsed(node: Timed, now: number): string | undefined {
 export function AgentTime({ node, class: cls }: { node: Timed; class?: string }) {
   const now = useNow(agentGoing(node) && !node.queued && node.endedAt === undefined);
   const words = agentElapsed(node, now);
-  return words ? h("span", { class: cls ? `${cls} num` : "num" }, words) : null;
+  // The words it stands for ("Waiting for 5s"), as its tooltip: the same rule as the opened piece's fact.
+  return words ? h("span", { class: cls ? `${cls} num` : "num", title: `${agentElapsedLabel(node)} ${words}` }, words) : null;
 }
 
 /**

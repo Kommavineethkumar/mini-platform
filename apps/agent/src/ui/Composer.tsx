@@ -705,6 +705,7 @@ export interface HeroStarter { slug: string; prompt: string }
 export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
 /** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
 const HERO_CHIPS = 8;
+const REVIEW_TITLE = "See what this run will read, remove items, then launch";
 
 const UI_COMMANDS = new Set(UI_SLASH_COMMANDS.map((x) => x.name));
 const SLASH_LINE = /^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s+([\s\S]*))?$/i;
@@ -1171,6 +1172,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     </>
   );
   const pickImages = () => picker.current?.click();
+  // "Review context" is there only while a draft is typed and nothing runs. In the compact composer it sits at the right
+  // end of the row of chips above the box (always drawn there), so a first keystroke adds no line; in the full composer it
+  // keeps its place in the tool row before Send, and gives up its words for its icon where the row is narrow.
+  const canReview = !running && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/");
   // Under the hero card, all as `/name` chips: the skills a "/" would list, the starters for this workspace, the built-in commands.
   const heroChips: { slug: string; title?: string; run: () => void }[] = [];
   if (hero) {
@@ -1218,6 +1223,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               <AttachmentChips c={c} s={s} />
               {shades && <ToolChips c={c} s={s} />}
               {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
+              {compact && canReview && (
+                <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
+              )}
             </div>
           )}
           {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { title: lastRunTitle(lastRun), onSave: () => void saveLast() } } : {})} />}
@@ -1315,8 +1323,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <span style={{ flex: 1 }} />
             <ContextMeter c={c} s={s} />
             {mic && !noModels && <DictateButton d={dict} onStart={() => dict.begin(text)} />}
-            {!running && !s.contextReview && !!text.trim() && !text.trimStart().startsWith("/") && (
-              <Button size="sm" kind="ghost" title="See what this run will read, remove items, then launch" disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>
+            {!compact && canReview && (
+              <Button size="sm" kind="ghost" {...(hero ? {} : { icon: "filter" })} class="composer-review" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}><span class="pick-text">Review context</span></Button>
             )}
             {running && (
               <button type="button" class="send stop" aria-label="Stop" title="Stop" onClick={() => c.stop()}>

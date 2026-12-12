@@ -8,6 +8,7 @@ import type { ConversationSummary, Run } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
 import { agentGoing, flatFamily, runFamily } from "./agents/family";
 import { BotFace } from "./BotFace";
+import { childRequest } from "./childRequests";
 import { CommandPalette } from "./CommandPalette";
 import { CustomsCarryingLine } from "./CustomsCarrying";
 import { IMODE_INFO } from "./Composer";
@@ -133,7 +134,9 @@ export function Panel({ c }: { c: Controller }) {
 
   // The thread follows what is new while the reader is at its end; one who scrolled up is offered the way back.
   const chat = s.conv?.id ?? `new-${s.newChatKey}`;
-  const tick = `${s.conv?.items.length ?? 0}:${Object.keys(s.runs).length}:${run ? `${run.id}:${run.status}:${run.steps.length}:${run.segments.length}` : ""}`;
+  // A sub-agent's request held on the person is new at the thread's foot too (its handoff card).
+  const heldChild = childRequest(s, run);
+  const tick = `${s.conv?.items.length ?? 0}:${Object.keys(s.runs).length}:${run ? `${run.id}:${run.status}:${run.steps.length}:${run.segments.length}` : ""}:${heldChild ? heldChild.step.id : ""}`;
   const follow = useFollowLatest({ chat, tick, live: run?.status === "running" });
   const jump = (e: MouseEvent) => {
     // The button goes away once pressed: a keyboard press hands focus to the composer instead of losing it.

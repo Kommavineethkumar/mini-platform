@@ -1,0 +1,315 @@
+// @vitest-environment happy-dom
+// A sub-agent that waits on the person (src/ui/childRequests.ts): the request is the child's, shown in the parent's chat
+// and side panel with the same card, answered by the child's own request id; the parent then reads "Waiting for you".
+// Also the sub-agent cards' state words and times, the engine's "Status: finished." lead, and the approval badge's source.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
+import { requestSource } from "../src/ui/AskCard";
+import { botStanding } from "../src/ui/bot";
+import { childAskLine, childRequest, childRequests, heldStep, shownRunStatus } from "../src/ui/childRequests";
+import { Controller } from "../src/ui/controller";
+import { Panel } from "../src/ui/Panel";
+import { RunBody, childLine, fanoutChildState } from "../src/ui/parts";
+import type { FamilyView } from "../src/ui/agents/family";
+
+const NOW = Date.now();
+
+function must<T>(v: T | null | undefined, what = "value"): T {
+  if (v === null || v === undefined) throw new Error(`Expected a ${what}, found none`);
+  return v;
+}
+
+const step = (id: string, o: Partial<Step> = {}): Step => ({ id, kind: "tool", action: "notes.create.v1", title: `Step ${id}`, status: "ok", startedAt: NOW - 5000, endedAt: NOW - 4000, ...o });
+const run = (id: string, o: Partial<Run> = {}): Run => ({
+  id, conversationId: "conv_1", title: `Run ${id}`, prompt: "Ask a helper to file a reminder for me.", status: "done", startedAt: NOW - 9000, endedAt: NOW - 1000, mode: "ask", research: false, maxSteps: 25,
+  steps: [], segments: [], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui", ...o,
+});
+/** A run its owner reported on just now: the proof that it is being driven. */
+const beat = (at = NOW): Run["resume"] => ({ heartbeatAt: at } as Run["resume"]);
+const going = (id: string, o: Partial<Run> = {}): Run => run(id, { status: "running", endedAt: undefined, resume: beat(), ...o });
+const view = (runs: Run[], convs: FamilyView["convs"] = []): FamilyView => ({ sessions: {}, runs: Object.fromEntries(runs.map((r) => [r.id, r])), convs });
+
+/** The approval the child waits on: a tool step of its own run with the host's request id. */
+const approval = (o: Partial<Step> = {}) => step("cw", { title: "Create a note", status: "waiting", endedAt: undefined, request: "req_child", risk: "write_local", ...o });
+const question = (o: Partial<Step> = {}) => step("cq", { title: "Which folder", action: "agent.ask_user.v1", virtual: "ask", status: "waiting", endedAt: undefined, request: "req_q", ask: { prompt: "Which folder should I use?", choices: [{ id: "a", label: "Work" }] }, ...o });
+const delegate = (o: Partial<Step> = {}) => step("d1", { title: "Worker · File exactly one note", action: "agent.delegate.v1", virtual: "delegate", subRunId: "child", subRole: "worker", status: "running", endedAt: undefined, input: { task: "File exactly one note" }, ...o });
+const child = (o: Partial<Run> = {}) => run("child", { parentRunId: "parent", status: "waiting", endedAt: undefined, steps: [approval()], ...o });
+const parent = (o: Partial<Run> = {}) => going("parent", { steps: [delegate()], segments: [{ type: "step", stepId: "d1" }], ...o });
+
+describe("childRequests: what a run's sub-agents hold on the person", () => {
+  it("finds a delegate's waiting approval, names who asks, and the parent's step it came through", () => {
+    const p = parent();
+    const reqs = childRequests(view([p, child()]), p, NOW);
+    expect(reqs).toHaveLength(1);
+    expect(reqs[0]).toMatchObject({ name: "Worker", viaStepId: "d1" });
+    expect(reqs[0]?.run.id).toBe("child");
+    expect(reqs[0]?.step.request).toBe("req_child");
+    expect(childAskLine(must(reqs[0]))).toBe("Worker needs your approval");
+  });
+
+  it("finds a question as well as a request, and says which it is", () => {
+    const p = parent();
+    const req = must(childRequest(view([p, child({ steps: [question()] })]), p, NOW));
+    expect(req.step.virtual).toBe("ask");
+    expect(childAskLine(req)).toBe("Worker has a question for you");
+  });
+
+  it("finds a grandchild's request under a child that waits on it", () => {
+    const p = parent();
+    const mid = going("child", { parentRunId: "parent", resume: undefined, steps: [delegate({ id: "d2", subRunId: "grand", subRole: "explore" })] });
+    const grand = run("grand", { parentRunId: "child", status: "waiting", endedAt: undefined, steps: [approval({ id: "gw", request: "req_grand" })] });
+    const reqs = childRequests(view([p, mid, grand]), p, NOW);
+    expect(reqs.map((r) => [r.run.id, r.step.id, r.name, r.viaStepId])).toEqual([["grand", "gw", "Explore", "d1"]]);
+    // The parent waits on the person through two levels.
+    expect(shownRunStatus(view([p, mid, grand]), p, NOW)).toBe("waiting");
+  });
+
+  it("finds a parallel child's request; a child still queued for a slot is not asking anything", () => {
+    const fan = step("f1", { title: "In parallel", action: "agent.delegate_parallel.v1", virtualKind: "fanout", status: "running", endedAt: undefined, children: [
+      { id: "t1", subRunId: "child", task: "File a note", role: "worker", status: "running", startedAt: NOW - 3000 },
+      { id: "t2", subRunId: "queued", task: "Wait", status: "waiting", startedAt: NOW - 3000 },
+    ] });
+    const p = going("parent", { steps: [fan] });
+    const reqs = childRequests(view([p, child(), run("queued", { status: "waiting", endedAt: undefined, steps: [] })]), p, NOW);
+    expect(reqs.map((r) => [r.run.id, r.viaStepId])).toEqual([["child", "f1"]]);
+  });
+
+  it("offers nothing from a dead run: a parent nobody drives, a child that ended, or a request that expired", () => {
+    // The parent's record says running, but its owner last reported a day ago and no chat of this view runs it.
+    const dead = parent({ resume: beat(NOW - 24 * 3600_000) });
+    expect(childRequests(view([dead, child()]), dead, NOW)).toEqual([]);
+    expect(shownRunStatus(view([dead, child()]), dead, NOW)).toBe("running");
+    const p = parent();
+    expect(childRequests(view([p, child({ status: "stopped", endedAt: NOW })]), p, NOW)).toEqual([]);
+    expect(childRequests(view([p, child({ steps: [approval({ requestExpiresAt: NOW - 1 })] })]), p, NOW)).toEqual([]);
+    // A delegate step that already closed ends its piece, whatever the child's record still says.
+    const closed = parent({ steps: [delegate({ status: "ok", endedAt: NOW - 10 })] });
+    expect(childRequests(view([closed, child()]), closed, NOW)).toEqual([]);
+    // Nor a child this view has not loaded.
+    expect(childRequests(view([p]), p, NOW)).toEqual([]);
+    expect(childRequests(view([]), undefined, NOW)).toEqual([]);
+  });
+
+  it("is cycle-safe: a run that names itself as its own child ends the walk", () => {
+    const loop = going("parent", { steps: [delegate({ subRunId: "parent" })] });
+    expect(childRequests(view([loop]), loop, NOW)).toEqual([]);
+  });
+
+  it("heldStep: only a waiting run's waiting step with a request or a question", () => {
+    expect(heldStep(child(), NOW)?.id).toBe("cw");
+    expect(heldStep(child({ status: "running" }), NOW)).toBeUndefined();
+    expect(heldStep(child({ steps: [approval({ request: undefined })] }), NOW)).toBeUndefined();
+    expect(heldStep(child({ steps: [question({ request: undefined })] }), NOW)?.id).toBe("cq");
+  });
+});
+
+describe("shownRunStatus: the one place a run's status is read for the pill, the foot and the list", () => {
+  it("waits for you while the run only waits on a sub-agent held on the person", () => {
+    const p = parent();
+    expect(shownRunStatus(view([p, child()]), p, NOW)).toBe("waiting");
+    expect(shownRunStatus(view([p, child({ status: "running", steps: [step("x", { status: "running", endedAt: undefined })] })]), p, NOW)).toBe("running");
+  });
+
+  it("keeps its own status when it also does something of its own, or is not going", () => {
+    const busy = parent({ steps: [delegate(), step("own", { status: "running", endedAt: undefined })] });
+    expect(shownRunStatus(view([busy, child()]), busy, NOW)).toBe("running");
+    for (const status of ["waiting", "done", "error", "stopped"] as const) expect(shownRunStatus(view([child()]), run("x", { status }), NOW)).toBe(status);
+    expect(shownRunStatus(view([]), undefined, NOW)).toBeUndefined();
+  });
+
+  it("a bot whose sub-agent needs the person reads needs-you", () => {
+    const p = parent({ conversationId: "bot_1" });
+    const s = { ...view([p, child()]), sessions: {} };
+    expect(botStanding(s, { id: "bot_1", lastStatus: "running", lastRunId: "parent" }, NOW)).toEqual({ state: "needs-you", why: "approval" });
+    const q = { ...view([p, child({ steps: [question()] })]), sessions: {} };
+    expect(botStanding(q, { id: "bot_1", lastStatus: "running", lastRunId: "parent" }, NOW)).toEqual({ state: "needs-you", why: "answer" });
+    // Without the child's request it is at work on its sub-task.
+    expect(botStanding({ ...view([p, child({ status: "running", steps: [] })]), sessions: {} }, { id: "bot_1", lastStatus: "running", lastRunId: "parent" }, NOW).state).toBe("working");
+  });
+});
+
+describe("sub-agent words", () => {
+  it("a parallel child's state in the Agents list's words", () => {
+    expect(fanoutChildState({ status: "running" }, undefined)).toEqual({ state: "running", queued: false });
+    expect(fanoutChildState({ status: "running" }, { status: "waiting", steps: [approval()] })).toEqual({ state: "waiting", queued: false });
+    expect(fanoutChildState({ status: "waiting" }, undefined)).toEqual({ state: "waiting", queued: true });
+    expect(fanoutChildState({ status: "error" }, undefined).state).toBe("failed");
+  });
+
+  it("leaves the engine's \"Status: finished.\" lead out of a sub-agent's line", () => {
+    expect(childLine("1 step · Status: finished. Filed it.")).toBe("1 step · Status: finished. Filed it.");
+    expect(childLine("Status: finished. It created 1 note. **Filed** the note.")).toBe("It created 1 note. Filed the note.");
+    expect(childLine("Status: stopped early (max_steps). The work below may be incomplete.")).toBe("Stopped early (max_steps). The work below may be incomplete.");
+  });
+
+  it("the approval badge names who asks: the sub-agent, the bot in its own chat, else the agent", () => {
+    expect(requestSource(undefined, "Worker")).toBe("Worker");
+    expect(requestSource({ state: { conv: { bot: true, title: " Atlas " } } } as never)).toBe("Atlas");
+    expect(requestSource({ state: { conv: { title: "Notes" } } } as never)).toBe("Agent");
+    expect(requestSource({ state: { conv: { bot: true, title: "Atlas" } } } as never, "Worker")).toBe("Worker");
+  });
+});
+
+// ---------------------------------------------------------------- drawn
+
+type Listener = (v: unknown) => void;
+
+function stub() {
+  const data = new Map<string, unknown>();
+  const listeners = new Map<string, Set<Listener>>();
+  const views: unknown[] = [];
+  const mini = {
+    context: { workspace: "test" }, settings: {},
+    on(ev: string, cb: Listener) {
+      const set = listeners.get(ev) ?? new Set<Listener>();
+      listeners.set(ev, set);
+      set.add(cb);
+      return () => set.delete(cb);
+    },
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      return { actions: [] };
+    },
+    capStream: async function* () { yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini, views };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "panel", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  for (const c of controllers.splice(0)) c.dispose();
+  vi.restoreAllMocks();
+});
+
+async function setup() {
+  const s = stub();
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  return { c, ...s };
+}
+const one = <T extends Element = HTMLElement>(sel: string, within: ParentNode = root) => must(within.querySelector<T>(sel), sel);
+const maybe = (sel: string, within: ParentNode = root) => within.querySelector(sel);
+const all = (sel: string, within: ParentNode = root) => [...within.querySelectorAll(sel)];
+const press = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
+const reviewOf = (within: ParentNode) => must(all("button", within).find((b) => b.textContent?.trim() === "Review"), "Review button");
+
+describe("a sub-agent's request in the full chat", () => {
+  it("draws the child's card under its step, names who asks, says Waiting for you, and reviews the child's request", async () => {
+    const { c, views } = await setup();
+    const p = parent();
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child() } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const card = one(".child-ask");
+    expect(card.getAttribute("data-child-run")).toBe("child");
+    expect(card.getAttribute("aria-label")).toBe("Worker needs your approval");
+    expect(one(".child-ask-lead", card).textContent).toBe("Worker needs your approval");
+    // The same card as a run's own request, its badge naming the sub-agent, not "Agent · Agent".
+    expect(one(".mini-approval-badge", card).textContent).toBe("Agent · Worker");
+    // It sits right after the steps block holding the delegate step.
+    expect(one(".steps").nextElementSibling).toBe(card);
+    // The foot waits for you: no "Working…" with a spinner.
+    expect(maybe(".run-working")).toBeNull();
+    expect(one(".run-waiting").textContent).toContain("Waiting for you");
+    // Review opens the child's own request (in the shell, its review dialog; here, Requests).
+    await press(reviewOf(card));
+    expect(views).toContainEqual({ app: "core", view: "requests", params: { id: "req_child" } });
+  });
+
+  it("answers a sub-agent's question with the question card", async () => {
+    const { c } = await setup();
+    const p = parent();
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child({ steps: [question()] }) } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    expect(one(".child-ask-lead").textContent).toBe("Worker has a question for you");
+    expect(one(".child-ask .ask-card").textContent).toContain("Which folder should I use?");
+  });
+
+  it("shows nothing extra once the child moved on, and the foot works again", async () => {
+    const { c } = await setup();
+    const p = parent();
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child({ status: "running", steps: [step("x", { status: "running", endedAt: undefined })] }) } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    expect(maybe(".child-ask")).toBeNull();
+    expect(maybe(".run-waiting")).toBeNull();
+    expect(one(".run-working").textContent).toContain("Working…");
+  });
+
+  it("names a sub-agent's state and time in the Agents list's words", async () => {
+    const { c } = await setup();
+    const p = parent();
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: child({ startedAt: NOW - 9000 }) } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const head = one(".sub-card .sub-head");
+    expect(head.textContent).toContain("Waiting for you");
+    expect(one(".run-clock", head).textContent).toBe("9s");
+    expect(head.textContent).not.toMatch(/0:0\d/);
+  });
+
+  it("a fan-out child says Working, not Running, and Queued before it begins", async () => {
+    const { c } = await setup();
+    const fan = step("f1", { title: "In parallel", action: "agent.delegate_parallel.v1", virtualKind: "fanout", status: "running", endedAt: undefined, children: [
+      { id: "t1", subRunId: "k1", task: "Look up A", status: "running", startedAt: NOW - 65_000 },
+      { id: "t2", subRunId: "k2", task: "Look up B", status: "waiting", startedAt: NOW - 1000 },
+      { id: "t3", subRunId: "k3", task: "Look up C", status: "done", startedAt: NOW - 5000, endedAt: NOW - 4600, summary: "Status: finished. **C** is fine." },
+    ] });
+    const p = going("parent", { steps: [fan], segments: [{ type: "step", stepId: "f1" }] });
+    const k = (id: string, o: Partial<Run> = {}) => run(id, { parentRunId: "parent", ...o });
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, k1: k("k1", { status: "running", endedAt: undefined }), k2: k("k2", { status: "waiting", endedAt: undefined }), k3: k("k3") } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const words = all(".fan-status").map((x) => x.textContent);
+    expect(words).toEqual(["Working", "Queued", "Done"]);
+    const metas = all(".fan-meta").map((x) => x.querySelector(".run-clock")?.textContent ?? "");
+    expect(metas[0]).toMatch(/^1m 0\ds$/);
+    // A queued child shows no time; one that ended inside a second took "under 1s".
+    expect(metas[1]).toBe("");
+    expect(metas[2]).toBe("under 1s");
+    expect(one(".fan-child.done .fan-report").textContent).toBe("C is fine.");
+  });
+});
+
+// The side panel
+const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: NOW - 10_000 });
+const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: NOW - 9000 });
+const history: ModelMessage[] = [{ role: "user", content: "Ask a helper" }];
+const chat = (o: Partial<Conversation> = {}): Conversation => ({ id: "conv_1", title: "Reminders", createdAt: 1, updatedAt: 5, items: [user("m1", "Ask a helper to file a reminder for me."), runItem("i1", "parent")], history, lastRunId: "parent", lastStatus: "running", ...o });
+
+describe("a sub-agent's request in the side panel", () => {
+  it("is the handoff card: the agent needs you, the sub-agent named, the child's card, and Waiting for you", async () => {
+    const { c, views } = await setup();
+    await c.store.saveRun(parent());
+    await c.store.saveRun(child());
+    await c.store.saveConversation(chat(), { raw: true });
+    await act(async () => { c.set({ convs: await c.store.listConversations() }); await c.open("conv_1"); });
+    await act(async () => { await c.loadRun("child"); });
+    await act(() => render(<Panel c={c} />, root));
+    const card = one(".pn-handoff");
+    expect(card.getAttribute("data-child-run")).toBe("child");
+    expect(one("h3", card).textContent).toBe("The agent needs you");
+    expect(one(".pn-handoff-s", card).textContent).toBe("Worker needs your approval before it can go on. The task is paused until you answer.");
+    expect(one(".mini-approval-badge", card).textContent).toBe("Agent · Worker");
+    expect(one(".pn-act-t").textContent).toBe("Waiting for you");
+    expect(one(".pn-act").hasAttribute("data-waiting")).toBe(true);
+    await press(reviewOf(card));
+    expect(views).toContainEqual({ app: "core", view: "requests", params: { id: "req_child" } });
+  });
+});

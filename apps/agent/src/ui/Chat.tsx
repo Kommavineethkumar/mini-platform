@@ -36,6 +36,7 @@ import { RunSummaryCard } from "./RunSummaryCard";
 import { Rewind } from "./RunReceipt";
 import { AgentsStrip } from "./agents/AgentsStrip";
 import { AgentViewContext } from "./agents/view";
+import { shownRunStatus } from "./childRequests";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
@@ -298,7 +299,8 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
   const sess = s.sessions[cv.id];
-  const live = sess?.running ? (sess.waiting ? "waiting-slot" : (s.runs[sess.runId ?? ""]?.status ?? "running")) : cv.lastStatus;
+  // A run held only on a sub-agent that waits on the person needs you (`shownRunStatus`), as its chat's pill says.
+  const live = sess?.running ? (sess.waiting ? "waiting-slot" : (shownRunStatus(s, s.runs[sess.runId ?? ""]) ?? "running")) : cv.lastStatus;
   const [label, cls] = live === "waiting-slot" ? ["Queued", "working"] : LIST_STATUS[live ?? ""] ?? ["", ""];
   const current = s.conv?.id === cv.id;
   const unread = !!cv.unread && !current;
@@ -646,6 +648,8 @@ export function Chat({ c }: { c: Controller }) {
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const carryingRun = liveRun ?? currentRun;
+  // The top pill: the run's own status, or "Waiting for you" while it only waits on a sub-agent held on the person.
+  const pillStatus = shownRunStatus(s, liveRun ?? currentRun);
   // A sub-agent's card opens it in the Agents list beside the thread, where there is one (the chat page).
   const viewAgent = typeof c.openAgents === "function" && page === "chat" ? (runId: string, id: string) => c.openAgents({ runId, id }) : undefined;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
@@ -747,7 +751,7 @@ export function Chat({ c }: { c: Controller }) {
               <span class="title">{title}</span>
             </>
           )}
-          {page === "chat" && (liveRun ?? currentRun) && (liveRun ?? currentRun)!.status !== "done" && <StatusPill status={(liveRun ?? currentRun)!.status} />}
+          {page === "chat" && pillStatus && pillStatus !== "done" && <StatusPill status={pillStatus} />}
           {page === "chat" && (imode !== "act" || activeBranch || conv?.forkOf || conv?.worktree) && (
             <span class="ag-topbar-badges">
               {imode !== "act" && <Pill kind="agent" icon={IMODE_INFO[imode].icon}>{IMODE_INFO[imode].label} mode</Pill>}

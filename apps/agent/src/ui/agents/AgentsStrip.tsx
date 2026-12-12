@@ -9,8 +9,11 @@ import { AgentTime, useFamily } from "./view";
 /** How many going sub-agents get a chip of their own before the rest are counted. */
 const CHIPS = 4;
 
+/** Whether the strip shows chips for this many going pieces; the face stack is drawn only when it does not. */
+export const stripChipsShown = (going: number): boolean => going > 0;
+
 /**
- * Who is working for this run: the faces and the count, which open the Agents list, and a chip for each sub-agent
+ * Who is working for this run: the count (and the faces, once no chip shows them), which open the Agents list, and a chip for each sub-agent
  * still going, which opens that one. A host with no inspector of its own (the side panel) gives `onOpen`, called with
  * no id for the list and with the sub-agent's id for a chip. Renders nothing when the run started no one.
  */
@@ -18,8 +21,12 @@ export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; 
   const { tree } = useFamily(c, s, run);
   if (!run || !tree.length) return null;
   const all = flatFamily(sortFamily(tree));
-  const line = familyLine(familyCounts(tree));
+  const counts = familyCounts(tree);
+  const line = familyLine(counts);
   const going = all.filter(agentGoing);
+  // The faces stand for the family only where no chip shows them: with a going piece its chip carries its face, and a
+  // stack beside it repeated the same face ("one working" drew one sub-agent twice). The count and the chevron stay.
+  const stacked = !stripChipsShown(going.length);
   const open = (id?: string) => {
     if (onOpen) onOpen(id);
     else if (typeof c.openAgents === "function") c.openAgents({ runId: run.id, ...(id ? { id } : {}) });
@@ -30,7 +37,8 @@ export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; 
       {/* biome-ignore lint/a11y/useSemanticElements: a named row of presses beside the composer, not a form; a fieldset brings a form's box and disabled semantics */}
       <div class="ag-strip" role="group" aria-label="Sub-agents of this run" data-going={going.length ? "" : undefined}>
         <button type="button" class="ag-strip-open" aria-label={`Sub-agents: ${line}. Show all agents`} onClick={() => open()}>
-          <AgentFaceStack s={s} agents={all} />
+          {stacked && <AgentFaceStack s={s} agents={all} />}
+          {counts.waiting > 0 && <span class="ag-attn-dot" data-attn="" aria-hidden="true" />}
           <span class="ag-strip-line num">{line}</span>
           <Icon name="right" size={10} />
         </button>

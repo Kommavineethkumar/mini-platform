@@ -27,7 +27,7 @@ import { GraphProgressPreview } from "./GraphProgressPreview";
 import { SavedAgentProgress } from "./SavedAgentProgress";
 import { IssuesTab } from "./IssuesTab";
 import { AgentsPanel } from "./agents/AgentsPanel";
-import { familyCounts, runFamily } from "./agents/family";
+import { agentsTabLabel, familyCounts, runFamily } from "./agents/family";
 import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 
@@ -701,8 +701,8 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // The Agents tab lists the sub-agents of the run a card or chip pointed at (a run of this chat), else the open run's.
   const pointed = s.agentFocus ? s.runs[s.agentFocus.runId] : undefined;
   const agentsRun = pointed && pointed.conversationId === conv?.id ? pointed : run;
-  const working = familyCounts(runFamily(s, run, Date.now())).going;
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "agents", label: working ? `Agents · ${working}` : "Agents" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  const agentsLabel = agentsTabLabel(familyCounts(runFamily(s, run, Date.now())));
+  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "agents", label: agentsLabel }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
   const visitId = visit.current;
   const close = () => { visit.current++; c.toggleInspector(false); };

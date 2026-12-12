@@ -168,7 +168,8 @@ describe("2 · Parallel sub-agents and the checklist", () => {
     expect(kids[0]!.querySelector(".fan-status")!.textContent).toBeTruthy();
     expect(kids[0]!.querySelector(".fan-meta")!.textContent).toMatch(/1\.5K tokens/);
     expect(kids[0]!.querySelector(".fan-foot .fan-model")!.textContent).toBe("deep"); // the model is on the card's last row, beside the links
-    expect(kids[0]!.querySelector('.fan-meta [role="timer"]')).toBeTruthy();
+    // Its time in the Agents list's words (2.5 s): "2s", not a clock.
+    expect(kids[0]!.querySelector(".fan-meta .run-clock")?.textContent).toBe("2s");
     expect(kids[0]!.querySelector(".fan-report")!.textContent).toBe("A is fine.");
     expect(kids[1]!.querySelector(".fan-report.error")!.textContent).toBe("The sub-agent failed.");
     expect(kids[2]!.getAttribute("aria-label")).toBe("Sub-agent: Look up C");

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Run, Step } from "../src/core/types";
 import {
-  AGENT_STATE_WORD, agentGoing, agentName, agentStateWord, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, fanoutChildId, fanoutLine, flatFamily, plainLine, roleName, rolePill, runFamily, sortFamily, tookWords,
+  AGENT_STATE_WORD, agentElapsedLabel, agentGoing, agentsTabLabel, agentName, agentStateWord, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, fanoutChildId, fanoutLine, flatFamily, plainLine, roleName, rolePill, runFamily, sortFamily, tookWords,
   type AgentNode, type FamilyView,
 } from "../src/ui/agents/family";
 import { FACE_STATE, faceState } from "../src/ui/agents/AgentFace";
@@ -337,5 +337,25 @@ describe("a family that waits on the person", () => {
   it("says so before anything else", () => {
     expect(familyLine({ total: 4, going: 2, waiting: 1, done: 1, failed: 1, other: 0 })).toBe("1 waiting for you · 1 working · 1 done · 1 failed");
     expect(familyLine({ total: 1, going: 1, waiting: 1, done: 0, failed: 0, other: 0 })).toBe("1 waiting for you");
+  });
+});
+
+describe("the Agents tab's label", () => {
+  const c = (going: number, waiting: number) => ({ total: going + 1, going, waiting, done: 1, failed: 0, other: 0 });
+  it("is plain with no one going, counts who is going, and says waiting before anything else", () => {
+    expect(agentsTabLabel(c(0, 0))).toBe("Agents");
+    expect(agentsTabLabel(c(2, 0))).toBe("Agents · 2");
+    expect(agentsTabLabel(c(3, 1))).toBe("Agents · 1 waiting");
+  });
+});
+
+describe("what a piece's time is called", () => {
+  it("is working, waiting, queued (no time) or took, by state", () => {
+    expect(agentElapsedLabel({ state: "running" })).toBe("Working for");
+    expect(agentElapsedLabel({ state: "waiting" })).toBe("Waiting for");
+    expect(agentElapsedLabel({ state: "waiting", queued: true })).toBe("Queued");
+    for (const state of ["done", "failed", "stopped", "interrupted", "lost"] as const) expect(agentElapsedLabel({ state })).toBe("Took");
+    // A queued piece has no time to label: the row, the chip and the detail all draw none.
+    expect(agentElapsed({ state: "waiting", queued: true, startedAt: 0 }, 5000)).toBeUndefined();
   });
 });

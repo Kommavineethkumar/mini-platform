@@ -6,6 +6,7 @@ import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrig
 import type { BotRuntimeState } from "../core/bot-engine";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import { handedGoing } from "./bots/startedWork";
+import { childRequest, shownRunStatus } from "./childRequests";
 import { botStateLine, type BotStandingWhy } from "../core/bot-standing-words";
 import type { UiState } from "./uiState";
 
@@ -163,6 +164,13 @@ function waitingRun(run: StandingRun): BotStanding {
   return { state: "needs-you", why };
 }
 
+/** A going run that waits only on a sub-agent held on the person needs you, for what the sub-agent waits on. */
+function heldOnChild(s: BotActivityView, run: Run | undefined, now: number): BotStanding | undefined {
+  if (!run || shownRunStatus(s, run, now) !== "waiting") return undefined;
+  const step = childRequest(s, run, now)?.step;
+  return { state: "needs-you", why: step?.virtual === "ask" || step?.ask ? "answer" : "approval" };
+}
+
 /**
  * What a bot is doing right now, and why. What is happening comes before what happened: a run that waits on the person
  * (an approval, a question, a budget, or held by them) needs you; a run that is going is thinking or working; then
@@ -176,10 +184,12 @@ export function botStanding(s: BotActivityView, conv: BotActivitySource, now = D
   if (sess?.running) {
     const run = s.runs[sess.runId ?? ""];
     if (run?.status === "waiting" || run?.pause || run?.paused) return waitingRun(run);
-    if (!sess.waiting) return goingRun(run);
+    if (!sess.waiting) return heldOnChild(s, run, now) ?? goingRun(run);
   } else if (conv.lastStatus === "running") {
     const run = s.runs[conv.lastRunId ?? ""];
     if (run?.status === "waiting") return waitingRun(run);
+    const held = heldOnChild(s, run, now);
+    if (held) return held;
     return run?.status === "running" ? goingRun(run) : { state: "working", why: "working" };
   } else if (conv.lastStatus === "waiting") return { state: "needs-you", why: "needs-you" };
   if (conv.botHealth?.circuitOpen) return { state: "trouble", why: "circuit" };

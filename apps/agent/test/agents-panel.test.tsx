@@ -194,7 +194,7 @@ describe("the Agents list", () => {
     expect(text(".ag-agent-pills > *", detail)).toEqual(["Working"]);
     const facts = Object.fromEntries(all(".ag-agent-facts > div", detail).map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
     expect(facts).toMatchObject({ Status: "Working", Steps: "2", Model: "deep" });
-    expect(facts["Running for"]).toMatch(/^4\ds$/);
+    expect(facts["Working for"]).toMatch(/^4\ds$/);
     // Its steps as the run view shows them, and its reply as formatted text.
     expect(text(".ag-agent-steps button.step .t", detail)).toEqual(["Read server.log · 812 lines", "Find the config"]);
     expect(the(".ag-agent-reply strong", detail).textContent).toBe("timeouts");
@@ -282,7 +282,27 @@ describe("ids, helpers and waiting", () => {
     expect(text(".ag-agent-pills .mini-pill, .ag-agent-pills > *").some((t) => t === "Waiting for you")).toBe(true);
     const facts = Object.fromEntries(all(".ag-agent-facts > div").map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
     expect(facts.Status).toBe("Waiting for you");
-    expect(facts["Running for"]).toMatch(/^4\ds$/);
+    // The time is labelled by what it is: held on the person, not running.
+    expect(facts["Waiting for"]).toMatch(/^4\ds$/);
+    expect(facts["Running for"]).toBeUndefined();
+    expect(facts["Working for"]).toBeUndefined();
+  });
+
+  it("says waiting in the strip's count, its button's name and the list's header, with the attention dot", async () => {
+    const steps = [tool("st_res", { title: "Look into the logs", status: "running", endedAt: undefined, virtual: "delegate", subRunId: "sub_ask", subRole: "researcher" } as Partial<Step>)];
+    const { c } = await setup({ root: { steps, childJobs: [] } });
+    await c.store.saveRun(run("sub_ask", "ask_conv", { status: "waiting", endedAt: undefined, startedAt: Date.now() - 5_000, parentRunId: "r1", title: "Look into the logs", steps: [tool("q", { status: "waiting", endedAt: undefined, virtual: "ask" } as Partial<Step>)] }));
+    const Host = () => { const s = useCtl(c); return <><AgentsStrip c={c} s={s} run={s.runs.r1} /><AgentsPanel c={c} s={s} run={s.runs.r1} /></>; };
+    await act(() => render(<Host />, root));
+    await settle();
+    await settle();
+    expect(the(".ag-strip-line").textContent).toBe("1 waiting for you");
+    expect(the(".ag-strip-open").getAttribute("aria-label")).toBe("Sub-agents: 1 waiting for you. Show all agents");
+    expect(the(".ag-agents-sum").textContent).toBe("1 waiting for you");
+    expect(one(".ag-strip-open .ag-attn-dot")?.getAttribute("aria-hidden")).toBe("true");
+    expect(the(".ag-strip-chip").getAttribute("data-state")).toBe("waiting");
+    expect(the(".ag-strip-chip .ag-strip-time").getAttribute("title")).toMatch(/^Waiting for \ds$/);
+    expect(the(".ag-agent-row .ag-agent-time").getAttribute("title")).toMatch(/^Waiting for \ds$/);
   });
 });
 
@@ -331,7 +351,10 @@ describe("the strip above the composer", () => {
     expect(el.getAttribute("role")).toBe("group");
     expect(el.getAttribute("aria-label")).toBe("Sub-agents of this run");
     expect(the(".ag-strip-line").textContent).toBe("1 working · 2 done · 1 failed");
-    expect(one(".ag-strip-open .ag-face-stack")).not.toBeNull();
+    // The chip carries the going piece's face: the button keeps its count and chevron, without a stack that repeats it.
+    expect(one(".ag-strip-open .ag-face-stack")).toBeNull();
+    expect(one(".ag-strip-open .ag-strip-line")).not.toBeNull();
+    expect(one(".ag-strip-open .ag-attn-dot")).toBeNull();
     expect(text(".ag-strip-chip .ag-strip-name")).toEqual(["Researcher"]);
     expect(the(".ag-strip-chip .ag-strip-time").textContent).toMatch(/^4\ds$/);
     // The time is on show but not in the name: a label that changed each second would be read out each second.
@@ -344,6 +367,8 @@ describe("the strip above the composer", () => {
     expect(one(".ag-strip")).not.toBeNull();
     expect(all(".ag-strip-chip")).toHaveLength(0);
     expect(the(".ag-strip-line").textContent).not.toContain("working");
+    // With no chip to carry them, the faces are the stack's.
+    expect(one(".ag-strip-open .ag-face-stack")).not.toBeNull();
   });
 
   it("opens the inspector on the Agents tab, and a chip opens that sub-agent there", async () => {

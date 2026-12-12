@@ -271,6 +271,27 @@ export function fanoutLine(children: readonly { status: string }[]): string {
   return parts.join(" · ");
 }
 
+/**
+ * The Agents tab's label: "Agents · 1 waiting" while anyone is held on the person (that is what needs them), else
+ * "Agents · 2" for how many are going, else "Agents".
+ */
+export function agentsTabLabel(counts: Pick<FamilyCounts, "going" | "waiting">): string {
+  if (counts.waiting > 0) return `Agents · ${counts.waiting} waiting`;
+  return counts.going > 0 ? `Agents · ${counts.going}` : "Agents";
+}
+
+/**
+ * What a piece's elapsed time is, in the words that go before it: "Working for" while it runs, "Waiting for" while it
+ * is held on the person, "Queued" (with no time: it has not begun) while it waits for a slot, "Took" once it ended.
+ * The detail's fact uses it as its label; the row and the chip show the same time (`agentElapsed`), with this as its
+ * tooltip, so the three never disagree.
+ */
+export function agentElapsedLabel(node: Pick<AgentNode, "state" | "queued">): "Working for" | "Waiting for" | "Queued" | "Took" {
+  if (node.queued) return "Queued";
+  if (node.state === "waiting") return "Waiting for";
+  return node.state === "running" ? "Working for" : "Took";
+}
+
 /** A piece's state in a word, for a row's trailing label. */
 export const AGENT_STATE_WORD: Record<StartedState, string> = { running: "Working", waiting: "Waiting for you", done: "Done", failed: "Failed", stopped: "Stopped", interrupted: "Interrupted", lost: "Lost" };
 
