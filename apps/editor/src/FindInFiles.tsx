@@ -117,7 +117,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
             onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
             onCompositionEnd={(e) => { composing.current = false; setComposition(null); changeQuery(e.currentTarget.value); }}
             onInput={(e) => { const next = e.currentTarget.value; if (composing.current) setComposition(next); else changeQuery(next); }} />
-          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" onClick={() => changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive })}>Aa</Button>
+          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" disabled={composition !== null} onClick={() => { if (!composing.current) changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive }); }}>Aa</Button>
         </div>
         <div class={`fif-status${err && !short ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
         {err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}

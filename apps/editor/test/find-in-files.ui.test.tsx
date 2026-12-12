@@ -224,3 +224,31 @@ it("opens the matching line selected by rapid arrow keys before repaint", async 
   const selected = document.getElementById(box.getAttribute("aria-activedescendant") ?? "");
   expect(selected).toBe(root.querySelectorAll('[role="option"]')[1]);
 });
+
+it("does not change search mode or rerun the old query while composing new text", async () => {
+  document.body.append(root);
+  const run = vi.fn().mockResolvedValue(result("/fixture/result.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={vi.fn()} onClose={() => {}} />, root); });
+  const input = must(root.querySelector<HTMLInputElement>("input"));
+  const toggle = must(root.querySelector<HTMLButtonElement>('button[aria-label="Match case"]'));
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')).not.toBeNull());
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "新し";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    toggle.click();
+  });
+  expect(toggle.disabled).toBe(true);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(run).toHaveBeenCalledTimes(1);
+  await act(() => {
+    input.value = "新しい";
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+  await act(() => toggle.click());
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(3));
+  expect(run.mock.calls.map(call => call.slice(0, 2))).toEqual([
+    ["needle", { caseSensitive: false }], ["新しい", { caseSensitive: false }], ["新しい", { caseSensitive: true }],
+  ]);
+});
