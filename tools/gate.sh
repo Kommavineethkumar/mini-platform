@@ -99,7 +99,7 @@ log_dir="${GATE_LOG_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/mini-gate.XXXXXX")}"
 mkdir -p "$log_dir"
 echo "gate: logs in $log_dir"
 
-override=0
+override=0; not_run=""
 if [ -n "${GATE_ROOT:-}" ]; then echo "gate: TEST OVERRIDE GATE_ROOT=$GATE_ROOT"; override=1; fi
 if [ -n "${GATE_E2E_LIST:-}" ]; then echo "gate: TEST OVERRIDE GATE_E2E_LIST=$GATE_E2E_LIST"; override=1; fi
 if [ -n "${GATE_STEPS_OVERRIDE:-}" ]; then
@@ -134,6 +134,9 @@ else
     add build "pnpm build"
     add cargo-build "cargo build --workspace --locked"
     add cargo-deny "cargo deny check bans licenses sources"
+  else
+    # Named in the summary, so a --fast pass is never read as the full gate (final review C-6).
+    not_run="browser-test build cargo-build cargo-deny"
   fi
 fi
 
@@ -329,6 +332,7 @@ else
   [ -n "$timedout" ] && echo "timed out:$timedout"
   [ -n "$missing" ] && echo "missing:$missing"
 fi
+[ -n "$not_run" ] && echo "not run (--fast): $not_run"
 if [ -n "$dirtied" ]; then
   echo
   echo "DIRTIED (changed by this run):"

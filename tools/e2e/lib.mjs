@@ -36,7 +36,11 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
   let proc, out = "";
   const launch = async () => {
     const at = out.length;
-    proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], { stdio: ["ignore", "pipe", "pipe"] });
+    // The keystore is a key file in the profile, never the login Keychain: with MINI_KEYSTORE unset the host uses `auto`,
+    // which on macOS adds a generic-password item (service dev.mini.Mini.seal) to the person's login keychain for every new
+    // profile (crates/mini-host/src/protect.rs keystore_from_env, crates/mini-seal/src/osstore/mod.rs default_os_store).
+    // A caller's own MINI_KEYSTORE still wins.
+    proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], { env: { MINI_KEYSTORE: "keyfile", ...process.env }, stdio: ["ignore", "pipe", "pipe"] });
     proc.stdout.on("data", (d) => { out += d; }); proc.stderr.on("data", (d) => { out += d; });
     let spawnError;
     proc.once("error", (error) => { spawnError = error; });
