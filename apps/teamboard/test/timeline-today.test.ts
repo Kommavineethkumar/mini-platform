@@ -42,10 +42,11 @@ it("never moves another task when a second pointer releases during a timeline dr
   try {
     await act(() => render(h(TimelineView, { today, tasks: [first, second], selected: null, narrow: false,
       milestones: [], columns: [{ id: "todo", name: "To Do" }], onReschedule, onOpen() {}, onOpenMilestone() {} }), root));
-    const left = root.querySelector('[data-task="first"]')!;
-    const right = root.querySelector('[data-task="second"]')!;
+    const left = root.querySelector('[data-task="first"]');
+    const right = root.querySelector('[data-task="second"]');
+    if (!left?.parentElement || !right) throw new Error("Expected both timeline tasks");
     const units = Number((root.querySelector(".tl-grid") as HTMLElement).style.getPropertyValue("--days"));
-    left.parentElement!.getBoundingClientRect = () => new DOMRect(0, 0, units * 20, 100);
+    left.parentElement.getBoundingClientRect = () => new DOMRect(0, 0, units * 20, 100);
     await act(() => fire(left, "pointerdown", 11, 0));
     await act(() => fire(left, "pointermove", 11, 20));
     expect(left.classList.contains("dragging")).toBe(true);
