@@ -136,6 +136,10 @@ function bootShell() {
   // A `mini://` link clicked outside Mini (state/hostLinks.ts): main window only, once loaded and unlocked.
   startHostLinks();
 
+  // Look again (Labs): another window's word that browsing data was deleted reaches this window's Browser frames
+  // (state/historyCleared.ts). Its own chunk, once the window is quiet; it acts only while Look again is on.
+  whenIdle(() => { void import("./state/historyCleared").then((m) => { m.startClearedRelay(); }, () => {}); });
+
   // This window's own code (the frame for a main or runtime window, one small chunk for an auxiliary one) and the host
   // bootstrap both start now, before Preact mounts <App />: the downloads and the HTTP calls overlap the first render.
   preloadWindow();

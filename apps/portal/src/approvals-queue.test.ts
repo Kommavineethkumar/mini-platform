@@ -13,6 +13,8 @@ import type { JointRun } from "./jointRun";
 const state = vi.hoisted(() => ({
   listings: [] as unknown[], devices: [] as unknown[], agent: [] as unknown[], project: [] as unknown[],
   posts: [] as { path: string; body: unknown }[], failListings: false, versions: [] as unknown[],
+  heldAgentDecision: undefined as Promise<object> | undefined,
+  checkAgent: undefined as (() => Promise<object>) | undefined,
 }));
 
 vi.mock("./host", async (orig) => {
@@ -31,9 +33,11 @@ vi.mock("./host", async (orig) => {
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
           if (method === "POST") {
             state.posts.push({ path, body });
+            if (path.startsWith("/agent-requests/") && state.heldAgentDecision) return state.heldAgentDecision;
             if (path.startsWith("/listings/")) state.listings = state.listings.filter((l: any) => !path.includes(`/${l.id}/`));
             return {};
           }
+          if (path === "/agent-requests/uncertain" && state.checkAgent) return state.checkAgent();
           if (path.startsWith("/packages/") && path.endsWith("/versions")) return { versions: state.versions };
           if (path.startsWith("/listings/pending")) { if (state.failListings) throw { status: 500, message: "down" }; return { listings: state.listings }; }
           if (path.startsWith("/orgs/acme/agent-requests")) return { requests: state.agent };
@@ -52,10 +56,10 @@ const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const buttons = (label: string) => [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent?.trim() === label);
 const press = (label: string) => act(() => { buttons(label).at(-1)?.click(); });
-function Harness() {
-  const { boot } = useBoot("acct", "acme", { section: "approvals", params: {} }, () => {});
+function Harness({ active = true, account = "acct" }: { active?: boolean; account?: string }) {
+  const { boot } = useBoot(account, "acme", { section: "approvals", params: {} }, () => {});
   if (boot.state !== "ready") return null;
-  return h(SessionProvider, { session: boot.session }, h(Approvals, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+  return h(SessionProvider, { session: boot.session }, active ? h(Approvals, {}) : null, h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const listing = (id: string, name: string) => ({
   id, packageId: `pkg_${id}`, version: "0.1.0", name, status: "pending", availability: "available", requestedAt: Date.now() - 60_000,
@@ -67,11 +71,11 @@ beforeEach(() => {
   state.devices = [{ id: "d1", name: "Linux box", userId: "u_k", ownerName: "Kofi", os: "Linux", status: "pending", createdAt: 1 }, { id: "d2", name: "Old mac", userId: "u_k", status: "approved", createdAt: 1 }];
   state.agent = [{ id: "ar1", userId: "u_p", summary: "Send email", risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
   state.project = [];
-  state.posts.length = 0; state.failListings = false; state.versions = [];
+  state.posts.length = 0; state.failListings = false; state.versions = []; state.heldAgentDecision = undefined; state.checkAgent = undefined;
   document.body.append(root);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
-const mount = () => act(() => render(h(Harness, {}), root));
+const mount = () => act(() => render(h(Harness, { active: true }), root));
 
 describe("Approvals queue", () => {
   it("BLD-15: shows what changed since the version before, read from the two manifests", async () => {
@@ -201,6 +205,132 @@ describe("Approvals queue", () => {
     expect(root.textContent).not.toMatch(/Always for|Allow always/);
     press("Allow for this task, ops@acme.test only");
     await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/ar3/decide", body: { decision: "allow_task" } }]));
+  });
+
+  it.each(["leave the page", "stay on the page"] as const)("ties a high-risk confirmation to its approval page when you %s", async action => {
+    state.listings = []; state.devices = [];
+    state.agent = [{ id: "held", userId: "u_p", summary: "Review fixture change", risk: "high", status: "pending",
+      createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
+    const show = (active: boolean) => act(() => render(h(Harness, { active }), root));
+    await show(true);
+    await findText("Review fixture change");
+    await press("Allow once");
+    await findText("Allow a high-risk action once?");
+    expect(state.posts).toHaveLength(0);
+    try {
+      if (action === "leave the page") {
+        await show(false);
+        expect(root.textContent).not.toContain("Allow a high-risk action once?");
+        expect(state.posts).toHaveLength(0);
+      } else {
+        await press("Allow once");
+        await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/held/decide", body: { decision: "allow" } }]));
+      }
+    } finally {
+      await press("Cancel");
+    }
+  });
+
+  it("posts only the first Agent decision when both buttons are pressed before repaint", async () => {
+    state.listings = []; state.devices = [];
+    state.agent = [{ id: "single", userId: "u_p", summary: "Review one fixture change", risk: "low", status: "pending",
+      createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
+    let finish!: (value: object) => void;
+    const held = new Promise<object>(resolve => { finish = resolve; });
+    state.heldAgentDecision = held;
+    await mount();
+    await findText("Review one fixture change");
+    try {
+      const input = root.querySelector<HTMLInputElement>('input[placeholder="Required when denying"]');
+      if (!input) throw new Error("Missing Agent decision reason");
+      await act(() => { input.value = "Not approved for this test"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+      const allow = buttons("Allow once").at(-1);
+      const deny = buttons("Don't allow").at(-1);
+      expect(allow).toBeDefined();
+      expect(deny).toBeDefined();
+      await act(() => { allow?.click(); deny?.click(); allow?.click(); });
+      expect(state.posts).toEqual([{ path: "/agent-requests/single/decide", body: { decision: "allow", note: "Not approved for this test" } }]);
+    } finally {
+      await act(async () => { finish({}); await held; await new Promise(resolve => setTimeout(resolve, 0)); });
+    }
+  });
+
+  it.each(["recorded", "still pending", "wrong organisation", "account changed"] as const)("checks the exact Agent request after a missing decision reply: %s", async outcome => {
+    state.listings = []; state.devices = [];
+    const request = { id: "uncertain", orgId: "acme", userId: "u_p", summary: "Review the unsure fixture", risk: "low",
+      status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 };
+    state.agent = [request];
+    const uncertain = { status: 503, message: "Fixture reply lost" };
+    let lose!: (error: unknown) => void;
+    const reply = new Promise<never>((_, reject) => { lose = reject; });
+    state.heldAgentDecision = reply;
+    const observed = outcome === "recorded" || outcome === "account changed" ? { ...request, status: "denied", decidedBy: "other-reviewer" }
+      : { ...request, orgId: outcome === "wrong organisation" ? "elsewhere" : "acme" };
+    let finishRead!: (value: object) => void;
+    const heldRead = new Promise<object>(resolve => { finishRead = resolve; });
+    const read = vi.fn().mockRejectedValueOnce({ status: 503 })
+      .mockImplementation(() => outcome === "account changed" ? heldRead : Promise.resolve({ request: observed }));
+    state.checkAgent = read;
+    await mount();
+    await findText(request.summary);
+    await press("Allow once");
+    await act(async () => { lose(uncertain); await reply.catch(() => {}); });
+    await findText("Portal did not confirm this decision.");
+    const allow = () => buttons("Allow once").at(-1) as HTMLButtonElement | undefined;
+    expect(allow()?.disabled).toBe(true);
+    await press("Allow once");
+    expect(state.posts).toHaveLength(1);
+    await vi.waitFor(() => expect((buttons("Check request status").at(-1) as HTMLButtonElement | undefined)?.disabled).toBe(false));
+    await press("Check request status");
+    await findText("Could not check this request.");
+    expect(allow()?.disabled).toBe(true);
+    await vi.waitFor(() => expect((buttons("Check request status").at(-1) as HTMLButtonElement | undefined)?.disabled).toBe(false));
+    await press("Check request status");
+    if (outcome === "account changed") {
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      await act(() => render(h(Harness, { active: true, account: "replacement" }), root));
+      await findText(request.summary);
+      await act(async () => { finishRead({ request: observed }); await heldRead; await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(root.textContent).not.toContain("Portal records this request as denied.");
+      expect(allow()?.disabled).toBe(false);
+    } else if (outcome === "recorded") {
+      await findText("Portal records this request as denied.");
+      expect(allow()?.disabled).toBe(true);
+    } else if (outcome === "still pending") {
+      await findText("The same request is still pending.");
+      expect(allow()?.disabled).toBe(false);
+    } else {
+      await findText("Could not verify the original request.");
+      expect(allow()?.disabled).toBe(true);
+    }
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(state.posts).toEqual([{ path: "/agent-requests/uncertain/decide", body: { decision: "allow" } }]);
+    if (outcome === "still pending") {
+      state.heldAgentDecision = undefined;
+      await press("Allow once");
+      await vi.waitFor(() => expect(state.posts).toHaveLength(2));
+      expect(state.posts[1]).toEqual({ path: "/agent-requests/uncertain/decide", body: { decision: "allow" } });
+    }
+  });
+
+  it("does not surface a late Agent decision after leaving Approvals", async () => {
+    state.listings = []; state.devices = [];
+    state.agent = [{ id: "late", userId: "u_p", user: { id: "u_p", name: "Aster Receipt" }, summary: "Apply approved fixture edit",
+      risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
+    let finish!: (value: object) => void;
+    const held = new Promise<object>(resolve => { finish = resolve; });
+    state.heldAgentDecision = held;
+    const show = (active: boolean) => act(() => render(h(Harness, { active }), root));
+    try {
+      await show(true);
+      await findText("Apply approved fixture edit");
+      await press("Allow once");
+      expect(state.posts).toEqual([{ path: "/agent-requests/late/decide", body: { decision: "allow" } }]);
+      await show(false);
+      await act(async () => { finish({}); await held; await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(root.textContent).not.toContain("Allowed once for Aster Receipt");
+      expect(state.posts).toHaveLength(1);
+    } finally { finish({}); }
   });
 
   it("says a decided request was allowed for the task", async () => {

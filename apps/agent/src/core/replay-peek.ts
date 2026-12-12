@@ -64,8 +64,8 @@ export function branchRunIds(conv: Conversation, branchId: string): string[] {
   return out;
 }
 
-/** How many turns from the start the two threads share: every item of the turn the same, in the same place. */
-function sharedTurns(onScreen: Conversation, view: Conversation): number {
+/** How many turns from the start the two threads share: every item of the turn the same, in the same place. Pure. */
+export function sharedTurns(onScreen: Conversation, view: Conversation): number {
   let same = 0;
   while (same < onScreen.items.length && same < view.items.length && onScreen.items[same]?.id === view.items[same]?.id) same++;
   const turns = replayTurns(view);

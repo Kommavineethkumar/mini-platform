@@ -14,6 +14,7 @@ import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
+import { SEAM_CHAT_GONE, SEAM_ITEM_GONE, seamItemOf, showSeamItem } from "./chatPlace";
 import type { ProjectDraftReview } from "./ProjectDraftChoice";
 import { playbookScopeKey, watchPlaybookScope } from "./playbookScope";
 import type { TaskGraph, GraphProgressObservation } from "../core/task-graph";
@@ -108,6 +109,7 @@ import { snapshotLabel, type ReapplyResult } from "../core/replay";
 import { leashLedgerParams, reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
 import { RUN_WORDS, chatOfRun, parseReplayRunLaunch, placeOfRun, topRun } from "../core/replay-ledger";
 import { PEEK_RUNS_READ, PEEK_WORDS, branchRunIds, branchView } from "../core/replay-peek";
+import { peekStepFiles, type PeekStepFiles } from "../core/replay-peek-files";
 import { dropStepUndo, forgetStepUndos, liveStepUndo, pushStepUndo, runStepUndo, stepUndoLadder, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
 import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
@@ -1405,6 +1407,17 @@ export class Controller {
     return this.lookInBox({ text: piece, put, tidy }, "It was changed since, so the Agent left it as it is.");
   }
 
+  /**
+   * The seam ledger's "Go to where it came from", on the person's press in the shell: open the chat a passage was copied from
+   * and bring its message into view (ui/chatPlace.ts `showSeamItem`). Nothing is sent, run or changed; when the chat or the
+   * message is gone the Agent says so.
+   */
+  async seamGoBack(convId: string, item: string): Promise<void> {
+    const r = await showSeamItem(this, convId, item).catch(() => null);
+    if (r === "closed") this.set({ error: SEAM_CHAT_GONE });
+    else if (r === "gone") this.set({ error: SEAM_ITEM_GONE });
+  }
+
   /** The composer calls this once it has looked for the text to take back. */
   tookBack(n: number, ok: boolean) {
     if (this.state.takeBack?.n === n) this.set({ takeBack: undefined });
@@ -1422,6 +1435,9 @@ export class Controller {
       const args = (cmd.args ?? {}) as { text?: unknown; params?: unknown };
       if (cmd.name === "palette.ask") this.applyLaunch(parseLaunch({ prefill: args.text, source: "palette" }));
       else if (cmd.name === "view.params") {
+        // Living seams (labs): the seam ledger's "Go to where it came from" names a message; only the view moves to it.
+        const back = seamItemOf(args.params);
+        if (back) { void this.seamGoBack(back.convId, back.item); return; }
         const id = (args.params as { conversationId?: unknown } | undefined)?.conversationId;
         // Stream's Manage: that bot's Bot Studio, over its chat
         const studio = (args.params as { studio?: unknown } | undefined)?.studio === true;
@@ -6339,6 +6355,20 @@ export class Controller {
     if (this.state.conv?.id !== conv.id || !this.replayEnabled()) return false;
     this.set({ replayPeek: { convId: conv.id, branchId, ...(runId ? { runId } : {}), runs, n: (this.state.replayPeek?.n ?? 0) + 1 } });
     return true;
+  }
+
+  /**
+   * The look's See its files, on the person's press: each file a set-aside step changed, as it was right after that step,
+   * against how the branch went on to leave it and against the thread on screen (core/replay-peek-files.ts). Reads only
+   * the kept copies; nothing is written or switched. Undefined while no look is open, with the lab off, or for a step
+   * that changed no kept files.
+   */
+  async replayPeekFiles(stepId: string, cache?: WorldCache): Promise<PeekStepFiles | undefined> {
+    const p = this.state.replayPeek;
+    const conv = this.state.conv;
+    if (!p || !conv || conv.id !== p.convId || !this.replayEnabled()) return undefined;
+    const store = this.platform.store;
+    return peekStepFiles({ get: store.get.bind(store) }, conv, p.branchId, stepId, p.runs, this.state.runs, cache ? { cache } : {});
   }
 
   /** Close the look at a set-aside branch; nothing was changed. */

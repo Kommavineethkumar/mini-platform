@@ -11,6 +11,7 @@ import { downloadFromLine, downloadsStartedFrom } from "../core/askDownload";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
+import { noteSystemYes, systemNoteFor } from "../askSystem";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
 import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
@@ -239,6 +240,8 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, profile, eval
     const allow = a !== "deny";
     // A yes leaves a small mark on the button that asked, for as long as the yes lasts (askPageMarks.ts); never on a private tab.
     // The task's answer is noted before the request settles, so the mark's task is already there when the outline turns into it.
+    // Round seventy: a yes takes macOS past its own question for these kinds, so the note stops showing for them on this Mac.
+    if (allow) noteSystemYes(prompt, privateTab);
     if (allow) noteYes(prompt.requestId, { scope: a === "task" ? "task" : "once", tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab });
     // Round fifty: a no leaves the same mark, grey and struck through, for as long as that no is the answer on this page.
     else noteNo(prompt.requestId, { tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab, ...(profile ? { profile } : {}) });
@@ -274,6 +277,9 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, profile, eval
   // The Cost cell names the site that asked, an embedded frame's own when a frame asked: that is who gets it.
   const asker = originLabel(prompt.origin);
   const fromShown = !!at.anchor && (at.anchor.kind === "element" || !framed);
+  // Round seventy (core/askSystem.ts): on a Mac, macOS asks once per app after the first yes for the camera, microphone, location
+  // or screen. Said before the answer, only until a yes for that kind was given here.
+  const macNote = systemNoteFor(prompt);
   return (
     <div ref={ref} class={`ask-where${at.place ? " anchored at-page" : x === null ? "" : " anchored"}`} style={at.place ? { "--ask-x": `${at.place.left}px`, "--ask-tip": `${at.place.tip}px` } : x === null ? undefined : { "--ask-x": `${x}px` }} role="alertdialog" aria-label={label} aria-describedby={`ask-${prompt.requestId}`} tabIndex={-1} data-mini-region="permission-ask" data-mini-region-label="Permission request">
       <div class="ask-head">
@@ -293,6 +299,7 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, profile, eval
           <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{askCostCell(prompt, asker)}</dd></div>
           <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{askUndoCell(taskSite, !!(prompt.waiting || taskTab.agent))}</span></dd></div>
         </dl>
+        {macNote && <div class="ask-os muted" data-os-note=""><span class="ask-os-ic"><Icon name="laptop" size={12} /></span><span>{macNote}</span></div>}
         {(prompt.waiting || extra > 0) && <div class="ask-sub muted">
           {prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : ""}{prompt.waiting && extra > 0 ? " " : ""}{extra > 0 ? `${extra} more waiting.` : ""}
         </div>}

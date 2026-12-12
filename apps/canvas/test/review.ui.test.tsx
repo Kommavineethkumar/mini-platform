@@ -432,3 +432,28 @@ describe("Inspect: line style", () => {
     expect(writes).toEqual([]);
   });
 });
+
+it("keeps a refused width edit for an explicit retry without retrying on blur", async () => {
+  const onWrite = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const { el } = mount({ onWrite });
+  const width = input(el, "Width in pixels");
+  width.focus();
+  await typeIn(width, "275");
+  await key(width, "Enter");
+  expect(onWrite).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: R, patch: { w: 275 } }]);
+  expect(el.textContent).toContain("Width: Could not save.");
+  expect(width.value).toBe("275");
+  await blur(width);
+  expect(onWrite).toHaveBeenCalledTimes(1);
+  await key(width, "Enter");
+  expect(onWrite).toHaveBeenCalledTimes(2);
+  expect(onWrite).toHaveBeenLastCalledWith([{ op: "update", id: R, patch: { w: 275 } }]);
+  expect(el.textContent).not.toContain("Width: Could not save.");
+  onWrite.mockReturnValueOnce(false);
+  await typeIn(width, "300");
+  await key(width, "Enter");
+  expect(el.textContent).toContain("Width: Could not save.");
+  await key(width, "Escape");
+  expect(width.value).toBe("100");
+  expect(el.textContent).not.toContain("Width: Could not save.");
+});

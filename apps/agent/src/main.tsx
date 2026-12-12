@@ -11,7 +11,7 @@ import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
 import { publishSidebar } from "./ui/sidebar";
-import { answerSeams, watchSeams } from "./seams";
+import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
 import { watchCopyCall } from "./ui/copyCall";
@@ -131,6 +131,8 @@ async function boot() {
   // Living seams (labs): what lands in the message box from another pane, by kind only, with a token so the seam's ledger
   // can take it back out; a quote from the pane beside this one waits there as a draft. Only the shell sends these.
   watchSeams(undefined, answerSeams(mini, c).landing);
+  // Round seventy: a copy or drag out of a chat names the chat and the message (ids only), so the seam's ledger can lead back.
+  placeChatSeams(c);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.

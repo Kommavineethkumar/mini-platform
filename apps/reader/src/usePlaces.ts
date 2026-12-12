@@ -19,6 +19,7 @@ import {
   type MorePlaceState, type PinStatus, type Places, type PdfSpot,
 } from "./place";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
+import { marksTeller, pdfMarks, type MarksTeller, type Stamp } from "./placeMarks";
 
 /** How long going back waits for a changed document's text to be read, to find the kept page by its words. */
 const WORDS_WAIT_MS = 3000;
@@ -67,6 +68,13 @@ export function usePlaces(d: PlacesDeps) {
   const pinChanges = useRef(new Set<string>());
   /** Only the newest sidebar publish is sent: an older one that finishes late is dropped. */
   const publishSeq = useRef(0);
+  /** Gravity (placeMarks.ts): tells the shell how far through each pinned PDF its kept spots are, while the lab is on. */
+  const spotMarks = useRef<MarksTeller | null>(null);
+  useEffect(() => {
+    const teller = marksTeller(gravityLab);
+    spotMarks.current = teller;
+    return () => { teller.stop(); if (spotMarks.current === teller) spotMarks.current = null; };
+  }, []);
   /** Kin: the other apps' rows PDFs were opened from this session, for the workspace they were opened in. */
   const kin = useRef<{ ws: string | undefined; from: OpenedFrom }>({ ws: undefined, from: new OpenedFrom() });
 
@@ -87,12 +95,15 @@ export function usePlaces(d: PlacesDeps) {
     if (!sb) return;
     const status = new Map<string, PinStatus>();
     const more = new Map<string, MorePlaceState[]>();
+    const stamps = new Map<string, Stamp>();
     await Promise.all(places.pins.map(async (p) => {
       const now = await stampOf(p.path);
+      stamps.set(p.path, now);
       status.set(p.path, now === "missing" ? "missing" : placeStateOf(p.spot, now));
       more.set(p.path, morePlaceStates(p, now === "missing" ? null : now));
     }));
     if (mine !== publishSeq.current || workspaceNow() !== ws) return;
+    spotMarks.current?.set(pdfMarks(places, (path) => stamps.get(path)));
     const from = kin.current.ws === ws ? kin.current.from.of : undefined;
     try {
       await sb.set(sidebarEntries(places, (p) => status.get(p.path) ?? null, from, (p) => more.get(p.path) ?? morePlaceStates(p, null)));
@@ -102,13 +113,14 @@ export function usePlaces(d: PlacesDeps) {
   /** Read this workspace's places, show which PDFs are pinned, and publish them (only once something was ever pinned here). */
   const refresh = () => {
     const ws = workspaceNow(), kv = kvApi();
-    if (!ws || !kv) { setPins(new Map()); return Promise.resolve(); }
+    if (!ws || !kv) { setPins(new Map()); spotMarks.current?.set([]); return Promise.resolve(); }
     return inTurn(async () => {
       let r: Awaited<ReturnType<typeof loadPlaces>>;
       try { r = await loadPlaces(kv, ws); } catch { return; }
       if (workspaceNow() !== ws) return;
       setPins(infoOf(r.places));
       if (r.stored) await publish(r.places, ws);
+      else spotMarks.current?.set([]);
     });
   };
 

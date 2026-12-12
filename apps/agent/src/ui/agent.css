@@ -1051,6 +1051,16 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-replay-peek-step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; }
 .ag-replay-peek-files { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-meta); color: var(--muted); }
 .ag-replay-peek-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.ag-replay-peek-filebox { flex-basis: 100%; margin: 0; border: 0; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--raised); }
+.ag-replay-peek-note { margin: 0; }
+.ag-replay-peek-fileerror { color: var(--danger-ink); }
+.ag-replay-peek-filelist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.ag-replay-peek-file { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.ag-replay-peek-filehead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; }
+.ag-replay-peek-filename { font-family: var(--mono); overflow-wrap: anywhere; }
+.ag-replay-peek-filebtns { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.ag-replay-peek-diff { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ag-replay-peek-filetext { box-sizing: border-box; width: 100%; margin: 0; padding: var(--sp-15) var(--sp-2); border: 0; resize: vertical; color: inherit; overflow: auto; background: var(--wash); border-radius: var(--r-md); font-family: var(--mono); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* AGT-22: the checkpoint picker under the header (ui/Checkpoints.tsx). */
 .ag-cp { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-bottom: var(--bw) solid var(--hair); font-size: var(--fs-sm); max-height: 60vh; overflow: auto; }
 .ag-cp-head, .ag-cp-name, .ag-cp-undo, .ag-cp-row, .ag-cp-mark { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
