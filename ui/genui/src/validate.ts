@@ -165,8 +165,7 @@ export function validateDataModel(components: ReadonlyMap<string, ComponentDef>,
     }
     bindingCache.set(components, checks);
   }
-  for (let i = 0; i < checks.length; i++) {
-    const b = checks[i]!;
+  for (const b of checks) {
     const now = getAt(data, b.path);
     const why = now === undefined || now === null ? "" : fault(b.spec, now);
     if (why) errors.push(`${b.at}: "${b.name}" reads ${quote(b.path)}, and the value there ${why}.`);

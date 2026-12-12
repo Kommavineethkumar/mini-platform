@@ -116,7 +116,10 @@ export function createSurfaceStore(catalog: Catalog = basicCatalog): SurfaceStor
     subscribe(listener, surfaceId) {
       if (surfaceId !== undefined) {
         let set = surfaceListeners.get(surfaceId);
-        if (!set) surfaceListeners.set(surfaceId, (set = new Set()));
+        if (!set) {
+          set = new Set();
+          surfaceListeners.set(surfaceId, set);
+        }
         set.add(listener);
         return () => {
           set.delete(listener);

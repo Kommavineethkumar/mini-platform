@@ -67,7 +67,8 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 function samePanels(a: GlassPanel[], b: GlassPanel[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
-    const x = a[i]!, y = b[i]!;
+    const x = a[i], y = b[i];
+    if (!x || !y) return false;
     if (x.id !== y.id || x.x !== y.x || x.y !== y.y || x.w !== y.w || x.h !== y.h || x.radius !== y.radius || x.depth !== y.depth || x.style !== y.style || x.group !== y.group) return false;
   }
   return true;

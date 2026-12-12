@@ -204,7 +204,7 @@
 
   // ------------------------------------------------------------------ network (page-world requests + resource timing)
   if (WANT_NETWORK) {
-    var MAX_SEEN = 500;
+    const MAX_SEEN = 500;
     var seen = new Map();
     var absUrl = (u) => { try { return new URL(String(u), location.href).href; } catch (_e) { return String(u); } };
     var remember = (u) => {
