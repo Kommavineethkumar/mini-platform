@@ -62,12 +62,12 @@ describe("reliable completion", () => {
     try {
       const f = fake();
       await f.call("focus.session.start.v1", { minutes: 25 });
-      const queued = f.sched.get("focus.session.end")!.input as Record<string, unknown>;
+      const queued = (f.sched.get("focus.session.end") as Record<string, unknown>).input as Record<string, unknown>;
       vi.advanceTimersByTime(5 * 60000);
       await f.call("focus.session.pause.v1");
       vi.advanceTimersByTime(10 * 60000);
       await f.call("focus.session.resume.v1");
-      const resumedAlarm = f.sched.get("focus.session.end")!;
+      const resumedAlarm = (f.sched.get("focus.session.end") as Record<string, unknown>);
       const resumedInput = resumedAlarm.input as Record<string, unknown>;
       expect(resumedInput.startedAt).toBe(queued.startedAt);
       expect(resumedInput.endsAt).not.toBe(queued.endsAt);

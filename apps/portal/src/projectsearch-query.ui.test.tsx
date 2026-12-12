@@ -72,7 +72,7 @@ it("does not show a search response for a different project", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const response = (id: string, name: string, title: string) => ({
     project: { id, name, workspaceId: "ws1", workspaceName: "Team" }, query: "brief",
-    results: [{ id: "note-1", title, source: "note", projectId: id, snippet: title + " snippet" }],
+    results: [{ id: "note-1", title, source: "note", projectId: id, snippet: `${title} snippet` }],
   });
   search.mockReset().mockImplementationOnce(async (p: string) => normSearch(response("p2", "Wrong project", "Foreign note"), p))
     .mockImplementationOnce(async (p: string) => normSearch(response("p1", "Pilot", "Current project note"), p));
