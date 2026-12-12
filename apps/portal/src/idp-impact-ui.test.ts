@@ -491,7 +491,8 @@ it("previews the exact snapshot entered immediately before preview", async () =>
     return basicPlan();
   });
   await mount();
-  const snapshot = root.querySelector("textarea")!;
+  const snapshot = root.querySelector("textarea");
+  if (!snapshot) throw new Error("Missing identity snapshot field");
   const preview = need(button("Preview"), "Preview");
   await act(() => {
     snapshot.value = '{"eng":["most-recent-fixture"]}';
