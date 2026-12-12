@@ -456,37 +456,54 @@ body { overflow: hidden; }
 @keyframes ac-in { from { opacity: 0; transform: translateY(4px); } }
 @keyframes ac-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
-/* Claude Code, drawn the way it draws itself in a terminal: one monospace column on the terminal's ground, "> " before
-   what you said, a bullet before each thing it did or said, and its star turning beside a shimmering word while it works. */
-.term .agentchat[data-agent="claude"] { --ac-dim: #666666; --ac-you: #f0f0f0; --ac-ok: #2c7a39; --ac-ask: #5769f7; --ac-bad: #ab2b3f; font-family: var(--mono); } /* style-ok: Claude Code's light theme: inactive text, your-message ground, success, permission, error */
-.dark .term .agentchat[data-agent="claude"] { --ac-dim: #999999; --ac-you: #373737; --ac-ok: #4eba65; --ac-ask: #b1b9f9; --ac-bad: #ff6b80; } /* style-ok: Claude Code's dark theme, the same five roles */
-.term .agentchat[data-agent="claude"] :is(.achead, .acempty, .acnote, .acyou p, .acsteps li) { font: var(--fs-sm)/1.55 var(--mono); }
-.term .agentchat[data-agent="claude"] .aclog { gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
-.term .agentchat[data-agent="claude"] .aclog > * { max-width: none; }
-.term .agentchat[data-agent="claude"] .acturn { gap: var(--sp-2); }
+/* Claude Code's chat, in the design language of Claude's own app: a quiet warm-grey ground, one centred column of
+   sans-serif prose, what you said in a soft bubble on the right, tools gathered in a bordered card, and a rounded
+   composer under it. `--cl-*` are that palette, light and dark. No logo or brand artwork is used. */
+.term :is(.agentchat, .agentbar.chat)[data-agent="claude"] { --cl-bg: #faf9f5; --cl-ink: #1f1e1d; --cl-dim: #73726c; --cl-bubble: #f0eee6; --cl-line: rgba(31,30,29,.14); --cl-field: #ffffff; --cl-chip: rgba(31,30,29,.05); --cl-col: 680px; } /* style-ok: the Claude app's light palette: ground, text, secondary text, message bubble, hairline, field, code chip */
+.dark .term :is(.agentchat, .agentbar.chat)[data-agent="claude"] { --cl-bg: #1c1c1b; --cl-ink: #e9e7e2; --cl-dim: #a3a199; --cl-bubble: #2d2d2b; --cl-line: rgba(255,255,255,.11); --cl-field: #262624; --cl-chip: rgba(255,255,255,.06); } /* style-ok: the Claude app's dark palette, the same seven roles */
+.term .agentchat[data-agent="claude"] { --ac-dim: var(--cl-dim); --ac-you: var(--cl-bubble); background: var(--cl-bg); color: var(--cl-ink); font-family: var(--font); }
+.term .agentchat[data-agent="claude"] .achead { padding: var(--sp-25) var(--sp-4); border-bottom: 0; font-size: var(--fs-body); }
+.term .agentchat[data-agent="claude"] .achead .acstar { display: none; }
+.term .agentchat[data-agent="claude"] .actitle { font-weight: var(--fw-medium); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term .agentchat[data-agent="claude"] .aclog { gap: var(--sp-6); padding: var(--sp-4) var(--sp-5) var(--sp-6); }
+.term .agentchat[data-agent="claude"] .aclog > * { max-width: var(--cl-col); }
+.term .agentchat[data-agent="claude"] .acturn { gap: var(--sp-5); }
 .term .agentchat[data-agent="claude"] .acwho { display: none; }
-.term .agentchat[data-agent="claude"] .acyou { align-self: stretch; max-width: none; padding: var(--sp-05) var(--sp-2); border-radius: 0; background: var(--ac-you); }
-.term .agentchat[data-agent="claude"] .acyou p { color: var(--ac-dim); padding-left: 2ch; text-indent: -2ch; } /* style-ok: two cells, the width of the terminal bullet and its space */
-.term .agentchat[data-agent="claude"] .acyou p::before { content: "> "; }
-.term .agentchat[data-agent="claude"] .acthem { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-2); }
-.term .agentchat[data-agent="claude"] .acsteps { flex-direction: column; flex-wrap: nowrap; gap: var(--sp-05); margin: 0; }
-.term .agentchat[data-agent="claude"] .acsteps li { position: relative; padding: 0 0 0 2ch; border-radius: 0; background: none; color: var(--term-ink); white-space: pre-wrap; overflow-wrap: anywhere; } /* style-ok: two cells, the width of the terminal bullet and its space */
-.term .agentchat[data-agent="claude"] .acsteps li::before { content: "⏺"; position: absolute; left: 0; color: var(--ac-ok); }
-.term .agentchat[data-agent="claude"] .acsteps li:is(.permission, .question, .input)::before { color: var(--ac-ask); }
-.term .agentchat[data-agent="claude"] .acsteps li.note { color: var(--ac-dim); }
-.term .agentchat[data-agent="claude"] .acsteps li.note::before { content: ">"; color: var(--ac-dim); }
-.term .agentchat[data-agent="claude"] .actool { font-weight: var(--fw-bold); }
-.term .agentchat[data-agent="claude"] .acverb { display: none; }
-.term .agentchat[data-agent="claude"] .acreply { position: relative; padding-left: 2ch; } /* style-ok: two cells, the width of the terminal bullet and its space */
-.term .agentchat[data-agent="claude"] .acreply::before { content: "⏺"; position: absolute; left: 0; }
-.term .agentchat[data-agent="claude"] .acnote { margin: 0; }
-.term .agentchat[data-agent="claude"] .acnote:not(.working) { padding-left: 2ch; } /* style-ok: two cells, the width of the terminal bullet and its space */
-/* Its composer in the chat view: the same rounded prompt box, in the terminal's type. */
-.term .agentbar.chat[data-agent="claude"] { background: var(--term-bg); border-top-color: transparent; }
-.term .agentbar.chat[data-agent="claude"] .abcompose { margin: 0 var(--sp-4); border-radius: var(--r-md); background: transparent; border-color: var(--hair3); }
-.term .agentbar.chat[data-agent="claude"] .abcompose:focus-within { border-color: var(--ac); }
-.term .agentbar.chat[data-agent="claude"] .abinp { font: var(--fs-sm)/22px var(--mono); }
-.term .agentbar.chat[data-agent="claude"] .abrow { padding: 0 var(--sp-4); }
+.term .agentchat[data-agent="claude"] .acyou { max-width: 80%; padding: var(--sp-2) var(--sp-35, var(--sp-3)); border-radius: var(--r-2xl); }
+.term .agentchat[data-agent="claude"] .acyou p { font-size: var(--fs-title); line-height: 1.5; }
+.term .agentchat[data-agent="claude"] .acthem { display: flex; flex-direction: column; gap: var(--sp-3); }
+.term .agentchat[data-agent="claude"] .acprose { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-title); line-height: 1.6; animation: ac-in var(--dur-enter) var(--ease) backwards; }
+.term .agentchat[data-agent="claude"] .acprose :is(p, ul, pre) { margin: 0; }
+.term .agentchat[data-agent="claude"] .acprose p { overflow-wrap: anywhere; }
+.term .agentchat[data-agent="claude"] .acprose ul { padding-left: var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-15); }
+.term .agentchat[data-agent="claude"] .acprose li::marker { color: var(--cl-dim); }
+.term .agentchat[data-agent="claude"] .acprose strong { font-weight: var(--fw-bold); }
+.term .agentchat[data-agent="claude"] .acprose :is(p, li) code { font: .88em var(--mono); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xs); background: var(--cl-chip); border: 1px solid var(--cl-line); }
+.term .agentchat[data-agent="claude"] .acprose pre { padding: var(--sp-3); border-radius: var(--r-lg); background: var(--cl-chip); border: 1px solid var(--cl-line); font: var(--fs-sm)/1.55 var(--mono); white-space: pre; overflow-x: auto; }
+/* Tools: one bordered card, a quiet heading, then a row per tool with what it was given and what came back. */
+.term .agentchat[data-agent="claude"] .actools { border: 1px solid var(--cl-line); border-radius: var(--r-xl); padding: var(--sp-15) 0; font-size: var(--fs-body); }
+.term .agentchat[data-agent="claude"] .acthead { padding: var(--sp-15) var(--sp-3) var(--sp-2); color: var(--cl-ink); font-weight: var(--fw-medium); }
+.term .agentchat[data-agent="claude"] .actrow { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) var(--sp-3); }
+.term .agentchat[data-agent="claude"] .actrow .actool { flex: none; font-weight: var(--fw-medium); }
+.term .agentchat[data-agent="claude"] .actargs { flex: 0 1 auto; min-width: 0; font: var(--fs-sm) var(--mono); color: var(--cl-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term .agentchat[data-agent="claude"] .actres { flex: 1 1 0; min-width: 0; text-align: right; font-size: var(--fs-sm); color: var(--cl-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term .agentchat[data-agent="claude"] .acsteps li { font-size: var(--fs-sm); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-md); background: transparent; border: 1px solid var(--cl-line); color: var(--cl-dim); }
+.term .agentchat[data-agent="claude"] .acsteps li:not(.tool) { color: var(--cl-ink); }
+.term .agentchat[data-agent="claude"] .acnote { margin: 0; font-size: var(--fs-title); }
+.term .agentchat[data-agent="claude"] .acnote .acstar { font-size: var(--fs-lg); }
+.term .agentchat[data-agent="claude"] .acempty { font-size: var(--fs-title); line-height: 1.6; }
+/* Its composer: the same column, a rounded field on the same ground, and the row of controls under it. */
+.term .agentbar.chat[data-agent="claude"] { background: var(--cl-bg); border-top-color: transparent; color: var(--cl-ink); padding-bottom: var(--sp-1); }
+.term .agentbar.chat[data-agent="claude"] :is(.abcompose, .abrow) { width: calc(100% - 2 * var(--sp-5)); max-width: var(--cl-col); margin-inline: auto; box-sizing: border-box; }
+.term .agentbar.chat[data-agent="claude"] .abcompose { margin-top: 0; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35, var(--sp-3)); border-radius: 16px; background: var(--cl-field); border-color: var(--cl-line); } /* style-ok: the Claude composer's corner, larger than the kit's largest radius */
+.term .agentbar.chat[data-agent="claude"] .abcompose:focus-within { border-color: color-mix(in srgb, var(--cl-ink) 34%, transparent); }
+.term .agentbar.chat[data-agent="claude"] .abprompt { display: none; }
+.term .agentbar.chat[data-agent="claude"] .abinp { font: var(--fs-title)/24px var(--font); color: var(--cl-ink); min-height: 28px; }
+.term .agentbar.chat[data-agent="claude"] .abinp::placeholder { color: var(--cl-dim); }
+.term .agentbar.chat[data-agent="claude"] .absend { width: 28px; height: 28px; border-radius: var(--r-md); }
+.term .agentbar.chat[data-agent="claude"] .abrow { padding: 0 var(--sp-1); height: 34px; }
+.term .agentbar.chat[data-agent="claude"] :is(.abstat, .abbtn) { color: var(--cl-dim); font-weight: var(--fw-normal, 400); }
+.term .agentbar.chat[data-agent="claude"] .abtitle { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .term .agentbar .abstat.working .abdot, .term .agentbar .abcompose, .term .agentchat :is(.acturn, .acsteps li, .acreply) { animation: none; }

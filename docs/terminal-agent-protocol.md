@@ -52,10 +52,19 @@ builds this from what it already has, and reads no file of the agent's:
   agent's input box removed. It is the agent's screen, not a transcript, so it can include tool output.
 
 Turns from before the chat view could see them (Terminal opened later, or the agent was already running) are only in
-the terminal. Claude Code's chat is drawn the way Claude Code draws itself: one monospace column, `>` before your
-prompt, a bullet before each step and reply, and its star turning beside a shimmering word while it works, in Claude
-Code's own colours for light and dark. Other agents share one plain look with their own accent. No logo or brand
-artwork is used.
+the terminal.
+
+Claude Code's chat follows the design language of Claude's own app: a quiet warm-grey ground in light and dark, one
+centred column of sans-serif prose, your message in a soft bubble on the right, the tools it ran gathered in a bordered
+card with what each was given and what came back, a turning star beside a shimmering word while it works, and a rounded
+composer underneath. It uses the system font, and no logo or brand artwork.
+
+To draw that, the reply is read back from what Claude Code printed: each bullet starts a block, `Name(arguments)` after
+a bullet is a tool, and the lines under its corner mark are the result. The prompt it echoes and its status lines are
+left out. So once a turn has ended, Claude Code's tools show their arguments, which the protocol events do not carry;
+while the turn runs, only the tool names from the events are shown. The rules are `replyBlocks` in
+`apps/terminal/src/agentChat.ts`. Other agents share one plain look with their own accent, and their reply is shown as
+the terminal printed it.
 
 **Continue in Mini's Agent** sends the conversation so far to the Agent app as an attachment, with a prompt you can
 edit before anything is sent. The terminal session is left as it is. The rules live in `apps/terminal/src/agentChat.ts`.

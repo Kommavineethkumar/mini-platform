@@ -268,7 +268,11 @@ it("a message from the bar becomes a turn: the prompt, the steps, then what the 
   await vi.waitFor(() => expect(chat()?.querySelector(".acsteps")?.textContent).toContain("Asked permission for Edit: src/a.ts"));
   fixture.screen = "╭──────╮\n│ > fix │\n╰──────╯\nThe test passes now.\n\n\n1 file changed";
   await say("one", agent({ status: "done", since: 12 }));
-  await vi.waitFor(() => expect(chat()?.querySelector(".acreply")?.textContent).toBe("> fix\nThe test passes now.\n\n1 file changed"));
+  // Claude Code's reply is read back as prose: the frame of its input box is gone and wrapped lines are joined.
+  await vi.waitFor(() => expect([...(chat()?.querySelectorAll(".acprose p") ?? [])].map((el) => el.textContent)).toEqual(["> fix The test passes now.", "1 file changed"]));
+  // The steps gave way to the reply, and nothing is shown as raw terminal text.
+  expect(chat()?.querySelector(".acsteps")).toBeNull();
+  expect(chat()?.querySelector(".acreply")).toBeNull();
   expect(chat()?.querySelector(".acnote")).toBeNull();
 });
 
@@ -293,7 +297,9 @@ it("Continue in Mini's Agent hands over the conversation and leaves the session 
   await say("one", agent({ status: "working", since: 30, title: "ship it" }));
   fixture.screen = "Shipped.";
   await say("one", agent({ status: "done", since: 31, title: "ship it" }));
-  await vi.waitFor(() => expect(chat()?.querySelector(".acreply")?.textContent).toBe("Shipped."));
+  await vi.waitFor(() => expect(chat()?.querySelector(".acprose p")?.textContent).toBe("Shipped."));
+  // The header names what the agent is working on.
+  expect(chat()?.querySelector(".actitle")?.textContent).toBe("ship it");
   const link = must([...(chat()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Continue in Mini's Agent"), "the hand-off");
   await act(async () => { link.click(); });
   const sent = must(fixture.intents.mock.calls[0], "an intent")[0] as { intent: string; data: { prompt: string; attachments: { text: string }[] } };
@@ -302,4 +308,40 @@ it("Continue in Mini's Agent hands over the conversation and leaves the session 
   expect(sent.data.prompt).toContain("/w/one");
   expect(sent.data.attachments[0]?.text).toBe("You: ship it\nClaude Code: Shipped.");
   expect(fixture.typed).toEqual([]);
+});
+
+it("Claude Code's reply is read back as a tool card and prose", async () => {
+  await start([shell("one", { agent: agent({ status: "done", since: 1 }) })]);
+  await shown();
+  await toggle("Chat");
+  // No title was reported: the header falls back to the agent's name.
+  await vi.waitFor(() => expect(chat()?.querySelector(".actitle")?.textContent).toBe("Claude Code"));
+  await say("one", agent({ status: "working", since: 40, tool: "Bash" }));
+  fixture.screen = "⏺ Bash(npm test)\n  ⎿  42 passed\n\n⏺ Done, see `a.ts`";
+  await say("one", agent({ status: "done", since: 41 }));
+  await vi.waitFor(() => expect(chat()?.querySelector(".actools")).not.toBeNull());
+  expect(chat()?.querySelector(".acthead")?.textContent).toBe("Used 1 tool");
+  const rows = [...(chat()?.querySelectorAll(".actrow") ?? [])];
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.querySelector(".actool")?.textContent).toBe("Bash");
+  expect(rows[0]?.querySelector(".actargs")?.textContent).toBe("npm test");
+  expect(rows[0]?.querySelector(".actres")?.textContent).toBe("42 passed");
+  const prose = must(chat()?.querySelector(".acprose p"), "the prose");
+  expect(prose.textContent).toBe("Done, see a.ts");
+  expect(prose.querySelector("code")?.textContent).toBe("a.ts");
+});
+
+it("another agent's reply is shown as the terminal printed it", async () => {
+  const codex = (extra: Record<string, unknown>) => agent({ id: "codex", label: "Codex", ...extra });
+  await start([shell("one", { agent: codex({ status: "done", since: 1 }) })]);
+  await shown();
+  await toggle("Chat");
+  await say("one", codex({ status: "working", since: 50, tool: "shell" }));
+  fixture.screen = "⏺ Bash(npm test)\n  ⎿  42 passed\nAll good.";
+  await say("one", codex({ status: "done", since: 51 }));
+  await vi.waitFor(() => expect(chat()?.querySelector("pre.acreply")?.textContent).toBe("⏺ Bash(npm test)\n  ⎿  42 passed\nAll good."));
+  expect(chat()?.getAttribute("data-agent")).toBe("codex");
+  expect(chat()?.querySelector(".acprose, .actools")).toBeNull();
+  // Its steps stay: they are all this view knows about what it did.
+  expect(chat()?.querySelector(".acsteps")?.textContent).toBe("Used shell");
 });

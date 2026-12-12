@@ -2,7 +2,7 @@
 // becomes a reply.
 import { describe, expect, it } from "vitest";
 import { parseAgent, type AgentInfo } from "../src/agents";
-import { CHAT_TURNS_MAX, NO_CHAT, chatInTurn, chatNote, chatReply, chatStep, chatTranscript, cleanReply, handoffIntent, stepText, turnNote, type ChatLog } from "../src/agentChat";
+import { CHAT_TURNS_MAX, NO_CHAT, chatInTurn, chatNote, chatReply, chatStep, chatTranscript, cleanReply, handoffIntent, inline, paragraphs, replyBlocks, stepText, turnNote, type ChatLog } from "../src/agentChat";
 
 const agent = (extra: Record<string, unknown> = {}): AgentInfo => {
   const a = parseAgent({ id: "claude", label: "Claude Code", status: "working", rich: true, since: 1, ...extra });
@@ -102,5 +102,61 @@ describe("handing over to Mini's Agent", () => {
     expect(intent.intent).toBe("ask.agent");
     expect(intent.data.prompt).toBe("I was working with Claude Code in my terminal, in /w/site. Read the conversation so far and help me continue from where it stopped.");
     expect(intent.data.attachments).toEqual([{ kind: "terminal", title: "Claude Code conversation", text: "You: fix it\n  - Used Bash\nClaude Code: Fixed." }]);
+  });
+});
+
+describe("a reply read as blocks", () => {
+  const screen = [
+    "> fix the login test",
+    "",
+    "⏺ I'll look at the test first.",
+    "",
+    "⏺ Read(src/auth/login.test.ts)",
+    "  ⎿  Read 84 lines",
+    "",
+    "⏺ Bash(npm test)",
+    "  ⎿  Tests  42 passed (42)",
+    "     Duration 2.1s",
+    "",
+    "⏺ The test compared against a stale fixture. I refreshed it in `login.ts`",
+    "  and the suite **passes** now:",
+    "",
+    "  - one thing",
+    "  - another thing that",
+    "    wraps",
+    "",
+    "✻ Pondering… (14s · esc to interrupt)",
+    "> ",
+    "? for shortcuts",
+  ].join("\n");
+
+  it("splits what Claude Code printed into what it said and the tools it ran, without its own chrome", () => {
+    expect(replyBlocks(screen)).toEqual([
+      { kind: "text", text: "I'll look at the test first." },
+      { kind: "tool", name: "Read", args: "src/auth/login.test.ts", result: "Read 84 lines" },
+      { kind: "tool", name: "Bash", args: "npm test", result: "Tests  42 passed (42)\nDuration 2.1s" },
+      { kind: "text", text: "The test compared against a stale fixture. I refreshed it in `login.ts`\nand the suite **passes** now:\n\n- one thing\n- another thing that\n  wraps" },
+    ]);
+  });
+
+  it("leaves text without bullets as one block", () => {
+    expect(replyBlocks("plain output\nfrom another agent")).toEqual([{ kind: "text", text: "plain output\nfrom another agent" }]);
+    expect(replyBlocks("  \n")).toEqual([]);
+  });
+
+  it("reads a block as prose, lists and text to keep as printed", () => {
+    const text = (replyBlocks(screen).at(-1) as { text: string }).text;
+    expect(paragraphs(text)).toEqual([
+      { kind: "prose", text: "The test compared against a stale fixture. I refreshed it in `login.ts` and the suite **passes** now:" },
+      { kind: "list", items: ["one thing", "another thing that wraps"] },
+    ]);
+    expect(paragraphs("const a = 1;\n  return a;")).toEqual([{ kind: "pre", text: "const a = 1;\n  return a;" }]);
+  });
+
+  it("marks code and bold inside prose", () => {
+    expect(inline("run `npm test` and **wait** now")).toEqual([
+      { kind: "text", text: "run " }, { kind: "code", text: "npm test" }, { kind: "text", text: " and " }, { kind: "bold", text: "wait" }, { kind: "text", text: " now" },
+    ]);
+    expect(inline("nothing special")).toEqual([{ kind: "text", text: "nothing special" }]);
   });
 });

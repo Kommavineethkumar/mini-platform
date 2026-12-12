@@ -184,3 +184,92 @@ export function handoffIntent(log: ChatLog, label: string, cwd?: string) {
     },
   };
 }
+
+// ------------------------------------------------------------------ reading a reply as blocks
+
+/** One piece of what the agent printed: something it said, or a tool it ran with what came back. */
+export type ReplyBlock =
+  | { kind: "text"; text: string }
+  | { kind: "tool"; name: string; args: string; result: string };
+
+const BULLET = /^\s*[⏺●]\s?(.*)$/u;
+const RESULT = /^\s*⎿\s?(.*)$/u;
+const TOOL = /^([A-Z][\w-]*(?: [A-Z][\w-]*)?)\((.*?)\)?$/u;
+// The agent's own chrome around a reply: its turning star with a status, and the hint under its input box.
+const CHROME = /^\s*(?:[✻✽✶✳✢·*]\s.*…|.*\besc to interrupt\b.*|\? for shortcuts.*)$/u;
+
+/** Remove the indent every non-empty line shares (a reply's continuation lines hang under its bullet). */
+function dedent(lines: string[]): string {
+  const depth = Math.min(...lines.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length));
+  return lines.map((l) => l.slice(Number.isFinite(depth) ? depth : 0)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
+ * A reply read from the terminal, split the way Claude Code prints it: each bullet starts a block, `Name(arguments)`
+ * after a bullet is a tool, and the lines under its corner mark are what came back. The prompt it echoes first and its
+ * status lines are left out. Text with no bullets (another agent's) comes back as one block, untouched.
+ */
+export function replyBlocks(reply: string): ReplyBlock[] {
+  const lines = reply.split("\n");
+  if (!lines.some((l) => BULLET.test(l))) return reply.trim() ? [{ kind: "text", text: reply }] : [];
+  const blocks: { kind: "text" | "tool"; name: string; args: string; first: string; rest: string[]; result: string[]; inResult: boolean }[] = [];
+  for (const line of lines) {
+    if (CHROME.test(line)) continue;
+    const b = BULLET.exec(line);
+    if (b) {
+      const tool = TOOL.exec((b[1] ?? "").trim());
+      blocks.push(tool
+        ? { kind: "tool", name: tool[1] ?? "", args: tool[2] ?? "", first: "", rest: [], result: [], inResult: false }
+        : { kind: "text", name: "", args: "", first: b[1] ?? "", rest: [], result: [], inResult: false });
+      continue;
+    }
+    const cur = blocks.at(-1);
+    if (!cur) continue; // before the first bullet: the echoed prompt
+    const r = RESULT.exec(line);
+    if (cur.kind === "tool") {
+      if (r) { cur.inResult = true; cur.result.push(r[1] ?? ""); }
+      else if (cur.inResult) cur.result.push(line.trim());
+      else if (line.trim()) cur.args += ` ${line.trim()}`;
+    } else cur.rest.push(line);
+  }
+  // What follows the last thing it said is its input box: a line that starts with the prompt mark, and anything after.
+  const last = blocks.at(-1);
+  if (last?.kind === "text") {
+    const at = last.rest.findIndex((l) => /^\s*>(\s|$)/.test(l));
+    if (at >= 0) last.rest = last.rest.slice(0, at);
+  }
+  return blocks.map((b): ReplyBlock => (b.kind === "tool"
+    ? { kind: "tool", name: b.name, args: b.args.trim(), result: b.result.join("\n").trim() }
+    : { kind: "text", text: [b.first, dedent(b.rest)].filter(Boolean).join("\n").trim() }))
+    .filter((b) => b.kind === "tool" || b.text);
+}
+
+/** A text block as paragraphs: a list, a block to keep as printed (code, a table), or prose whose wrapped lines are joined. */
+export type Para = { kind: "prose"; text: string } | { kind: "list"; items: string[] } | { kind: "pre"; text: string };
+const ITEM = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/u;
+
+export function paragraphs(text: string): Para[] {
+  return text.split(/\n\s*\n/).filter((p) => p.trim()).map((p): Para => {
+    const lines = p.split("\n");
+    if (ITEM.test(lines[0] ?? "") && lines.every((l) => ITEM.test(l) || /^\s{2,}\S/.test(l))) {
+      const items: string[] = [];
+      for (const l of lines) { const m = ITEM.exec(l); if (m) items.push(m[1] ?? ""); else items[items.length - 1] += ` ${l.trim()}`; }
+      return { kind: "list", items };
+    }
+    if (lines.some((l) => /^\s{2,}\S/.test(l) || /[│|┃]/u.test(l))) return { kind: "pre", text: p };
+    return { kind: "prose", text: lines.map((l) => l.trim()).join(" ") };
+  });
+}
+
+/** Prose split at `code` and **bold** marks, for drawing; the marks themselves are dropped. */
+export function inline(text: string): { kind: "text" | "code" | "bold"; text: string }[] {
+  const out: { kind: "text" | "code" | "bold"; text: string }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g)) {
+    if (m.index > at) out.push({ kind: "text", text: text.slice(at, m.index) });
+    out.push(m[1] !== undefined ? { kind: "code", text: m[1] } : { kind: "bold", text: m[2] ?? "" });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) out.push({ kind: "text", text: text.slice(at) });
+  return out;
+}

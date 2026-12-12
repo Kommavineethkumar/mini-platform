@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { LinkButton } from "@mini/kit";
 import type { AgentInfo } from "./agents";
-import { stepText, turnNote, workingWord, type ChatLog, type ChatStep, type ChatTurn } from "./agentChat";
+import { inline, paragraphs, replyBlocks, stepText, turnNote, workingWord, type ChatLog, type ChatStep, type ChatTurn, type ReplyBlock } from "./agentChat";
 
 /** The star that turns while Claude Code works: these frames forward, then back. */
 const STAR = ["·", "✢", "✳", "✶", "✻", "✽"];
@@ -34,15 +34,56 @@ function Step({ step }: { step: ChatStep }) {
   return <li class={step.kind}>{stepText(step)}</li>;
 }
 
+const Inline = ({ text }: { text: string }) => <>{inline(text).map((part, i) => (part.kind === "code" ? <code key={i}>{part.text}</code> : part.kind === "bold" ? <strong key={i}>{part.text}</strong> : part.text))}</>;
+
+type ToolBlock = Extract<ReplyBlock, { kind: "tool" }>;
+/** The tools of one stretch of work, as one card: each with what it was given and the first line of what came back. */
+function Tools({ tools }: { tools: ToolBlock[] }) {
+  return (
+    <div class="actools">
+      <div class="acthead">{tools.length === 1 ? "Used 1 tool" : `Used ${tools.length} tools`}</div>
+      {tools.map((t, i) => (
+        <div key={i} class="actrow" title={t.result || undefined}>
+          <b class="actool">{t.name}</b>
+          <code class="actargs">{t.args}</code>
+          {t.result && <span class="actres">{t.result.split("\n")[0]}</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** What the agent printed, read as prose and tool cards (agentChat.ts `replyBlocks`). */
+function Reply({ text }: { text: string }) {
+  const groups: (ToolBlock[] | Extract<ReplyBlock, { kind: "text" }>)[] = [];
+  for (const b of replyBlocks(text)) {
+    const last = groups.at(-1);
+    if (b.kind === "tool") { if (Array.isArray(last)) last.push(b); else groups.push([b]); }
+    else groups.push(b);
+  }
+  return (
+    <div class="acprose">
+      {groups.map((g, i) => (Array.isArray(g)
+        ? <Tools key={i} tools={g} />
+        : paragraphs(g.text).map((para, k) => (para.kind === "list"
+            ? <ul key={`${i}-${k}`}>{para.items.map((item, n) => <li key={n}><Inline text={item} /></li>)}</ul>
+            : para.kind === "pre" ? <pre key={`${i}-${k}`}>{para.text}</pre>
+            : <p key={`${i}-${k}`}><Inline text={para.text} /></p>))))}
+    </div>
+  );
+}
+
 function Turn({ turn, agent, canStop }: { turn: ChatTurn; agent: AgentInfo; canStop: boolean }) {
   const note = turnNote(turn, agent.label);
+  // Claude Code prints its tools and words in a form that can be read back; any other agent's text is shown as printed.
+  const rich = agent.id === "claude";
   return (
     <article class={`acturn ${turn.state}`}>
       <div class="acyou"><span class="acwho">You</span><p>{turn.you ?? "Typed in the terminal"}</p></div>
       <div class="acthem">
         <span class="acwho">{agent.label}</span>
-        {turn.steps.length > 0 && <ul class="acsteps">{turn.steps.map((s, i) => <Step key={i} step={s} />)}</ul>}
-        {turn.reply && <pre class="acreply">{turn.reply}</pre>}
+        {turn.steps.length > 0 && !(rich && turn.reply) && <ul class="acsteps">{turn.steps.map((s, i) => <Step key={i} step={s} />)}</ul>}
+        {turn.reply && (rich ? <Reply text={turn.reply} /> : <pre class="acreply">{turn.reply}</pre>)}
         {turn.state === "working"
           ? <p class="acnote working" role="status" aria-label={note ?? undefined}>
               <Star /><span class="acword">{workingWord(turn)}…</span>
@@ -77,8 +118,8 @@ export function AgentChat(props: {
       data-mini-region="agent-chat" data-mini-region-label="Agent chat view">
       <header class="achead">
         <span class="acstar" aria-hidden="true">✻</span>
-        <b>{a.label}</b>
-        <span class="acdim">The session keeps running in the terminal</span>
+        <b class="actitle">{a.title ?? a.label}</b>
+        <span class="acdim">{a.title ? `${a.label} · ` : ""}the session keeps running in the terminal</span>
         <span class="acgrow" />
         {props.onHandoff && turns.length > 0 && <LinkButton onClick={props.onHandoff}>Continue in Mini's Agent</LinkButton>}
       </header>
