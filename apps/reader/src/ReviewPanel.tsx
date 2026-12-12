@@ -325,6 +325,17 @@ function ReviewPane(p: ReviewPanelProps) {
     }
     if (scopeCurrent() && visibleKey.current === key) setDraft({ ...saved.draft, savedId:saved.id });
   });
+  const prepareComment = async <T,>(prepare: () => Promise<T>): Promise<T> => {
+    try { return await prepare(); }
+    catch (error) {
+      // Another pane may have prepared this comment while our private list was open.
+      if (storage && scopeCurrent() && !closed.current && visibleKey.current === key) {
+        const current = await storage.list().catch(() => null);
+        if (current && scopeCurrent() && !closed.current && visibleKey.current === key) setStored(current);
+      }
+      throw error;
+    }
+  };
   const submitComment = (d: OpenDraft) => run(async () => {
     const onDraftPage = () => !closed.current && reviewScopeCurrent() && visibleKey.current === key && visiblePage.current === d.ref.page;
     if (!p.client || !meta || !key || pendingComment || !onDraftPage()) return;
@@ -341,7 +352,8 @@ function ReviewPane(p: ReviewPanelProps) {
       }
       // Older Portals do not accept request IDs. Never fall back to a second POST if the first was uncertain.
       requestId = fresh.commentReceipts === 1 ? crypto.randomUUID() : undefined;
-      await storage.markPending(d.savedId, meta.sha256, { ref, body, passage }, requestId);
+      const savedId = d.savedId;
+      await prepareComment(() => storage.markPending(savedId, meta.sha256, { ref, body, passage }, requestId));
       if (!onDraftPage()) {
         // The local receipt was prepared but no request started.
         await storage.restoreUnsent(d.savedId, requestId);
@@ -353,9 +365,10 @@ function ReviewPane(p: ReviewPanelProps) {
         ? { ...x, state:"pending", requestId, draft:{ ref, body, passage } } : x));
     } else if (active?.view.commentReceipts === 1) {
       if (!storage || !ready || !scopeCurrent()) throw new Error("Private comment storage isn't available. Nothing was sent.");
-      requestId = crypto.randomUUID();
+      const freshId = crypto.randomUUID();
+      requestId = freshId;
       const { ref, body, passage } = d;
-      const rows = await storage.beginPending(meta.sha256, { ref, body, passage }, requestId);
+      const rows = await prepareComment(() => storage.beginPending(meta.sha256, { ref, body, passage }, freshId));
       if (!onDraftPage()) {
         await storage.clearPending(requestId);
         return;

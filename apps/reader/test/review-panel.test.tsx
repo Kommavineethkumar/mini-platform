@@ -447,6 +447,50 @@ describe("review panel", () => {
     } else expect(rows).toEqual([]);
   });
 
+  it("shows an earlier unconfirmed comment from another Reader pane without losing this draft", async () => {
+    const hash = "a".repeat(64);
+    const reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };
+    const device = draftDevice();
+    let firstId = "";
+    const request = vi.fn(async (_account: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST") {
+        const { requestId } = body as { requestId:string };
+        if (!firstId) {
+          firstId = requestId;
+          throw new Error("Fixture lost the successful response in the other pane");
+        }
+        return { requestId, comment:{ id:"later-comment", revision:1, contentHash:hash, anchor:{ page:2 } } };
+      }
+      if (path.endsWith(firstId) && firstId) return { requestId:firstId, commentId:"first-comment", revision:1, contentHash:hash, page:2 };
+      return reviewed;
+    });
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    const peer = document.createElement("div");
+    const show = (destination: HTMLElement) => act(() => render(<ReviewPanel {...base} client={c} draftKv={device} draftWorkspace="fixture"
+      active={active({ view:reviewed })} selection={() => "two percent"} />, destination));
+    const field = (root = host) => must(root.querySelector<HTMLTextAreaElement>("#note-body"));
+    const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+    try {
+      await show(host);
+      await show(peer);
+      await type(field(), "Keep my current draft");
+      await type(field(peer), "Earlier attempt");
+      await submit(must(field(peer).form));
+      expect(posts()).toHaveLength(1);
+      expect(control("Check Portal")).toBeUndefined();
+      await submit(must(field().form));
+      expect(posts()).toHaveLength(1);
+      expect(field().value).toBe("Keep my current draft");
+      await press("Check Portal");
+      await vi.waitFor(() => expect(control("Check Portal")).toBeUndefined());
+      expect(posts()).toHaveLength(1);
+      expect(field().value).toBe("Keep my current draft");
+      await submit(must(field().form));
+      expect(posts()).toHaveLength(2);
+      expect(posts()[1]?.[3]).toMatchObject({ body:"Keep my current draft" });
+    } finally { await act(() => render(null, peer)); }
+  });
+
   it.each(["comment", "reply"] as const)("keeps a confirmed %s separate from a failed review refresh", async (kind) => {
     const comment: Note = { id:"note_refresh", revision:1, contentHash:meta.sha256, body:"Original figures",
       author:meta.createdBy, createdAt:1, anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null },
