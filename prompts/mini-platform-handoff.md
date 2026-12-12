@@ -15534,3 +15534,35 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Confirm the exact export, payload and workspace before showing success or refreshing the local view.
 
 **Verification:** 24 mocked Portal tests and focused TypeScript; no real import.
+
+## Prompt 1795: Keep the next Team Board message after a send
+
+**Status:** Verified on main (3af1f6db0). Not deployed.
+
+**Prompt:** Coalesce duplicate submits and clear only the exact text and subject that were sent, not newer typing.
+
+**Verification:** 50 focused Inbox and collaboration tests, two opt-ins skipped, full TypeScript.
+
+## Prompt 1796: Keep Files bookmark refreshes in the workspace that requested them
+
+**Status:** Verified on main (cf8a3261d). Not deployed.
+
+**Prompt:** Use the guarded bookmark loader after rename, retire older reads, and keep another workspace’s bookmark action unchanged.
+
+**Verification:** 58 focused Files tests and full TypeScript.
+
+## Prompt 1797: Merge Browser favicon saves from multiple panes
+
+**Status:** Verified on main (549cd111f). Not deployed.
+
+**Prompt:** Persist changed icons against current storage and retry on overlap; don’t replace another pane’s learned entries.
+
+**Verification:** 34 focused Browser tests and full TypeScript.
+
+## Prompt 1798: Retire obsolete Portal shared-skill retraction confirmations
+
+**Status:** Verified on main (9ff44a5d4). Not deployed.
+
+**Prompt:** Block an old confirmation after the review closes or the account changes; retain normal same-scope retraction.
+
+**Verification:** 23 mocked tests, six opt-ins skipped, focused Portal TypeScript; no real withdrawal.
