@@ -149,3 +149,52 @@ it.each(["refused", "closed", "changed board"] as const)("keeps an onboarding de
     root.remove();
   }
 });
+
+it("retires an organisation template move when only project access remains", async () => {
+  const blocked = { detail: { reason: "columns_in_use", boards: [
+    { board: "Review board", column: "Doing", tasks: 2, firstColumn: "Ready" },
+  ] } };
+  const applyTemplate = vi.fn().mockRejectedValueOnce(blocked).mockResolvedValue({});
+  const api = { applyTemplate, templates: async () => [{ id: "fixture", name: "Review", columns: [], fields: [], builtin: true }] };
+  const board = { workspaceId: "fixture-ws", projectId: "fixture-project", project: { id: "fixture-project", name: "Review board" } };
+  const can = { write: true, columns: true, delete: false, levels: { project: true, workspace: false, org: true } };
+  const applied = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = (org: boolean) => act(() => render(<TemplatePicker api={api as never} board={board as never}
+    can={{ ...can, levels: { ...can.levels, org } }} onApplied={applied} />, root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+  const required = (label: string) => {
+    const b = button(label);
+    if (!b) throw new Error(`Missing ${label}`);
+    return b;
+  };
+  try {
+    await show(true);
+    await vi.waitFor(() => expect(button("Use this template")).toBeDefined());
+    const scope = root.querySelector("select");
+    if (!scope) throw new Error("Missing target scope");
+    const choose = (value: string) => act(() => { scope.value = value; scope.dispatchEvent(new Event("change", { bubbles: true })); });
+    await choose("org");
+    await act(() => required("Use this template").click());
+    await vi.waitFor(() => expect(button("Move tasks and apply")).toBeDefined());
+    const confirm = required("Move tasks and apply");
+    expect(applyTemplate).toHaveBeenCalledExactlyOnceWith("fixture", expect.objectContaining({ level: "org", moveTasks: false }));
+
+    await show(false);
+    await act(() => { confirm.click(); required("Use this template").click(); });
+    expect(applyTemplate).toHaveBeenCalledTimes(1);
+    expect(applied).not.toHaveBeenCalled();
+    expect(button("Move tasks and apply")).toBeUndefined();
+    expect(required("Use this template").disabled).toBe(true);
+    expect(scope.value).toBe("");
+
+    await choose("project");
+    await act(() => required("Use this template").click());
+    expect(applyTemplate).toHaveBeenCalledTimes(2);
+    expect(applyTemplate).toHaveBeenLastCalledWith("fixture", expect.objectContaining({ level: "project", projectId: "fixture-project", moveTasks: false }));
+    expect(applied).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

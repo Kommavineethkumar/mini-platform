@@ -71,6 +71,7 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
   const { list, error } = useTemplates(api);
   const choices = levelChoices(board, can);
   const [level, setLevel] = useState<SettingsLevel>(() => defaultLevel(board, can));
+  const levelAllowed = choices.some(choice => choice.value === level);
   const [resetBelow, setResetBelow] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -89,7 +90,7 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
     update();
   };
   const target = targetOf(board, level);
-  const scope = useMemo(() => ({}), [api, target.workspaceId, target.projectId]);
+  const scope = useMemo(() => ({}), [api, level, target.workspaceId, target.projectId, levelAllowed]);
   const activeScope = useRef<object>();
   useLayoutEffect(() => {
     activeScope.current = scope;
@@ -97,7 +98,7 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
     return () => { activeScope.current = undefined; review.current = null; };
   }, [scope]);
   const run = async (id: string, options: Apply) => {
-    if (activeScope.current !== scope || writing.current) return;
+    if (!levelAllowed || activeScope.current !== scope || writing.current) return;
     const version = selectionVersion.current;
     const current = () => activeScope.current === scope && version === selectionVersion.current;
     writing.current = true;
@@ -135,18 +136,21 @@ export function TemplatePicker({ api, board, can, onApplied, compact }: { api: B
   return (
     <div class={`tpl-picker${compact ? " compact" : ""}`}>
       <div class="tpl-level">
-        <Select<SettingsLevel> label="Use it for" value={level} disabled={busy !== null} onChange={value => edit(() => setLevel(value))} options={choices} width={compact ? "100%" : 360} />
-        {level !== "project" && <Checkbox checked={resetBelow} disabled={busy !== null} onChange={value => edit(() => setResetBelow(value))} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
+        <Select<SettingsLevel | ""> label="Use it for" value={levelAllowed ? level : ""} disabled={busy !== null}
+          onChange={value => { if (value) edit(() => { setLevel(value); if (!levelAllowed) setResetBelow(false); }); }}
+          options={levelAllowed ? choices : [{ value: "", label: "Choose a permitted scope" }, ...choices]} width={compact ? "100%" : 360} />
+        {!levelAllowed && <p role="status">You no longer have access to apply a template there. Choose another scope to continue.</p>}
+        {levelAllowed && level !== "project" && <Checkbox checked={resetBelow} disabled={busy !== null} onChange={value => edit(() => setResetBelow(value))} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
       </div>
       {error && <ErrorNote error={error} />}
       {!list && !error && <div class="tpl-grid"><Skeleton height={120} radius={10} /><Skeleton height={120} radius={10} /></div>}
       {list && (
         <div class="tpl-grid">
-          {list.map((t) => <Tile key={t.id} t={t} selected={board.template === t.id} busy={busy === t.id} disabled={busy !== null || !!ask} onPick={() => start(t.id)} />)}
+          {list.map((t) => <Tile key={t.id} t={t} selected={board.template === t.id} busy={busy === t.id} disabled={!levelAllowed || busy !== null || !!ask} onPick={() => start(t.id)} />)}
         </div>
       )}
       {problem && <ErrorNote error={problem} />}
-      {ask && (
+      {levelAllowed && ask && (
         <Dialog title="Move tasks to a column that exists?" width={420} onClose={retireReview}
           footer={<><Button onClick={retireReview}>Cancel</Button><Button kind="primary" disabled={busy !== null} onClick={() => confirm(ask)}>Move tasks and apply</Button></>}>
           <span>{ask.name} does not have {ask.moves.length === 1 ? "this column" : "these columns"}, and tasks are in {ask.moves.length === 1 ? "it" : "them"}:</span>
