@@ -425,8 +425,16 @@ it("saves a rejected draft only to a deliberately named new file", async () => {
     const create = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Create copy");
     if (!area || !create) throw new Error("Missing Files copy controls");
     await act(() => {
-      area.value = "latest draft at copy";
+      area.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      area.value = "未";
       area.dispatchEvent(new Event("input", { bubbles: true }));
+      create.click();
+    });
+    expect(wired.create).toHaveBeenCalledTimes(2);
+    expect(rootEl.textContent).toContain("Finish composing the file text");
+    await act(() => {
+      area.value = "latest draft at copy";
+      area.dispatchEvent(new Event("compositionend", { bubbles: true }));
       create.click(); create.click();
     });
     await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt"));

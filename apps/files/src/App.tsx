@@ -497,6 +497,10 @@ export function App() {
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
   const submitName = async () => {
     if (!nameDialog || activeNameDialog.current !== nameDialog || submittingName.current || composingName.current) return;
+    if (nameDialog.mode === "copy" && fileTextComposing()) {
+      setNameError("Finish composing the file text before creating a copy.");
+      return;
+    }
     submittingName.current = true;
     setNamePending(true);
     setNameError("");
