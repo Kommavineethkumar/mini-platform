@@ -79,22 +79,26 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
   const consumed = useRef(false);
   const queueRef = useRef<Annotation[]>([]);
   const loaded = useRef(!storage);
+  const [queueReadFailed, setQueueReadFailed] = useState(false);
+  const [queueReadAttempt, retryQueueRead] = useState(0);
   /** Writes go one after another, so the last one written is the last change made. */
   const writes = useRef<Promise<unknown>>(Promise.resolve());
 
-  // The component is keyed by its storage key: one board's queue, read once.
+  // This component is keyed by the board's storage key. An unread queue is not an empty one.
   useEffect(() => {
     if (!storage) return;
     let live = true;
     storage.kv.get<unknown>(storage.key, storage.workspace).then((raw) => {
       if (!live) return;
-      const kept = readQueue(raw), mine = queueRef.current.filter((a) => !kept.some((k) => k.id === a.id));
       loaded.current = true;
-      // Anything queued before the read came back is kept after what was stored.
-      setQueue(mine.length ? readQueue(storedQueue([...kept, ...mine])) : kept, mine.length > 0);
-    }, () => { if (live) { loaded.current = true; onError("This device could not read your queued comments."); } });
+      setQueue(readQueue(raw), false);
+    }, () => {
+      if (!live) return;
+      setQueueReadFailed(true);
+      onError("This device could not read your queued comments.");
+    });
     return () => { live = false; };
-  }, []);
+  }, [queueReadAttempt]);
 
   const setQueue = (next: Annotation[], persist = true) => {
     queueRef.current = next;
@@ -131,6 +135,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
     const t = describe(composeFor);
     if (!t) { onError("That shape is no longer on the canvas."); onComposeClose(); return; }
     if (action === "queue") {
+      if (!loaded.current) return;
       const next = enqueue(queueRef.current, t, text, newId(), Date.now());
       if (!next) { onError(`You can queue up to ${MAX_QUEUE} comments. Send or remove some first.`); return; }
       consumed.current = true;
@@ -195,6 +200,14 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
           );
         })}
       </div>
+      {queueReadFailed && (
+        <div class="annot-dock">
+          <Button size="sm" class="annot-pill" label="Retry loading annotations" onClick={() => {
+            setQueueReadFailed(false);
+            retryQueueRead(n => n + 1);
+          }}>Retry loading annotations</Button>
+        </div>
+      )}
       {queue.length > 0 && (
         <div class="annot-dock">
           <Button size="sm" icon="agent" class="annot-pill" expanded={trayOpen} haspopup="dialog" label={`${count(queue.length)} for the Agent`} onClick={() => setTrayOpen(!trayOpen)}>
@@ -263,7 +276,7 @@ export function AnnotateLayer({ storage, composeFor, onComposeClose, describe, p
           </p>
           <div class="annot-actions">
             <Button size="sm" kind="ghost" label="Add to the Agent chat" disabled={!draft.trim()} onClick={() => run("chat")}>Add to chat</Button>
-            <Button size="sm" kind="ghost" label="Queue for the Agent" disabled={!draft.trim()} onClick={() => run("queue")}>Queue</Button>
+            <Button size="sm" kind="ghost" label="Queue for the Agent" disabled={!loaded.current || !draft.trim()} onClick={() => run("queue")}>Queue</Button>
             <Button size="sm" kind="primary" icon="send" label="Send to the Agent now" disabled={!draft.trim()} onClick={() => run("now")}>Send</Button>
           </div>
         </div>

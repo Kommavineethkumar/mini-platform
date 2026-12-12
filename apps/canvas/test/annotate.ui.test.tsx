@@ -230,6 +230,41 @@ describe("Comments to the Agent, switched on", () => {
     expect(pill()).toBeNull();
   });
 
+  it("recovers the saved annotations without overwriting them after the queue read fails", async () => {
+    await mount(true);
+    await enterComments();
+    await comment(150, 120, "Previously queued", { metaKey: true });
+    const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
+    const saved = () => (kv.store.get(key) as { items: { text: string }[] }).items.map(item => item.text);
+    expect(saved()).toEqual(["Previously queued"]);
+    const get = kv.get.bind(kv);
+    let fail = true;
+    vi.spyOn(kv, "get").mockImplementation(async (name) => {
+      if (fail && name === key) throw new Error("Temporary storage read error");
+      return get(name);
+    });
+    const set = vi.spyOn(kv, "set");
+    await act(() => { render(null, host); });
+    await mount(true, true);
+    await enterComments();
+    await clickAt(450, 150);
+    await type("New unsent annotation");
+    await press({ key: "Enter", metaKey: true });
+    expect(saved()).toEqual(["Previously queued"]);
+    expect(composer()?.value).toBe("New unsent annotation");
+    expect(set.mock.calls.filter(([name]) => name === key)).toHaveLength(0);
+    expect(mocks.openView).not.toHaveBeenCalled();
+
+    fail = false;
+    await click(button("Retry loading annotations"));
+    expect(pill()?.textContent).toBe("1 annotation");
+    expect(composer()?.value).toBe("New unsent annotation");
+    expect(set.mock.calls.filter(([name]) => name === key)).toHaveLength(0);
+    await press({ key: "Enter", metaKey: true });
+    expect(saved()).toEqual(["Previously queued", "New unsent annotation"]);
+    expect(mocks.openView).not.toHaveBeenCalled();
+  });
+
   it("a queued comment's pin follows its shape; once the shape is deleted the pin hides and the tray says so", async () => {
     await mount(true);
     await enterComments();
