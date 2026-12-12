@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "f25700dda3e4099cd4b9da92278ea851d865d2c60c143227735a389f301574be",
-    "size": 1330780,
+    "sha256": "3605e86c3300314856e7dc5400cd9854bbdc9c2d46656ec4088a492d8da69cea",
+    "size": 1331074,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3269,7 +3269,7 @@
         {
           "id": "agent.stain.carried.forget.v1",
           "title": "Forget a value from a web page",
-          "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, so Mini stops marking it in notes and files. Only Mini's own window may ask, when the person forgets it in What Stain kept. It only removes, with Stain on or off.",
+          "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, or with all every one of them, so Mini stops marking them in notes and files. Give value and origin, or all alone. Only Mini's own window may ask, when the person forgets in What Stain kept. It only removes, with Stain on or off.",
           "input": {
             "type": "object",
             "properties": {
@@ -3282,11 +3282,43 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 253
+              },
+              "all": {
+                "type": "boolean",
+                "const": true
               }
             },
-            "required": [
-              "value",
-              "origin"
+            "oneOf": [
+              {
+                "required": [
+                  "value",
+                  "origin"
+                ],
+                "not": {
+                  "required": [
+                    "all"
+                  ]
+                }
+              },
+              {
+                "required": [
+                  "all"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "value"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "origin"
+                      ]
+                    }
+                  ]
+                }
+              }
             ],
             "additionalProperties": false
           },

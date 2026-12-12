@@ -16,6 +16,9 @@
 // `agent.stain.carried.forget.v1`, so the mark leaves the open note or file. The same guard: only the person. It removes
 // every entry of that value and site in the workspace the call runs in (whatever app it went into, Memory and the Clipboard
 // too), and only removes, so it works with the lab on or off. Nothing leaves Mini.
+//
+// Round eighty-one: the sheet's Forget all asks the same action with `{ all: true }` (never beside a value or site), which
+// removes every entry of the workspace the call runs in, so every mark leaves the open notes and files. Same guard.
 import { normalizeStain } from "./stain";
 import { STAIN_CARRY_KEY, cleanCarried, wentInto, type CarriedStain } from "./stain-carry";
 import { updateKv } from "./store";
@@ -80,10 +83,17 @@ const SITE = /^[a-z0-9.-]{1,253}$/;
 /** How a kept value and a value to forget are compared: normalised, case-blind, without spaces (as the sheet finds a row). */
 const forgetKey = (v: string): string => normalizeStain(v).toLowerCase().replace(/\s+/g, "");
 
-/** The input of `agent.stain.carried.forget.v1` (a value of 1 to 200 characters, a lower-case site), or undefined. */
-export function forgetInputOf(input: unknown): { value: string; origin: string } | undefined {
+/** What `agent.stain.carried.forget.v1` was asked: one value for its site, or everything in the workspace (round eighty-one). */
+export type ForgetInput = { value: string; origin: string } | { all: true };
+
+/**
+ * The input of `agent.stain.carried.forget.v1`: a value of 1 to 200 characters and a lower-case site, or `{ all: true }` with
+ * neither; undefined for anything else (`all` that is not true, or beside a value or site).
+ */
+export function forgetInputOf(input: unknown): ForgetInput | undefined {
   if (!input || typeof input !== "object") return undefined;
-  const { value, origin } = input as { value?: unknown; origin?: unknown };
+  const { value, origin, all } = input as { value?: unknown; origin?: unknown; all?: unknown };
+  if (all !== undefined) return all === true && value === undefined && origin === undefined ? { all: true } : undefined;
   if (typeof value !== "string" || typeof origin !== "string" || value.length > 200 || !SITE.test(origin)) return undefined;
   return forgetKey(value) ? { value, origin } : undefined;
 }
@@ -100,6 +110,23 @@ export async function forgetCarriedIn(kv: KvStore, workspace: string, now: numbe
   let forgot = 0;
   await updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => {
     const out = forgetCarried(cleanCarried(cur, now), workspace, value, origin);
+    forgot = out.forgot;
+    return out.forgot ? out.list : undefined;
+  });
+  return forgot;
+}
+
+/** The kept list without every entry of `workspace` (any value, site and app), and how many left (round eighty-one). Pure. */
+export function forgetAllCarried(list: readonly CarriedStain[], workspace: string): { list: CarriedStain[]; forgot: number } {
+  const kept = list.filter((e) => e.workspace !== workspace);
+  return { list: kept, forgot: list.length - kept.length };
+}
+
+/** Forget every entry of `workspace` in the stored list. Writes only when something matched. Answers how many. */
+export async function forgetAllCarriedIn(kv: KvStore, workspace: string, now: number): Promise<number> {
+  let forgot = 0;
+  await updateKv<unknown>(kv, STAIN_CARRY_KEY, (cur) => {
+    const out = forgetAllCarried(cleanCarried(cur, now), workspace);
     forgot = out.forgot;
     return out.forgot ? out.list : undefined;
   });
