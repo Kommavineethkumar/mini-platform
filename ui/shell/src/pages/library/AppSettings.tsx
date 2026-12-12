@@ -1,7 +1,7 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, SettingDef } from "@mini/types";
-import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
@@ -28,11 +28,14 @@ import { installedCells } from "./reviewCells";
 import { DontAllowAll, useDontAllow } from "./DontAllowAll";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
+import { appPartCount, appPartDefs, appPartSays, type AppPartFilter } from "./appPartFilter";
 
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
   /** Open at this section and light this row (a manifest `settings` key): "Change it by pointing" at a part inside the app. `at` makes a repeat open light it again. */
   focus?: { section: string; row?: string; at?: unknown };
+  /** Opened from a part that names rows of these settings: show only those rows until the person shows all (appPartFilter.ts). */
+  part?: AppPartFilter;
   /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Remove…"). A new value asks again. */
   askUninstall?: unknown;
   /** Open one line in the Trust ledger (Settings): an agent's yes this page can't revoke with Undo. */
@@ -56,7 +59,7 @@ export function AppSettings(props: {
 
   const a = app.data;
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
-  const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
+  const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
   // "Don't allow any of it": one press takes back every permission given on a request, with one Undo for 10 minutes.
   const dontAllow = useDontAllow({ api, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
   // "Last used" on lit tiles: the host logs capability calls made by an agent only (kind capability.call), so that is
@@ -93,6 +96,34 @@ export function AppSettings(props: {
     const t = setTimeout(() => { lightAppSetting(document, f.section, f.row); }, 0);
     return () => clearTimeout(t);
   }, [loaded, props.focus?.section, props.focus?.row, props.focus?.at]);
+  // Opened from a part (Change it by pointing): only the rows it names show until the person shows all settings. A new open of the
+  // page (another part, the same part again, another app) starts from what that open asks for.
+  const [partF, setPartF] = useState<AppPartFilter | null>(props.part ?? null);
+  useEffect(() => { setPartF(props.part ?? null); }, [props.appId, props.part?.at, props.focus?.at]);
+  const partDefs = partF && a ? appPartDefs(partF, defs) : [];
+  const partOnly = !!partF && partDefs.length > 0;
+  const partStatus = useRef<HTMLSpanElement>(null);
+  // Said once each time a part opens the page, not on every change of a row.
+  useEffect(() => {
+    const el = partStatus.current;
+    if (!el || !partOnly || !partF || !a) return;
+    el.textContent = "";
+    const t = setTimeout(() => { el.textContent = appPartSays(partF.name, partDefs.length, a.manifest.name); }, 50);
+    return () => clearTimeout(t);
+  }, [partOnly, partF?.at, partF?.name, a?.id]);
+  // Show all settings keeps the person's place: the row the keyboard was on (else the part's first) is lit on the whole page.
+  const relight = useRef<string | null>(null);
+  const showAllSettings = () => {
+    const on = typeof document !== "undefined" ? document.activeElement?.closest<HTMLElement>("[data-app-setting]")?.dataset.appSetting : undefined;
+    relight.current = on ?? partDefs[0]?.key ?? null;
+    setPartF(null);
+  };
+  useEffect(() => {
+    const row = relight.current;
+    if (partF || !row || typeof document === "undefined") return;
+    relight.current = null;
+    lightAppSetting(document, "settings", row);
+  }, [partF]);
   // Typed fields (labs.typedfields, flow SET-34): JSON settings as JSON text, numbers held to their range.
   const typed = labTypedFields.value;
   useEffect(() => {
@@ -128,6 +159,17 @@ export function AppSettings(props: {
     if (ok !== undefined) { setSaved(values); props.toast("Settings saved"); void app.reload(); }
   };
 
+  // The app's own settings, every row or only a part's (Save still saves every row, so nothing hidden is lost).
+  const settingsSection = (shown: SettingDef[]) => (
+    <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
+      {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
+      <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
+        {shown.map((d, i) => <div data-app-setting={d.key}><SettingField def={d} first={i === 0} typed={typed} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} /></div>)}
+      </div>
+      <ErrorNote error={save.error} />
+    </Section></div>
+  );
+
   const doUninstall = async () => {
     const proof = purge ? removalReview?.purge : removalReview?.keep;
     if (!proof || !reviewedInstall || reviewedInstall !== liveInstall.current || uninstalling.current || uninstallNeedsCheck) return;
@@ -161,6 +203,19 @@ export function AppSettings(props: {
           }}>Uninstall</Button>}
         </div>
         {!a.required && !app.loading && !installKey && <div class="muted">This Host did not provide a removal review. Refresh app settings or update Mini before uninstalling.</div>}
+        <span ref={partStatus} class="sr-only" role="status" aria-live="polite" aria-atomic="true" />
+        {partOnly && partF ? (
+          // biome-ignore lint/a11y/useSemanticElements: a part's rows of the page, not a form of its own; the tests find it by role="group"
+          <div class="app-part" role="group" aria-labelledby={`app-part-h-${a.id.replace(/[^\w-]/g, "_")}`} data-testid="app-part"
+            onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); showAllSettings(); } }}>
+            <div class="app-part-h">
+              <span id={`app-part-h-${a.id.replace(/[^\w-]/g, "_")}`} class="app-part-n">{partF.name}</span>
+              <span class="app-part-c">{appPartCount(partDefs.length)}</span>
+            </div>
+            {settingsSection(partDefs)}
+            <button type="button" class="btn ghost sm app-part-all" onClick={showAllSettings}><Icon name="list" size={13} />Show all settings</button>
+          </div>
+        ) : <>
         {m.description && <div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: -6 }}>{m.description}</div>}
 
         {shots.length > 0 && <Section title="Screenshots"><Screenshots shots={shots} /></Section>}
@@ -214,15 +269,7 @@ export function AppSettings(props: {
             ]} />
         </Section></div>
 
-        {defs.length > 0 && (
-          <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
-            {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
-            <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
-              {defs.map((d, i) => <div data-app-setting={d.key}><SettingField def={d} first={i === 0} typed={typed} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} /></div>)}
-            </div>
-            <ErrorNote error={save.error} />
-          </Section></div>
-        )}
+        {defs.length > 0 && settingsSection(defs)}
 
         <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
           {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (
@@ -259,6 +306,7 @@ export function AppSettings(props: {
           <ErrorNote error={toggle.error} />
         </Section></div>
         {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        </>}
       </Body>
 
       {reviewedInstall && reviewedInstall === installKey && (

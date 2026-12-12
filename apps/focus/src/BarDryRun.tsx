@@ -6,7 +6,7 @@
 // (the row moved, the bar closed, or the action is about to run).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { dryCaption, dryDetail, focusDryRun, type DryAsk, type FocusDryContext, type FocusDryRun } from "./barPreview";
+import { dryCaption, dryDetail, dryUndo, focusDryRun, type DryAsk, type FocusDryContext, type FocusDryRun } from "./barPreview";
 
 /** The part of `mini.bar` Focus uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
 export interface BarLike { onPreview?: (h: (req: DryAsk) => { label?: string; end: () => void } | null) => () => void }
@@ -29,12 +29,13 @@ export function useBarDryRun(read: () => FocusDryContext, bar: BarLike | undefin
   return run;
 }
 
-/** The strip along the bottom of the pane: what would happen, then the times and what is kept. */
+/** The strip along the bottom of the pane: what would happen, then the times and what is kept, then whether Undo can take it back. */
 export function BarDryRunView({ run, timeOf }: { run: FocusDryRun; timeOf: (ms: number) => string }) {
   return (
     <div class="bar-dry" data-dry={run.kind}>
       <div class="bar-dry-cap"><span class="bar-dry-tag">Preview</span><span class="bar-dry-what">{dryCaption(run)}. Nothing has run yet.</span></div>
       <div class="bar-dry-sub">{dryDetail(run, timeOf)}</div>
+      {dryUndo(run) && <div class="bar-dry-sub bar-dry-undo">{dryUndo(run)}</div>}
     </div>
   );
 }

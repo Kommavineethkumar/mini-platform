@@ -16,7 +16,7 @@ import { announce } from "../../state/announce";
 import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
-import { changePartSetting, closePart, leavePointing, openAppSettings, openPart, openSetting, openedFrom, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
+import { appPartFrom, changePartSetting, closePart, leavePointing, openAppSettings, openPart, openSetting, openedFrom, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
 import { appControlKind, appPartValues, changeAppPartSetting, controlValue, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, type AppControlKind } from "./pointAppControls";
 import { labPointLive } from "../../state/labSignals";
 import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, frameListsSeen, settingsOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
@@ -291,7 +291,7 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   const at = anchorOf(fp.box);
   const [pos, setPos] = useState(at);
   // The page lights the part's first row if the app has it, else the section; a row's own link lights that row.
-  const open = (row = fp.part.row) => openAppSettings(fp.appId, fp.part.section, row);
+  const open = (row = fp.part.row) => openAppSettings(fp.appId, fp.part.section, row, appPartFrom(fp.part));
   // Undo from its button: when the button goes (nothing left to undo), focus moves to a control of the panel. That control is off
   // while the app saves, so focus waits on the panel itself until then. Left on the page, the shell's focus keeper would hand it to
   // the app's frame, the window would lose focus and pointing would end with the panel.

@@ -104,7 +104,7 @@ describe("focus and Exit", () => {
   it("leaves when the Exit button is clicked, and turns no page", async () => {
     await mount();
     const exit = exitBtn();
-    const slide = host.querySelector(".slide")!;
+    const slide = host.querySelector(".slide") as Element;
     const arrow = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
     await act(() => {
       exit.click();

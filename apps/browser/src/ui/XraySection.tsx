@@ -22,13 +22,17 @@
 // "Threads" (ui/XrayThreads.tsx, core/xrayThreads.ts) draws the same rows as threads from this page to each company,
 // thicker the busier, marked for known trackers and broken when cut, each with its own Cut ("cut a thread"); the choice
 // between the list and the threads lasts while the Browser is open and is never stored.
+// "Keep on in this tab" (xrayKeep.ts, the hub's "Keep on (for touch and switch control)") keeps the outlines after the
+// panel closes and asks for them again on each new page in this tab, until unticked, the tab closes or the switch goes
+// off; never stored, and not offered in an Agent tab, so nothing the Agent sees changes.
 import { useEffect, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, Checkbox } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type OriginsResult, type StoredResult } from "../webview";
 import { XrayLayers } from "./XrayLayers";
 import { XrayThreads } from "./XrayThreads";
 import { signal } from "@preact/signals";
+import { keepXray, xrayKept } from "../xrayKeepState";
 import { stoppedLine, stoppedOf, stoppedTitle, type Stopped } from "../core/xrayStopped";
 import { ownerDetail, ownerNote, ownerOf, ownersLine, ownersOf, type OwnerRow } from "../core/xrayOwners";
 import { TRACKERS_EVERYWHERE, trackersButton, trackersDone, trackersDoneEverywhere, trackersEverywhereTitle, trackersLine, trackersNote, trackersOf, trackersTitle } from "../core/xrayTrackers";
@@ -39,7 +43,11 @@ export const XRAY_FIRST = 5;
 /** Threads instead of the list, while the Browser is open (never stored). */
 export const xrayThreadsOn = signal(false);
 
-export function XraySection({ wvId }: { wvId: string }) {
+/** The keep-on box's words. */
+export const KEEP_LABEL = "Keep on in this tab";
+export const KEEP_SUB = "The outlines stay after this closes and come back on each new page in this tab, until you untick this.";
+
+export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; tabId?: string; agentTab?: boolean }) {
   const [x, setX] = useState<Xray | null>(null);
   const [raw, setRaw] = useState<OriginsResult | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -59,14 +67,26 @@ export function XraySection({ wvId }: { wvId: string }) {
     );
     return () => { live = false; };
   }, [wvId]);
-  // The outlines go when the panel closes: they are for looking, not a mode the page stays in.
+  // The outlines go when the panel closes: they are for looking, not a mode the page stays in, unless the person
+  // chose to keep them on in this tab.
   useEffect(() => {
     if (!onPage) return;
-    return () => { void wv.overlay(wvId, { xray: false }).catch(() => {}); };
-  }, [wvId, onPage]);
+    return () => { if (tabId && xrayKept.peek().has(tabId)) return; void wv.overlay(wvId, { xray: false }).catch(() => {}); };
+  }, [wvId, onPage, tabId]);
+  const keepTab = agentTab ? undefined : tabId;
+  const canKeep = !!keepTab;
+  const kept = !!keepTab && xrayKept.value.has(keepTab);
+  const shownOnPage = onPage || kept;
   const toggleOnPage = () => {
-    const next = !onPage;
+    const next = !shownOnPage;
+    // Taking the outlines away here also stops keeping them: one press, one state.
+    if (!next && kept && keepTab) keepXray(keepTab, false);
     wv.overlay(wvId, { xray: next }).then(() => { setDrawFailed(false); setOnPage(next); }, () => { setDrawFailed(true); setOnPage(false); });
+  };
+  const toggleKeep = (on: boolean) => {
+    if (!keepTab) return;
+    if (!on) { keepXray(keepTab, false); setOnPage(false); void wv.overlay(wvId, { xray: false }).catch(() => {}); return; }
+    wv.overlay(wvId, { xray: true }).then(() => { setDrawFailed(false); setOnPage(true); keepXray(keepTab, true); }, () => { setDrawFailed(true); setOnPage(false); });
   };
   // Read so the panel follows cuts made here or in another view.
   void cuts.value; void privateCuts.value; void paused.value; void privatePaused.value; void everywhere.value; void privateEverywhere.value; void letThrough.value; void privateLetThrough.value;
@@ -96,7 +116,8 @@ export function XraySection({ wvId }: { wvId: string }) {
         </ul>
       )}
       {!xrayThreadsOn.value && owners.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${owners.length}`}</Button>}
-      {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={onPage} onClick={toggleOnPage}>Show on the page</Button>}
+      {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={shownOnPage} onClick={toggleOnPage}>Show on the page</Button>}
+      {x && x.sites.length > 0 && canKeep && <div class="xray-keep" style={{ padding: "var(--sp-05) 0 var(--sp-05) var(--sp-1)" }}><Checkbox checked={kept} onChange={toggleKeep} label={KEEP_LABEL} sub={KEEP_SUB} /></div>}
       {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
       {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); } } : undefined} />}
       {(cut.length > 0 || spared.length > 0 || allowed.length > 0) && <CutPart page={page} isPrivate={isPrivate} stops={stops} cut={here} everywhere={cutAll} everywhereOutside={everywhereOutside} spared={spared} letThrough={allowed} letThroughOutside={letThroughOutside} paused={isPaused} pausedOutside={pausedOutside} onUncut={(site) => setCut(wvId, site, false)} onEverywhere={(site, on) => setEverywhere(wvId, site, on)} onLetThrough={(site, on) => setLetThrough(wvId, site, on)} onPause={(on) => setPaused(wvId, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}

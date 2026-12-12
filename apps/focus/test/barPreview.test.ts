@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { checkActionPreview } from "@mini/types";
 import manifest from "../manifest.json";
-import { dryCaption, dryDetail, focusDryRun, focusedMinutes, leftWords, type FocusDryContext } from "../src/barPreview";
+import { dryCaption, dryDetail, dryUndo, focusDryRun, focusedMinutes, leftWords, type FocusDryContext } from "../src/barPreview";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -108,9 +108,53 @@ it("counts focused minutes and time left the way the worker and the dial do", ()
 
 it("declares a valid preview on exactly the actions it dry-runs, so the shell asks for those alone", () => {
   const declared = manifest.actions.filter((a) => "preview" in a);
-  expect(declared.map((a) => a.id).sort()).toEqual(["focus.session.cancel.v1", "focus.session.complete.v1", "focus.session.pause.v1", "focus.session.resume.v1", "focus.session.start.v1"]);
+  expect(declared.map((a) => a.id).sort()).toEqual(["focus.session.cancel.v1", "focus.session.complete.v1", "focus.session.pause.v1", "focus.session.restore.v1", "focus.session.resume.v1", "focus.session.start.v1"]);
   for (const a of declared) {
     expect(checkActionPreview((a as { preview: unknown }).preview, a.input).ok).toBe(true);
     expect(a.sideEffect).toBe("local");
   }
+});
+
+describe("one undo: the strip says whether Undo in the bar can take it back", () => {
+  it("says so for start, pause, resume and cancel, and that finishing can't be taken back", () => {
+    expect(dryUndo(must(ask("start")).run)).toBe("For 10 minutes, Undo in the bar can cancel it again.");
+    expect(dryUndo(must(ask("pause", {}, running())).run)).toBe("For 10 minutes, Undo in the bar can let it go on.");
+    expect(dryUndo(must(ask("resume", {}, running({ status: "paused" }))).run)).toBe("For 10 minutes, Undo in the bar can pause it again.");
+    expect(dryUndo(must(ask("cancel", {}, running())).run)).toBe("For 10 minutes, Undo in the bar can bring it back, if its time has not run out.");
+    expect(dryUndo(must(ask("complete", {}, running())).run)).toMatch(/^Undo in the bar can't take this back/);
+  });
+
+  it("says nothing where Focus would refuse or can't tell yet", () => {
+    expect(dryUndo(must(ask("pause")).run)).toBeNull();
+    expect(dryUndo(must(ask("pause", {}, idle({ status: null }))).run)).toBeNull();
+    expect(dryUndo(must(ask("start", { minutes: 5 })).run)).toBeNull();
+  });
+});
+
+describe("bring back a cancelled block", () => {
+  const cancelled = (over: Partial<NonNullable<FocusDryContext["cancelled"]>> = {}) =>
+    idle({ title: "Pricing copy", cancelled: { title: "Pricing copy", endsAt: NOW + 12 * 60_000, cancelledAt: NOW - 2 * 60_000, ...over } });
+
+  it("says a running block comes back with its time left and when it ends, and that Undo can cancel it again", () => {
+    const r = must(ask("restore", {}, cancelled()));
+    expect(r.label).toBe("“Pricing copy” would come back with 12 minutes left, ending at 10:12");
+    expect(dryCaption(r.run)).toBe("“Pricing copy” would come back");
+    expect(dryDetail(r.run, timeOf)).toBe("Its time kept running while it was cancelled: 12 minutes left, ending at 10:12.");
+    expect(dryUndo(r.run)).toBe("For 10 minutes, Undo in the bar can cancel it again.");
+  });
+
+  it("brings a paused block back paused, by what the undo says or by the time it kept", () => {
+    const kept = must(ask("restore", {}, cancelled({ remainingMs: 7 * 60_000 })));
+    expect(kept.label).toBe("“Pricing copy” would come back paused, with 7 minutes left");
+    expect(dryDetail(kept.run, timeOf)).toBe("Still paused, with 7 minutes left.");
+    expect(must(ask("restore", { status: "paused" }, cancelled({ remainingMs: 60_000 }))).run).toMatchObject({ kind: "restore", paused: true });
+  });
+
+  it("refuses what the worker refuses: nothing cancelled, too long ago, a running block whose time ran out", () => {
+    expect(must(ask("restore")).run).toMatchObject({ kind: "refused", problem: "There is no cancelled focus block to bring back." });
+    expect(must(ask("restore", {}, running())).label).toBe("Focus would refuse this: another block is running");
+    expect(must(ask("restore", {}, cancelled({ cancelledAt: NOW - 11 * 60_000 }))).run).toMatchObject({ kind: "refused", problem: "That block was cancelled more than 10 minutes ago, so it stays cancelled." });
+    expect(must(ask("restore", {}, cancelled({ endsAt: NOW - 1 }))).label).toBe("Focus would refuse this: that block's time ran out after it was cancelled, so it stays cancelled");
+    expect(must(ask("restore", {}, idle({ status: null }))).run).toMatchObject({ kind: "restore", known: false });
+  });
 });

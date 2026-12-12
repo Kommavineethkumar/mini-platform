@@ -304,3 +304,11 @@
 .lib-use { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); white-space: normal; }
 .lib-use-bar { flex: none; width: var(--sp-12); height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .lib-use-fill { display: block; height: 100%; background: var(--accent); }
+
+/* "Change it by pointing" opened this app's settings for a part (AppSettings.tsx, appPartFilter.ts): the part's name over only its
+   rows, then Show all settings, in the look of Settings' own part list (pages/settings/partFilter.css). */
+.app-part { display: flex; flex-direction: column; gap: var(--sp-15); }
+.app-part-h { display: flex; flex-direction: column; min-width: 0; }
+.app-part-n { font-weight: var(--fw-semibold); font-size: var(--fs-body); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-part-c { font-size: var(--fs-meta); color: var(--muted); }
+.app-part-all { align-self: flex-start; gap: var(--sp-15); }

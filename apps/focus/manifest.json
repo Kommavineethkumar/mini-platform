@@ -123,6 +123,10 @@
         "properties": {
           "expectedWorkspace": {
             "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
           }
         }
       },
@@ -146,6 +150,10 @@
         "properties": {
           "expectedWorkspace": {
             "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
           }
         }
       },
@@ -169,6 +177,10 @@
         "properties": {
           "expectedWorkspace": {
             "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
           }
         }
       },
@@ -192,6 +204,10 @@
         "properties": {
           "expectedWorkspace": {
             "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
           }
         }
       },
@@ -203,6 +219,41 @@
       "preview": {
         "kind": "text",
         "template": "Ends the focus block now and records none of it"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "focus.session.restore.v1",
+      "title": "Bring back a cancelled block",
+      "description": "Brings back the focus block you just cancelled, as it was: within 10 minutes of the cancel, only if no other block has started since, and a running block only while its time has not run out.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          },
+          "expectedTimer": {
+            "type": "object",
+            "description": "The timer as you last saw it; the action refuses if it has changed since."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "paused"
+            ],
+            "description": "Whether the block was running or paused when it was cancelled."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Brings back the focus block you just cancelled, as it was, if it still has time left"
       },
       "handler": "worker"
     },

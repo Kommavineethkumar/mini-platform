@@ -25,11 +25,15 @@
 // Notes” for sure"); it only opens the sketch, seeded with the same levels, where one press loosens it with Put it back.
 // A sure name of several words ("definitely the budget pricing table next to notes") that leaves nothing gets a row naming
 // the one word the sketch will offer to take out ("Without “pricing”, 2 things come back"), the same word, the same count.
+// Forget (frame/recallPaletteForget.tsx): each "Bring back this layout" row, and each "Open again" row whose pane kept a
+// file, site, note or title, carries what Forget takes off this device (`recallRowForget`); the palette's detail has
+// Forget and Shift+Delete does the same, only on the person's press, with Undo while the palette stays open.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
 import { besideLoosening, besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
+import { keepsThing } from "../state/recallForgetThing";
 import { typedWordLoosening } from "../state/recallSketch";
 import { shapeLabel } from "../state/savedLayouts";
 import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, withRecallPresence } from "../state/layoutRecallStore";
@@ -54,6 +58,20 @@ export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && 
 /** At most this many rows, one per distinct layout. */
 export const RECALL_ROWS = 5;
 
+/**
+ * What Forget on a typed row takes off this device (frame/recallPaletteForget.tsx): every kept time of a layout (by
+ * signature), or one thing (view `index` of entry `id`) out of every layout that kept it. `name` is what the row calls it.
+ */
+export type RecallRowForget =
+  | { kind: "layout"; sig: string; name: string }
+  | { kind: "thing"; id: string; index: number; name: string; app: string };
+/** The Forget a palette row carries, if any (only Half-remembered's typed rows, and a thing only when it kept more than its app). */
+export function recallRowForget(it: { id: string; data?: unknown } | undefined): RecallRowForget | null {
+  if (!it || !(it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`))) return null;
+  const f = (it.data as { forget?: RecallRowForget } | undefined)?.forget;
+  return f && (f.kind === "layout" || f.kind === "thing") ? f : null;
+}
+
 /** The palette's "Layouts I had" rows for `query` (none for an empty query or with the lab off). */
 export function recallPaletteItems(query: string, now = Date.now()): PaletteItem[] {
   if (!labRecall.value || !query.trim()) return [];
@@ -74,7 +92,8 @@ export function recallPaletteItems(query: string, now = Date.now()): PaletteItem
       sub: ["Layouts I had", why, shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · "),
       keywords: ["layouts i had", "layout", "bring back", ...typed],
       icon: "refresh",
-      data: { command: `${RECALL_PREFIX}${e.id}` },
+      // Forget (Shift+Delete, frame/recallPaletteForget.tsx) takes every kept time of this layout off this device.
+      data: { command: `${RECALL_PREFIX}${e.id}`, forget: { kind: "layout", sig: e.sig, name: recallApps(e, recallAppName) } satisfies RecallRowForget },
     };
   });
 }
@@ -170,7 +189,11 @@ export function recallThingItems(query: string, now = Date.now()): PaletteItem[]
     sub: ["Things I had", hit.howSure ? `${hit.reason}. ${clueLine(hit)}` : hit.misses.length ? `${hit.reason}, ${hit.misses.join(", ")}` : hit.reason, hit.entry.room ? `Room ${hit.entry.room}` : "", hit.entry.workspaceName ?? ""].filter(Boolean).join(" · "),
     keywords: ["things i had", "beside", "open again", ...typed],
     icon: "history",
-    data: { command: `${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}` },
+    data: {
+      command: `${RECALL_THING_PREFIX}${hit.entry.id}/${hit.index}`,
+      // Forget takes this one file, site, note or title out of every layout that kept it; a view that kept only its app has none.
+      ...(keepsThing(hit.view) ? { forget: { kind: "thing", id: hit.entry.id, index: hit.index, name: hit.label, app: recallAppName(hit.view.appId, hit.view.app) } satisfies RecallRowForget } : {}),
+    },
   }));
 }
 
