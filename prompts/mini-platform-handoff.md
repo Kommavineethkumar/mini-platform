@@ -16974,3 +16974,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Treat an explicitly started record as a row even when its last value is empty and the file has no trailing newline. Keep empty files and extra newline handling unchanged.
 
 **Verification:** Both CSV and TSV cases failed before the fix. All 65 focused parser and worker tests plus Files TypeScript passed; the preview row limit was preserved.
+
+## Prompt 1974: Retry checking Agent progress-send status without resending
+
+**Status:** Verified on main (2b4c4de23). Not deployed.
+
+**Prompt:** Retry must reread only the exact local journal entry and resume the existing receipt check. Coalesce repeated clicks and discard late results after the user switches projects.
+
+**Verification:** Three reports lacked recovery before the fix. Thirty-nine focused synthetic tests and full Agent TypeScript passed. No live send or model call.
+
+## Prompt 1975: Keep an unsaved Team Board milestone draft on a failed refresh
+
+**Status:** Verified on main (ff07e6f71). Not deployed.
+
+**Prompt:** Leave the last confirmed milestones visible if the background refresh fails. Only replace the list after a successful read, including a confirmed empty result.
+
+**Verification:** The old mounted view unmounted its draft after a simulated failed read. The focused check preserved the same editor and text through retry without mutations; strict TypeScript passed.
