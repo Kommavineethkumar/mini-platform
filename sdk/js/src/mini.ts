@@ -889,7 +889,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       yield (await readJson(r)) as T;
       return;
     }
-    for await (const ev of sseEvents(r.body)) {
+    for await (const ev of sseEvents(r.body, options.signal)) {
       if (ev.data === "[DONE]") return;
       let v: any;
       try { v = JSON.parse(ev.data); } catch { v = ev.data; }

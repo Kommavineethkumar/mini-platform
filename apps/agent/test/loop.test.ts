@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentSession, runTurn } from "../src/core/loop";
 import { AgentStore } from "../src/core/store";
 import { SseParser, TurnAssembler } from "../src/core/stream";
@@ -253,10 +253,50 @@ describe("runTurn", () => {
   });
 
   it("marks model errors on the run", async () => {
-    const p = new FakePlatform({ script: [[text("par"), { type: "error", error: { code: "upstream_error", message: "Rate limited" } }]] });
+    const p = new FakePlatform({ script: [[text("par"), { type: "error", error: { code: "invalid_request", message: "Bad request" } }]] });
     const r = await runTurn(p, { text: "x", options: opts() });
     expect(r.run.status).toBe("error");
-    expect(r.run.error).toBe("Rate limited");
+    expect(r.run.error).toBe("Bad request");
+  });
+
+  it("recovers a stream that failed after only text arrived, without repeating the partial words", async () => {
+    const p = new FakePlatform({ script: [
+      [text("par"), { type: "error", error: { code: "overloaded", message: "529 overloaded" } }],
+      [text("Full answer."), done("end_turn")],
+    ] });
+    const r = await runTurn(p, { text: "x", options: opts({ fallbackModel: "backup-model" }) });
+    expect(r.run.status).toBe("done");
+    expect(p.requests.map((q) => q.model)).toEqual(["test-model", "test-model"]);
+    expect(r.conversation.history.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(blocks(r.conversation.history[1])).toEqual([{ type: "text", text: "Full answer." }]);
+    expect(r.run.segments.some((s) => s.type === "notice")).toBe(true);
+  });
+
+  it("does not retry once a tool call has started streaming", async () => {
+    const p = new FakePlatform({ script: [
+      [text("par"), tool("t", "nope__x__v1", {}), { type: "error", error: { code: "overloaded", message: "529 overloaded" } }],
+      [text("again"), done("end_turn")],
+    ] });
+    const r = await runTurn(p, { text: "x", options: opts({ fallbackModel: "backup-model" }) });
+    expect(r.run.status).toBe("error");
+    expect(p.requests).toHaveLength(1);
+  });
+
+  it("keeps the partial reply in history, marked interrupted, when the stream finally fails", async () => {
+    const p = new FakePlatform({ script: [[text("par"), { type: "error", error: { code: "invalid_request", message: "Bad request" } }]] });
+    const r = await runTurn(p, { text: "x", options: opts() });
+    expect(r.run.status).toBe("error");
+    const last = r.conversation.history[r.conversation.history.length - 1];
+    expect(last?.role).toBe("assistant");
+    const [first] = last ? (blocks(last) as { type: "text"; text: string }[]) : [];
+    expect(first?.text).toMatch(/^par\n\n\[This reply was interrupted: Bad request\]$/);
+  });
+
+  it("treats a stream that ends without its done marker as a failure, not a finished run", async () => {
+    const p = new FakePlatform({ script: [[text("cut")], [text("cut")], [text("cut")]] });
+    const r = await runTurn(p, { text: "x", options: opts() });
+    expect(r.run.status).toBe("error");
+    expect(r.run.error).toMatch(/ended early/);
   });
 
   it("collects sources from page reads", async () => {
@@ -418,5 +458,148 @@ describe("interrupted tool calls", () => {
     repairHistory(history);
     expect(history[1].content[0].content).toMatch(/Outcome unknown/);
     expect(history[1].content[0].content).toMatch(/Do not repeat/);
+  });
+});
+
+describe("runs that cannot hang", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("falls back from a model stream that goes silent instead of waiting for Stop", async () => {
+    vi.useFakeTimers();
+    const p = new FakePlatform({ script: [[text("never read")], [text("never read")], [text("never read")], [text("Recovered."), done("end_turn")]] });
+    for (const i of [0, 1, 2]) p.script[i] = () => new Promise<never>(() => undefined);
+    const turn = runTurn(p, { text: "hi", options: opts({ modelFirstChunkMs: 1000, modelIdleMs: 1000, fallbackModel: "backup-model" }) });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const r = await turn;
+    expect(r.run.status).toBe("done");
+    expect(r.text).toBe("Recovered.");
+    expect(p.requests.map((q) => q.model)).toEqual(["test-model", "test-model", "test-model", "backup-model"]);
+    expect(r.run.attempts?.[0]).toMatchObject({ errorClass: "transient" });
+  });
+
+  it("does not treat a user Stop during a silent stream as a stall", async () => {
+    const p = new FakePlatform();
+    p.complete = async function* (_req: unknown, signal?: AbortSignal) {
+      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
+    } as unknown as FakePlatform["complete"];
+    const ac = new AbortController();
+    const turn = runTurn(p, { text: "hi", options: opts({ modelFirstChunkMs: 60_000 }), signal: ac.signal });
+    await new Promise((r) => setTimeout(r, 20));
+    ac.abort();
+    const r = await turn;
+    expect(r.run.status).toBe("stopped");
+    expect(r.run.attempts).toBeUndefined();
+  });
+
+  it("lets an agent that has reported work stay silent past the idle limit", async () => {
+    vi.useFakeTimers();
+    const p = new FakePlatform();
+    p.complete = async function* () {
+      yield { type: "agent_tool", id: "t1", title: "Run tests", status: "running" };
+      await new Promise((r) => setTimeout(r, 5_000));
+      yield { type: "text", text: "All green." };
+      yield { type: "done", stopReason: "end_turn" };
+    } as unknown as FakePlatform["complete"];
+    const turn = runTurn(p, { text: "hi", options: opts({ modelFirstChunkMs: 60_000, modelIdleMs: 1_000 }) });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const r = await turn;
+    expect(r.run.status).toBe("done");
+    expect(r.text).toBe("All green.");
+  });
+
+  it("ends the run on Stop even when the model stream ignores the abort", async () => {
+    const p = new FakePlatform();
+    p.complete = (() => ({ [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => undefined) }) })) as unknown as FakePlatform["complete"];
+    const ac = new AbortController();
+    const turn = runTurn(p, { text: "hi", options: opts({ modelFirstChunkMs: 600_000 }), signal: ac.signal });
+    await new Promise((r) => setTimeout(r, 20));
+    ac.abort();
+    const r = await turn;
+    expect(r.run.status).toBe("stopped");
+  });
+
+  // A stream that parks on `next()`, ignores the abort signal, and whose `return()` never settles (a generator parked at an await).
+  const parkedStream = () => {
+    const open: { resolve: (r: IteratorResult<unknown>) => void }[] = [];
+    const returned: number[] = [];
+    const iterators: unknown[] = [];
+    const stream = () => ({
+      [Symbol.asyncIterator]: () => {
+        const it = {
+          next: () => new Promise<IteratorResult<unknown>>((resolve) => open.push({ resolve })),
+          return: () => { returned.push(1); return new Promise<IteratorResult<unknown>>(() => undefined); },
+        };
+        iterators.push(it);
+        return it;
+      },
+    });
+    return { stream, open, returned, iterators };
+  };
+
+  it("closes a stream that ignores Stop, without waiting on its return(), and drops its late chunks", async () => {
+    const parked = parkedStream();
+    const p = new FakePlatform();
+    p.complete = parked.stream as unknown as FakePlatform["complete"];
+    const ac = new AbortController();
+    const turn = runTurn(p, { text: "hi", options: opts({ modelFirstChunkMs: 600_000 }), signal: ac.signal });
+    await new Promise((r) => setTimeout(r, 20));
+    ac.abort();
+    const r = await Promise.race([turn, new Promise<"hung">((res) => setTimeout(() => res("hung"), 1000))]);
+    expect(r).not.toBe("hung");
+    expect((r as Awaited<typeof turn>).run.status).toBe("stopped");
+    expect(parked.returned).toHaveLength(1);
+    parked.open[0]?.resolve({ done: false, value: { type: "text", text: "LATE CHUNK" } });
+    await new Promise((res) => setTimeout(res, 20));
+    expect(JSON.stringify((r as Awaited<typeof turn>).run)).not.toContain("LATE CHUNK");
+    expect((r as Awaited<typeof turn>).text).not.toContain("LATE CHUNK");
+  });
+
+  it("closes a stream the stall watchdog gave up on and drops its late chunks", async () => {
+    vi.useFakeTimers();
+    const parked = parkedStream();
+    const p = new FakePlatform();
+    p.complete = parked.stream as unknown as FakePlatform["complete"];
+    const turn = runTurn(p, { text: "hi", options: opts({ modelFirstChunkMs: 1000, modelIdleMs: 1000 }) });
+    await vi.advanceTimersByTimeAsync(60_000);
+    const r = await turn;
+    expect(r.run.status).toBe("error");
+    expect(parked.iterators.length).toBeGreaterThan(0);
+    expect(parked.returned).toHaveLength(parked.iterators.length);
+    for (const o of parked.open) o.resolve({ done: false, value: { type: "text", text: "LATE CHUNK" } });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(JSON.stringify(r.run)).not.toContain("LATE CHUNK");
+    expect(r.text).not.toContain("LATE CHUNK");
+  });
+
+  it("does not leak a rejection when closing an abandoned stream fails", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (e: unknown) => unhandled.push(e);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const p = new FakePlatform();
+      p.complete = (() => ({ [Symbol.asyncIterator]: () => ({ next: () => new Promise<never>(() => undefined), return: () => Promise.reject(new Error("close failed")) }) })) as unknown as FakePlatform["complete"];
+      const ac = new AbortController();
+      const turn = runTurn(p, { text: "hi", options: opts({ modelFirstChunkMs: 600_000 }), signal: ac.signal });
+      await new Promise((r) => setTimeout(r, 20));
+      ac.abort();
+      expect((await turn).run.status).toBe("stopped");
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+    } finally { process.off("unhandledRejection", onUnhandled); }
+  });
+
+  it("ends the run on Stop while a tool call never answers", async () => {
+    const p = new FakePlatform({
+      actions: [action("notes.create.v1", "local")],
+      invoke: () => new Promise<never>(() => undefined),
+      script: [[tool("tu1", "notes__create__v1", { text: "x" }), done("tool_use")]],
+    });
+    const ac = new AbortController();
+    const turn = runTurn(p, { text: "go", options: opts(), signal: ac.signal });
+    await vi.waitFor(() => expect(p.invocations).toHaveLength(1));
+    ac.abort();
+    const r = await turn;
+    expect(r.run.status).toBe("stopped");
+    expect(r.run.steps.find((st) => st.action === "notes.create.v1")).toMatchObject({ status: "stopped" });
   });
 });

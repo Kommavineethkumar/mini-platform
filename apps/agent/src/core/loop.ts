@@ -1,7 +1,7 @@
 import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
 import { parseAddress } from "@mini/types";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
-import { costPlatform, CostLimit, addCost, validateCostOptions } from "./pricing";
+import { costPlatform, CostLimit, addCost, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
 import { GoalNotices, toolCause, type StepCause } from "./observability";
 // The agent loop: model turn → tool calls through Mini's dispatcher → results back to the model, until the model
 // ends its turn, the step limit is reached, or the person stops it. Pure TS with an injected platform.
@@ -283,6 +283,9 @@ const STEP_DIFF_CHARS = 12_000;
 const MAX_MODEL_ATTEMPTS = 6;
 /** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
 const STAMP_BUDGET_MS = 2_000;
+/** How long a model stream may stay silent before the call is abandoned and retried: before its first chunk (reasoning models think long), then between chunks. */
+const MODEL_FIRST_CHUNK_MS = 300_000;
+const MODEL_IDLE_MS = 90_000;
 
 function errorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;
@@ -2915,7 +2918,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       await execution?.dispatched(tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk)
         : reattach ? { status: "pending", request: reattach.request, expiresAt: reattach.expiresAt ?? 0, invocation: "" }
-        : await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
+        : await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal);
       // The person chose Retry, and the host still holds the interrupted attempt's receipt without knowing how it ended,
       // so the stored key can only be refused again. Their decision is what runs the action: it goes once more under a
       // new key, saved first so a second interruption finds the key this attempt was sent with. A receipt that says the
@@ -2926,7 +2929,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         else invokeKeys.delete(tu.id);
         await execution?.rekey(tu.id, fresh);
         invokeExtra = extraWith(fresh);
-        res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
+        res = await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal);
       }
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
@@ -2958,7 +2961,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
               swappedByPerson = true;
             }
             await execution?.dispatched(tu.id);
-            res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
+            res = await untilStopped(p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra, signal), signal);
           }
           // The host may already have run it: invoking again could repeat its side effect, so it is left for a person.
           else throw Object.assign(new Error(`It was approved, but the host neither returned its result nor said it had not run, so it may have run. Mini did not run it again; check it on the host before calling ${action.id} again`), { code: "approval_outcome_unknown" });
@@ -3489,7 +3492,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         }
       };
       // Each try of this model call: a rate limit waits and tries again, an overflow compacts first, and a failing model
-      // gives way to the fallback when one is configured. A reply that already streamed anything is never retried.
+      // gives way to the fallback when one is configured. A reply that already started a tool call or an agent report is never
+      // retried: trying again would repeat that work. One that only streamed words is.
       for (let attempt = 1, sameModel = 1; ; attempt++, sameModel++) {
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
@@ -3520,39 +3524,77 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         };
         // A steering message stops this reply at once; the run goes on with the new message (H2).
         reply = new AbortController();
-        const link = anySignal(signal, reply.signal);
+        const idle = new AbortController();
+        const link = anySignal(signal, reply.signal, idle.signal);
         const offSteer = ownsSteers && control ? control.onSteer(() => reply.abort()) : () => {};
         if (ownsSteers && control?.hasSteers()) reply.abort();
         let failure: unknown;
-        let streamed = false;
+        let workStarted = false;
+        let firstChunk = true;
+        let agentWorking = false;
+        let chunks: AsyncIterator<unknown> | undefined;
+        let drained = false;
+        let stalled = false;
         try {
-          for await (const chunk of pricedPlatform.complete(req, link.signal)) {
-            if (link.signal.aborted) break;
+          chunks = pricedPlatform.complete(req, link.signal)[Symbol.asyncIterator]();
+          for (;;) {
+            // A provider that goes quiet would otherwise hold the run in "working" until the person presses Stop.
+            // An agent that has reported work may stay silent for minutes while it runs a build or tests, so it gets the long limit.
+            const waitMs = firstChunk || agentWorking ? opts.modelFirstChunkMs ?? MODEL_FIRST_CHUNK_MS : opts.modelIdleMs ?? MODEL_IDLE_MS;
+            const next = await nextChunk(chunks, waitMs, link.signal, signal);
+            if (next === "aborted") break;
+            if (next === "stalled") {
+              stalled = true;
+              idle.abort();
+              failure = Object.assign(new Error(`The model stream timed out: nothing arrived for ${Math.round(waitMs / 1000)}s`), { code: "model_idle_timeout" });
+              break;
+            }
+            if (next.done) drained = true;
+            if (next.done || link.signal.aborted) break;
+            firstChunk = false;
+            const chunk = next.value;
             const type = (chunk as { type?: unknown }).type;
             // An agent that has reported work is under way: trying the reply again would make it do that work twice.
             if (noteAgentReport(chunk)) {
-              streamed = true;
+              workStarted = true;
+              agentWorking = true;
               continue;
             }
             const delta = asm.push(chunk as never);
-            if (delta || asm.lastThinking || (typeof type === "string" && type.startsWith("tool_use"))) streamed = true;
+            if (typeof type === "string" && type.startsWith("tool_use")) workStarted = true;
             appendThinking(asm.lastThinking);
             appendText(delta);
           }
+          // A stream that closed without its end marker was cut off, not finished.
+          if (failure === undefined && !link.signal.aborted && !asm.done) failure = new ModelStreamError("The model stream ended early", "upstream_error");
         } catch (e) {
           if (!link.signal.aborted) failure = e;
         } finally {
+          // A stream the run walked away from (stop, stall, steer, error) is closed so it releases its connection. Never awaited:
+          // `return()` on a generator parked at an await queues behind that step and may never settle.
+          // A stall is billed as a failed call; a Stop or steer (the signal is aborted) as the usage the stream reported.
+          if (chunks && !drained) closeDetached(chunks, stalled ? "stalled" : link.signal.aborted ? "stopped" : undefined);
           offSteer();
           link.dispose();
           settleAgentTools();
         }
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         if (failure === undefined) break;
-        const remedy = !streamed && attempt < MAX_MODEL_ATTEMPTS && !signal?.aborted ? await recoverModelCall(failure, sameModel) : undefined;
+        const remedy = !workStarted && attempt < MAX_MODEL_ATTEMPTS && !signal?.aborted ? await recoverModelCall(failure, sameModel) : undefined;
         if (!remedy) {
           mStep.status = "error";
           mStep.endedAt = now();
+          // The words already shown are part of the conversation, so the next turn sees what the person saw.
+          if (asm.text) {
+            conv.history.push({ role: "assistant", content: [{ type: "text", text: `${asm.text}\n\n[This reply was interrupted: ${errMessage(failure)}]` }] });
+            await saveConv();
+          }
           throw failure;
+        }
+        if (textSeg || thinkSeg) {
+          run.segments.push({ type: "notice", kind: "info", text: "The model stopped mid-reply. Trying again; the new reply replaces the partial one above." });
+          textSeg = undefined;
+          thinkSeg = undefined;
         }
         if (remedy === "fallback") sameModel = 0;
         mStep.action = activeModel ?? "model";
@@ -3853,6 +3895,46 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
 }
 
 class StopError extends Error {}
+
+/** Closes an abandoned iterator without waiting for it: a rejection is swallowed and a hang cannot hold the caller. */
+function closeDetached(it: AsyncIterator<unknown>, reason?: AbandonReason): void {
+  try {
+    const abandon = (it as Partial<MeteredIterator>).abandon;
+    if (reason && abandon) abandon.call(it, reason);
+    else void Promise.resolve(it.return?.()).catch(() => undefined);
+  } catch { /* already closed */ }
+}
+
+/** Stop immediately. On steer, allow the provider to unwind until the existing deadline. */
+async function nextChunk<T>(it: AsyncIterator<T>, ms: number, reply: AbortSignal, stopped?: AbortSignal): Promise<IteratorResult<T> | "stalled" | "aborted"> {
+  if (stopped?.aborted) return "aborted";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      new Promise<"stalled" | "aborted">((resolve) => {
+        timer = setTimeout(() => resolve(reply.aborted ? "aborted" : "stalled"), ms);
+        onAbort = () => resolve("aborted");
+        stopped?.addEventListener("abort", onAbort, { once: true });
+      }),
+      it.next(),
+    ]);
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) stopped?.removeEventListener("abort", onAbort);
+  }
+}
+
+/** Ends the wait on `call` when the run is stopped, so a host call that never answers cannot hold the run. */
+function untilStopped<T>(call: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return call;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new StopError());
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+    call.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
 
 function wordCount(s: string): number {
   return s.trim() ? s.trim().split(/\s+/).length : 0;

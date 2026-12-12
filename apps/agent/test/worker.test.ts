@@ -81,7 +81,7 @@ describe("worker", () => {
   });
 
   it("surfaces model failures as errors with the run id", async () => {
-    const { ctx } = fakeCtx([[{ type: "error", message: "No provider configured" }]]);
+    const { ctx } = fakeCtx([[{ type: "error", message: "No provider configured" }], [{ type: "error", message: "No provider configured" }], [{ type: "error", message: "No provider configured" }]]);
     await expect(worker["agent.ask.v1"]({ prompt: "hi" }, ctx as never)).rejects.toMatchObject({ code: "upstream_error", message: "No provider configured" });
   });
 

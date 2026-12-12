@@ -1,4 +1,4 @@
-import type { AgentPlatform, CompleteRequest, Goal, Run, RunOptions, Usage } from "./types";
+import type { AgentPlatform, CompleteRequest, Goal, ModelChunk, Run, RunOptions, Usage } from "./types";
 import { TurnAssembler } from "./stream";
 
 export interface ModelPrice { input: number; output: number; cachedInput: number }
@@ -80,7 +80,46 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
   run.cost = prior ?? { usd: 0, unpriced: false };
   run.costBudgetUsd = opts.costBudgetUsd;
   const wrapped = Object.create(p) as AgentPlatform;
-  wrapped.complete = async function* (request, signal) {
+  // The metering generator below cannot be closed while it is parked on the provider's next chunk (`return()` queues behind
+  // that step), so the iterator handed out settles the ledger and closes the provider's iterator itself, at once and without
+  // waiting for either. It also answers at once: a hung provider cannot hold the caller.
+  wrapped.complete = (request, signal) => ({
+    [Symbol.asyncIterator](): MeteredIterator {
+      const link: UpstreamLink = { closed: false };
+      const gen = meter(request, signal, link);
+      const close = (reason: AbandonReason | undefined) => {
+        link.reason ??= reason;
+        link.closed = true;
+        link.settle?.();
+        closeUpstream(link);
+      };
+      return {
+        // Once closed the stream is over, even if the generator is still parked on the provider.
+        next: () => link.closed ? Promise.resolve({ done: true, value: undefined }) : gen.next(),
+        throw: (e?: unknown) => {
+          close(undefined);
+          gen.throw(e).catch(() => undefined);
+          return Promise.reject(e);
+        },
+        return: (v?: unknown) => {
+          close(undefined);
+          gen.return(v as never).catch(() => undefined);
+          return Promise.resolve({ done: true, value: v as never });
+        },
+        abandon: (reason: AbandonReason) => {
+          close(reason);
+          gen.return(undefined as never).catch(() => undefined);
+        },
+      };
+    },
+  });
+  type UpstreamLink = { upstream?: AsyncIterator<ModelChunk>; closed: boolean; released?: boolean; reason?: AbandonReason; settle?: () => void };
+  function closeUpstream(link: UpstreamLink): void {
+    if (link.released || !link.upstream) return;
+    link.released = true;
+    try { void Promise.resolve(link.upstream.return?.()).catch(() => undefined); } catch { /* already closed */ }
+  }
+  async function* meter(request: CompleteRequest, signal: AbortSignal | undefined, link: UpstreamLink): AsyncGenerator<ModelChunk> {
     const req: CompleteRequest = { ...request };
     const { price } = priceOf(req.model, table);
     // An upper bound, not an estimate: byte-level tokenizers never produce more tokens than UTF-8 bytes, plus a fixed
@@ -97,24 +136,48 @@ export function costPlatform(p: AgentPlatform, run: Run, opts: RunOptions, goal?
     const reserved = inputUsd + req.maxTokens * price.output / 1e6;
     ledger.reserved += reserved;
     const asm = new TurnAssembler();
+    let finished = false;
     let settled = false;
-    try { for await (const chunk of p.complete(req, signal)) {
-      if (["usage", "done", "message_stop"].includes(chunk.type)) asm.push(chunk);
-      yield chunk;
-    }
-    settled = true; }
-    finally {
+    // Settles the reservation exactly once, whichever of the generator's `finally`, `return()` or `abandon()` gets there first.
+    // A stream that finished, or that the run deliberately walked away from, costs what it reported (nothing, before the
+    // first usage chunk). One that failed, stalled, or was dropped by a consumer for no stated reason may still be billed:
+    // it is charged the whole reservation rather than released, so the next call cannot spend the same budget again.
+    const settle = () => {
+      if (settled) return;
+      settled = true;
       const reported = asm.usage.inputTokens + asm.usage.outputTokens > 0;
-      // A call that failed or was cancelled before reporting usage may still be billed: charge the whole reservation
-      // rather than release it, so the next call cannot spend the same budget again.
-      const cost = reported || settled ? usageCost(req.model, asm.usage, table) : { usd: reserved, unpriced: priceOf(req.model, table).estimated };
+      const deliberate = link.reason === "stopped" || (link.reason === undefined && signal?.aborted === true);
+      const cost = reported || finished || deliberate ? usageCost(req.model, asm.usage, table) : { usd: reserved, unpriced: priceOf(req.model, table).estimated };
       ledger.reserved -= reserved;
       ledger.spent += cost.usd;
       run.cost = addCost(run.cost, cost);
+    };
+    link.settle = settle;
+    try {
+      const up = p.complete(req, signal)[Symbol.asyncIterator]();
+      link.upstream = up;
+      for (;;) {
+        const step = await up.next();
+        if (step.done || link.closed) break;
+        const chunk = step.value;
+        if (["usage", "done", "message_stop"].includes(chunk.type)) asm.push(chunk);
+        yield chunk;
+      }
+      // A stream closed from outside is abandoned even if it then reports "done"; its settlement was decided by its reason.
+      finished = !link.closed;
     }
-  };
+    finally {
+      if (!finished) closeUpstream(link);
+      settle();
+    }
+  }
   return wrapped;
 }
+/** Why the run walked away from a stream: the person pressed Stop or steered ("stopped": billed what it reported), or
+ *  nothing arrived in time ("stalled": billed as a failed call). */
+export type AbandonReason = "stopped" | "stalled";
+/** The iterator `costPlatform` hands out: `abandon` is `return()` that states why. */
+export type MeteredIterator = AsyncIterator<ModelChunk> & { abandon(reason: AbandonReason): void };
 const PROMPT_OVERHEAD_TOKENS = 1024;
 function utf8Bytes(text: string): number { return new TextEncoder().encode(text).length; }
 export function costLabel(cost?: Cost, limit?: number): string {

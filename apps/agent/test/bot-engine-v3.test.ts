@@ -601,7 +601,7 @@ describe("agent.delegate.parallel.v1 and delegate recording", () => {
     const out = await worker["agent.delegate.parallel.v1"]({ tasks: [{ task: "look at alpha" }, { task: "look at beta" }, { task: "explode" }], mode: "read", tokenBudget: 9000 }, ctx as never);
     expect(out).toMatchObject({ parallel: true, ok: 2, tokenBudgetPerTask: 3000 });
     expect(out.results.map((r: any) => [r.index, r.status, r.report])).toEqual([[0, "done", "Report for alpha."], [1, "done", "Report for beta."], [2, "error", ""]]);
-    expect(models()).toHaveLength(3);
+    expect(models()).toHaveLength(5);
     const seq = await worker["agent.delegate.parallel.v1"]({ tasks: [{ task: "look at alpha" }, { task: "look at beta", mode: "full" }] }, ctx as never);
     expect(seq.parallel).toBe(false);
     await expect(worker["agent.delegate.parallel.v1"]({ tasks: [{ task: "only one" }] }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });

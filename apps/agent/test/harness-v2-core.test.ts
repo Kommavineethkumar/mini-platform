@@ -254,7 +254,9 @@ describe("resilience", () => {
     expect(shouldRetryError("rate_limit", 2).delayMs).toBeGreaterThan(shouldRetryError("rate_limit", 1).delayMs);
     expect(shouldRetryError("context_overflow", 1)).toMatchObject({ retry: true, compactFirst: true });
     expect(shouldRetryError("context_overflow", 2)).toMatchObject({ retry: false });
-    expect(shouldRetryError("transient", 1)).toMatchObject({ retry: false, useFallback: true });
+    expect(shouldRetryError("transient", 1)).toMatchObject({ retry: true });
+    expect(shouldRetryError("transient", 2)).toMatchObject({ retry: true });
+    expect(shouldRetryError("transient", 3)).toMatchObject({ retry: false, useFallback: true });
     for (const c of ["auth", "invalid", "unknown", "no_progress"] as const) expect(shouldRetryError(c, 1)).toEqual({ retry: false, delayMs: 0 });
   });
 
@@ -771,17 +773,25 @@ describe("loop: settling, retries, fallback and loop detection", () => {
     expect(p.requests).toHaveLength(3);
   });
 
-  it("switches to the fallback model on a transient failure only when one is configured", async () => {
+  it("retries a transient failure on the same model, then falls back only when one is configured", async () => {
     const down = () => { throw Object.assign(new Error("upstream unavailable"), { status: 503 }); };
-    const without = new FakePlatform({ script: [down, [text("never"), done()]] });
+    const without = new FakePlatform({ script: [down, down, down, [text("never"), done()]] });
     expect((await runTurn(without, { text: "x", options: opts() })).run.status).toBe("error");
-    expect(without.requests).toHaveLength(1);
-    const p = new FakePlatform({ script: [down, [text("From the fallback."), done()], [text("Still fallback."), done()]] });
+    expect(without.requests).toHaveLength(3);
+    const p = new FakePlatform({ script: [down, down, down, [text("From the fallback."), done()], [text("Still fallback."), done()]] });
     const r = await runTurn(p, { text: "x", options: opts({ provider: "main", model: "big", fallbackModel: "backup::small" }) });
     expect(r.run.status).toBe("done");
-    expect(p.requests.map((q) => `${q.provider}/${q.model}`)).toEqual(["main/big", "backup/small"]);
+    expect(p.requests.map((q) => `${q.provider}/${q.model}`)).toEqual(["main/big", "main/big", "main/big", "backup/small"]);
     expect(r.run.fallbackModel).toBe("backup::small");
-    expect(r.run.attempts).toMatchObject([{ errorClass: "transient" }, { fallback: true, model: "small" }]);
+    expect(r.run.attempts).toMatchObject([{ errorClass: "transient" }, { errorClass: "transient" }, { errorClass: "transient" }, { fallback: true, model: "small" }]);
+  });
+
+  it("recovers from one transient failure on the same model with no fallback configured", async () => {
+    const down = () => { throw Object.assign(new Error("overloaded"), { status: 529 }); };
+    const p = new FakePlatform({ script: [down, [text("Back."), done()]] });
+    const r = await runTurn(p, { text: "x", options: opts() });
+    expect(r.run.status).toBe("done");
+    expect(p.requests).toHaveLength(2);
   });
 
   it("compacts and retries once when the prompt overflows the context", async () => {
