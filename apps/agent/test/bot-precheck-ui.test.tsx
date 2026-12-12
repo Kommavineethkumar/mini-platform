@@ -4,7 +4,7 @@
 // a check that keeps failing is called out.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRECHECK_LIMITS, botPrecheckKey, botPrecheckLastKey } from "../src/core/bot-precheck";
 import type { BotTrigger } from "../src/core/types";
 import { BotStudioModal } from "../src/ui/BotStudio";
@@ -107,6 +107,23 @@ describe("check first, in Bot Studio", () => {
     expect(document.querySelectorAll('section[aria-label^="Check first:"]')).toHaveLength(1);
   });
 
+  it("retries a failed check read without running a check or changing its saved value", async () => {
+    const { c, data, id, procs } = await setup((kv, bot) => {
+      kv.set(botPrecheckKey(bot), { trg_hourly: { command: "test -f harmless.fixture", timeoutSec: 10, setAt: 1 } });
+    });
+    const read = vi.spyOn(c, "getBotPrechecks").mockRejectedValueOnce(new Error("Check settings not reachable."));
+    await act(() => render(<TriggerPrecheck c={c} botId={id} triggerId={SCHEDULE.id} label="Hourly" saved />, root));
+    await vi.waitFor(() => expect(row()?.textContent).toContain("Check settings not reachable."));
+    expect(row()?.textContent).not.toContain("off");
+    expect(button("Add a check")?.disabled).toBe(true);
+    await click("Retry reading check");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(button("Edit check")?.disabled).toBe(false);
+    expect(row()?.querySelector("code")?.textContent).toBe("test -f harmless.fixture");
+    expect(data.get(botPrecheckKey(id))).toMatchObject({ trg_hourly: { command: "test -f harmless.fixture", setAt: 1 } });
+    expect(procs).toEqual([]);
+  });
+
   it("saves a command at once and shows it; Remove takes it out of storage", async () => {
     const { data, id } = await setup();
     await click("Add a check");
@@ -125,6 +142,38 @@ describe("check first, in Bot Studio", () => {
     expect(JSON.stringify([...data.values()])).not.toContain("go.flag");
     expect(row()?.querySelector("code")).toBeNull();
     expect(row()?.textContent).toContain("off");
+  });
+
+  it("Cancel retires the old Save and Run buttons before repaint", async () => {
+    const { data, id, procs } = await setup();
+    await click("Add a check");
+    await type("test -f harmless.fixture");
+    const cancel = button("Cancel")!, save = button("Save check")!, run = button("Run check now")!;
+    await act(() => { cancel.click(); run.click(); save.click(); });
+    await settle();
+    expect(procs).toHaveLength(0);
+    expect(data.has(botPrecheckKey(id))).toBe(false);
+    await click("Add a check");
+    await type("test -f fresh.fixture");
+    await click("Save check");
+    expect(data.get(botPrecheckKey(id))).toMatchObject({ trg_hourly: { command: "test -f fresh.fixture" } });
+  });
+
+  it("a rapid double click runs the reviewed check just once", async () => {
+    const { host, procs } = await setup();
+    await click("Add a check");
+    await type("test -f harmless.fixture");
+    let finish!: (result: unknown) => void;
+    host.result = new Promise(resolve => { finish = resolve; });
+    try {
+      const run = button("Run check now")!;
+      await act(() => { run.click(); run.click(); });
+      await settle();
+      expect(procs).toHaveLength(1);
+      expect(row()?.textContent).toContain("Running…");
+    } finally {
+      await act(() => finish({ code: 0, signal: null, stdout: "", stderr: "", timedOut: false, truncated: false }));
+    }
   });
 
   it("says why a command is not valid and writes nothing", async () => {
