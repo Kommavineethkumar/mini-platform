@@ -240,6 +240,7 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   if (tabs.length > MAX_ENTRIES) {
     const keep = new Set([...tabs].sort((a, b) =>
       Number(b.id === env.activeId) - Number(a.id === env.activeId) ||
+      Number((a.snoozedUntil ?? 0) > env.now) - Number((b.snoozedUntil ?? 0) > env.now) ||
       Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive
     ).slice(0, MAX_ENTRIES).map((t) => t.id));
     tabs = tabs.filter((t) => keep.has(t.id));
@@ -610,10 +611,18 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
 export function wakeEntries(s: TabsState, existing: SidebarEntry[], wokenIds: string[], now: number): SidebarEntry[] {
   const held = new Map(existing.map((e) => [e.id, e]));
   const out: SidebarEntry[] = [];
+  const waking = new Set(wokenIds);
+  const ix = indexState(s);
+  // The host limits the merged list. Existing rows can still wake when all slots are occupied.
+  let free = MAX_ENTRIES - held.size;
   s.tabs.forEach((t, i) => {
-    if (!wokenIds.includes(t.id)) return;
-    const e = tabToEntry(t, s, i, { now });
+    if (!waking.has(t.id)) return;
     const old = held.get(t.id);
+    if (!old) {
+      if (free <= 0) return;
+      free--;
+    }
+    const e = tabToEntry(t, s, i, { now }, ix);
     if (old?.icon && !t.private) e.icon = old.icon;
     if (old?.thumbnail) e.thumbnail = old.thumbnail;
     out.push(e);

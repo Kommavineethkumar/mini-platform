@@ -55,6 +55,16 @@ describe("entries", () => {
     expect(out.some((e) => e.id === "t519")).toBe(true); // newest kept
   });
 
+  it("keeps visible tabs ahead of hidden snoozed tabs at the host limit", () => {
+    const s = open(emptyTabs(), "visible");
+    const [tab] = s.tabs;
+    if (!tab) throw new Error("Missing visible fixture");
+    for (let i = 0; i < MAX_ENTRIES; i++) s.tabs.push({ ...tab, id: `later${i}`, lastActive: 2000 + i, snoozedUntil: 9000 });
+    const rows = buildEntries(s, { now: 3000, activeId: null });
+    expect(rows).toHaveLength(MAX_ENTRIES);
+    expect(rows[0]?.id).toBe("visible");
+  });
+
   it("keeps the selected row and Peek's parent when pinned tabs fill the sidebar", () => {
     let s = emptyTabs();
     for (let i = 0; i < MAX_ENTRIES; i++) s = open(s, `pin${i}`, { pinned: true }, i);
