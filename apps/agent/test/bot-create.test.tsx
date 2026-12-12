@@ -158,6 +158,30 @@ describe("the create flow", () => {
     expect(cancelled()).toBe(1);
   });
 
+  it("submits only one bot creation before repaint and retries after refusal", async () => {
+    const { c, made } = await flow();
+    let decline!: (error: Error) => void;
+    const create = vi.spyOn(c, "createBot").mockImplementationOnce(
+      () => new Promise((_resolve, reject) => { decline = reject; }),
+    );
+    await step("Identity");
+    await type("Bot name", "Scout");
+    const submit = button("Create bot")!;
+    const form = submit.closest("form")!;
+    await act(() => {
+      submit.click();
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    await act(async () => { decline(new Error("Fixture write refused")); });
+    await until(() => expect(one('[role="alert"]')?.textContent ?? "").toContain("Fixture write refused"));
+    expect(bots(c)).toHaveLength(0);
+    await click(button("Create bot"));
+    await until(() => expect(made).toHaveLength(1));
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(bots(c).map(b => b.title)).toEqual(["Scout"]);
+  });
+
   it("needs a name and nothing else", async () => {
     const { c, made } = await flow();
     await step("Identity");
