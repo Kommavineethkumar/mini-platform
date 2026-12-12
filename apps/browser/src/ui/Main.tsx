@@ -110,7 +110,7 @@ import { HandsLayer } from "./HandsLayer";
 import { downloadStatus, inProgress } from "../core/downloads";
 import { DownloadLanding } from "./Landing";
 import { askParams, openUrlOf, shareData } from "../core/share";
-import { addressSuggestions, enterPick, resolveCommit } from "../core/omnibox";
+import { addressSuggestions, enterPick, isCurrentTabPick, resolveCommit } from "../core/omnibox";
 import { EXT_HOLE_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
@@ -790,7 +790,9 @@ export function Main() {
       if (!c) return;
       // Read again here rather than trusting a note on the row: what opens at the change is what Mini holds now.
       const at = !!pick && c.kind !== "ask" && opensAtChange((await bandRowChanges([pick], tab)).get(0), { alt, meta });
-      if (activeTab.peek()?.id !== tab?.id) return;
+      const current = activeTab.peek();
+      if (current?.id !== tab?.id) return;
+      if (c.kind === "switch" && (!pick || !isCurrentTabPick(pick, current, tabs.peek().tabs))) return;
       if (c.kind === "ask") ask(text.trim());
       else if (c.kind === "switch") void activate(c.tabId).then(() => { if (at) showTabChanges(c.tabId); });
       else if (c.beside) beside(c.url); else go(c.url, at);

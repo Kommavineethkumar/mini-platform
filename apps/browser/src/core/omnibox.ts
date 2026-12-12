@@ -6,9 +6,18 @@ import { historyUrlKey } from "./history";
 import { suggest, type Suggestion, type SuggestInput } from "./suggest";
 import type { SearchEngine, Tab } from "./types";
 
+function canSuggestTab(t: Tab, tab: Tab | null): boolean {
+  return !t.agent && !t.peek && !t.snoozedUntil && t.private === !!tab?.private && t.profile === tab?.profile;
+}
+
+/** Tab rows can outlive a navigation, a close, or a change of profile while the palette is open. */
+export function isCurrentTabPick(row: Pick<Suggestion, "url" | "tabId">, tab: Tab | null, list: readonly Tab[]): boolean {
+  return list.some(t => t.id === row.tabId && t.url === row.url && canSuggestTab(t, tab));
+}
+
 /** Both address fields pass the visits for this profile. On focus, show a few recent destinations without searching the current URL. */
 export function addressSuggestions(text: string, tab: Tab | null, source: Pick<SuggestInput, "tabs" | "history" | "bookmarks" | "engine">): Suggestion[] {
-  const tabs = source.tabs.filter(t => !t.agent && !t.peek && !t.snoozedUntil && t.private === !!tab?.private && t.profile === tab?.profile);
+  const tabs = source.tabs.filter(t => canSuggestTab(t, tab));
   if (TAB_SEARCH_PREFIX.test(text)) {
     if (tab?.agent) return [];
     const query = text.replace(TAB_SEARCH_PREFIX, "").trim().toLowerCase();

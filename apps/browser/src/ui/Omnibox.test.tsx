@@ -484,7 +484,7 @@ it("keeps an in-pane address focused when Escape is held after dismissing sugges
   expect(navigate).not.toHaveBeenCalled();
 });
 
-it.each(["reranked", "replaced"] as const)("does not switch to the wrong @tabs result when a picked row is %s", async change => {
+it.each(["reranked", "replaced", "hovered", "closed before paint", "clicked after close"] as const)("does not switch to the wrong @tabs result when a picked row is %s", async change => {
   const mk = (id: string, lastActive: number): Tab => ({
     id, lastActive, title: `Fixture ${id}`, url: `https://fixture.example/${id}`,
     pinned: false, private: false, agent: false,
@@ -498,13 +498,20 @@ it.each(["reranked", "replaced"] as const)("does not switch to the wrong @tabs r
     await act(async () => render(h(Omnibox, { tab: here, onGo: noop, onBeside: noop, onAsk: noop, onSwitch, onSite: noop }), root));
     await act(() => input().focus());
     await type("@tabs Fixture");
-    await act(() => { key("ArrowDown"); });
+    const option = root.querySelectorAll<HTMLElement>('[role="option"]')[1];
+    if (!option) throw new Error("Expected two tab results");
+    await act(() => {
+      if (change === "hovered") option.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+      else key("ArrowDown");
+    });
     expect(root.querySelector('[aria-selected="true"]')?.textContent).toContain("Fixture second");
     await act(() => {
-      tabs.value = { tabs: [here, first, change === "reranked" ? { ...second, lastActive: 5 } : mk("new", 1)], groups: [] };
+      if (change !== "hovered") tabs.value = { tabs: [here, first, change === "reranked" ? { ...second, lastActive: 5 } : mk("new", 1)], groups: [] };
+      if (change === "closed before paint") key("Enter");
+      if (change === "clicked after close") option.click();
     });
-    await act(() => { key("Enter"); });
-    if (change === "reranked") expect(onSwitch).toHaveBeenCalledExactlyOnceWith("second");
+    if (change !== "closed before paint" && change !== "clicked after close") await act(() => { key("Enter"); });
+    if (change === "reranked" || change === "hovered") expect(onSwitch).toHaveBeenCalledExactlyOnceWith("second");
     else {
       expect(onSwitch).not.toHaveBeenCalled();
       expect(input().value).toBe("@tabs Fixture");
