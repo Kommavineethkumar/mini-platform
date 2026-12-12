@@ -9,6 +9,7 @@ import { mini } from "@mini/sdk";
 import { BUILTIN, KEY, KNOWN_EVENTS, type RunRecord, eventGroups, runFailure } from "../src/core";
 import { type DeletedRoutine, type RoutineRow, api } from "../src/ui/api";
 import { App, UNDO } from "../src/ui/App";
+import { HeartbeatSheet } from "../src/ui/Heartbeat";
 import { RoutineSheet } from "../src/ui/RoutineSheet";
 import { EventTrigger } from "../src/ui/parts";
 
@@ -294,6 +295,29 @@ it("refreshes a saved schedule and distinguishes an unconfirmed immediate run fr
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(document.body.textContent).toContain("Routine saved. Could not confirm the immediate run: Connection was lost. Check the run history before trying again.");
     expect(onClose).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it("can turn off waiting for Focus on an existing heartbeat schedule", async () => {
+  const routine = row("rt_a", "Weekly vendor check", [], {
+    kind: "heartbeat", heartbeat: { conversationId: "fixture-chat", prompt: "Review the queue" }, respectFocus: true,
+  });
+  vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "fixture-chat", title: "Fixture chat" }] });
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Fixture captures draft without saving"));
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<HeartbeatSheet routine={routine} onSaved={vi.fn()} onClose={vi.fn()} />, root));
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Heartbeat routine"]'));
+    const focus = [...dialog.querySelectorAll("label")].find(label => label.textContent?.includes("Wait for Focus to end"))?.querySelector('input[type="checkbox"]') as HTMLInputElement | undefined;
+    expect(must(focus).checked).toBe(true);
+    await click(focus);
+    expect(must(focus).checked).toBe(false);
+    await click(byText("Save", dialog));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0]).toMatchObject({ id: routine.id, heartbeat: routine.heartbeat });
+    expect(save.mock.calls[0]?.[0].respectFocus).toBeUndefined();
   } finally {
     await act(() => render(null, root)); root.remove();
   }

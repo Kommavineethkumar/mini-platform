@@ -106,7 +106,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       schedule: form,
       catchUp: catchUp ?? defaultCatchUp(form),
       tzOffsetMinutes: tz,
-      ...(respectFocus ? { respectFocus: true } : {}),
+      respectFocus: respectFocus || undefined,
       ...(routine?.nextSlot !== undefined ? { nextSlot: routine.nextSlot } : {}),
       ...(routine?.failures ? { failures: routine.failures } : {}),
       triggerOnEvent: trigger || undefined,
