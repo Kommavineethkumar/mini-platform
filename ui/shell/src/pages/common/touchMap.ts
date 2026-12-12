@@ -367,7 +367,7 @@ export function lastUsedText(at: number, now = Date.now()): string {
 /** One line of the "In plain words" list beside the map: what the app could do with one lit capability. */
 export interface PlainLine {
   id: string;
-  /** "Terminal Buddy could open terminal sessions on this Mac." */
+  /** "Terminal Buddy could open terminal sessions on this computer." */
   text: string;
   /** The app's own reason from its manifest, when it gave one that says more than the sentence. */
   reason?: string;

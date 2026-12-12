@@ -42,13 +42,15 @@ describe("the install review preview", () => {
   it("describes the network and files from the request, like the shell", () => {
     expect(review({ id: "net.fetch", hosts: ["a.com", "b.com"] }).sentence).toBe("Send and receive data with a.com, b.com");
     expect(review({ id: "net.fetch", hosts: ["a.com", "b.com", "c.com", "d.com", "e.com"] }).sentence).toBe("Send and receive data with a.com, b.com, c.com and 2 more");
-    expect(review({ id: "net.fetch", hosts: [] })).toMatchObject({ sentence: "Send and receive data over the internet", sensitive: true });
+    expect(review({ id: "net.fetch", hosts: [] })).toMatchObject({ sentence: "Asks for the network but names no websites, so it reaches nothing", sensitive: true });
     expect(review({ id: "net.fetch", hosts: ["*"] })).toMatchObject({ sentence: "Send and receive data with any website", sensitive: true });
     expect(review({ id: "host.fs", roots: ["${workspace}"], mode: "r" })).toMatchObject({ title: "Files (read)", sentence: "Read files in ${workspace}", sensitive: false });
     expect(review({ id: "host.fs", roots: ["${workspace}"], mode: "rw" })).toMatchObject({ title: "Files (read and change)", sentence: "Read and change files in ${workspace}", sensitive: true });
     expect(review({ id: "host.fs" }).sentence).toBe("Read files in folders you pick");
     expect(review({ id: "host.git", roots: ["${workspace}"], mode: "r" })).toMatchObject({ title: "Git (read)", sentence: "See (status, diffs, history) git repositories in ${workspace}", sensitive: false });
-    expect(review({ id: "host.git", roots: ["${workspace}"], mode: "rw" })).toMatchObject({ title: "Git (read and change)", sensitive: true });
+    expect(review({ id: "host.git", roots: ["${workspace}"], mode: "rw" })).toMatchObject({ title: "Git (read, change and push)", sentence: "See and change (stage, commit, worktrees) git repositories in ${workspace}, and push them to their remote", sensitive: true });
+    expect(review({ id: "net.fetch", hosts: ["*.com"] })).toMatchObject({ sentence: "Send and receive data with a wide range of websites: *.com", sensitive: true });
+    expect(review({ id: "storage.kv" }).sentence).toBe("Keep its own data on this computer");
   });
   it("marks the careful ones", () => {
     for (const id of ["host.pty", "host.process", "host.service", "storage.person", "vault", "portal.api", "activity.read", "browser.data", "device.microphone"]) expect(review({ id }).sensitive, id).toBe(true);

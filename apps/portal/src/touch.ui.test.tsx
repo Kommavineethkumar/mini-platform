@@ -54,8 +54,8 @@ describe("the model", () => {
     expect(summaryLine(areas)).toBe("It could reach its own storage, Terminal and Network. Nothing else. Sensitive: Terminal.");
     const lines = plainLines("Terminal Buddy", areas);
     expect(lines.map((l) => l.text)).toEqual([
-      "Terminal Buddy could keep its own data on this Mac.",
-      "Terminal Buddy could open terminal sessions on this Mac.",
+      "Terminal Buddy could keep its own data on this computer.",
+      "Terminal Buddy could open terminal sessions on this computer.",
       "Terminal Buddy could send and receive data with api.acme.example, cdn.acme.example.",
     ]);
     expect(lines[1].notes).toEqual(["Sensitive", "Why: Run your build"]);
@@ -129,7 +129,7 @@ describe("the permissions card", () => {
     expect(tile("host.pty")?.hasAttribute("data-amber")).toBe(true);
     expect(tile("vault")?.dataset.state).toBe("dim");
     expect(text()).toContain("In plain words");
-    expect(text()).toContain("Terminal Buddy could open terminal sessions on this Mac.");
+    expect(text()).toContain("Terminal Buddy could open terminal sessions on this computer.");
     // The manifest's ids stay one disclosure away.
     expect(root.querySelector("details.pt-touch-ids summary")?.textContent).toBe("What the manifest asks for");
 
@@ -145,7 +145,7 @@ describe("the permissions card", () => {
     // The only focusable thing is the disclosure of the raw ids.
     expect(map.querySelectorAll("summary").length).toBe(1);
     // Each tile says itself to a screen reader.
-    expect(tile("host.pty")?.querySelector(".sr-only")?.textContent).toBe("Open terminal sessions on this Mac. Sensitive.");
+    expect(tile("host.pty")?.querySelector(".sr-only")?.textContent).toBe("Open terminal sessions on this computer. Sensitive.");
     expect(tile("vault")?.querySelector(".sr-only")?.textContent).toBe("Out of reach.");
   });
 

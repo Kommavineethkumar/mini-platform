@@ -98,7 +98,7 @@ describe("scaffold file map", () => {
     expect(f["index.html"]).toContain('<script type="module" src="./src/main.tsx">');
     expect(f["vite.config.ts"]).toContain("defineMiniApp({ root: import.meta.dirname })");
     expect(f["README.md"]).toContain("com.acme.focus");
-    expect(f["README.md"]).toContain("Keep its own data on this Mac");
+    expect(f["README.md"]).toContain("Keep its own data on this computer");
   });
 
   it("is deterministic: the same draft gives the same bytes", () => {

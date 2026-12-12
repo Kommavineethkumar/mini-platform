@@ -109,7 +109,7 @@ describe("a shop's state", () => {
 
   it("says what it can touch from the listing, and nothing when the listing doesn't say", () => {
     const s = shopOf(entry({ name: "Focus", capabilities: [{ id: "storage.kv", reason: "Keep sessions" }] as never }), TREE);
-    expect(s.touch).toEqual([{ title: "Its own storage", sentence: "Keep its own data on this Mac", sensitive: false }]);
+    expect(s.touch).toEqual([{ title: "Its own storage", sentence: "Keep its own data on this computer", sensitive: false }]);
     expect(shopOf(entry({ name: "Focus", capabilities: [] }), TREE).touch).toEqual([]);
     expect(shopOf(entry({ name: "Focus" }), TREE).touch).toBeNull();
   });

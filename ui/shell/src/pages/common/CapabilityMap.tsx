@@ -43,7 +43,7 @@ export interface CapabilityMapProps {
    */
   use?: AgentUse;
   heldSince?: Readonly<Record<string, number>>;
-  /** The app's name, for the "In plain words" list ("Terminal Buddy could open terminal sessions on this Mac."). */
+  /** The app's name, for the "In plain words" list ("Terminal Buddy could open terminal sessions on this computer."). */
   appName?: string;
   /**
    * The compact form: two columns of one-line tiles with the list under the map. The map also takes it by itself when

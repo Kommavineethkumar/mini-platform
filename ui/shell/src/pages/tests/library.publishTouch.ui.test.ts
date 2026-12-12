@@ -69,7 +69,7 @@ describe("publishing with the map", () => {
     expect(tile("host.pty")?.hasAttribute("data-amber")).toBe(true);
     expect(tile("vault")?.getAttribute("data-state")).toBe("dim");
     expect(map.querySelectorAll("button.cmap-tile")).toHaveLength(0);
-    expect(q('[data-says="host.pty"]')?.textContent).toContain("Terminal Buddy could open terminal sessions on this Mac.");
+    expect(q('[data-says="host.pty"]')?.textContent).toContain("Terminal Buddy could open terminal sessions on this computer.");
     expect(q("[data-testid=publish-touch-diff]")).toBeNull();
     // Just me needs no approver, so the note says only that publishing allows nothing.
     expect(q("[data-testid=publish-touch-note]")?.textContent).toBe("Publishing allows nothing by itself. Each person who installs it reviews this access first and can switch off anything not marked Automatic.");

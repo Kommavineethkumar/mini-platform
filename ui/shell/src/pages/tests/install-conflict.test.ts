@@ -65,7 +65,7 @@ describe("perUse capabilities", () => {
 
 describe("new capabilities in the review", () => {
   it("read in plain words without special casing", () => {
-    expect(capabilityInfo("shell.views").sentence).toBe("Open other apps and hand them what to do");
+    expect(capabilityInfo("shell.views").sentence).toBe("Open other apps and hand them what to do (for example, ask the Agent)");
     expect(capabilityInfo("schedule").sentence).toBe("Run its own actions on a schedule while Mini is open");
     expect(capabilityInfo("device.microphone")).toMatchObject({ sentence: "Use your microphone while you talk to it", sensitive: true });
   });
