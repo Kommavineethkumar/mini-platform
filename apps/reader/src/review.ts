@@ -93,15 +93,15 @@ export function uploadBody(plan: SharePlan, bytes: Uint8Array, texts: string[]) 
 
 /**
  * A passage anchor from what the person selected on `page`: the quote is cut from the page's own collapsed text (so the
- * Portal finds it exactly), with a little text either side to tell a repeated phrase apart. `null` when the selection is
- * not on that page's text (a scan, a selection across pages): the note goes on the page instead.
+ * Portal finds it exactly), with a little text either side to identify it in a later revision. If the selection is absent
+ * or repeated on this page, the text alone cannot tell which passage was meant: the note goes on the page instead.
  */
 export function anchorFor(pageText: string, selection: string): { quote: string; prefix: string; suffix: string } | null {
   const text = collapse(pageText);
   const sel = collapse(selection).slice(0, MAX_QUOTE);
   if (!text || !sel) return null;
   const at = text.indexOf(sel);
-  if (at < 0) return null;
+  if (at < 0 || text.indexOf(sel, at + 1) >= 0) return null;
   return { quote: sel, prefix: text.slice(Math.max(0, at - CONTEXT), at), suffix: text.slice(at + sel.length, at + sel.length + CONTEXT) };
 }
 
