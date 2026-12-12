@@ -1,7 +1,8 @@
 // What pressing Return in the address field does. One definition for the Browser's own field (ui/Omnibox.tsx) and for the field the
 // shell draws in the top band (toolbar.commit), so both go where the person means.
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
-import { displayUrl, hostOf, isWebUrl, parseInput, urlKey } from "./url";
+import { displayUrl, hostOf, isWebUrl, parseInput } from "./url";
+import { historyUrlKey } from "./history";
 import { suggest, type Suggestion, type SuggestInput } from "./suggest";
 import type { SearchEngine, Tab } from "./types";
 
@@ -36,17 +37,19 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
   if (tab?.agent) return [];
 
   const limit = 6;
-  const seen = new Set(tab ? [urlKey(tab.url)] : []);
+  const seen = new Set(tab ? [historyUrlKey(tab.url)] : []);
   // Keep only the displayed URLs and the current page, even when every visit is to the same site.
   const shown = new Set(tab ? [tab.url] : []);
   const rows: Suggestion[] = [];
   const add = (page: { title: string; url: string }, kind: "tab" | "history" | "bookmark", label: string, tabId?: string) => {
     if (shown.has(page.url) || !isWebUrl(page.url)) return;
-    const key = urlKey(page.url);
+    const key = historyUrlKey(page.url);
     if (seen.has(key)) return;
     seen.add(key);
     shown.add(page.url);
-    rows.push({ kind, url: page.url, title: page.title || displayUrl(page.url), label, sub: hostOf(page.url), score: 0, tabId });
+    const host = hostOf(page.url);
+    const title = !page.title || page.title === host ? key : page.title;
+    rows.push({ kind, url: page.url, title, label, sub: title === key ? undefined : key, score: 0, tabId });
   };
   // Reserve space for history and a bookmark, then fill any gaps with the remaining tabs and visits.
   tabs.sort((a, b) => b.lastActive - a.lastActive);

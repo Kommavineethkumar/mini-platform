@@ -143,3 +143,27 @@ it.each(["delegate", "handoff_to_bot"].flatMap(method =>
   expect(p.requests).toHaveLength(2);
   expect(JSON.stringify(p.requests[1].messages)).toContain("recipient");
 });
+
+it.each(["delegate", "handoff_to_bot"].flatMap(method =>
+  ["duplicate", "moved", "archived", "different project"].map(change => ({ method, change })),
+))("rechecks the named recipient after the model responds ($method, $change)", async ({ method, change }) => {
+  const p = new FakePlatform({ script: [
+    [tool("h", method, { botId: "desk", task: "Review SHIP-22" }), done("tool_use")],
+    [text("Review"), done()],
+    [text("Done"), done()],
+  ] });
+  const store = new AgentStore(p.store);
+  const desk = await store.saveConversation({ id: "desk", title: "Review desk", bot: true,
+    projectWorkspace: "w", projectId: "p", createdAt: 1, updatedAt: 1, items: [], history: [] });
+  p.gate = async () => {
+    p.gate = undefined;
+    if (change === "moved") await store.updateConversation(desk.id, { projectId: "elsewhere" });
+    else if (change === "archived") await store.updateConversation(desk.id, { archived: true });
+    else await store.saveConversation({ ...desk, id: "second", projectId: change === "duplicate" ? "p" : "elsewhere" });
+  };
+  await runTurn(p, { text: "Ask the Review desk bot to review SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w", project: "p" }, mode: "read" }) });
+  const eligible = change === "different project";
+  expect(p.requests).toHaveLength(eligible ? 3 : 2);
+  if (!eligible) expect(JSON.stringify(p.requests[1].messages)).toContain("recipient");
+});

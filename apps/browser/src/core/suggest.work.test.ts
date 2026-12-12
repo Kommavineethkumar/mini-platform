@@ -55,6 +55,19 @@ describe("address bar work", () => {
     expect(addressSuggestions("@tabspace", current, source).some(r => r.kind === "search")).toBe(true);
   });
 
+  it("keeps case-sensitive paths and queries visible when focusing an existing page", () => {
+    const current = { id: "here", url: "https://docs.example/Plan?id=A", title: "Plan", pinned: false, private: false, agent: false, lastActive: NOW };
+    const visits = ["plan?id=A", "Plan?id=a", "Plan?id=A#summary"].map(path => ({
+      url: `https://docs.example/${path}`, title: "Plan", by: "you" as const, visitedAt: NOW,
+    }));
+    const rows = addressSuggestions("", current, input(visits));
+    expect(rows.map(row => row.url)).toEqual(["https://docs.example/Plan?id=a", "https://docs.example/plan?id=A"]);
+    expect(rows.map(row => row.sub)).toEqual(["docs.example/Plan?id=a", "docs.example/plan?id=A"]);
+    const fallback = addressSuggestions("", current, input(visits.map(v => ({ ...v, title: "docs.example" }))));
+    expect(fallback.map(row => row.title)).toEqual(rows.map(row => row.sub));
+    expect(fallback.every(row => !row.sub)).toBe(true);
+  });
+
   it("skips repeat URLs on focus while still finding the older distinct page", () => {
     const h = history(5000).map((entry, i) => ({ ...entry, by: "you" as const, url: i ? "https://repeat.example/" : "https://older.example/" }));
     const rows = addressSuggestions("", null, input(h));

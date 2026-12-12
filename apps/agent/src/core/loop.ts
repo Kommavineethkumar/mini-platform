@@ -2429,6 +2429,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (botId === conv!.id || opts.roleSpec?.id === `bot:${botId}`) return "A bot cannot hand a task to itself.";
     const mismatch = "No handoff. Ask the person to confirm the intended bot recipient.";
     if (requestedBotId !== undefined && botId !== requestedBotId) return mismatch;
+    if (requestedBotId) {
+      // A second eligible bot may have acquired the same name while the model was answering.
+      const current = await store.listConversations().catch(() => []);
+      if (namedHandoffBot(run.prompt, current, reviewScope) !== botId) return mismatch;
+    }
     const target = await store.getConversation(botId).catch(() => undefined);
     if (target?.bot && !botInScope(target, reviewScope)) return mismatch;
     if (requestedBotId && (!target || namedHandoffBot(run.prompt, [target], reviewScope) !== botId)) return mismatch;
