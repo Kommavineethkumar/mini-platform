@@ -201,7 +201,7 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
   );
 }
 
-function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCommit(text: string): boolean | void }) {
+function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCommit(text: string): boolean | undefined }) {
   const [text, setText] = useState(p.value);
   const [refused, setRefused] = useState<string>();
   const attempted = useRef<{ text: string; accepted: boolean }>();
