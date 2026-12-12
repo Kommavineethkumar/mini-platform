@@ -109,29 +109,38 @@ export function Messages() {
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
   const fetched = useRef(new Map<string, number>());
+  const previewReads = useMemo(() => new Map<string, Promise<ChatMessage | undefined>>(), [msgs]);
   useEffect(() => {
     let live = true;
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
-        const batch: Record<string, ChatMessage> = {};
-        let count = 0;
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
-          fetched.current.set(c.id, c.head);
-          const h = msgs.open(c.id);
+          // A refresh of the list may leave this conversation's head unchanged. Keep one read for that exact head.
+          const key = JSON.stringify([c.id, c.head]);
+          let read = previewReads.get(key);
+          if (!read) {
+            read = (async () => {
+              const h = msgs.open(c.id);
+              try {
+                const page = await h.history(Math.max(0, c.head - 1), 1);
+                return page.find(m => !m.pending && m.seq === c.head);
+              } finally { h.close(); }
+            })().finally(() => previewReads.delete(key));
+            previewReads.set(key, read);
+          }
           try {
-            const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (live && page.length) {
-              batch[c.id] = page[page.length - 1]!;
-              count++;
+            const message = await read;
+            if (live && message) {
+              fetched.current.set(c.id, c.head);
+              setPreviews((before) => ({ ...before, [c.id]: message }));
             }
-          } catch { fetched.current.delete(c.id); } finally { h.close(); }
+          } catch { /* A later list refresh may retry; an old request must not clear the current preview. */ }
         }));
-        if (live && count > 0) setPreviews((p) => ({ ...p, ...batch }));
       }
     })();
     return () => { live = false; };
-  }, [convs, msgs]);
+  }, [convs, msgs, previewReads]);
 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
   const [focus, setFocus] = useState<string | null>(s.nav.params.message || null);

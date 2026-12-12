@@ -24,6 +24,7 @@ const world = vi.hoisted(() => ({
   linkHistoryGate: null as Promise<void> | null,
   listError: null as null | Error,
   blockedList: null as Promise<void> | null,
+  previewGate: null as Promise<void> | null,
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
@@ -70,6 +71,7 @@ vi.mock("./host", async (orig) => {
         async history(since?: number, limit?: number) {
           call("history", id, since, limit);
           if (id === "c1" && since === 0 && limit === 10) await world.linkHistoryGate;
+          if (id === "c2" && since === 0 && limit === 1) await world.previewGate;
           const all = world.messages[id] ?? [];
           const page = since === undefined ? all.slice(-(limit ?? 200)) : all.filter((m) => m.seq > since).slice(0, limit ?? 200);
           return [...page, ...(world.pending[id] ?? [])];
@@ -118,7 +120,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.blockedList = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.blockedList = null; world.previewGate = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -228,6 +230,28 @@ describe("the list", () => {
     await settle();
     expect(rowFor(/^Channel: Latest design decisions/)).toBeTruthy();
     expect(root.textContent).not.toContain("Old network result");
+  });
+
+  it("keeps a single pending message preview across an unrelated list refresh", async () => {
+    let released!: () => void;
+    world.previewGate = new Promise<void>(resolve => { released=resolve; });
+    const reads = () => world.calls.filter(([kind,id,since,limit]) => kind==="history" && id==="c2" && since===0 && limit===1);
+    try {
+      await mount();
+      expect(reads()).toHaveLength(1);
+      world.convs[0] = { ...world.convs[0], title:"New workspace channel title" };
+      await act(async () => {
+        world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+        await new Promise(resolve => setTimeout(resolve,430));
+      });
+      await settle();
+      expect(rowFor(/^Channel: New workspace channel title/)).toBeTruthy();
+      expect(reads()).toHaveLength(1);
+      await act(async () => released());
+      await settle();
+      expect(rowFor(/^Direct message: Bea Lund/).querySelector(".msg-row-line")?.textContent).toBe("Bea Lund: Lunch?");
+      expect(reads()).toHaveLength(1);
+    } finally { released(); }
   });
 
   it("says which grant is missing when Portal may not use team messages, and tries again", async () => {
