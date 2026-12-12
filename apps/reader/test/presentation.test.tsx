@@ -80,6 +80,20 @@ describe("keys", () => {
     expect(onExit).not.toHaveBeenCalled();
   });
 
+  it("does not turn a page while an input method is choosing or committing text", async () => {
+    await mount();
+    for (const k of ["ArrowRight", "ArrowDown", "Enter", " "]) {
+      expect(key(k, { isComposing: true }, root()).defaultPrevented, k).toBe(false);
+    }
+    const committing = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    Object.defineProperty(committing, "keyCode", { value: 229 });
+    act(() => { root().dispatchEvent(committing); });
+    expect(committing.defaultPrevented).toBe(false);
+    expect(onGo).not.toHaveBeenCalled();
+    expect(key("ArrowRight", {}, root()).defaultPrevented).toBe(true);
+    expect(onGo).toHaveBeenCalledExactlyOnceWith(4);
+  });
+
   it("lets Enter and Space press the Exit button without turning a page", async () => {
     await mount();
     for (const k of ["Enter", " "]) expect(key(k, {}, exitBtn()).defaultPrevented, k).toBe(false);
