@@ -468,15 +468,17 @@ export function App() {
   const focus = onlySelected !== undefined && frameNo.has(onlySelected) ? onlySelected : null;
   // Mermaid in and out (mermaid.tsx): paste, the import dialog and copy. Its commands join the menu on their own.
   const sayDone = (text: string, ok: boolean) => (ok ? tell(text) : setToast(text));
+  const diagramBoard = () => { const r = roomRef.current; return r ? JSON.stringify([r.scope.key, r.name]) : null; };
   const mermaid = useMermaid({
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
-    boardIdentity: () => { const r = roomRef.current; return r ? JSON.stringify([r.scope.key, r.name]) : null; },
+    boardIdentity: diagramBoard,
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
   });
   // Describe a diagram (diagram.tsx, Labs): ask the person's model for a diagram, preview it, insert or refine in place.
   const diagram = useDiagram({
-    on: diagramLab, ready: !!room && rs.status !== "loading", readOnly, selection, layout: () => store.current, nextId,
+    on: diagramLab, ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection, layout: () => store.current, nextId,
+    boardIdentity: diagramBoard,
     commit: (ops) => commit(ops), setSelection, say: sayDone, complete: (req, opts) => mini.model.complete(req, opts), place: mermaid.place,
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null,
   });

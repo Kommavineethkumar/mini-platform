@@ -41,6 +41,7 @@ export interface DiagramPanelProps {
   under?: string | null;
   /** The board is being opened again: nothing can be sent or written until it is, and the dialog says so. */
   paused?: boolean;
+  pausedReason?: string;
   ask: string;
   want: Want;
   /** Null before anything was asked. */
@@ -72,7 +73,8 @@ export function DiagramPanel(p: DiagramPanelProps) {
   const { mode, state } = p;
   const asking = state?.step === "asking", ready = state?.step === "ready" ? state : null, failed = state?.step === "failed" ? state : null;
   const blank = !p.ask.trim(), paused = !!p.paused;
-  const wait = paused ? { disabled: true, title: PAUSED, describedBy: PAUSED_ID } : {};
+  const pausedReason = p.pausedReason ?? PAUSED;
+  const wait = paused ? { disabled: true, title: pausedReason, describedBy: PAUSED_ID } : {};
   const sub = mode === "new" ? "Your model writes it as Mermaid; the Canvas turns that into shapes you can edit."
     : mode === "refine" ? `Changes ${p.subject} in place: shapes that stay keep their position and comments.`
       : `Adds a few ideas under ${p.subject}.`;
@@ -94,7 +96,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
 
   return (
     <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} class="canvas-diagram" footer={footer}>
-      {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{PAUSED}</p>}
+      {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{pausedReason}</p>}
       {mode !== "children" && (
         <TextArea ariaLabel={mode === "new" ? "Describe the diagram" : "What to change"} rows={4} value={p.ask} onInput={p.onAsk} maxLength={MAX_ASK} disabled={asking || !!ready}
           placeholder={mode === "new" ? "How a support ticket moves from new to resolved" : "Add an approval step before shipping"} />
