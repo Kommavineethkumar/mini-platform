@@ -24,7 +24,14 @@ describe("opening a review note", () => {
     expect(await handOffReview(async () => ({ ok: false, status: "pending" }), ref)).toBe("pending");
     expect(await handOffReview(async () => ({ ok: false, status: "cancelled" }), ref)).toBe("cancelled");
     const f = fallbackFor(rev, ref);
-    expect(f).toMatchObject({ page: 2, hasText: true, quote: "two percent", before: "The error rate fell to ", after: " after the fix." });
+    expect(f).toMatchObject({ page: 2, hasText: true, quote: "two percent", before: "The error rate fell to\n", after: " after the fix." });
+  });
+
+  it("keeps line breaks while matching the literal quoted words across them", () => {
+    const text = "Launch plan\n\nBudget (Q3):\n+$2.\n\nNext steps";
+    const page: RevisionText = { ...rev, pages: [{ page: 2, text, hasText: true }] };
+    const fallback = fallbackFor(page, { ...ref, quote: "Budget (Q3): +$2." });
+    expect(fallback).toMatchObject({ text, before: "Launch plan\n\n", quote: "Budget (Q3):\n+$2.", after: "\n\nNext steps" });
   });
 
   it("a page without a text layer says so instead of showing nothing", () => {
