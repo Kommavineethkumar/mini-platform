@@ -16566,3 +16566,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retire the prior workspace’s list and pending loading state. Opening the panel again reads only the new workspace.
 
 **Verification:** 67 Files tests and TypeScript passed. No actual snapshot accessed.
+
+## Prompt 1924: Wait for finalized text before selecting a Terminal snippet
+
+**Status:** Verified on main (75c65baf3). Not deployed.
+
+**Prompt:** Block selection while the search is composing; use the committed query on a fresh click or Enter.
+
+**Verification:** 8 Terminal UI tests and TypeScript passed. No command run.
+
+## Prompt 1925: Show PDF links only once the Reader page is visible
+
+**Status:** Verified on main (98cc0c7c7). Not deployed.
+
+**Prompt:** Prefetch annotations as before, but hold keyboard and pointer links until there is a drawn page or a retained visible bitmap.
+
+**Verification:** 170 Reader tests and TypeScript passed. No actual URL opened.
+
+## Prompt 1926: Clear Browser Find results on a same-address reload
+
+**Status:** Verified on main (ff47dd196). Not deployed.
+
+**Prompt:** Fence search results and count to the rendered document instance, not just tab and URL. Do not clear an unreviewed replacement page.
+
+**Verification:** 84 Browser tests and TypeScript passed. Native address click-away remains separate.
