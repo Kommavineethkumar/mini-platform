@@ -16934,3 +16934,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After a failed watch successfully reconnects, schedule one normal refresh once an in-flight listing finishes. Do not add an extra read on first success or keep polling.
 
 **Verification:** The synthetic file created during the outage was missing before the fix. All 12 focused watcher tests and Files TypeScript passed.
+
+## Prompt 1969: Check only the teammate currently selected in Portal
+
+**Status:** Verified on main (20c1b5af4). Not deployed.
+
+**Prompt:** Capture the latest visible nominee when Check is clicked. Show the answer only for that person, even if the selection changed immediately before the click.
+
+**Verification:** The old synthetic check sent the previous person’s ID. Both focused rendered checks and Portal TypeScript passed; no offer or access change was made.
