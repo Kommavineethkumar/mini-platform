@@ -44,7 +44,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     if (changed) { setData(null); choosePicks([]); setDropped([]); setError(null); setOpen(null); }
   };
   const once = async (fn: () => Promise<void>) => {
-    if (!active.current || pending.current) return;
+    if (!active.current || pending.current || composingQuery.current) return;
     pending.current = true;
     setBusy(true);
     try { await fn(); } finally { pending.current = false; if (active.current) setBusy(false); }
@@ -58,7 +58,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
 
   const deps = (query: string) => ({ search: () => api.projectSearch(projectId, query), snapshot: api.snapshot, task: api.task });
 
-  const current = (revision: number) => active.current && query.current.revision === revision;
+  const current = (revision: number) => active.current && !composingQuery.current && query.current.revision === revision;
 
   const search = () => composingQuery.current ? undefined : once(async () => {
     const { text, revision } = query.current;
@@ -92,17 +92,19 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   };
 
   const openOne = (r: SearchResult) => once(async () => {
-    if (!data?.results.includes(r) || query.current.revision !== resultRevision.current) return;
+    const revision = query.current.revision;
+    if (!data?.results.includes(r) || revision !== resultRevision.current) return;
     const ok = await checked([r]);
-    if (active.current && ok?.length) setOpen(ok[0]);
+    if (current(revision) && ok?.length) setOpen(ok[0]);
   });
 
   const toAgent = () => once(async () => {
-    if (!data || query.current.revision !== resultRevision.current) return;
+    const revision = query.current.revision;
+    if (!data || revision !== resultRevision.current) return;
     const rs = data.results.filter((r) => currentPicks.current.includes(r.id));
     if (!rs.length) return;
     const ok = await checked(rs);
-    if (!active.current || !ok) return;
+    if (!current(revision) || !ok) return;
     if (!ok.length) { toast("None of the picked results can be shared any more.", "error"); return; }
     const h = agentHandoff(ok, data.project, data.results);
     try {

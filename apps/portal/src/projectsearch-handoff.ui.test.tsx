@@ -82,3 +82,49 @@ it("rechecks only the sources picked when Ask the Agent is clicked before repain
     root.remove();
   }
 });
+
+it.each(["click", "receipt"] as const)("does not hand off earlier project search picks during composition (%s)", async (when) => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const project = { id: "p1", name: "Pilot", workspaceId: "ws1", workspaceName: "Team" };
+  const snap: Snapshot = { id: "s1", projectId: "p1", workspaceId: "ws1", title: "Fixture note", kind: "note", authorId: "u1", createdAt: 1, body: "Synthetic selected source" };
+  mocks.projectSearch.mockReset().mockResolvedValue(normSearch({ project, results: [{ id: snap.id, source: "note", title: snap.title, projectId: "p1" }] }, "p1"));
+  mocks.snapshot.mockReset();
+  mocks.openView.mockClear();
+  let release!: (value: Snapshot) => void;
+  const held = new Promise<Snapshot>(resolve => { release = resolve; });
+  mocks.snapshot.mockResolvedValue(snap);
+  if (when === "receipt") mocks.snapshot.mockReturnValueOnce(held);
+  const button = (label: string) => {
+    const b = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === label);
+    if (!b) throw new Error(`Missing ${label}`);
+    return b;
+  };
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    await act(async () => button("Search").click());
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+    const pick = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!input || !pick) throw new Error("Missing project search controls");
+    await act(() => pick.click());
+    const ask = button("Ask the Agent with 1");
+    if (when === "receipt") {
+      await act(async () => ask.click());
+      await vi.waitFor(() => expect(mocks.snapshot).toHaveBeenCalledTimes(1));
+    }
+    await act(async () => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      if (when === "click") ask.click();
+      else release(snap);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(mocks.openView).not.toHaveBeenCalled();
+    expect(mocks.snapshot).toHaveBeenCalledTimes(when === "click" ? 0 : 1);
+    await act(() => { input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+    await act(async () => button("Ask the Agent with 1").click());
+    await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledTimes(1));
+  } finally {
+    release(snap);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
