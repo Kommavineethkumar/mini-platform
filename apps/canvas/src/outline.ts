@@ -18,7 +18,7 @@ const HEADING = /^(#{1,6})\s+(.*)$/;
 /** A bullet or a number, then the text. One with nothing after it is an empty line. */
 const BULLET = /^(?:[-*+•]|\d+[.)])(?:\s+(.*))?$/;
 const TASK = /^\[[ xX]\]\s+/;
-const TAB = 4;
+const TAB_STOP = 4;
 
 /** The tree an outline describes, or null when it has no line with text. More than one top line: the rest hang from the first. */
 export function parseOutline(text: string): ReadOutline | null {
@@ -26,7 +26,7 @@ export function parseOutline(text: string): ReadOutline | null {
   const open: { indent: number; node: TreeNode }[] = [];
   for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
     let indent = 0, at = 0;
-    for (; at < raw.length && (raw[at] === " " || raw[at] === "\t"); at++) indent += raw[at] === "\t" ? TAB : 1;
+    for (; at < raw.length && (raw[at] === " " || raw[at] === "\t"); at++) indent += raw[at] === "\t" ? TAB_STOP - (indent % TAB_STOP) : 1;
     let label = raw.slice(at).trim();
     const heading = HEADING.exec(label);
     // A heading is shallower than any line that is not one, and a deeper heading sits under a shallower one.
