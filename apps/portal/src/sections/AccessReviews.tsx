@@ -7,7 +7,7 @@ import { Async, EmptyState, ErrorState, LoadingRows, Note, confirmDialog, run, t
 import { useSession } from "../session";
 import { REVIEW_NOTE_MAX, canCloseReview, decisionError, reviewProgress, reviewScopeLabel, reviewScopes } from "../governance";
 import { ROLE_LABEL, type OrgRole } from "../perms";
-import { fmtDate, plural } from "../util";
+import { bare, fmtDate, plural } from "../util";
 import type { AccessReview, AccessReviewItem, ReviewDecision } from "../types";
 
 export function AccessReviews({ org }: { org: string }) {
@@ -50,7 +50,7 @@ export function AccessReviews({ org }: { org: string }) {
         )}
       </Async>
       {starting && <StartReview org={org} scopes={scopes} onClose={() => setStarting(false)} onStarted={async (r) => { setStarting(false); await res.reload(); setOpenId(r.id); }} />}
-      {openId && <ReviewSheet id={openId} onClose={() => setOpenId(null)} onChanged={res.reload} />}
+      {openId && <ReviewSheet key={JSON.stringify([s.account, s.me.user.id, org, openId])} org={org} id={openId} onClose={() => setOpenId(null)} onChanged={res.reload} />}
     </div>
   );
 }
@@ -80,13 +80,19 @@ function StartReview({ org, scopes, onClose, onStarted }: { org: string; scopes:
   );
 }
 
-function ReviewSheet({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => Promise<void> }) {
+function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string; onClose: () => void; onChanged: () => Promise<void> }) {
   const s = useSession();
-  const res = useResource(() => api.accessReview(id), [id]);
+  const res = useResource(async () => {
+    const review = await api.accessReview(id);
+    if (review.id !== id || (review.orgId && bare(review.orgId) !== bare(org))) {
+      throw new Error("Portal did not return this access review.");
+    }
+    return review;
+  }, [id, org]);
   const [deciding, setDeciding] = useState<{ item: AccessReviewItem; decision: ReviewDecision } | null>(null);
   const [filter, setFilter] = useState<"all" | "left">("left");
   const [busy, wrap] = useBusy();
-  const r = res.data;
+  const r = res.error || res.loading ? undefined : res.data;
   const account = api.getAccount();
   const lifetime = useMemo(() => ({ controller: new AbortController(), pending: false }), [account, id]);
   useLayoutEffect(() => () => lifetime.controller.abort(), [lifetime]);
