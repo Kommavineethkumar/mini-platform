@@ -128,19 +128,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 /* The note that the open chat's task runs in another view: its mark and its words stay on one line together. */
 .queue.ag-foreign-run { flex-wrap: nowrap; align-items: flex-start; }
 .queue.ag-foreign-run > :first-child:not(.muted) { flex: none; margin-top: var(--sp-05); }
-.queue.ag-foreign-run > .muted { flex: 1; min-width: 0; }
-/* The hero's Send is anchored at the end of the last tool row with its room reserved, so it never wraps to a row of
-   its own; Review context sits beside the agent's line above, so typing changes no row. */
-.composer.hero { --ag-hero-send: var(--sp-8); }
-.composer-id > .composer-review { margin-inline-start: auto; flex: none; }
-/* Its reserve is exactly Send and the bar's gap (`--ag-hero-gap`), so at a wide card the modes, Mode and the model share
-   one row. The model gives way first: it joins a row at its least width (its name ellipsized) and grows back to its whole
-   name from the room left, before the row wraps (the same rule a narrow chat composer uses). Narrow, it keeps its name
-   and wraps whole, to the last row with Send at its end (below, max-width 719px). */
-.composer.hero { --ag-hero-gap: var(--sp-1); }
-.composer.hero .bar { position: relative; padding-inline-end: calc(var(--ag-hero-send) + var(--ag-hero-gap)); }
-.composer.hero .bar .send { position: absolute; inset-inline-end: 0; bottom: 0; }
-.composer.hero .bar > .pick-model { display: inline-flex; flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content; }
+.queue.ag-foreign-run > :is(.muted) { flex: 1; min-width: 0; }
 
 .composer-wrap { flex: none; padding: 0 var(--sp-6) var(--sp-4); }
 .ag-panel .composer-wrap { padding: 0 var(--sp-25) var(--sp-25); }
@@ -149,6 +137,9 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .composer textarea { border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: var(--fs-title); color: var(--ink); line-height: 1.4; padding: var(--sp-1) var(--sp-05); min-height: 22px; max-height: 200px; }
 .composer:focus-within { box-shadow: 0 0 0 2px var(--progress); }
 .composer .bar { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
+.mini .send { width: 28px; height: 28px; border-radius: var(--c-btn-r, var(--r-md)); border: 0; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.mini .send:disabled { background: var(--fill2); color: var(--faint); }
+.mini .send.stop { background: var(--fill2); color: var(--ink); box-shadow: var(--pill-shadow); }
 /* The toolbar stays one row: the model name gives way first (it ellipsizes), then Research and Ensemble keep only their
    icons; only a narrow composer wraps. Send (and Stop beside it) are held at the row's right end, out of its flow, with
    their room reserved at the end of every row, so no width and no state can send them to a row of their own: they sit
@@ -186,6 +177,18 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
   .composer:not(.hero) .bar > .pick-model { flex: none; min-width: 0; }
   .composer:not(.hero) .bar > .pick-model :is(.pick-label, .pick-sep) { display: none; }
 }
+/* The hero's Send is anchored at the end of the last tool row with its room reserved, so it never wraps to a row of
+   its own; Review context sits beside the agent's line above, so typing changes no row. */
+.composer.hero { --ag-hero-send: var(--sp-8); }
+.composer-id > .composer-review { margin-inline-start: auto; flex: none; }
+/* Its reserve is exactly Send and the bar's gap (`--ag-hero-gap`), so at a wide card the modes, Mode and the model share
+   one row. The model gives way first: it joins a row at its least width (its name ellipsized) and grows back to its whole
+   name from the room left, before the row wraps (the same rule a narrow chat composer uses). Narrow, it keeps its name
+   and wraps whole, to the last row with Send at its end (below, max-width 719px). */
+.composer.hero { --ag-hero-gap: var(--sp-1); }
+.composer.hero .bar { position: relative; padding-inline-end: calc(var(--ag-hero-send) + var(--ag-hero-gap)); }
+.composer.hero .bar .send { position: absolute; inset-inline-end: 0; bottom: 0; }
+.composer.hero .bar > .pick-model { display: inline-flex; flex: 999 1 0%; min-width: calc(var(--sp-12) * 2); max-width: max-content; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pick { height: 24px; padding: 0 var(--sp-2); border-radius: var(--c-chip-r, var(--r-sm)); border: 0; background: var(--fill2); font-size: var(--fs-sm); display: inline-flex; align-items: center; gap: 5px; color: var(--ink); white-space: nowrap; }
 .pick:hover { background: var(--sel); }
@@ -196,9 +199,6 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .effort-pop .mk-effort-models { flex-direction: column; max-height: 216px; overflow: auto; }
 .effort-pop .mk-effort-models:empty { display: none; }
 .effort-pop .mk-effort-model { flex: none; width: 100%; }
-.mini .send { width: 28px; height: 28px; border-radius: var(--c-btn-r, var(--r-md)); border: 0; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.mini .send:disabled { background: var(--fill2); color: var(--faint); }
-.mini .send.stop { background: var(--fill2); color: var(--ink); box-shadow: var(--pill-shadow); }
 
 .menu-head { font-size: var(--fs-meta); letter-spacing: .06em; text-transform: uppercase; font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-15) var(--sp-2) var(--sp-1); }
 .mrow { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; border: 0; background: transparent; text-align: left; padding: var(--sp-15) var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); color: var(--ink); }
@@ -1029,7 +1029,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .fan-status:is([data-state="failed"], [data-state="lost"]) { color: var(--danger-ink); }
 .fan-task { grid-area: task; font-size: var(--fs-meta); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .fan-meta { grid-area: meta; color: var(--muted); display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; min-width: 0; font-size: var(--fs-meta); }
-.fan-meta > * { flex: none; white-space: nowrap; }
+.fan-meta > :is(*) { flex: none; white-space: nowrap; }
 .fan-report { grid-area: report; font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .fan-report.error { color: var(--danger-ink); -webkit-line-clamp: 2; }
 .fan-foot { grid-area: foot; display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; margin-top: 0; padding-top: 0; font-size: var(--fs-meta); }

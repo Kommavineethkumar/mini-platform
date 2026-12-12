@@ -710,7 +710,8 @@ export function ForeignRunNote({ foreign, stopping }: { foreign: ForeignRun; sto
   const words = foreign.stale ? say.stale : stopping ? say.stopping : foreign.status === "waiting" ? say.waiting : say.running;
   return (
     <div class="queue ag-foreign-run" role="status" data-foreign-run={foreign.stale ? "stale" : stopping ? "stopping" : foreign.status}>
-      {foreign.stale ? <Icon name="warn" size={13} color="var(--warn-ink)" /> : foreign.status === "waiting" || stopping ? null : <Spinner size={11} />}
+      {/* A plain muted line: the step at work already holds the one spinner on screen. Only a stale owner gets a mark. */}
+      {foreign.stale && <Icon name="warn" size={13} color="var(--warn-ink)" />}
       <span class="muted">{words}</span>
     </div>
   );
@@ -1244,7 +1245,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
           {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images to attach them</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole} />}
-          {hero && <div class="composer-id"><HeroOrb /><span><b>Agent:</b> <span class="k">{hero.tagline}</span></span>
+          {hero && <div class="composer-id"><HeroOrb />
+            {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
+            <span class="composer-tagline" title={`Agent: ${hero.tagline}`} style={{ flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}><b>Agent:</b> <span class="k">{hero.tagline}</span></span>
             {/* Beside the agent's line, so a typed draft never adds a row to the tools or moves Send. */}
             {canReview && <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>}
           </div>}

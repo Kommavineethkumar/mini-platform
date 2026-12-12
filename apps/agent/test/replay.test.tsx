@@ -575,7 +575,7 @@ describe("Replay: from a step of the run view", () => {
   const stepRow = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button.step")].find((b) => b.textContent?.includes(title));
   const entry = () => root.querySelector<HTMLElement>(".ag-replay-step");
   // A finished run's steps fold to their head: open every folded block before looking for a row.
-  const openSteps = () => act(() => root.querySelectorAll<HTMLButtonElement>('.steps-toggle[aria-expanded="false"]').forEach((b) => b.click()));
+  const openSteps = () => act(() => root.querySelectorAll<HTMLButtonElement>('.steps-toggle[aria-expanded="false"]').forEach((b) => { b.click(); }));
   const inEntry = (text: string) => [...(entry()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
   // Turn 1's run made src/b.ts, so its step has a turn after it to rewind to.
   // The run view lists a run's steps from its segments.

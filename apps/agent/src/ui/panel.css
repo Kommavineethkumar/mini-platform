@@ -49,14 +49,10 @@
 .ag-panel .pn-past-at { flex: none; font-size: var(--fs-meta); color: var(--faint); }
 .ag-panel .pn-past-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-25); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 
-.ag-panel .pn-past-dur { flex: none; font-size: var(--fs-meta); color: var(--muted); }
 .ag-panel .pn-past-row .ag-face-stack { flex: none; }
-/* A narrow panel keeps the row for what was asked: how long it took goes first (it is still read out, and the opened
-   turn's activity line says it), then the faces of who helped (their count is still read out). */
+/* How long a turn took is read out but not drawn on its row at any width (the opened turn's activity line says it). A
+   narrow panel also drops the faces of who helped (their count is still read out). */
 .ag-panel .pn-earlier { container: pn-earlier / inline-size; }
-@container pn-earlier (max-width: 380px) {
-  .ag-panel .pn-past-dur { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-}
 @container pn-earlier (max-width: 340px) {
   .ag-panel .pn-past-row .ag-face-stack { display: none; }
 }
@@ -77,7 +73,8 @@
 /* Activity: a run's steps under one line. Ended, it is a quiet line of small type that hugs its words ("Worked for
    3m 46s · 7 steps") with the chevron beside them. Going, it is the live status, and quieter than the reply it sits
    above: body size, medium weight, second ink, beside its spinner, its words gently breathing (opacity only, no band
-   or wash crosses them); the time beside it stays small and muted. Waiting on the person it is muted words with no mark (the handoff card carries the one dot).
+   or wash crosses them); the time beside it stays small and muted. Waiting on the person it is muted words beside the
+   agent's dot (`.sicon[data-s="waiting"] .sdot`, as a chat row shows it), with the handoff card right under it.
    The line starts at the reply's left edge and takes no fill when pointed at or opened: its words turn to ink, and the
    steps under it say it is open. Only opacity and transform move, and both stop under Reduce Motion. */
 .ag-panel .pn-act { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
@@ -97,9 +94,10 @@
 .ag-panel .pn-act-steps .step .a { display: none; }
 .ag-panel .pn-act-steps .explore-head { padding: 0 var(--sp-15) 0 0; min-height: var(--hit-sm); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .ag-panel .pn-act-steps .explore-body { margin-left: var(--sp-4); padding-left: 0; border-left: 0; }
-/* The live line holds the one spinner: the call in hand shows a static muted dot in the opened list. */
-.ag-panel .pn-act-steps :is(.step.running .sicon, .explore.live .explore-head .sicon) > .mini-spin { display: none; }
-.ag-panel .pn-act-steps :is(.step.running .sicon, .explore.live .explore-head .sicon)::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); }
+/* The live line holds the one spinner: the call in hand shows a static muted dot in the opened list. The rows draw no
+   spinner there (`QuietLiveSteps` in parts.tsx: the kit's spinner sets its display inline, so a rule cannot hide it);
+   the dot is drawn here. */
+.ag-panel .pn-act-steps .sicon[data-quiet]::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); }
 @keyframes pn-breathe { from { opacity: 1; } to { opacity: .6; } }
 
 /* What an ended run left: one compact card each for its files, its sources and its sub-agents. Each is a button. */

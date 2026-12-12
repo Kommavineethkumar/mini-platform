@@ -322,6 +322,24 @@ try {
     if (!b) throw Error(`nothing matches ${selector}`);
     await t.page.mouse.click(b.x, b.y);
   };
+  /**
+   * Empties the composer and lets go of any draft the view keeps for the chat, so a draft typed in one scene never shows
+   * in the next one's pictures: the field is emptied (the empty draft is saved after the composer's pause), then a kept
+   * draft's Discard is pressed where one is offered.
+   */
+  const clearDraft = async (t) => {
+    const input = t.f.locator("#ag-input");
+    await input.fill("");
+    await sleep(1500);
+    const d = t.f.getByRole("button", { name: "Discard", exact: true }).first();
+    if (await d.isVisible().catch(() => false)) await d.click();
+    await sleep(300);
+  };
+  /** A scene's start: the composer is there, and empty. */
+  const ready = async (t, timeout = 20000) => {
+    await t.f.locator("#ag-input").waitFor({ timeout });
+    await clearDraft(t);
+  };
   const send = async (t, text) => { await t.f.locator("#ag-input").fill(text); await t.f.locator("#ag-input").press("Enter"); };
   const openAgents = async (t) => {
     await press(t, ".ag-strip-open");
@@ -331,7 +349,7 @@ try {
 
   /** The full view on a new chat: the hero, whatever chat the view would open last. */
   const newChat = async (t) => {
-    await t.f.locator("#ag-input").waitFor({ timeout: 20000 });
+    await ready(t);
     const b = t.f.getByRole("button", { name: "New chat", exact: true }).first();
     if (!(await t.f.locator(".composer.hero").isVisible().catch(() => false)) && await b.isVisible().catch(() => false) && await b.isEnabled().catch(() => false)) await b.click({ timeout: 5000 });
     await t.f.locator(".composer.hero").waitFor({ timeout: 8000 });
@@ -342,7 +360,8 @@ try {
     const r = await t.frame().evaluate(() => {
       const stop = document.querySelector(".bar button.send.stop");
       const next = stop?.nextElementSibling;
-      return JSON.stringify({ stop: stop?.getAttribute("aria-label") ?? null, disabled: stop ? stop.disabled : null, then: next?.getAttribute("aria-label") ?? null, note: document.querySelector("[data-foreign-run]")?.textContent ?? null });
+      const then = "then"; // the record's key for what follows Stop (a plain data key, not a thenable)
+      return JSON.stringify({ stop: stop?.getAttribute("aria-label") ?? null, disabled: stop ? stop.disabled : null, [then]: next?.getAttribute("aria-label") ?? null, note: document.querySelector("[data-foreign-run]")?.textContent ?? null });
     });
     log("stop beside send?", what, r);
     notes.push(`${what}: ${r}`);
@@ -367,7 +386,7 @@ try {
         await sleep(400);
       });
       await t.shot("2-typed");
-      await step(`hero ${size}: the draft cleared`, async () => { await t.f.locator("#ag-input").fill(""); await sleep(1500); const d = t.f.getByRole("button", { name: "Discard", exact: true }).first(); if (await d.isVisible().catch(() => false)) await d.click(); await sleep(300); });
+      await step(`hero ${size}: the draft cleared`, async () => { await clearDraft(t); });
       await t.close();
     }
   }
@@ -376,7 +395,7 @@ try {
   if (SCENES.has("chat")) {
     approving = true;
     const t = await open("chat", "main", "wide");
-    await step("chat: the chat opens", async () => { await t.f.locator("#ag-input").waitFor({ timeout: 20000 }); await sleep(600); });
+    await step("chat: the chat opens", async () => { await ready(t); await sleep(600); });
     await step("chat: a run with sub-agents, caught mid-way", async () => {
       await send(t, "Compare my notes and recipes and tell me what to tidy up.");
       await t.f.locator(".ag-strip").waitFor({ timeout: 30000 });
@@ -473,7 +492,7 @@ try {
     await t.shot("1-midrun");
     await step("chat midrun narrow: a follow-up typed while it works", async () => { await t.f.locator("#ag-input").fill("And which of them has never run?"); await sleep(400); });
     await t.shot("2-midrun-typed");
-    await step("chat midrun narrow: the draft cleared", async () => { await t.f.locator("#ag-input").fill(""); await sleep(1500); const d = t.f.getByRole("button", { name: "Discard", exact: true }).first(); if (await d.isVisible().catch(() => false)) await d.click(); await sleep(300); });
+    await step("chat midrun narrow: the draft cleared", async () => { await clearDraft(t); });
     release("midnarrow");
     await step("chat midrun narrow: the run finishes", async () => { await t.f.getByText("You have seven recipes.").first().waitFor({ timeout: 30000 }); await sleep(800); });
     await t.shot("3-done");
@@ -485,11 +504,11 @@ try {
     approving = true;
     for (const size of ["panel", "narrow"]) {
       const t = await open("panel", "panel", size);
-      await step(`panel ${size}: opens`, async () => { await t.f.locator("#ag-input").waitFor({ timeout: 20000 }); await sleep(1200); });
+      await step(`panel ${size}: opens`, async () => { await ready(t); await sleep(1200); });
       await t.shot("1-opened");
       await step(`panel ${size}: something typed, so Send is live`, async () => { await t.f.locator("#ag-input").fill("And which notes are still open?"); await sleep(400); });
       await t.shot("1b-typed");
-      await step(`panel ${size}: the draft cleared`, async () => { await t.f.locator("#ag-input").fill(""); await sleep(1500); const d = t.f.getByRole("button", { name: "Discard", exact: true }).first(); if (await d.isVisible().catch(() => false)) await d.click(); await sleep(300); });
+      await step(`panel ${size}: the draft cleared`, async () => { await clearDraft(t); });
       if (size === "panel") {
         await step("panel: a run caught mid-way", async () => {
           await send(t, "Which recipes have never run?");
@@ -556,11 +575,11 @@ try {
           await full.shot("2-full-view-foreign-run");
           await step("panel strip: a draft typed in the full view while the panel's run goes", async () => { await full.f.locator("#ag-input").fill("And the notes?"); await sleep(400); });
           await full.shot("3-full-view-foreign-run-typed");
-          await step("panel strip: the draft cleared", async () => { await full.f.locator("#ag-input").fill(""); await sleep(200); });
+          await step("panel strip: the draft cleared", async () => { await clearDraft(full); });
           await full.close();
           const narrowFull = await open("panel-strip", "main", "narrow", {}, params);
           await step("panel strip narrow: the full view on the panel's live run", async () => {
-            await narrowFull.f.locator("#ag-input").waitFor({ timeout: 20000 });
+            await ready(narrowFull);
             await sleep(1200);
             await closeInspector(narrowFull);
             await narrowFull.f.locator("[data-foreign-run]").waitFor({ timeout: 8000 });
@@ -605,7 +624,7 @@ try {
   if (SCENES.has("ask")) {
     approving = false;
     const t = await open("handoff", "panel", "panel");
-    await step("handoff: the panel opens", async () => { await t.f.locator("#ag-input").waitFor({ timeout: 20000 }); await sleep(800); });
+    await step("handoff: the panel opens", async () => { await ready(t); await sleep(800); });
     await step("handoff: a new chat", async () => { await t.f.getByRole("button", { name: "New chat", exact: true }).first().click({ timeout: 5000 }); await sleep(300); });
     await step("handoff: the agent asks a question", async () => {
       await send(t, "Please tidy one of my lists.");
@@ -652,7 +671,7 @@ try {
   if (SCENES.has("subwait")) {
     approving = false;
     const t = await open("subwait", "main", "wide");
-    await step("subwait: the chat opens", async () => { await t.f.locator("#ag-input").waitFor({ timeout: 20000 }); await sleep(600); });
+    await step("subwait: the chat opens", async () => { await ready(t); await sleep(600); });
     await step("subwait: a sub-agent needs approval", async () => {
       await t.f.getByRole("button", { name: "New chat", exact: true }).first().click({ timeout: 3000 }).catch(() => {});
       await t.f.locator("#ag-input").waitFor({ timeout: 8000 });
@@ -672,7 +691,7 @@ try {
     });
     await t.shot("3-agent-detail");
     const p = await open("subwait", "panel", "panel");
-    await step("subwait: the same chat in the panel", async () => { await p.f.locator("#ag-input").waitFor({ timeout: 20000 }); await sleep(1500); });
+    await step("subwait: the same chat in the panel", async () => { await ready(p); await sleep(1500); });
     await p.shot("4-panel");
     await p.close();
     approving = true;
@@ -706,7 +725,7 @@ try {
       await t.f.locator(".bot-presence").waitFor({ timeout: 10000 });
       await sleep(500);
     };
-    await step("bots: the chat opens", async () => { await t.f.locator("#ag-input").waitFor({ timeout: 20000 }); await sleep(600); });
+    await step("bots: the chat opens", async () => { await ready(t); await sleep(600); });
     await step("bots: Scout made", () => create("Scout", "Reads the release notes so you do not have to", "Field researcher"));
     await step("bots: Scout answers once", async () => { await send(t, "Hello"); await t.f.getByText("Hello! I'm Mini's agent").first().waitFor({ timeout: 20000 }); await sleep(800); });
     await step("bots: Ledger made", () => create("Ledger", "Keeps the monthly numbers honest", "Bookkeeper"));
@@ -750,7 +769,7 @@ try {
     for (const size of ["narrow"]) {
       const n = await open("bots", "main", size);
       await step(`bots ${size}: the Bots page`, async () => {
-        await n.f.locator("#ag-input").waitFor({ timeout: 20000 });
+        await ready(n);
         await sleep(600);
         await openBots(n);
         await n.f.getByRole("list", { name: "Your bots" }).waitFor({ timeout: 8000 });

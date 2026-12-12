@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Run, Step } from "../src/core/types";
 import {
-  AGENT_STATE_WORD, agentElapsedLabel, agentGoing, agentsTabLabel, agentName, agentStateWord, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, fanoutChildId, fanoutLine, flatFamily, plainLine, roleName, rolePill, runFamily, sortFamily, tookWords,
+  AGENT_STATE_WORD, agentElapsedLabel, agentGoing, agentsTabLabel, agentsTabWaiting, agentName, agentStateWord, botOfRole, elapsedWords, familyCounts, familyLine, familyUnloaded, fanoutChildId, fanoutLine, flatFamily, plainLine, roleName, rolePill, runFamily, sortFamily, tookWords, withoutEngineIds,
   type AgentNode, type FamilyView,
 } from "../src/ui/agents/family";
 import { FACE_STATE, faceState } from "../src/ui/agents/AgentFace";
@@ -341,11 +341,28 @@ describe("a family that waits on the person", () => {
 });
 
 describe("the Agents tab's label", () => {
-  const c = (going: number, waiting: number) => ({ total: going + 1, going, waiting, done: 1, failed: 0, other: 0 });
-  it("is plain with no one going, counts who is going, and says waiting before anything else", () => {
-    expect(agentsTabLabel(c(0, 0))).toBe("Agents");
-    expect(agentsTabLabel(c(2, 0))).toBe("Agents · 2");
-    expect(agentsTabLabel(c(3, 1))).toBe("Agents · 1 waiting");
+  const c = (going: number, waiting: number, total = going + 1) => ({ total, going, waiting, done: total - going, failed: 0, other: 0 });
+  it("is plain with no one, else counts every row the list holds; who waits is a mark said aloud, not a second number", () => {
+    expect(agentsTabLabel(c(0, 0, 0))).toBe("Agents");
+    expect(agentsTabLabel(c(2, 0, 5))).toBe("Agents · 5");
+    expect(agentsTabLabel(c(3, 1, 5))).toBe("Agents · 5");
+    expect(agentsTabWaiting(c(3, 1))).toBe("1 waiting for you");
+    expect(agentsTabWaiting(c(3, 0))).toBe("");
+  });
+
+  it("counts a five-piece family as the strip says it: 4 done and 1 failed", () => {
+    const counts = familyCounts([node({ state: "done" }), node({ state: "done" }), node({ state: "done" }), node({ state: "done" }), node({ state: "failed" })]);
+    expect(familyLine(counts)).toBe("4 done · 1 failed");
+    expect(agentsTabLabel(counts)).toBe("Agents · 5");
+  });
+});
+
+describe("engine ids in a step's line", () => {
+  it("are left out, with their separator; other words and numbers stay", () => {
+    expect(withoutEngineIds("Create a note · id n_mxkwfxzvgjwv")).toBe("Create a note");
+    expect(withoutEngineIds("id n_mxkwfxzvgjwv")).toBe("");
+    expect(withoutEngineIds("Saved it (id n_mxkwfxzvgjwv).")).toBe("Saved it.");
+    expect(withoutEngineIds("Valid id 42 · the id field")).toBe("Valid id 42 · the id field");
   });
 });
 

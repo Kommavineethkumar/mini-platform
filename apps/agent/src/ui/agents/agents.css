@@ -22,16 +22,28 @@
 .ag-face, .nc-face { position: relative; display: inline-flex; flex: none; vertical-align: middle; }
 .ag-face[data-shape="tile"] .mini-bot { --bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l); }
 .ag-face[data-shape="tile"] .mini-bot, .ag-face[data-shape="tile"] .mini-bot-art { border-radius: var(--r-sm); }
+/* A bot with no glyph and no picture (BotFace.tsx) is one flat disc in the face tone above, with the first letter of
+   its name on it, at every size: the kit draws its generated shapes from 28px up, which made a bot's large face a
+   different thing from its chip (and, in dark, its deep shape at --bot-deep-l .42 turned yellow and orange hues brown).
+   Here they are hidden: the fill is the kit's own flat-disc fill (--bot-mid-l, set to the face tone), so the 16px chip
+   and the 64px header are the same colour and the same mark. The second selector outranks the kit's orb rule
+   (.mini-bot:not([data-plain]) .mini-bot-art) whatever order the sheets load in. The letter is white (--on-badge) and
+   one share of the face at every size. A bot with a chosen glyph or picture is not .ag-bot-letter and keeps it. */
+.mini-bot.ag-bot-letter { --bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l); }
+.mini-bot.ag-bot-letter .mini-bot-art, .mini-bot.ag-bot-letter:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
+.mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, ""); font-size: calc(var(--bot-size) * .56); font-weight: var(--fw-semibold); line-height: 1; color: var(--on-badge); }
+@media (forced-colors: active) { .mini-bot.ag-bot-letter .mini-bot-art::after { color: CanvasText; } }
+/* Larger tiles round their corners more. */
 .ag-face[data-shape="tile"][data-size="md"] .mini-bot, .ag-face[data-shape="tile"][data-size="md"] .mini-bot-art { border-radius: var(--r-md); }
 .ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot, .ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot-art { border-radius: var(--r-xl); }
-/* A tile is one flat colour at every size: the kit draws its three soft shapes from 28px up, which made a large tile
-   a different (and for some hues muddy) thing from its small one. The fill is the kit's own for a flat disc, in the
-   face tone above. A bot keeps its orb. */
-.ag-face[data-shape="tile"] .mini-bot:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
 /* One state mark at every size: the kit's ring and badge are hidden here and the dot below says the state. The
    artwork neither steps back for the hidden ring nor pulses while thinking (the dot says it). */
 :is(.ag-face, .nc-face) :is(.mini-bot-ring, .mini-bot-badge) { display: none; }
 :is(.ag-face, .nc-face) .mini-bot[data-ring] .mini-bot-art { transform: none; animation: none; }
+/* A tile is one flat colour at every size: the kit draws its three soft shapes from 28px up, which made a large tile
+   a different (and for some hues muddy) thing from its small one. The fill is the kit's own for a flat disc, in the
+   face tone above. A bot keeps its orb. */
+.ag-face[data-shape="tile"] .mini-bot:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
 .ag-face-mark { position: absolute; inset: 0; display: grid; place-items: center; color: var(--on-badge); pointer-events: none; }
 .ag-face:has(.mini-bot[data-state="paused"]) .ag-face-mark { opacity: .7; }
 /* The state dot: on the corner, about a third of the face, ringed in the surface so it reads apart from the tile.
@@ -63,18 +75,6 @@
 /* The attention dot beside the strip's count while someone waits on the person: the needs-you dot's own shape and colour. */
 .ag-attn-dot { flex: none; box-sizing: border-box; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
 
-/* A bot with no glyph and no picture (BotFace.tsx) is one flat disc in the face tone above, with the first letter of
-   its name on it, at every size: the kit draws its generated shapes from 28px up, which made a bot's large face a
-   different thing from its chip (and, in dark, its deep shape at --bot-deep-l .42 turned yellow and orange hues brown).
-   Here they are hidden: the fill is the kit's own flat-disc fill (--bot-mid-l, set to the face tone), so the 16px chip
-   and the 64px header are the same colour and the same mark. The second selector outranks the kit's orb rule
-   (.mini-bot:not([data-plain]) .mini-bot-art) whatever order the sheets load in. The letter is white (--on-badge) and
-   one share of the face at every size. A bot with a chosen glyph or picture is not .ag-bot-letter and keeps it. */
-.mini-bot.ag-bot-letter { --bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l); }
-.mini-bot.ag-bot-letter .mini-bot-art, .mini-bot.ag-bot-letter:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
-.mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, ""); font-size: calc(var(--bot-size) * .56); font-weight: var(--fw-semibold); line-height: 1; color: var(--on-badge); }
-@media (forced-colors: active) { .mini-bot.ag-bot-letter .mini-bot-art::after { color: CanvasText; } }
-
 
 /* The Agents list (inspector): a tree of rows, each a button that opens the sub-agent in place. */
 .ag-agents { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
@@ -92,6 +92,8 @@
 .ag-agent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .ag-agent-l1 { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
 .ag-agent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+/* The name as the header of a sub-agent opened in place (.ag-agent-who, below). */
+.ag-agent-who .ag-agent-name { flex: none; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 /* The state and the time: one group at the line's end, never narrower than the action that takes its place on hover. */
 .ag-agent-end { flex: none; display: inline-flex; align-items: baseline; justify-content: flex-end; gap: var(--sp-15); min-width: var(--sp-6); }
 .ag-agent-state, .ag-agent-time { flex: none; font-size: var(--fs-meta); color: var(--muted); }
@@ -109,7 +111,8 @@
    the text runs to the row's end: with the pointer or the keyboard on the row (they stay in the tab order while
    unseen) they take the place of the state and the time at the end of the first line, which are hidden whole, so no
    word is ever cut by them. They are as tall as that line and centred on it; the second line is untouched. */
-.ag-agent-acts { position: absolute; top: var(--sp-15); right: var(--sp-1); height: var(--sp-5); height: 1lh; display: flex; align-items: center; gap: var(--sp-05); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.ag-agent-acts { position: absolute; top: var(--sp-15); right: var(--sp-1); height: var(--sp-5); display: flex; align-items: center; gap: var(--sp-05); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+@supports (height: 1lh) { .ag-agent-acts { height: 1lh; } }
 .ag-agent-row:is(:hover, :focus-within) .ag-agent-acts { opacity: 1; pointer-events: auto; }
 .ag-agent-row:not([data-going]):has(.ag-agent-acts):is(:hover, :focus-within) .ag-agent-end { visibility: hidden; }
 .ag-agent-row[data-going] .ag-agent-acts { position: static; height: auto; flex: none; padding-right: var(--sp-1); opacity: 1; pointer-events: auto; }
@@ -125,7 +128,6 @@
 .ag-agent-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .ag-agent-crumb { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .ag-agent-who { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
-.ag-agent-who .ag-agent-name { flex: none; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .ag-agent-pills { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); }
 /* The task as it was given, in full: set off as its own block, with the padding of a card, so it never runs to the
    panel's edge. Its fill and hairline read on the panel in both themes (the wash was lost on a dark panel). */

@@ -12,6 +12,44 @@ import { NightCrewDesk, type NightCrewHost } from "./nightCrewDesk";
 import { FaceState } from "./agents/AgentFace";
 import { BotLookFace } from "./BotFace";
 
+/**
+ * Tokens as the board shows them, with one rounding throughout: a tenth of a thousand under 10k ("7.7k"), whole
+ * thousands above ("23k"). A total is summed from the raw counts and then rounded, so the crew's lines add up to it.
+ */
+export function crewTokens(n: number): string {
+  if (n < 1000) return String(Math.max(0, Math.round(n)));
+  if (n < 10_000) return `${(Math.round(n / 100) / 10).toString()}k`;
+  return `${Math.round(n / 1000)}k`;
+}
+
+/**
+ * The standup's first line. While the night runs it counts what is done so far. Once it ended it says how the cards that
+ * need the person relate to the done ones: a draft to read or a question raised by a finished task is one of the done
+ * tasks, not one more ("3 done · 1 of them needs you"); anything else is counted on its own.
+ */
+export function standupHeadline(board: CrewBoard): string | undefined {
+  const night = board.night;
+  if (!night) return undefined;
+  const done = board.cards.filter((c) => c.state === "done" && c.night === night.n);
+  const needs = board.cards.filter((c) => c.state === "need");
+  const verb = (n: number) => (n === 1 ? "needs" : "need");
+  if (!night.endedAt) return `Running: ${done.length} done so far, ${needs.length} ${verb(needs.length)} you.`;
+  const doneIds = new Set(done.map((c) => c.id));
+  const ofDone = needs.filter((c) => c.from !== undefined && doneIds.has(c.from)).length;
+  const other = needs.length - ofDone;
+  const parts = [`${done.length} done`];
+  if (ofDone) parts.push(`${ofDone} of them ${verb(ofDone)} you`);
+  if (other) parts.push(`${other}${ofDone ? " more" : ""} ${verb(other)} you`);
+  if (!needs.length) parts.push("nothing needs you");
+  return `Overnight: ${parts.join(" · ")}.`;
+}
+
+/** What a card says under its title: who took it and why, without the name twice ("Wren will take it."). */
+export function cardWhy(name: string, why: string | undefined): string {
+  const said = why?.trim() || `${name} will take it.`;
+  return said.startsWith(`${name} `) ? said : `${name} · ${said}`;
+}
+
 const COLUMNS: [CardState, string][] = [["queue", "Queue"], ["working", "Working"], ["done", "Done"], ["need", "Needs you"]];
 const MEMBER_OPTIONS: { value: CrewId | "auto"; label: string }[] = [{ value: "auto", label: "Whoever fits" }, ...CREW.map((m) => ({ value: m.id, label: `${m.name} (${m.role.toLowerCase()})` }))];
 
@@ -65,7 +103,7 @@ function Crew({ desk, board }: { desk: NightCrewDesk; board: CrewBoard }) {
             <div class="nc-mhead"><CrewFace id={m.id} size="md" state={busy ? "working" : on ? "idle" : "paused"} /><b>{m.name}</b><span class="muted">{m.role}</span>{busy && <span class="sr-only">Working</span>}</div>
             <div class="nc-tools muted">{m.tools}</div>
             <Meter used={used} share={on ? nightShare : 0} label={`${m.name}'s share of the budget`} />
-            <div class="nc-spend muted num">{on ? `${tokensLabel(used)} of ${tokensLabel(nightShare)} tokens` : "Off duty"}</div>
+            <div class="nc-spend muted num">{on ? `${crewTokens(used)} of ${tokensLabel(nightShare)} tokens` : "Off duty"}</div>
             <Checkbox checked={on} disabled={live || desk.elsewhere} onChange={(v) => desk.setOnDuty(m.id, v)} label="On duty" />
           </li>
         );
@@ -91,7 +129,7 @@ function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard;
         {label && <Pill kind={card.kind === "question" ? "warn" : "agent"}>{label}</Pill>}
         <span>{card.title}</span>
       </div>
-      <div class="nc-cwhy muted"><CrewFace id={m.id} size="sm" state={card.state === "working" ? "working" : "idle"} />{card.state === "working" && <span class="sr-only">Working</span>}<span>{`${m.name} · ${card.why ?? `${m.name} will take it.`}`}</span></div>
+      <div class="nc-cwhy muted"><CrewFace id={m.id} size="sm" state={card.state === "working" ? "working" : "idle"} />{card.state === "working" && <span class="sr-only">Working</span>}<span>{cardWhy(m.name, card.why)}</span></div>
       {card.result && card.kind === "task" && (
         <>
           <button type="button" class="nc-more muted" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide what it wrote" : "Show what it wrote"}</button>
@@ -152,7 +190,8 @@ function AddTask({ desk }: { desk: NightCrewDesk }) {
 
 function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView }) {
   const s = standup(board);
-  if (!s) return (
+  const night = board.night;
+  if (!s || !night) return (
     <aside class="nc-paper" aria-label="Standup">
       <h3>Standup</h3>
       <p class="muted">Written after the night's run. Set the budget, choose who is on duty, add tasks, then run the night.</p>
@@ -161,7 +200,7 @@ function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView })
   return (
     <aside class="nc-paper" aria-label="Standup" aria-live="polite">
       <h3>{`Standup · night ${board.night?.n ?? 1}`}</h3>
-      <p><b>{s.headline}</b> <span class="muted">{s.spend}</span></p>
+      <p><b>{standupHeadline(board) ?? s.headline}</b> <span class="muted">{`Used ${crewTokens(CREW.reduce((n, m) => n + (night.spent[m.id] ?? 0), 0))} of ${tokensLabel(night.budget)} tokens.`}</span></p>
       {s.note && <p class="muted">{s.note}</p>}
       {s.needs.length ? (
         <>
@@ -177,7 +216,7 @@ function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView })
         </>
       ) : <p>Nothing is waiting on you.</p>}
       <h4>The crew</h4>
-      <ul class="nc-lines">{s.lines.map((l) => <li>{standupLine(l)}</li>)}</ul>
+      <ul class="nc-lines">{s.lines.map((l) => <li>{l.on ? `${l.member.name} (${l.member.role.toLowerCase()}): finished ${l.finished}, used ${crewTokens(l.used)} of ${tokensLabel(l.share)} tokens.` : standupLine(l)}</li>)}</ul>
     </aside>
   );
 }

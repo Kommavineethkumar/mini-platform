@@ -5,10 +5,10 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/engine-entry";
-import { BOARD_KEY, readBoard } from "../src/core/nightcrew";
+import { BOARD_KEY, readBoard, type CrewBoard, type CrewCard } from "../src/core/nightcrew";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
-import { NightCrew } from "../src/ui/NightCrew";
+import { NightCrew, cardWhy, crewTokens, standupHeadline } from "../src/ui/NightCrew";
 import type { NightCrewHost } from "../src/ui/nightCrewDesk";
 import { FakePlatform, action, done, text } from "./fake";
 
@@ -55,14 +55,16 @@ describe("Labs: The night crew view", () => {
     await addTask("Compare three Lisbon venues");
     await addTask("Write the invite for 12 people");
     expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(2);
-    expect(root.textContent).toContain("Wren · Wren will take it.");
+    expect(root.textContent).toContain("Wren will take it.");
+    expect(root.textContent).not.toContain("Wren · Wren");
     // Nothing ran while tasks were added.
     expect(p.requests).toHaveLength(0);
     expect(button("Run the night")?.disabled).toBe(false);
     await act(() => must(button("Run the night")).click());
     await until(() => !!button("Run the night") && root.querySelectorAll(".nc-col.is-done .nc-card").length === 2, "the night to end");
     const paper = must(root.querySelector(".nc-paper"));
-    expect(paper.textContent).toContain("Overnight: 2 done, 2 need you.");
+    // Both cards that need you came from the two done tasks: they are said as of them, not as two more.
+    expect(paper.textContent).toContain("Overnight: 2 done · 2 of them need you.");
     const needs = [...paper.querySelectorAll(".nc-needs li")].map((li) => li.textContent);
     expect(needs[0]).toContain("Hold A for the 12th?");
     expect(needs[1]).toContain("Read the draft: Write the invite for 12 people");
@@ -212,5 +214,30 @@ describe("Labs: The night crew in the Agent", () => {
       expect(base.origin).toBe("ui");
       expect(typeof (await host.runTurn())).toBe("function");
     } finally { c.dispose(); }
+  });
+});
+
+describe("Labs: the night crew's words", () => {
+  const card = (id: string, state: CrewCard["state"], more: Partial<CrewCard> = {}): CrewCard => ({ id, title: id, member: "wren", state, kind: "task", createdAt: 0, night: 1, ...more });
+  const board = (cards: CrewCard[], endedAt?: number): CrewBoard => ({ v: 1, budget: 300_000, offDuty: [], cards, night: { n: 1, startedAt: 0, ...(endedAt ? { endedAt } : {}), budget: 300_000, share: 100_000, spent: {}, on: ["wren"] } });
+
+  it("says a card's colleague once", () => {
+    expect(cardWhy("Wren", undefined)).toBe("Wren will take it.");
+    expect(cardWhy("Wren", "Wren is on it.")).toBe("Wren is on it.");
+    expect(cardWhy("Wren", "Stopped by you before it finished.")).toBe("Wren · Stopped by you before it finished.");
+  });
+
+  it("counts so far while the night runs, and a draft from a done task as one of them once it ended", () => {
+    const cards = [card("a", "done"), card("b", "done"), card("c", "done"), card("r", "need", { kind: "review", from: "c" })];
+    expect(standupHeadline(board(cards))).toBe("Running: 3 done so far, 1 needs you.");
+    expect(standupHeadline(board(cards, 5))).toBe("Overnight: 3 done · 1 of them needs you.");
+    expect(standupHeadline(board([...cards, card("q", "need")], 5))).toBe("Overnight: 3 done · 1 of them needs you · 1 more needs you.");
+    expect(standupHeadline(board([card("a", "done")], 5))).toBe("Overnight: 1 done · nothing needs you.");
+  });
+
+  it("rounds tokens one way, so the crew's lines add up to the total", () => {
+    expect(crewTokens(7_700)).toBe("7.7k");
+    expect(crewTokens(23_100)).toBe("23k");
+    expect(crewTokens(400)).toBe("400");
   });
 });

@@ -8,6 +8,7 @@ import { downloadText } from "./export";
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
 import { Button, Dialog, Icon, IconButton, LinkButton, Pill, Tabs, ago } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
@@ -27,7 +28,7 @@ import { GraphProgressPreview } from "./GraphProgressPreview";
 import { SavedAgentProgress } from "./SavedAgentProgress";
 import { IssuesTab } from "./IssuesTab";
 import { AgentsPanel } from "./agents/AgentsPanel";
-import { agentsTabLabel, familyCounts, runFamily } from "./agents/family";
+import { agentsTabLabel, agentsTabWaiting, familyCounts, runFamily } from "./agents/family";
 import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 
@@ -676,7 +677,7 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
 }
 
 /** The section tabs. A row that is wider than the panel scrolls; the open tab is kept in view so it never sits cut off at the edge. */
-function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; label: string }[]; tab: InspectorTab; onChange: (t: InspectorTab) => void }) {
+function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; label: ComponentChildren }[]; tab: InspectorTab; onChange: (t: InspectorTab) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }); }, [tab]);
   return (
@@ -701,9 +702,17 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // The Agents tab lists the sub-agents of the run a card or chip pointed at (a run of this chat), else the open run's.
   const pointed = s.agentFocus ? s.runs[s.agentFocus.runId] : undefined;
   const agentsRun = pointed && pointed.conversationId === conv?.id ? pointed : run;
-  const agentsLabel = agentsTabLabel(familyCounts(runFamily(s, run, Date.now())));
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "agents", label: agentsLabel }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  // The tab counts the rows the list shows (the run it lists); who waits on you is a dot beside the count, said aloud.
+  const agentCounts = familyCounts(runFamily(s, agentsRun, Date.now()));
+  const agentsName = agentsTabLabel(agentCounts);
+  const agentsWaiting = agentsTabWaiting(agentCounts);
+  const agentsLabel = agentsWaiting
+    ? <>{agentsName}<span class="ag-attn-dot ag-tab-attn" data-attn="" aria-hidden="true" style={{ display: "inline-block", verticalAlign: "middle", marginInlineStart: "var(--sp-15)" }} /><span class="visually-hidden">{`, ${agentsWaiting}`}</span></>
+    : agentsName;
+  const tabs: { value: InspectorTab; label: ComponentChildren; name?: string }[] = [{ value: "run", label: "Run" }, { value: "agents", label: agentsLabel, name: agentsWaiting ? `${agentsName}, ${agentsWaiting}` : agentsName }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
+  const openTab = tabs.find((t) => t.value === tab);
+  const panelName = openTab?.name ?? (typeof openTab?.label === "string" ? openTab.label : "Inspector content");
   const visitId = visit.current;
   const close = () => { visit.current++; c.toggleInspector(false); };
   const scope = checkpointScope(c);
@@ -729,7 +738,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
           <InspectorTabs tabs={tabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <IconButton icon="x" size={13} label="Close inspector" onClick={close} />
         </div>
-        <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
+        <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={panelName}>
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
           {tab === "run" ? <RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /> : tab === "agents" ? (
             <>

@@ -90,10 +90,12 @@ function AgentDetail({ c, s, node, above, onOpen, onBack }: RowProps & { above: 
   const report = reply || (going || node.state === "failed" ? "" : node.preview ?? "");
   const runId = node.runId;
   const role = rolePill(node.name, roleWord(node));
-  const facts: [string, ComponentChildren][] = [["Status", agentStateWord(node)]];
-  // Labelled by what the time is: working, waiting on the person, or taken. A queued piece has no time (Status says Queued).
+  // The state is the pill beside the name, not a fact as well. Labelled by what the time is: working, waiting on the
+  // person, or taken. A queued piece has no time (its pill says Queued).
+  const facts: [string, ComponentChildren][] = [];
   if (timed) facts.push([agentElapsedLabel(node), <AgentTime key="t" node={node} />]);
-  if (node.steps !== undefined) facts.push(["Steps", String(node.steps)]);
+  // No steps is said once, under Steps ("It took no steps."), not as "Steps 0" above it.
+  if (node.steps) facts.push(["Steps", String(node.steps)]);
   if (node.tokens) facts.push(["Tokens", kTokens(node.tokens)]);
   if (node.model) facts.push(["Model", node.model]);
   return (
@@ -124,11 +126,13 @@ function AgentDetail({ c, s, node, above, onOpen, onBack }: RowProps & { above: 
       <div class="ag-agent-task">{node.task}</div>
       {node.state === "lost" && <div class="ag-agent-note">{LOST}</div>}
       {node.state === "failed" && node.preview && <div class="ag-agent-note" data-tone="danger">{node.preview}</div>}
-      <dl class="ag-agent-facts">
-        {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd class="num">{v}</dd></div>)}
-      </dl>
+      {facts.length > 0 && (
+        <dl class="ag-agent-facts">
+          {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd class="num">{v}</dd></div>)}
+        </dl>
+      )}
       {runId && (
-        <div class="ag-agent-detail-acts">
+        <div class="ag-agent-detail-acts" data-lead={going ? "stop" : "trace"}>
           {going && <Button size="sm" icon="stop" onClick={() => void c.requestStop(runId)}>Stop</Button>}
           <Button size="sm" kind="ghost" icon="history" label={`Open trace of ${node.name}`} onClick={() => openRun(c, runId)}>Open trace</Button>
         </div>

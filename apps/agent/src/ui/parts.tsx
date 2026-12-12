@@ -4,7 +4,7 @@ import { costLabel } from "../core/pricing";
 // re-exported here so older imports keep working.
 import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
-import type { ComponentChildren, JSX } from "preact";
+import { createContext, type ComponentChildren, type JSX } from "preact";
 import { useContext, useEffect, useId, useMemo, useReducer, useState } from "preact/hooks";
 import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
@@ -20,7 +20,7 @@ import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
-import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine, plainLine, roleName } from "./agents/family";
+import { AGENT_STATE_WORD, agentName, agentStateWord, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
 import { AgentTime, AgentViewContext, familyRootId } from "./agents/view";
 import { childAskLine, childRequests, shownRunStatus, stepHeldOnPerson, type ChildRequest } from "./childRequests";
 import { DiffView } from "./DiffView";
@@ -62,9 +62,20 @@ export function StatusPill({ status, label }: { status: string; label?: string }
   return <Pill kind={STATUS_KIND[status] ?? "neutral"} dot={status === "running" || status === "waiting"}>{label ?? STATUS_LABEL[status] ?? status}</Pill>;
 }
 
+/**
+ * Rows inside something that already spins (the side panel's live line, a sub-agent's card, an opened explore batch)
+ * show a call in hand as a static dot, not a second spinner. The kit's spinner sets its `display` inline, so no rule can
+ * hide it: the row leaves it out, and the stylesheets draw the dot (`.sicon[data-quiet]::before`, and the nested rows'
+ * `.step.running .sicon::before`).
+ */
+export const QuietLiveSteps = createContext(false);
+
 export function StepIcon({ s }: { s: Step["status"] }) {
+  const quiet = useContext(QuietLiveSteps);
   // The colours are the stylesheet's (`.sicon[data-s]`): a finished check is faint, only failure and "needs you" are coloured.
-  if (s === "running") return <span class="sicon" data-s={s}><Spinner size={11} color="var(--muted)" /></span>;
+  if (s === "running") return quiet
+    ? <span class="sicon" data-s={s} data-quiet="" aria-hidden="true" />
+    : <span class="sicon" data-s={s}><Spinner size={11} color="var(--muted)" /></span>;
   const name = s === "ok" ? "check" : s === "denied" ? "x" : s === "error" ? "warn" : "minus";
   return <span class="sicon" data-s={s} aria-hidden="true">{s === "waiting" ? <span class="sdot" /> : <Icon name={name} size={12} />}</span>;
 }
@@ -325,6 +336,8 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const view = useContext(AgentViewContext);
   // The list is the family of the run a person started, so a card inside a sub-agent's own steps points up to that run.
   const rootId = view && c ? familyRootId(c.state.runs, starterId ?? leadRunOf(c, step)?.id) : undefined;
+  // What it reported, once it is done, as one muted line under its head (the row above it reads as the task only).
+  const said = state === "done" && step.summary ? withoutEngineIds(childLine(step.summary).replace(/^\d+ steps? · /, "")) : "";
   return (
     <div class="sub-card" role="group" data-state={state} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}>
       <div class="sub-head">
@@ -347,11 +360,12 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
           )}
         </span>
       </div>
+      {said && <div class="muted sub-said" title={said}>{said}</div>}
       {state === "lost" && <div class="muted sub-lost">{SUB_LOST}</div>}
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
         <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
-          {shown.map((x) => <StepRow key={x.id} step={x} compact c={c} runId={sub?.id} />)}
+          <QuietLiveSteps.Provider value={true}>{shown.map((x) => <StepRow key={x.id} step={x} compact c={c} runId={sub?.id} />)}</QuietLiveSteps.Provider>
         </div>
       )}
     </div>
@@ -548,6 +562,19 @@ export function subTaskTitle(step: Pick<Step, "title" | "input" | "subRunId" | "
   return words ? `${title.slice(0, at)}${words}…` : title;
 }
 
+/**
+ * A sub-agent's step as the task alone ("List every note and say which ones are still open…"), for a row drawn above
+ * the sub-agent's own card: the card's head names who does it, how it stands and how long it took.
+ */
+export function subTaskOnly(step: Pick<Step, "title" | "input" | "subRunId" | "virtual">): string {
+  const title = subTaskTitle(step);
+  const given = rec(step.input).task;
+  if (typeof given !== "string") return title;
+  const head = given.replace(/\s+/g, " ").trimStart().slice(0, 12);
+  const at = head ? title.indexOf(head) : -1;
+  return at > 0 ? title.slice(at) : title;
+}
+
 const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: "sub-task", ask: "question", plan: "plan", review: "review", handoff: "hand-off", surface: "surface" };
 
 /**
@@ -584,7 +611,9 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   const hasDetail = detail || !!replayAt;
   const asking = step.virtual === "ask";
   const sub = step.subRunId ? c?.state.runs[step.subRunId] : undefined;
-  const title = step.status === "waiting" ? (asking ? `Asking you: ${step.title}` : `Wants to: ${step.title}`) : subTaskTitle(step);
+  // A sub-agent drawn under its row as a card (its head names it): the row is the task alone, and its report goes in the card.
+  const nested = !compact && !fanout && family === "subagent";
+  const title = step.status === "waiting" ? (asking ? `Asking you: ${step.title}` : `Wants to: ${step.title}`) : nested ? subTaskOnly(step) : subTaskTitle(step);
   // A step that hands work to a sub-agent held on the person waits for them, not works: no spinner, and it says so.
   const held = !compact && stepHeldOnPerson(step, c?.state?.runs, Date.now());
   const shownStatus = held ? "waiting" : step.status;
@@ -594,7 +623,8 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   }, [step.subRunId, !!sub]);
   // A sub-agent's step carries the engine's own line ("1 step · **Found**…"): it is one line here, so it is said in
   // plain words.
-  const said = step.subRunId && step.summary ? childLine(step.summary) : step.summary;
+  // Engine ids ("id n_mxkw…") are not words a person reads: they are left out of the line.
+  const said = nested ? "" : withoutEngineIds(step.subRunId && step.summary ? childLine(step.summary) : step.summary);
   if (family === "escalate") {
     return (
       <div class="step-escalate" role="note" aria-label="Model escalation">
@@ -648,15 +678,18 @@ export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: 
   const live = steps.some((s) => s.status === "running");
   const counts = exploreCounts(steps) || `${steps.length} reads`;
   const bodyId = useId();
+  const quiet = useContext(QuietLiveSteps);
   return (
     <div class={`explore${live ? " live" : ""}`} role="group" aria-label={`${live ? "Exploring" : "Explored"} ${counts}`}>
       <button type="button" class="explore-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => setOpen(!open)}>
-        <span class="sicon">{live ? <Spinner size={11} color="var(--muted)" /> : <Icon name="search" size={12} />}</span>
+        {live && quiet
+          ? <span class="sicon" data-s="running" data-quiet="" aria-hidden="true" />
+          : <span class="sicon">{live ? <Spinner size={11} color="var(--muted)" /> : <Icon name="search" size={12} />}</span>}
         <span class="t">{live ? "Exploring" : "Explored"} {counts}</span>
         <span class="muted num">· {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
         <Icon name={open ? "down" : "right"} size={10} />
       </button>
-      {open && <div class="explore-body" id={bodyId}>{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}</div>}
+      {open && <div class="explore-body" id={bodyId}><QuietLiveSteps.Provider value={live}>{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}</QuietLiveSteps.Provider></div>}
     </div>
   );
 }
@@ -719,10 +752,14 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
             {running
               ? <span class="sicon"><Spinner size={11} color="var(--muted)" /></span>
               : <span class="sicon" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
-            <span class="steps-label">{steps.length} step{steps.length === 1 ? "" : "s"}</span>
-            {families && <span class="steps-fam">· {families}</span>}
-            {failed > 0 && <span class="steps-failed">· {failed} failed</span>}
-            {running && <span class="steps-now">· {subTaskTitle(running)}</span>}
+            {/* One line of text, its pieces parted by " · " and nothing else (no flex gap between them). One step is named
+                by its kind alone ("1 sub-task"); several are counted, then by kind ("4 steps · 1 read, 3 sub-tasks"). */}
+            <span class="steps-sum">
+              <span class="steps-label">{steps.length === 1 && families ? families : `${steps.length} step${steps.length === 1 ? "" : "s"}`}</span>
+              {steps.length > 1 && families && <>{" "}<span class="steps-fam">· {families}</span></>}
+              {failed > 0 && <>{" "}<span class="steps-failed">· {failed} failed</span></>}
+              {running && <>{" "}<span class="steps-now">· {subTaskTitle(running)}</span></>}
+            </span>
           </button>
           {live && <LinkButton tone="muted" class="steps-trace" label="Open trace of this run" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>}
         </div>
@@ -892,6 +929,26 @@ export function ChildAskCard({ req, c }: { req: ChildRequest; c: Controller }) {
   );
 }
 
+/** The lead line over a request or question: who asks, in the words a sub-agent's card uses (`childAskLine`). */
+export function ownAskLine(step: Step, name = "The agent"): string {
+  return childAskLine({ name, step });
+}
+
+/** The run's own request or question, under the same one-line lead a sub-agent's has ("The agent needs your approval"). */
+function OwnAskCard({ step, run, c, by }: { step: Step; run: Run; c: Controller; by?: RunActor }) {
+  const lead = ownAskLine(step, by?.name);
+  const ask = step.virtual === "ask";
+  return (
+    <section class="own-ask" aria-label={lead} data-step={step.id} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", margin: "var(--sp-1) 0" }}>
+      <div class="child-ask-lead" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-meta)", fontWeight: "var(--fw-semibold)" }}>
+        <span class="sicon" data-s="waiting" aria-hidden="true"><span class="sdot" /></span>
+        <span>{lead}</span>
+      </div>
+      {ask ? <AskCard step={step} c={c} /> : <RequestCard step={step} c={c} runId={run.id} />}
+    </section>
+  );
+}
+
 export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, menu, shareAnswer }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
@@ -928,7 +985,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <>
             <StepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} />
             {g.steps.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
-            {waiting && g.steps.includes(waiting) && (waiting.virtual === "ask" ? <AskCard key={waiting.id} step={waiting} c={c} /> : <RequestCard key={waiting.id} step={waiting} c={c} runId={run.id} />)}
+            {waiting && g.steps.includes(waiting) && <OwnAskCard key={waiting.id} step={waiting} run={run} c={c} by={by} />}
             {heldIn(g.steps).map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
           </>
         ),

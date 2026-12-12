@@ -193,7 +193,9 @@ describe("the Agents list", () => {
     // The role is not said twice: a role's own sub-agent is named by it, so only the state is pilled.
     expect(text(".ag-agent-pills > *", detail)).toEqual(["Working"]);
     const facts = Object.fromEntries(all(".ag-agent-facts > div", detail).map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
-    expect(facts).toMatchObject({ Status: "Working", Steps: "2", Model: "deep" });
+    // The state is the pill, not a fact as well.
+    expect(facts).toMatchObject({ Steps: "2", Model: "deep" });
+    expect(facts.Status).toBeUndefined();
     expect(facts["Working for"]).toMatch(/^4\ds$/);
     // Its steps as the run view shows them, and its reply as formatted text.
     expect(text(".ag-agent-steps button.step .t", detail)).toEqual(["Read server.log · 812 lines", "Find the config"]);
@@ -281,7 +283,7 @@ describe("ids, helpers and waiting", () => {
     await click(row("Researcher"));
     expect(text(".ag-agent-pills .mini-pill, .ag-agent-pills > *").some((t) => t === "Waiting for you")).toBe(true);
     const facts = Object.fromEntries(all(".ag-agent-facts > div").map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
-    expect(facts.Status).toBe("Waiting for you");
+    expect(facts.Status).toBeUndefined();
     // The time is labelled by what it is: held on the person, not running.
     expect(facts["Waiting for"]).toMatch(/^4\ds$/);
     expect(facts["Running for"]).toBeUndefined();
@@ -307,14 +309,15 @@ describe("ids, helpers and waiting", () => {
 });
 
 describe("the inspector's Agents tab", () => {
-  it("comes after Run, counts the sub-agents that are going, and shows the list", async () => {
+  it("comes after Run, counts the sub-agents the list holds, and shows the list", async () => {
     const { c } = await setup();
     const Host = () => { const s = useCtl(c); return <Inspector c={c} s={s} sheet />; };
     await act(async () => { c.toggleInspector(true, "agents"); });
     await act(() => render(<Host />, root));
     await settle();
-    expect(text('[role="tab"]').slice(0, 3)).toEqual(["Run", "Agents · 1", "Plan"]);
-    expect(the('[role="tab"][aria-selected="true"]').textContent).toBe("Agents · 1");
+    // The tab counts the rows the list shows.
+    expect(text('[role="tab"]').slice(0, 3)).toEqual(["Run", `Agents · ${all(".ag-inspector-body .ag-agent-row").length}`, "Plan"]);
+    expect(the('[role="tab"][aria-selected="true"]').textContent).toBe("Agents · 4");
     expect(text(".ag-inspector-body .ag-agents-list > li > .ag-agent-row .ag-agent-name")).toContain("Relay");
     // The Run tab no longer lists helpers as raw job ids.
     await act(async () => { c.toggleInspector(true, "run"); });
@@ -322,11 +325,12 @@ describe("the inspector's Agents tab", () => {
     expect(root.textContent).not.toContain("job_1");
   });
 
-  it("has no count when nothing is going", async () => {
+  it("still counts the list's rows when nothing is going, so the tab and the list agree", async () => {
     const { c } = await setup({ root: { status: "done", endedAt: 5000 } });
     await act(async () => { c.toggleInspector(true, "agents"); });
     await act(() => render(<Inspector c={c} s={c.state} sheet />, root));
-    expect(text('[role="tab"]')[1]).toBe("Agents");
+    expect(text('[role="tab"]')[1]).toBe(`Agents · ${all(".ag-inspector-body .ag-agent-row").length}`);
+    expect(one('[role="tab"] .ag-attn-dot')).toBeNull();
   });
 });
 
@@ -404,7 +408,7 @@ describe("the strip above the composer", () => {
     expect(order).toEqual(["ag-strip", "composer"]);
     await click(one(".ag-strip-chip"));
     await settle(60); // the inspector is loaded on demand
-    expect(one('.ag-inspector [role="tab"][aria-selected="true"]')?.textContent).toBe("Agents · 1");
+    expect(one('.ag-inspector [role="tab"][aria-selected="true"]')?.textContent).toBe("Agents · 4");
     expect(one(".ag-inspector .ag-agent-detail")?.getAttribute("aria-label")).toBe("Sub-agent: Researcher");
   });
 });

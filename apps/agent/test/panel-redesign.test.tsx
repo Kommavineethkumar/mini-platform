@@ -118,7 +118,7 @@ describe("the panel's transcript, as words", () => {
     expect(activitySummary(run("r"), [...two.slice(0, 1), step("x", "Write", { status: "error" })])).toMatch(/· 1 failed$/);
     expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined }), [step("x", "Write", { status: "error", endedAt: undefined })])).toBe("Interrupted · 1 step · 1 failed");
     expect(liveLine({ status: "running" }, [step("a", "Read the page"), step("b", "Search the notes", { status: "running" })])).toBe("Search the notes");
-    expect(liveLine({ status: "running" }, [])).toBe("Thinking");
+    expect(liveLine({ status: "running" }, [])).toBe("Thinking…");
     expect(liveLine({ status: "waiting" }, [])).toBe("Waiting for you");
     expect(handoffLine({ virtual: "ask", title: "Which one", ask: { prompt: "Which one", waitFor: { kind: "sign-in" } } })).toContain("sign in");
     // A step that needs approval is named by its request card, not a second time by the sentence over it.
@@ -223,7 +223,7 @@ describe("the panel's transcript, drawn", () => {
     expect(all(".pn-act-steps .step.running")).toHaveLength(1);
   });
 
-  it("a step that waits on the person: a handoff card at the foot of the thread, and what was allowed as a line", async () => {
+  it("a step that waits on the person: a handoff card right under the waiting line, and what was allowed as a line after it", async () => {
     const { c } = await setup();
     const ask = step("q", "Which folder", { status: "waiting", endedAt: undefined, virtual: "ask", request: "req_1", ask: { prompt: "Which folder should I use?", choices: [{ id: "a", label: "Work" }, { id: "b", label: "Home" }] } });
     await seed(c, chat({ lastStatus: "waiting" }), [run("r1", { status: "waiting", endedAt: undefined, segments: [], steps: [step("a", "Read the page"), ask], grantsUsed: ["notes.create.v1"] })]);
@@ -236,14 +236,17 @@ describe("the panel's transcript, drawn", () => {
     expect(one(".pn-handoff-s", card).textContent).toBe("It has a question for you before it can go on. The task is paused until you answer.");
     expect(one(".ask-card", card).textContent).toContain("Which folder should I use?");
     expect(one(".pn-act-t").textContent).toBe("Waiting for you");
-    // One attention dot, the card title's: the waiting line is quiet words with no dot and no spinner.
+    // The waiting line wears the chat rows' waiting dot, and no spinner; the card title keeps its own.
     expect(one(".pn-act").hasAttribute("data-waiting")).toBe(true);
     expect(one(".pn-act").hasAttribute("data-live")).toBe(false);
     expect(maybe(".pn-act-line .pn-mark")).toBeNull();
-    expect(maybe(".pn-act-line .pn-dot")).toBeNull();
+    expect(maybe(".pn-act-line .mini-spin")).toBeNull();
+    expect(one('.pn-act-line .sicon[data-s="waiting"] .sdot').closest(".sicon")?.getAttribute("aria-hidden")).toBe("true");
     expect(all(".pn-dot")).toEqual([one(".pn-handoff-title .pn-dot")]);
-    // The handoff card is the last thing in the thread.
-    expect(one(".ag-thread").lastElementChild).toBe(card);
+    // The handoff card sits right under the waiting line, and what was allowed comes after it.
+    expect(one(".pn-act").nextElementSibling).toBe(card);
+    expect(card.compareDocumentPosition(one(".pn-allowed")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(one(".ag-thread").lastElementChild).toBe(one(".pn-allowed"));
     // Allowed for this task: a line that opens, not a card.
     const allowed = one<HTMLButtonElement>("button.pn-allowed-line");
     expect(allowed.textContent).toContain("Allowed for this task");

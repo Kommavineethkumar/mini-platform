@@ -3,7 +3,7 @@
 // bot keeps its own round face under the same dot, and the stylesheet hides the kit's ring and badge inside a face.
 // A small bot face with no glyph and no picture carries the first letter of its name (src/ui/BotFace.tsx).
 import { readFileSync } from "node:fs";
-import { render } from "preact";
+import { type ComponentProps, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AgentFace, AgentFaceStack, FaceState } from "../src/ui/agents/AgentFace";
@@ -19,6 +19,8 @@ afterEach(() => { render(null, root); root.remove(); });
 const s = { botPictures: {}, sessions: {}, runs: {}, convs: [{ id: "conv_bot", title: "Relay", bot: { id: "conv_bot" } }] } as unknown as Parameters<typeof AgentFace>[0]["s"];
 const dot = () => root.querySelector(".ag-face-state");
 const css = readFileSync("src/ui/agents/agents.css", "utf8") // read from the package root, where vitest runs;
+/** AgentFace's `role` is the piece's role id, not an ARIA role: its props go in as an object, so the a11y lint does not read it as one. */
+const agentFace = (props: ComponentProps<typeof AgentFace>) => <AgentFace {...props} />;
 
 describe("the state dot on a tile", () => {
   const cases: [StartedState, boolean, string | null][] = [
@@ -27,7 +29,7 @@ describe("the state dot on a tile", () => {
   ];
   for (const [state, queued, shown] of cases) {
     it(`${state}${queued ? " (queued)" : ""} draws ${shown ?? "no dot"}`, async () => {
-      await act(() => render(<AgentFace s={s} role="explore" id="a" state={state} queued={queued} size="md" />, root));
+      await act(() => render(agentFace({ s, role: "explore", id: "a", state, queued, size: "md" }), root));
       expect(dot()?.getAttribute("data-state") ?? null).toBe(shown);
       if (shown) expect(dot()?.getAttribute("aria-hidden")).toBe("true");
       // The kit's avatar still carries the state, so a label says it in words.
@@ -37,15 +39,15 @@ describe("the state dot on a tile", () => {
 
   it("is the same mark at every size", async () => {
     for (const size of ["xs", "sm", "md", "lg"] as const) {
-      await act(() => render(<AgentFace s={s} role="planner" id="a" state="running" size={size} />, root));
+      await act(() => render(agentFace({ s, role: "planner", id: "a", state: "running", size }), root));
       expect(root.querySelector(`.ag-face[data-size="${size}"] > .ag-face-state[data-state="working"]`)).not.toBeNull();
     }
   });
 
   it("no state draws no dot, and a label names the face with its state", async () => {
-    await act(() => render(<AgentFace s={s} role="planner" id="a" />, root));
+    await act(() => render(agentFace({ s, role: "planner", id: "a" }), root));
     expect(dot()).toBeNull();
-    await act(() => render(<AgentFace s={s} role="planner" id="a" state="running" label="Planner" />, root));
+    await act(() => render(agentFace({ s, role: "planner", id: "a", state: "running", label: "Planner" }), root));
     expect(root.querySelector(".mini-bot")?.getAttribute("aria-label")).toBe("Planner, working");
   });
 
@@ -58,7 +60,7 @@ describe("the state dot on a tile", () => {
 
   it("a bot keeps its round face and wears the state of this piece of work, not of its own chat", async () => {
     // The bot's own chat is at rest (no session, no run), yet it is working here.
-    await act(() => render(<AgentFace s={s} role="bot:conv_bot" id="a" state="running" label="Relay" />, root));
+    await act(() => render(agentFace({ s, role: "bot:conv_bot", id: "a", state: "running", label: "Relay" }), root));
     const face = root.querySelector(".ag-face");
     expect(face?.getAttribute("data-shape")).toBe("round");
     expect(face?.querySelector(".ag-face-mark")).toBeNull(); // no role mark: it is the bot's own look
@@ -77,7 +79,7 @@ describe("the state dot on a tile", () => {
     await act(() => render(<AgentFaceStack s={s} agents={[{ id: "a", role: "bot:conv_bot", state: "running" }]} />, root));
     expect(root.querySelector(".ag-face-stack > .mini-bot")?.getAttribute("data-state")).toBe("idle");
     expect(dot()).toBeNull();
-    await act(() => render(<AgentFace s={s} role="bot:conv_bot" id="a" />, root));
+    await act(() => render(agentFace({ s, role: "bot:conv_bot", id: "a" }), root));
     expect(root.querySelector(".ag-face")).toBeNull();
     expect(root.querySelector(".mini-bot")).not.toBeNull();
   });

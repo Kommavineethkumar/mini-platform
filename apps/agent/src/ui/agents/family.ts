@@ -93,6 +93,19 @@ function givenTask(step: { input?: unknown }): string | undefined {
   return typeof task === "string" && task.trim() ? task.trim() : undefined;
 }
 
+/**
+ * A line with the engine's record ids taken out: "Create a note · id n_mxkwfxzvgjwv" reads "Create a note". Only an
+ * "id" followed by an id of the engine's shape (a short lowercase prefix, an underscore, a long run of letters and
+ * digits) goes, with the separator before it; any other words, numbers and ids are kept.
+ */
+export function withoutEngineIds(text: string | undefined): string {
+  if (!text) return "";
+  return text
+    .replace(/(^|\s*[·,;]\s*|\s+)\(?\bid:?\s+[a-z]{1,6}_[a-z0-9]{8,}\)?(?=$|[\s.,;·])/g, "")
+    .replace(/^\s*[·,;]\s*/, "")
+    .trim();
+}
+
 const oneLine = (text: string | undefined): string | undefined => plainLine(text) || undefined;
 
 /**
@@ -272,12 +285,17 @@ export function fanoutLine(children: readonly { status: string }[]): string {
 }
 
 /**
- * The Agents tab's label: "Agents · 1 waiting" while anyone is held on the person (that is what needs them), else
- * "Agents · 2" for how many are going, else "Agents".
+ * The Agents tab's label: "Agents · 5" for how many the list holds (the same rows the list shows, the same pieces the
+ * strip's line counts), else "Agents". Who waits on the person is a mark beside it (`agentsTabWaiting`), not another
+ * number, so the tab stays short and its number never means two things.
  */
-export function agentsTabLabel(counts: Pick<FamilyCounts, "going" | "waiting">): string {
-  if (counts.waiting > 0) return `Agents · ${counts.waiting} waiting`;
-  return counts.going > 0 ? `Agents · ${counts.going}` : "Agents";
+export function agentsTabLabel(counts: Pick<FamilyCounts, "total">): string {
+  return counts.total > 0 ? `Agents · ${counts.total}` : "Agents";
+}
+
+/** What the tab's attention mark says aloud: "1 waiting for you", or nothing while no one waits. */
+export function agentsTabWaiting(counts: Pick<FamilyCounts, "waiting">): string {
+  return counts.waiting > 0 ? `${counts.waiting} waiting for you` : "";
 }
 
 /**

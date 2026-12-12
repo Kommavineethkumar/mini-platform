@@ -378,3 +378,32 @@ describe("a sub-agent's request in the side panel", () => {
     expect(views).toContainEqual({ app: "core", view: "requests", params: { id: "req_child" } });
   });
 });
+
+describe("a sub-agent's row and its card, and the run's own request", () => {
+  it("reads the row as the task alone, with the report as one muted line in the card once it is done", async () => {
+    const { c } = await setup();
+    const d = delegate({ status: "ok", endedAt: NOW - 1000, summary: "1 step · **Filed** the note call the plumber." });
+    const p = run("parent", { steps: [d], segments: [{ type: "step", stepId: "d1" }] });
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p, child: run("child", { parentRunId: "parent", steps: [step("x")] }) } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const toggle = one<HTMLButtonElement>(".steps-toggle");
+    if (toggle.getAttribute("aria-expanded") !== "true") await press(toggle);
+    expect(one('button.step[data-step-id="d1"] .t').textContent).toBe("File exactly one note");
+    expect(one('button.step[data-step-id="d1"]').textContent).not.toContain("1 step");
+    const said = one(".sub-card .sub-said");
+    expect(said.textContent).toBe("Filed the note call the plumber.");
+    expect(said.previousElementSibling?.classList.contains("sub-head")).toBe(true);
+  });
+
+  it("gives the run's own request the same one-line lead a sub-agent's has", async () => {
+    const { c } = await setup();
+    const own = approval({ id: "ow", request: "req_own" });
+    const p = going("parent", { status: "waiting", steps: [own], segments: [{ type: "step", stepId: "ow" }] });
+    await act(() => c.set({ runs: { ...c.state.runs, parent: p } }));
+    await act(() => render(<RunBody run={p} c={c} />, root));
+    const card = one(".own-ask");
+    expect(card.getAttribute("aria-label")).toBe("The agent needs your approval");
+    expect(one(".child-ask-lead", card).textContent).toBe("The agent needs your approval");
+    expect(maybe(".child-ask")).toBeNull();
+  });
+});

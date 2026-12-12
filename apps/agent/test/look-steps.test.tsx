@@ -94,3 +94,38 @@ describe("a finished run's steps", () => {
     expect(root.querySelector("button.step.running .mini-spin")).not.toBeNull();
   });
 });
+
+describe("the block's head line", () => {
+  it("names one step by its kind alone, counts several then by kind, and parts the pieces with one separator", async () => {
+    const sub = step({ id: "d1", action: "agent.delegate.v1", virtual: "delegate", title: "Explore · List every note", input: { task: "List every note" } });
+    let toggle = await show([sub], "done");
+    expect(toggle.querySelector(".steps-label")?.textContent).toBe("1 sub-task");
+    expect(toggle.querySelector(".steps-fam")).toBeNull();
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 sub-task");
+    render(null, root);
+    toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2" }, { ...sub, id: "d3" }], "done");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("3 steps · 1 read, 2 sub-tasks");
+    // The pieces sit in one line of text: no flex gap adds to the space before a separator.
+    expect(toggle.querySelector(".steps-fam")?.parentElement?.classList.contains("steps-sum")).toBe(true);
+  });
+});
+
+describe("rows inside something that already spins", () => {
+  it("show a call in hand as a static dot, with no second spinner", async () => {
+    const { QuietLiveSteps } = await import("../src/ui/parts");
+    const steps = [step({ id: "s2", title: "Read the inbox", status: "running" })];
+    await act(() => render(<QuietLiveSteps.Provider value={true}><StepsBlock steps={steps} run={{ id: "run_1", steps, status: "running" } as unknown as Run} c={c} compact /></QuietLiveSteps.Provider>, root));
+    expect(root.querySelector(".mini-spin")).toBeNull();
+    const icon = root.querySelector("button.step.running .sicon");
+    expect(icon?.hasAttribute("data-quiet")).toBe(true);
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+  });
+});
+
+describe("a step's line", () => {
+  it("leaves the engine's record id out", async () => {
+    await show([step({ action: "notes.create.v1", title: "Create a note", summary: "id n_mxkwfxzvgjwv" })]);
+    const row = root.querySelector("button.step .t");
+    expect(row?.textContent).toBe("Create a note");
+  });
+});
