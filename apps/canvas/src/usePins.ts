@@ -58,6 +58,7 @@ export function usePins(host: PinsHost): PinsApi {
   const [pinnedKeys, setPinnedKeys] = useState<ReadonlySet<string>>(() => new Set());
   /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
   const placeTurn = useRef<Promise<unknown>>(Promise.resolve());
+  const pinFlight = useRef(new Set<string>());
   /** Only the newest sidebar publish is sent. */
   const publishSeq = useRef(0);
   /** The places last published, and how each pinned board stood then (to publish again only when the open board's changes). */
@@ -164,12 +165,17 @@ export function usePins(host: PinsHost): PinsApi {
     const board = boardOf(r);
     if (!pinnable(board.key)) { setToast("This board can't be pinned: its name is too long for the sidebar."); return; }
     const ws = workspaceNow();
+    const intent = JSON.stringify([ws, board.key]);
+    if (pinFlight.current.has(intent)) return;
+    pinFlight.current.add(intent);
     const was = pinnedKeys.has(board.key);
-    const spot = was ? null : spotHere();
     try {
+      const spot = was ? null : spotHere();
       if (!await changePlaces((p) => (was ? withoutPin(p, board.key) : withPin(p, board, spot))) || roomRef.current !== r) return;
       tell(was ? `Unpinned ${board.title}` : `Pinned ${board.title} to the sidebar`);
-    } catch (e) { if (workspaceNow() === ws && roomRef.current === r) setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`); }
+    } catch (e) {
+      if (workspaceNow() === ws && roomRef.current === r) setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`);
+    } finally { pinFlight.current.delete(intent); }
   };
   /** A pinned board that is not the one open here: Canvas shows the board of where you are, and never switches by itself. */
   const elsewhere = (id: string) => {

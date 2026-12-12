@@ -240,6 +240,35 @@ it("says plainly when a pinned board is not the one open here, and switches noth
   expect((mocks.collab as MiniCollab).setMode).not.toHaveBeenCalled();
 });
 
+it("saves and publishes one pin on a rapid double-click, then allows deliberate unpin", async () => {
+  const write = vi.spyOn(appKv,"set");
+  try {
+    const pin = must(button("Pin this board"),"pin");
+    await act(() => { pin.click(); pin.click(); });
+    await tick(100);
+    expect(write.mock.calls.filter(([key]) => key===placesKey("local:ws_1"))).toHaveLength(1);
+    expect(mocks.set).toHaveBeenCalledTimes(1);
+    expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
+    await click(button("Pin this board"));
+    expect(kept()?.pins).toEqual([]);
+    expect(write.mock.calls.filter(([key]) => key===placesKey("local:ws_1"))).toHaveLength(2);
+  } finally { write.mockRestore(); }
+});
+
+it("allows an explicit Pin retry after the first save is refused", async () => {
+  const write = vi.spyOn(appKv,"set").mockRejectedValueOnce(new Error("Fixture save refused"));
+  try {
+    await click(button("Pin this board"));
+    expect(host.textContent).toContain("Could not pin this board");
+    expect(kept()).toBeUndefined();
+    expect(mocks.set).not.toHaveBeenCalled();
+    await click(button("Pin this board"));
+    expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
+    expect(write.mock.calls.filter(([key]) => key===placesKey("local:ws_1"))).toHaveLength(2);
+    expect(mocks.set).toHaveBeenCalledTimes(1);
+  } finally { write.mockRestore(); }
+});
+
 it("unpins from the sidebar and from the Pin button", async () => {
   await pinOnRight();
   expect(await command("action", { id: SCOPE.key, action: "unpin" })).toEqual({ done: true });
