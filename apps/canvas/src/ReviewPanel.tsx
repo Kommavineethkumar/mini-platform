@@ -71,7 +71,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const canCommit = () => open.current && !p.readOnly;
   useEffect(() => setProblem(null), [p.selection.join(",")]);
   const boxes = shapes.filter(isBox);
-  const write = (patch: ShapePatch) => { setProblem(null); p.onWrite(patchOps(p.doc, editable, patch)); };
+  const write = (patch: ShapePatch) => { if (!canCommit()) return; setProblem(null); p.onWrite(patchOps(p.doc, editable, patch)); };
   const clips = clipChoice(p.doc, p.selection);
   const title = one ? shapeName(one) : all.length ? `${all.length} shapes` : "Inspect";
 
@@ -113,7 +113,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
         {clips !== undefined && !p.readOnly && (
           <Section title="Frame">
             <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
-              onChange={(choice) => { if (choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
+              onChange={(choice) => { if (canCommit() && choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
             <p class="review-hint">Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.</p>
           </Section>
         )}
