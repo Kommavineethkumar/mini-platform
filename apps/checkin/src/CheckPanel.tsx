@@ -129,9 +129,14 @@ function ScopedCheckPanel({ project }: { project: string }) {
           <Button disabled={busy} onClick={() => {
             if (removalRef.current !== removal) return;
             void run(async () => {
-              const result = await call<{ removed: boolean }>("checkin.check.remove.v1", { checkId: removal.checkId });
-              if (result?.removed !== true) throw new Error("Could not confirm check removal.");
-            }, "Check removed.");
+              let detail = "";
+              try {
+                const result = await call<{ removed: boolean }>("checkin.check.remove.v1", { checkId: removal.checkId });
+                if (result?.removed === true) return "Check removed.";
+              } catch (e) { detail = ` ${explain(e)}`; }
+              await reload();
+              throw new Error(`Could not confirm check removal.${detail}`);
+            });
           }}>Remove check</Button>
         </div>
       </section>}

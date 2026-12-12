@@ -279,3 +279,39 @@ it("distinguishes a saved Weekly Check from a failed host schedule update", asyn
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(`Pause saved. ${scheduleWarning}`);
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toHaveLength(1);
 });
+
+it.each([false, true])("checks the Weekly Check list without resending an unconfirmed removal (read fails: %s)", async (readFails) => {
+  let removed = false;
+  let reads = 0;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") {
+      reads++;
+      if (readFails && reads === 2) throw new Error("Cannot read the schedule list yet");
+      return removed ? { checks: [] } : listed;
+    }
+    if (action === "checkin.check.remove.v1") {
+      removed = true;
+      throw new Error("The removal reply was lost");
+    }
+    throw new Error(`Unexpected call: ${action}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => button("Remove").click());
+  await act(() => { const confirm = button("Remove check"); confirm.click(); confirm.click(); });
+  await flush();
+  expect(reads).toBe(2);
+  expect(button("Run this week now")).toBeUndefined();
+  expect(host.textContent).toContain("Could not confirm check removal");
+  if (readFails) {
+    expect(host.textContent).toContain("Cannot read the schedule list yet");
+    await act(() => button("Retry loading checks").click());
+    await flush();
+    expect(reads).toBe(3);
+  }
+  expect(host.textContent).not.toContain("Check removed.");
+  expect(host.querySelector(`article[aria-label="${check.title}"]`)).toBeNull();
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.remove.v1")).toEqual([
+    ["checkin.check.remove.v1", { checkId: "chk1" }],
+  ]);
+});
