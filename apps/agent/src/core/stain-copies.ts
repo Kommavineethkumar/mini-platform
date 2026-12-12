@@ -21,6 +21,12 @@ import type { Run, Step } from "./types";
 /** The most copies a value's row lists; the rest are counted. */
 export const MAX_COPIES = 3;
 
+/**
+ * The most copies a value's row lists once the person pressed "Show them" (memory only, for that card). A press of the
+ * row's buttons reaches only the places listed, so listing more is how more is reached; the rest are still counted.
+ */
+export const MAX_COPIES_ALL = 12;
+
 export interface StainCopy {
   /** The run that recorded the step (the lead run, or one of its sub-agents). */
   runId: string;
@@ -69,9 +75,9 @@ const titleOf = (s: Step) => (s.title.split(" · ")[0] ?? s.title).trim().slice(
  * Where else the run put the stained value `value` of step `here`: calls of the run (lead run and sub-agents) that wrote it
  * into one of Mini's own apps and ran, and other sends of the run that wait on a stained request carrying the same value.
  * Oldest first. A simulated call, a call that failed or was denied, and the step itself are left out. A value cut short on
- * a card (no wash key) has no copies, since its exact text is not known.
+ * a card (no wash key) has no copies, since its exact text is not known. At most `limit` are listed; `more` counts the rest.
  */
-export function stainCopies(value: string, runs: readonly Pick<Run, "id" | "steps">[], here: string): StainCopies {
+export function stainCopies(value: string, runs: readonly Pick<Run, "id" | "steps">[], here: string, limit = MAX_COPIES): StainCopies {
   const key = washKey(value);
   if (!key) return { copies: [], more: 0 };
   const found: (StainCopy & { at: number })[] = [];
@@ -86,7 +92,7 @@ export function stainCopies(value: string, runs: readonly Pick<Run, "id" | "step
     }
   }
   found.sort((a, b) => a.at - b.at);
-  const copies = found.slice(0, MAX_COPIES).map(({ at: _at, ...c }) => c);
+  const copies = found.slice(0, limit).map(({ at: _at, ...c }) => c);
   return { copies, more: Math.max(0, found.length - copies.length) };
 }
 
@@ -190,11 +196,15 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 
 /**
  * The card's line after the person's one press of "Swap in every place": how many other sends and notes now carry their
- * clean address `to`, that every send still asks, and how many places were left as they were.
+ * clean address `to`, that every send still asks, how many places were left as they were, and how many places of the run
+ * the card did not list (`notListed`), which the press never reached.
  */
-export function sweepSaid(to: string, sends: number, notes: number, left: number): string {
+export function sweepSaid(to: string, sends: number, notes: number, left: number, notListed = 0): string {
   const where = [sends ? count(sends, "other send", "other sends") : "", notes ? count(notes, "note", "notes") : ""].filter(Boolean).join(" and ");
   const asks = sends ? "Mini still asks you to allow each send." : "Mini still asks you to allow this send.";
   const rest = left ? ` ${left === 1 ? "1 place was left as it is." : `${left} places were left as they are.`}` : "";
-  return `Swapped for ${to} in ${where} too. ${asks}${rest}`;
+  const unlisted = notListed > 0
+    ? ` ${notListed === 1 ? "1 place not listed on this card was left as it is." : `${notListed} places not listed on this card were left as they are.`}`
+    : "";
+  return `Swapped for ${to} in ${where} too. ${asks}${rest}${unlisted}`;
 }

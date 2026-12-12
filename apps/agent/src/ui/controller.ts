@@ -106,7 +106,7 @@ import { validBranch, worktreeBranchName, worktreeConversation } from "../core/w
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
-import { NOTE_UNDO_MS, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
+import { MAX_COPIES_ALL, NOTE_UNDO_MS, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
@@ -3901,7 +3901,9 @@ export class Controller {
   /**
    * Stain (labs, moonshots.html#stain "One value, three places"): where else the run (its lead run and sub-agents) put the
    * marked value `key` of a step: a note or another of Mini's apps it wrote it into, another send that waits on it
-   * (`stainCopies`). Words for the card only. Nothing with the lab off.
+   * (`stainCopies`). Words for the card only. Nothing with the lab off. The card lists `MAX_COPIES` of them, or up to
+   * `MAX_COPIES_ALL` once the person pressed "Show them" (`showAllStainCopies`); every press on a copy reads this list, so
+   * a place is reachable exactly when the card lists it.
    */
   stainCopiesOf(runId: string, stepId: string, key: string): StainCopies {
     const item = this.stainItem(runId, stepId, key);
@@ -3909,7 +3911,20 @@ export class Controller {
     const runs = this.state.runs;
     const root = rootRunId(runId, runs);
     const tree = Object.values(runs).filter((r): r is Run => !!r && rootRunId(r.id, runs) === root);
-    return stainCopies(item.value, tree, stepId);
+    const all = this.state.stainCopiesAll?.[`${runId}\n${stepId}\n${key}`] === true;
+    return all ? stainCopies(item.value, tree, stepId, MAX_COPIES_ALL) : stainCopies(item.value, tree, stepId);
+  }
+
+  /**
+   * Stain (labs): the person's press of "Show them" (`all`) or "Show fewer" under a value's copies: the card lists up to
+   * `MAX_COPIES_ALL` places, or `MAX_COPIES` again. It only changes what the card lists (memory only); a press on a copy
+   * still reaches only the places listed, and nothing is asked, allowed or sent. Nothing with the lab off.
+   */
+  showAllStainCopies(runId: string, stepId: string, key: string, all: boolean): void {
+    if (!stainOn(this.mini.settings)) return;
+    const at = `${runId}\n${stepId}\n${key}`;
+    const { [at]: _was, ...rest } = this.state.stainCopiesAll ?? {};
+    this.set({ stainCopiesAll: all ? { ...rest, [at]: true } : rest });
   }
 
   /**
@@ -4124,8 +4139,9 @@ export class Controller {
    * Stain (labs, moonshots.html#stain: "one wash cleans every copy"): the places one press of "Swap in every place" would
    * reach for the marked address `key` of a waiting step whose address the person already swapped here: each other waiting
    * send of the run that offers "Swap there too" (`stainSwapThere`) and each note that offers "Swap in the note too"
-   * (`stainNoteSwapTo`), all with the same clean address. Only when there are two places or more (one place has its own
-   * button already). Undefined otherwise, and with the lab off.
+   * (`stainNoteSwapTo`), all with the same clean address. Only the places the card lists (`stainCopiesOf`): one it only
+   * counts is never reached. Only when there are two places or more (one place has its own button already). Undefined
+   * otherwise, and with the lab off.
    */
   stainEverywhere(runId: string, stepId: string, key: string): { to: string; sends: { runId: string; stepId: string }[]; notes: { runId: string; stepId: string; note: string }[] } | undefined {
     if (!stainOn(this.mini.settings)) return undefined;
@@ -4158,10 +4174,13 @@ export class Controller {
    * button, one after another, with the address they already swapped this send to (`stainEverywhere`, checked again here):
    * the host rewrites each other waiting send and still asks there, Allow once or Don't allow; each note is read and written
    * with Notes' own guarded calls, never over an edit. Only from the card (StainValues); no action, tool, command or worker
-   * path calls it. It allows nothing and sends nothing out of Mini. The answer is the card's line.
+   * path calls it. It allows nothing and sends nothing out of Mini. The answer is the card's line, which also counts the
+   * places of the run the card did not list, left as they are.
    */
   async swapStainEverywhere(runId: string, stepId: string, key: string): Promise<{ ok: boolean; said: string }> {
     const plan = this.stainEverywhere(runId, stepId, key);
+    // The places of the run the card does not list: a press never reaches them, and the card's line says so.
+    const notListed = this.stainCopiesOf(runId, stepId, key).more;
     const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
     const from = stainAddress(this.stainItem(runId, stepId, key)?.value ?? "");
     if (!plan || !from || !step?.request) return { ok: false, said: "Nothing was swapped. Nothing changed." };
@@ -4194,7 +4213,7 @@ export class Controller {
     if (!done) return { ok: false, said: ["It was not swapped in any other place. Nothing changed.", ...why].join(" ") };
     const rec = { from, to: plan.to, at: Date.now(), here: { runId, stepId, request }, sends, notes };
     this.set({ stainSweeps: { ...this.state.stainSweeps, [flight]: rec } });
-    return { ok: true, said: [sweepSaid(plan.to, sends.length, notes.length, all - done), ...why].join(" ") };
+    return { ok: true, said: [sweepSaid(plan.to, sends.length, notes.length, all - done, notListed), ...why].join(" ") };
   }
 
   /**

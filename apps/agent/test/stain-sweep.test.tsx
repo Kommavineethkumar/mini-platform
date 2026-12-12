@@ -116,6 +116,12 @@ describe("what the card says after one press", () => {
     expect(sweepSaid(MINE, 2, 0, 1)).toBe(`Swapped for ${MINE} in 2 other sends too. Mini still asks you to allow each send. 1 place was left as it is.`);
     expect(sweepSaid(MINE, 0, 2, 2)).toBe(`Swapped for ${MINE} in 2 notes too. Mini still asks you to allow this send. 2 places were left as they are.`);
   });
+
+  it("counts the places the card did not list, which the press left as they are", () => {
+    expect(sweepSaid(MINE, 1, 2, 0, 2)).toBe(`Swapped for ${MINE} in 1 other send and 2 notes too. Mini still asks you to allow each send. 2 places not listed on this card were left as they are.`);
+    expect(sweepSaid(MINE, 0, 2, 1, 1)).toBe(`Swapped for ${MINE} in 2 notes too. Mini still asks you to allow this send. 1 place was left as it is. 1 place not listed on this card was left as it is.`);
+    expect(sweepSaid(MINE, 0, 2, 0, 0)).toBe(`Swapped for ${MINE} in 2 notes too. Mini still asks you to allow this send.`);
+  });
 });
 
 describe("Swap in every place, on the request card (Labs: Stain)", () => {
@@ -235,5 +241,68 @@ describe("Swap in every place, on the request card (Labs: Stain)", () => {
     expect(wd.caps.length + wd.invoked.length).toBe(before);
     await show(d, step);
     expect(byText("Undo everywhere")).toBeUndefined();
+  });
+
+  it("with more places than the card lists, the press says so and reaches only the places listed; Show them lists every place", async () => {
+    const step = send();
+    // five places: another send first, then four notes, each its own note in Notes
+    const ids = ["n_hfa", "n_hfb", "n_hfc", "n_hfd"];
+    const notes = ids.map((id, i) => note({ id: `s1${i}`, startedAt: 1_000 + i, output: { id } }));
+    const places = [other({ startedAt: 500 }), ...notes];
+    const fresh = async () => {
+      const c = await setup({ labsStain: true }, [run([sent, ...places, step])]);
+      const w = world(c);
+      const store = new Map(ids.map((id) => [id, { id, text: TEXT, updatedAt: 5_000 }]));
+      const mini = c as unknown as { mini: { invoke: (a: string, i: unknown) => Promise<unknown> } };
+      mini.mini.invoke = async (action: string, input: unknown) => {
+        const i = input as Record<string, unknown>;
+        w.invoked.push({ action, input: i });
+        if (action === "notes.search.v1") return { status: "ok", output: { notes: [...store.values()].map((n) => ({ ...n, title: "Booking HF-2291", snippet: "" })) } };
+        const n = store.get(String(i.id));
+        if (action === "notes.update.v1" && n) {
+          n.text = String(i.text);
+          n.updatedAt += 100;
+          return { status: "ok", output: { note: { ...n } } };
+        }
+        return { status: "ok", output: {} };
+      };
+      expect(await c.swapStain("r1", "s3", PAGE, MINE)).toBe(true);
+      return { c, w, store };
+    };
+    const updated = (w: ReturnType<typeof world>) => w.invoked.filter((x) => x.action === "notes.update.v1").map((x) => x.input.id);
+
+    const { c, w, store } = await fresh();
+    await show(c, step);
+    expect(root.textContent).toContain("And 2 more in this run.");
+    expect(byText("Swap in every place")).toBeUndefined();
+    const listed = must(byText("Swap in the places listed"), "Swap in the places listed");
+    expect(listed.getAttribute("aria-label")).toBe(`Swap ${PAGE} for ${MINE} in 3 more places; 2 more in this run are not listed and stay as they are`);
+    await act(() => listed.click());
+    await settle();
+    await show(c, step);
+    expect(w.swaps()).toEqual([
+      { request: "req_3", from: PAGE, to: MINE },
+      { request: "req_4", from: PAGE, to: MINE },
+    ]);
+    expect(updated(w)).toEqual(["n_hfa", "n_hfb"]);
+    expect(store.get("n_hfc")?.text).toBe(TEXT);
+    expect(store.get("n_hfd")?.text).toBe(TEXT);
+    expect(root.textContent).toContain(`Swapped for ${MINE} in 1 other send and 2 notes too. Mini still asks you to allow each send. 2 places not listed on this card were left as they are.`);
+
+    const all = await fresh();
+    await show(all.c, step);
+    await act(() => must(byText("Show them"), "Show them").click());
+    await show(all.c, step);
+    expect(byText("Swap in the places listed")).toBeUndefined();
+    const every = must(byText("Swap in every place"), "Swap in every place");
+    expect(every.getAttribute("aria-label")).toBe(`Swap ${PAGE} for ${MINE} in 5 more places`);
+    await act(() => every.click());
+    await settle();
+    await show(all.c, step);
+    expect(updated(all.w)).toEqual(ids);
+    expect([...all.store.values()].every((n) => n.text.includes(`email ${MINE}.`))).toBe(true);
+    expect(all.c.stainSwapsOf("req_4")).toEqual([{ from: PAGE, to: MINE }]);
+    expect(root.textContent).toContain(`Swapped for ${MINE} in 1 other send and 4 notes too. Mini still asks you to allow each send.`);
+    expect(root.textContent).not.toContain("not listed on this card");
   });
 });
