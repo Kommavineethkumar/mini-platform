@@ -190,6 +190,25 @@ it("goes back to the exact point in a pinned PDF that was not open, after it ope
   expect(fx.toasts.at(-1)).toMatch(/^Pinned /); // nothing to say when the spot is exact
 }, 30_000);
 
+it("keeps the current PDF open when a different PDF’s saved spot cannot be read", async () => {
+  await open("papers/paper.pdf");
+  stub.at = { page:2, y:0.75 };
+  await press("Pin to the sidebar");
+  await open("other.pdf");
+  const current = stub.props?.doc;
+  expect(current?.numPages).toBe(2);
+  kvHost.get.mockRejectedValueOnce(new Error("Fixture spot read failed"));
+  stub.scrollToPage.mockClear();
+  const args = { id:"papers/paper.pdf", action:"place" };
+  expect(await command("action",args)).toEqual({ done:false });
+  expect(stub.props?.doc).toBe(current);
+  expect(stub.scrollToPage).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Could not read the saved spot");
+  expect(await command("action",args)).toEqual({ done:true,found:"exact" });
+  expect(stub.props?.doc?.numPages).toBe(5);
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(2,{ y:0.75 });
+},30_000);
+
 it("says plainly when the PDF changed, and goes to the page that still holds the kept words", async () => {
   await open("papers/paper.pdf");
   await textRead();
