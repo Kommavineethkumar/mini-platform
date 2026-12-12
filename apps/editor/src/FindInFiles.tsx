@@ -105,8 +105,8 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
     : err ? err
     : busy && !res ? "Searching…"
     : !res ? ""
-    : !res.groups.length ? `No results for “${q.trim()}”.`
-    : `${plural(res.total, "matching line", "matching lines")} in ${plural(res.groups.length, "file", "files")}${res.truncated ? " (not everything was searched: narrow the search to see more)" : ""}`;
+    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for “${q.trim()}”.`)
+    : `${plural(res.total, "matching line", "matching lines")} in ${plural(res.groups.length, "file", "files")}${res.truncated ? " (some files or matches couldn’t be included)" : ""}`;
 
   let row = 0;
   return (

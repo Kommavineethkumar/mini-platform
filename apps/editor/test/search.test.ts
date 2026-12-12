@@ -83,7 +83,7 @@ describe("searchWorkspace", () => {
     const walk = vi.fn(async () => ({ files: [], truncated: false }));
     const r = await searchWorkspace(" foo ", {}, deps({ walk, buffers: new Map([["a.ts", "edited\nfoo unsaved"], ["b.ts", "foo in a new tab"]]) }));
     expect(walk).not.toHaveBeenCalled();
-    expect(r).toMatchObject({ source: "files", total: 2, truncated: false });
+    expect(r).toMatchObject({ source: "files", total: 2, truncated: true });
     expect(r!.groups.map((g) => [g.path, g.hits[0]!.line, g.hits[0]!.text])).toEqual([["a.ts", 2, "foo unsaved"], ["b.ts", 1, "foo in a new tab"]]);
   });
 
@@ -98,6 +98,18 @@ describe("searchWorkspace", () => {
       expect(r!.groups.map((g) => g.path)).toEqual(["x.ts", "y.ts"]);
     }
     expect(read).not.toHaveBeenCalledWith("big.log");
+  });
+
+  it("marks a search incomplete if a candidate cannot be read or a large file is skipped", async () => {
+    const unreadable = await searchWorkspace("needle", {}, deps());
+    expect(unreadable).toMatchObject({ groups: [], truncated: true });
+    const big = { path: "big.log", size: MAX_SCAN_FILE_BYTES + 1 };
+    const walk = async () => ({ files: [big], truncated: false });
+    const remote = async () => null;
+    const skipped = await searchWorkspace("needle", {}, deps({ remote, walk }));
+    expect(skipped).toMatchObject({ groups: [], truncated: true });
+    const buffered = await searchWorkspace("needle", {}, deps({ remote, walk, buffers: new Map([[big.path, "needle in memory"]]) }));
+    expect(buffered).toMatchObject({ total: 1, truncated: false });
   });
 
   it("does not search for a query shorter than two characters", async () => {

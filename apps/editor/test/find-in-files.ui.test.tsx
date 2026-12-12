@@ -272,3 +272,10 @@ it.each(["needle", "新しい"])("waits for composition if a search delay expire
   await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("settled.txt"));
   expect(run).toHaveBeenCalledExactlyOnceWith(finalText, { caseSensitive: false }, expect.any(Function));
 });
+
+it("distinguishes no results in checked files from a complete search", async () => {
+  document.body.append(root);
+  const run = vi.fn().mockResolvedValue({ groups: [], total: 0, truncated: true, source: "scan" });
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={vi.fn()} onClose={() => {}} />, root); });
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain("Some files weren’t searched"));
+});

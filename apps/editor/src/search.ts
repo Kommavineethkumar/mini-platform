@@ -94,7 +94,7 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
     const w = await deps.walk();
     truncated = w.truncated;
     const ok = w.files.filter((f) => f.size <= MAX_SCAN_FILE_BYTES);
-    if (ok.length > MAX_SCAN_FILES) truncated = true;
+    if (ok.length > MAX_SCAN_FILES || w.files.some(f => f.size > MAX_SCAN_FILE_BYTES && !deps.buffers.has(f.path))) truncated = true;
     let bytes = 0;
     paths = [];
     for (const f of ok.slice(0, MAX_SCAN_FILES)) { if (bytes + f.size > MAX_SCAN_BYTES) { truncated = true; break; } bytes += f.size; paths.push(f.path); }
@@ -105,6 +105,7 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
   for (let i = 0; i < todo.length; i += 8) {
     const batch = await Promise.all(todo.slice(i, i + 8).map(async (path) => ({ path, text: deps.buffers.get(path) ?? await deps.read(path).catch(() => null) })));
     if (cancelled()) return null;
+    if (batch.some(f => f.text === null)) truncated = true;
     files.push(...batch);
   }
   const g = groupResults(files, q, opts);
