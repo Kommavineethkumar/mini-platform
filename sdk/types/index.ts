@@ -352,6 +352,15 @@ export type RoomAskRefusal = "declined" | "refused" | "busy" | "failed";
 /** The longest question `room.ask` carries (characters), and the longest Room id. */
 export const ROOM_ASK_TEXT_MAX = 4000;
 export const ROOM_ASK_ID_MAX = 64;
+/**
+ * Customs, a paste from another Room's pane (`room.paste`, CONTRACT § 5): what the shell says about words pasted into the
+ * Agent's message box. `here`: they match text the person selected in this window's Room or in the hallway, so they are
+ * here already. `room`: they match text selected in a pane while the window was in that other Room (its id and the shell's
+ * name for it now). Neither: the shell knows nothing about them. Never any of the selected words.
+ */
+export interface RoomPasteAnswer { here?: true; room?: { id: string; name: string } }
+/** The most of a paste `room.paste` carries (characters). */
+export const ROOM_PASTE_TEXT_MAX = 20_000;
 
 export type Actor =
   | { kind: "user" }
@@ -910,6 +919,11 @@ export type BridgeMessage =
   // hands the question to the Agent there as an unsent draft (`view.params {prefill, source: "customs"}`). Any other app is refused.
   | { mini: 1; type: "room.ask"; id: string; room: string; text: string }
   | { mini: 1; type: "room.ask.result"; re: string; ok: boolean; reason?: RoomAskRefusal }
+  // Customs, a paste from another Room's pane: the Agent asks whether words pasted into its message box match text the person
+  // selected in a pane while the window was in another Room. The answer names that Room only, never the words. Any other app
+  // gets an empty answer.
+  | { mini: 1; type: "room.paste"; id: string; text: string }
+  | { mini: 1; type: "room.paste.result"; re: string; here?: true; room?: { id: string; name: string } }
   // Kin (labs, core setting `labs.kin`): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail. The tab and a
   // token the shell gave that Browser frame for it with `command labs.kin.page {tabId, rows}`, never a row id; the shell opens
   // the row as pressing it in the sidebar does, only from that Browser frame, for its tab still in front, with the lab on.
