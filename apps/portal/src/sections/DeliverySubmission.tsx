@@ -28,12 +28,15 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   };
   const [absent,setAbsent] = useState(false);
   const [saved,setSaved] = useState<DeliverySubmissionReceipt>();
+  const [cleanup,setCleanup] = useState<PendingDelivery>();
   const [error,setError] = useState("");
   const hostWorkspace = useRef(mini.context?.workspace).current;
   const receipt = deliveryReceiptStore(account,person ?? "",workspace,order,hostWorkspace);
   const live = useRef(false);
   const lock = useRef(false);
   const generation = useRef(0);
+  const compositionTarget = useRef<EventTarget | null>(null);
+  const composing = () => compositionTarget.current instanceof Node && compositionTarget.current.isConnected;
   const renderedGeneration = generation.current;
   const current = () => live.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
   const close = () => {
@@ -113,8 +116,8 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     }
     change(d=>({...d,run:id ? {id,status:d.run?.status ?? "succeeded"} : undefined}));
   };
-  const loadReferences = () => run(async () => {
-    if (!context?.evidenceReferenceOptions || !runId) return;
+  const loadReferences = () => composing() ? undefined : run(async () => {
+    if (!context?.evidenceReferenceOptions || !runId || generation.current !== renderedGeneration) return;
     setChoices(undefined); setReferenceNote(""); setPreview(undefined); setConfirm(); generation.current++;
     const result=await deliverySubmission.evidenceOptions(account,order,runId);
     if (!current()) return;
@@ -131,7 +134,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     }
     setChoices(result);
   });
-  const prepare = () => run(async () => {
+  const prepare = () => composing() ? undefined : run(async () => {
     if (!context || pending || !referencesReady || generation.current !== renderedGeneration) return;
     const input=normalized();
     const {run:inputRun,...artifact}=input;
@@ -152,15 +155,28 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     }
     setPreview({report:next,draft:input});
   });
+  const clearConfirmedCheck = async (record:PendingDelivery) => {
+    try {
+      const cleared=await receipt.exchange(record,undefined);
+      if (!current()) return;
+      const newer=cleared ? undefined : await receipt.read();
+      if (!current()) return;
+      if (newer && layoutBundle.canonicalJson(newer)===layoutBundle.canonicalJson(record)) {
+        throw new Error("The local submission check was not cleared.");
+      }
+      setPending(newer); setCleanup(undefined);
+      if (newer) setError("Another view changed this device’s check. Reopen the report to see it.");
+    } catch {
+      if (current()) setError("This device couldn’t clear the submission check. Retry local cleanup; Portal already confirmed the report.");
+    }
+  };
   const acceptReceipt = async (record:PendingDelivery, response:DeliverySubmissionReceipt) => {
     if (!isDeliveryReceipt(response,record,order)) throw new Error("Portal returned a different submission. Check the original receipt.");
-    const cleared=await receipt.exchange(record,undefined);
-    if (!current()) return;
-    const newer=cleared ? undefined : await receipt.read();
-    if (current()) { setPending(newer); setSaved(response); }
+    if (current()) { setSaved(response); setCleanup(record); }
+    await clearConfirmedCheck(record);
   };
   const send = (review:symbol) => {
-    if (!ready || activeConfirm.current !== review || !preview || pending || saved || generation.current !== renderedGeneration) return;
+    if (composing() || !ready || activeConfirm.current !== review || !preview || pending || saved || generation.current !== renderedGeneration) return;
     const {report,draft:prepared}=preview;
     const seq=generation.current;
     return run(async () => {
@@ -234,8 +250,9 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   return <section aria-label="Prepare delivery report">
     <h4>Prepare delivery report</h4>
     {error && <p role="alert">{error}</p>}
-    {busy && <p role="status">Checking Portal…</p>}
+    {busy && <p role="status">{saved && cleanup ? "Clearing this device’s check…" : "Checking Portal…"}</p>}
     {saved && <p role="status">Report submitted as revision {saved.revision}. Submitting does not accept the work order.</p>}
+    {saved && cleanup && <Button disabled={busy} onClick={()=>run(()=>clearConfirmedCheck(cleanup))}>Retry local cleanup</Button>}
     {pending && !saved && <div>
       <p>Check the exact report submission before sending another.</p>
       <Button disabled={busy} onClick={()=>check()}>Check exact submission</Button>
@@ -247,7 +264,13 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     {context && !pending && !saved && <>
       <p>Agreed contract revision {context.contractVersion}. Preview checks the draft without delivering it.</p>
       <ul aria-label="Delivery contract checks">{context.checks.map((check,i)=><li key={i}>{check.name}</li>)}</ul>
-      <fieldset disabled={busy} style={{display:"grid",gap:"var(--sp-2)"}}>
+      <fieldset disabled={busy} style={{display:"grid",gap:"var(--sp-2)"}}
+        onCompositionStart={e=>{
+          if (!current() || lock.current) return;
+          compositionTarget.current=e.target;
+          generation.current++; setPreview(undefined); setConfirm();
+        }}
+        onCompositionEnd={e=>{ if (compositionTarget.current===e.target) compositionTarget.current=null; }}>
         <legend>Report draft</legend>
         <label>Report title <input value={draft.title} maxLength={200} onInput={e=>change(d=>({...d,title:e.currentTarget.value}))}/></label>
         {draft.sections.map((s,i)=><div key={i}>
@@ -327,7 +350,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
           <p>Submit exactly this report to the requesting team? This does not accept the work order.</p>
           <Button kind="primary" disabled={busy} onClick={()=>send(confirm)}>Confirm report submission</Button>{" "}
           <Button disabled={busy} onClick={()=>{ if (activeConfirm.current === confirm) setConfirm(); }}>Cancel report submission</Button>
-        </fieldset> : <Button kind="primary" disabled={busy} onClick={()=>{ if (generation.current === renderedGeneration) setConfirm(Symbol()); }}>Submit reviewed report</Button>}
+        </fieldset> : <Button kind="primary" disabled={busy} onClick={()=>{ if (!composing() && generation.current === renderedGeneration) setConfirm(Symbol()); }}>Submit reviewed report</Button>}
       </section>}
     </>}
     <Button disabled={busy} onClick={close}>Back to timeline</Button>

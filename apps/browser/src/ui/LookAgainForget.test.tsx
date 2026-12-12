@@ -11,7 +11,8 @@ const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const tabs = signal<TabsState>({ tabs: [], groups: [], activeId: null, rev: 0 });
 const ready = signal(true);
 vi.mock("../state", () => ({ settings, tabs, ready }));
-vi.mock("../mini", () => ({ mini: { kv: {} } }));
+const workspace = vi.hoisted(() => ({ workspace:"first-workspace" }));
+vi.mock("../mini", () => ({ mini: { kv: {}, context:workspace } }));
 
 const { LookAgainForget } = await import("./LookAgainForget");
 const L = await import("../lookAgain");
@@ -37,6 +38,7 @@ const press = async (name: string) => { await act(async () => { button(name)!.cl
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
+  workspace.workspace = "first-workspace";
   kv = memKv();
   L.resetSnapshotsForTests(kv);
   settings.value = { ...DEFAULT_SETTINGS };
@@ -221,6 +223,60 @@ describe("with the switch on", () => {
     } finally {
       forget.mockRestore();
     }
+  });
+
+  it("does not delete through a Forget confirmation from the previous workspace", async () => {
+    const forget = vi.spyOn(L.snapshots(), "forgetAll");
+    try {
+      await show();
+      await press("Forget what Mini saw");
+      const stale = button("Forget")!;
+      workspace.workspace = "another-workspace";
+      await act(() => { stale.click(); });
+      await settle();
+      expect(forget).not.toHaveBeenCalled();
+      expect(await L.snapshots().count()).toBe(2);
+      await press("Forget what Mini saw");
+      await press("Forget");
+      expect(forget).toHaveBeenCalledExactlyOnceWith("another-workspace");
+      expect(await L.snapshots().count()).toBe(0);
+    } finally { forget.mockRestore(); }
+  });
+
+  it("does not delete in a new workspace after the old workspace list resolves", async () => {
+    await show();
+    await press("Forget what Mini saw");
+    const list = kv.list.bind(kv);
+    const remove = kv.delete.bind(kv);
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    let progress!: () => void;
+    const listed = new Promise<void>(resolve => { progress = resolve; });
+    kv.list = async (prefix, expected) => {
+      expect(expected).toBe("first-workspace");
+      const keys = await list(prefix);
+      progress();
+      await held;
+      return keys;
+    };
+    const deletes = vi.fn(async (key:string, expected?:string) => {
+      if (expected && expected !== workspace.workspace) throw new Error("Fixture workspace changed");
+      await remove(key);
+    });
+    kv.delete = deletes;
+    const batch = vi.fn(async (keys: string[]) => { for (const key of keys) await remove(key); });
+    kv.deleteMany = batch;
+    try {
+      await act(() => { button("Forget")!.click(); });
+      await listed;
+      workspace.workspace = "another-workspace";
+    } finally { finish(); kv.list = list; }
+    await settle();
+    expect(batch).not.toHaveBeenCalled();
+    expect(deletes.mock.calls).toHaveLength(1);
+    expect(deletes.mock.calls[0]?.[1]).toBe("first-workspace");
+    expect(await L.snapshots().count()).toBe(2);
+    expect(root.textContent).not.toContain("Mini forgot");
   });
 
   it("Cancel keeps everything", async () => {

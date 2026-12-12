@@ -48,10 +48,16 @@ export const closedCount = signal(0);
 export const closedList = signal<readonly ClosedTab[]>([]);
 let closedQueue: Promise<unknown> = Promise.resolve();
 const closedSerial = <T>(fn: () => Promise<T>): Promise<T> => { const p = closedQueue.then(fn, fn); closedQueue = p.catch(() => {}); return p; };
-const readStored = async () => readClosed(await mini.kv.get(KV.closed).catch(() => undefined));
+const readStored = async () => readClosed(await mini.kv.get(KV.closed));
+const tryReadStored = () => readStored().catch(() => null);
 const keepClosed = (list: ClosedTab[]) => { closedList.value = list; closedCount.value = list.length; };
 
-export async function loadClosed() { await closedSerial(async () => keepClosed(await readStored())); }
+export async function loadClosed() {
+  await closedSerial(async () => {
+    const list = await tryReadStored();
+    if (list) keepClosed(list);
+  });
+}
 
 /** What to keep of a tab that is about to close, scroll position included. Null for tabs that are never kept. */
 async function closing(t: Tab): Promise<ClosedTab | null> {
@@ -75,16 +81,18 @@ export async function closeTab(id: string): Promise<boolean> {
   // Look again (Labs): the page is being left for good; its reading is asked for now and waited for, briefly, before it goes.
   const reading = readBeforeClose(id);
   const entry = await closing(t);
-  if (entry) void closedSerial(async () => {
+  const stored = entry ? closedSerial(async () => {
+    // A failed read is not an empty history: keep the already saved entries intact.
     const next = pushClosed(await readStored(), entry);
     await mini.kv.set(KV.closed, next);
     keepClosed(next);
-  }).catch(() => {});
+    return entry.tabId === id;
+  }).catch(() => false) : Promise.resolve(false);
   await dispatch({ type: "close", id });
   const page = reading.then(() => closePage(id)).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
   pagesClosing.set(id, page);
-  await page;
-  return !!entry && entry.tabId === id;
+  const [kept] = await Promise.all([stored, page]);
+  return kept;
 }
 
 /** The sidebar action that undoes a close (flow TAB-03); `sidebar.close` names it in its answer when the tab can come back. */
@@ -98,7 +106,8 @@ export const UNDO_CLOSE_ACTION = "undoClose";
  */
 export async function undoCloseTab(tabId: string): Promise<string | null> {
   if (!isTabId(tabId) || tabs.value.tabs.some((t) => t.id === tabId)) return null;
-  const list = await closedSerial(readStored);
+  const list = await closedSerial(tryReadStored);
+  if (!list) return null;
   const at = list.findIndex((e) => e.tabId === tabId);
   const sid = at < 0 ? undefined : closedIds(list)[at];
   if (!sid) return null;
@@ -120,7 +129,8 @@ export async function undoCloseTab(tabId: string): Promise<string | null> {
  */
 export async function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
   const taken = await closedSerial(async () => {
-    const list = await readStored();
+    const list = await tryReadStored();
+    if (!list) return [];
     const pick = ids ? takeClosedById(list, ids) : (() => { const { entry, rest } = popClosed(list); return { taken: entry ? [entry] : [], rest }; })();
     if (!pick.taken.length) { keepClosed(list); return []; }
     await mini.kv.set(KV.closed, pick.rest);
@@ -181,7 +191,9 @@ export async function reopenClosedTab(): Promise<ClosedTab | null> {
 export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo: string } | null> {
   if (!isTabId(tabId) || tabs.value.tabs.some((t) => t.id === tabId)) return null;
   const entry = await closedSerial(async () => {
-    const { entry: e, rest } = takeClosed(await readStored(), tabId);
+    const list = await tryReadStored();
+    if (!list) return null;
+    const { entry: e, rest } = takeClosed(list, tabId);
     if (!e) return null;
     await mini.kv.set(KV.closed, rest);
     keepClosed(rest);
@@ -211,7 +223,8 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
  */
 export async function keptKinTabs(ids: unknown): Promise<string[]> {
   return closedSerial(async () => {
-    const list = await readStored();
+    const list = await tryReadStored();
+    if (!list) return [];
     return keptClosedIds(list, ids, new Set(tabs.value.tabs.map((t) => t.id)));
   });
 }

@@ -653,8 +653,8 @@ export function changeLabel(c: { added: number; removed: number; changed?: numbe
 export interface SnapshotKv {
   get<T = unknown>(key: string): Promise<T | undefined>;
   set(key: string, value: unknown): Promise<void>;
-  delete(key: string): Promise<void>;
-  list(prefix?: string): Promise<string[]>;
+  delete(key: string, expectedWorkspace?: string): Promise<void>;
+  list(prefix?: string, expectedWorkspace?: string): Promise<string[]>;
   deleteMany?(keys: string[]): Promise<void>;
   compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean | undefined>;
 }
@@ -719,7 +719,7 @@ export interface SnapshotStore {
   /** Delete every page kept in one profile (`project-<key>`; "" for the personal one), the index lost included. Answers how many went. */
   forgetProfile(profile: string): Promise<number>;
   /** "Forget what Mini saw": delete every snapshot. Can't be undone. */
-  forgetAll(): Promise<void>;
+  forgetAll(expectedWorkspace?: string): Promise<void>;
   /**
    * Delete what is older than 30 days from storage (whole pages not seen for 30 days, an older version of a page that is still
    * kept), including pages the index lost. Reads already hide such text; this is what removes it from the device, for a device
@@ -737,10 +737,11 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };
 
-  const removeKeys = async (keys: string[]) => {
+  const removeKeys = async (keys: string[], expectedWorkspace?: string) => {
     if (!keys.length) return;
-    if (kv.deleteMany) await kv.deleteMany(keys);
-    else for (const k of keys) await kv.delete(k);
+    // The SDK batch delete does not take a workspace guard.
+    if (expectedWorkspace === undefined && kv.deleteMany) await kv.deleteMany(keys);
+    else for (const k of keys) await kv.delete(k, expectedWorkspace);
   };
 
   /** Change the index; a compare-and-swap where the host has one, so two Browser views do not lose each other's rows. */
@@ -927,11 +928,11 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       await removeKeys(over.map(LOOK_KV.page));
       return gone.length + over.length;
     }),
-    forgetAll: () => serial(async () => {
+    forgetAll: (expectedWorkspace) => serial(async () => {
       // Every key under the prefix, not only the indexed ones: a page whose index write failed is gone too.
-      const keys = await kv.list(LOOK_KV.prefix);
-      await removeKeys(keys.filter((k) => k !== LOOK_KV.index));
-      if (keys.includes(LOOK_KV.index)) await kv.delete(LOOK_KV.index);
+      const keys = await kv.list(LOOK_KV.prefix, expectedWorkspace);
+      await removeKeys(keys.filter((k) => k !== LOOK_KV.index), expectedWorkspace);
+      if (keys.includes(LOOK_KV.index)) await kv.delete(LOOK_KV.index, expectedWorkspace);
     }),
   };
 }

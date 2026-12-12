@@ -239,8 +239,9 @@ function withNotes(s: SnapshotStore): SnapshotStore {
       dropForgotten((_u, p) => (p ?? "") === profile);
       return n;
     },
-    async forgetAll() {
-      await s.forgetAll();
+    async forgetAll(expectedWorkspace) {
+      await s.forgetAll(expectedWorkspace);
+      if (expectedWorkspace !== undefined && expectedWorkspace !== mini.context?.workspace) return;
       changeNotes.value = {};
       changePanel.value = null;
       dropMarks(undefined, true);

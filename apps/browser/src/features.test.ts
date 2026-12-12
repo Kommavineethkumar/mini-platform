@@ -171,6 +171,58 @@ describe("Reopen closed tab", () => {
     await vi.waitFor(() => expect(wv.eval.mock.calls.some((c) => /scrollTo/.test(String(c[1])) && /640/.test(String(c[1])))).toBe(true));
   });
 
+  it.each(["read","write"] as const)("closes without claiming Undo when the closed-tab history %s fails", async (failure) => {
+    const { mini } = await import("./mini");
+    const previous = [{ tabId:"t_kept", url:"https://kept.example/", title:"Older tab", closedAt:1 }];
+    store.set(KV.closed, previous);
+    await T.loadClosed();
+    await open("t_new", "https://new.example/");
+    const get = mini.kv.get.bind(mini.kv), put = mini.kv.set.bind(mini.kv);
+    const reader = vi.spyOn(mini.kv,"get").mockImplementation(async key => {
+      if (failure === "read" && key === KV.closed) throw new Error("Fixture refused to read history");
+      return get(key);
+    });
+    const writer = vi.spyOn(mini.kv,"set").mockImplementation(async (key,value) => {
+      if (failure === "write" && key === KV.closed) throw new Error("Fixture refused to write history");
+      return put(key,value);
+    });
+    try {
+      expect(await T.closeTab("t_new")).toBe(false);
+      expect(S.tabs.value.tabs.some(t=>t.id==="t_new")).toBe(false);
+      expect(T.closedList.value).toMatchObject(previous);
+      expect(store.get(KV.closed)).toEqual(previous);
+      if (failure === "read") expect(writer.mock.calls.some(([key])=>key===KV.closed)).toBe(false);
+    } finally { reader.mockRestore(); writer.mockRestore(); }
+    expect(await T.undoCloseTab("t_new")).toBeNull();
+    await open("t_after", "https://later.example/");
+    expect(await T.closeTab("t_after")).toBe(true);
+    expect(await T.undoCloseTab("t_after")).toBe("t_after");
+    expect(store.get(KV.closed)).toMatchObject(previous);
+  });
+
+  it("keeps known recently closed tabs visible during an unavailable history read", async () => {
+    const { mini } = await import("./mini");
+    const prior = [{ tabId:"t_kept",url:"https://kept.example/",title:"Older tab",closedAt:1 }];
+    store.set(KV.closed, prior);
+    await T.loadClosed();
+    const get = mini.kv.get.bind(mini.kv);
+    const spy = vi.spyOn(mini.kv,"get").mockImplementation(async key => {
+      if (key === KV.closed) throw new Error("Fixture could not read history");
+      return get(key);
+    });
+    try {
+      await T.loadClosed();
+      expect(await T.reopenClosedTab()).toBeNull();
+      expect(T.closedList.value).toMatchObject(prior);
+      expect(T.closedCount.value).toBe(1);
+      expect(store.get(KV.closed)).toEqual(prior);
+      expect(S.tabs.value.tabs).toEqual([]);
+    } finally { spy.mockRestore(); }
+    expect((await T.reopenClosedTab())?.tabId).toBe("t_kept");
+    expect(T.closedCount.value).toBe(0);
+    expect(S.tabs.value.tabs.filter(t=>t.id==="t_kept")).toHaveLength(1);
+  });
+
   it("recreates a group that was deleted since, and returns null when nothing was closed", async () => {
     stop = P.startPageEffects();
     expect(await T.reopenClosedTab()).toBeNull();

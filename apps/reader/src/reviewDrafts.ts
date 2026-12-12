@@ -52,12 +52,28 @@ export function reviewDraftStore(kv: DraftKv, account: string, workspace: string
       if (rows.length >= MAX_SAVED_DRAFTS) throw new Error("Finish a saved review draft before keeping another.");
       await replace(before, [...rows, entry]);
     },
+    async beginPending(hash: string, draft: Draft, requestId: string) {
+      const entry = { id:requestId, state:"pending" as const, hash, draft, requestId };
+      if (!isSaved(entry)) throw new Error("Reader couldn't save the exact comment check. Nothing was sent.");
+      const before = await read();
+      const rows = before ?? [];
+      if (rows.some(x => x.state === "pending" && draftKey(x.draft.ref, x.hash) === draftKey(draft.ref, hash))) {
+        throw new Error("Check the earlier comment first. Nothing was sent.");
+      }
+      if (rows.length >= MAX_SAVED_DRAFTS) throw new Error("Reader's private draft storage is full. Nothing was sent.");
+      const next = [...rows, entry];
+      await replace(before, next);
+      return next;
+    },
     async markPending(id: string, hash: string, draft: Draft, requestId?: string) {
       const before = await read();
       const entry = before?.find(x => x.id === id && x.state === "saved" && x.hash === hash
         && draftKey(x.draft.ref, x.hash) === draftKey(draft.ref, hash)
         && x.draft.ref.page === draft.ref.page && samePassage(x.draft.passage, draft.passage));
       if (!before || !entry) throw new Error("This saved draft is no longer ready to send. Nothing was sent.");
+      if (before.some(x => x.state === "pending" && draftKey(x.draft.ref, x.hash) === draftKey(draft.ref, hash))) {
+        throw new Error("Check the earlier comment first. Nothing was sent.");
+      }
       const pending: SavedDraft = { ...entry, state:"pending", draft, ...(requestId ? { requestId } : {}) };
       if (!isSaved(pending)) throw new Error("Reader couldn't save the exact comment check. Nothing was sent.");
       await replace(before, before.map(x => x === entry ? pending : x));

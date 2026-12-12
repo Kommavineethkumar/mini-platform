@@ -4,15 +4,17 @@
 // Then the sites the person signed in to, through Mini (a Vault login filled, the sign-in dialog answered) or on the page's own
 // form (core/lookAgainPageSignIn.ts), which are not kept either (core/lookAgainSignedIn.ts), each with a way to keep it again.
 // Forgetting leaves that list too: it keeps pages out.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip } from "@mini/kit";
+import { mini } from "../mini";
 import { keepSignedInSiteAgain, keepSiteAgain, loadNeverList, lookAgainOn, ownNeverHosts, signedInSites, snapshots } from "../lookAgain";
 
 export function LookAgainForget() {
   const on = lookAgainOn.value;
   const [count, setCount] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<symbol>();
-  const activeReview = useRef<symbol>();
+  const activeReview = useRef<{ id: symbol; workspace: string | undefined; account: string | undefined }>();
+  const mounted = useRef(false);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<"" | "done" | "problem">("");
@@ -20,6 +22,17 @@ export function LookAgainForget() {
   const siteWrites = useRef(new Set<string>());
   const [pendingSites, setPendingSites] = useState<ReadonlySet<string>>(() => new Set());
   const [failedSite, setFailedSite] = useState<string>();
+  useLayoutEffect(() => {
+    mounted.current = true;
+    const unsubscribe = mini.on?.("context", () => {
+      activeReview.current = undefined;
+      setConfirm(undefined);
+      setCount(null);
+      setNote("");
+      setRound(r => r + 1);
+    });
+    return () => { mounted.current = false; activeReview.current = undefined; unsubscribe?.(); };
+  }, []);
   useEffect(() => {
     if (!on) { activeReview.current = undefined; setConfirm(undefined); setFailedSite(undefined); return; }
     let live = true;
@@ -33,13 +46,22 @@ export function LookAgainForget() {
 
   const pages = count === null ? "the pages you visit" : `${count.toLocaleString()} ${count === 1 ? "page" : "pages"}`;
   const forget = async (review: symbol) => {
-    if (activeReview.current !== review || inFlight.current || !lookAgainOn.peek()) return;
+    const reviewed = activeReview.current;
+    if (!mounted.current || reviewed?.id !== review || inFlight.current || !lookAgainOn.peek()) return;
+    const current = () => mounted.current && mini.context?.workspace === reviewed.workspace && mini.context?.account === reviewed.account;
     activeReview.current = undefined;
+    if (!current()) { setConfirm(undefined); setRound(r => r + 1); return; }
     inFlight.current = true;
     setBusy(true);
-    try { await snapshots().forgetAll(); setNote("done"); }
-    catch { setNote("problem"); }
-    finally { inFlight.current = false; setBusy(false); setConfirm(undefined); setRound((r) => r + 1); }
+    try { await snapshots().forgetAll(reviewed.workspace); if (current()) setNote("done"); }
+    catch { if (current()) setNote("problem"); }
+    finally {
+      inFlight.current = false;
+      if (mounted.current) {
+        setBusy(false); setConfirm(undefined);
+        if (current()) setRound(r => r + 1);
+      }
+    }
   };
   const allowSite = async (host: string) => {
     if (!lookAgainOn.peek() || !ownNeverHosts.peek().includes(host) || siteWrites.current.has(host)) return;
@@ -60,12 +82,13 @@ export function LookAgainForget() {
         ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
             <span class="muted">Forget the text of {pages}? This can’t be undone.</span>
             <Button size="sm" kind="danger" disabled={busy} onClick={() => void forget(confirm)}>Forget</Button>
-            <Button size="sm" disabled={busy} onClick={() => { if (activeReview.current === confirm) { activeReview.current = undefined; setConfirm(undefined); } }}>Cancel</Button>
+            <Button size="sm" disabled={busy} onClick={() => { if (activeReview.current?.id === confirm) { activeReview.current = undefined; setConfirm(undefined); } }}>Cancel</Button>
           </span>
         : <Button size="sm" icon="trash" disabled={busy || count === 0} onClick={() => {
           if (inFlight.current || activeReview.current || !lookAgainOn.peek()) return;
-          activeReview.current = Symbol();
-          setNote(""); setConfirm(activeReview.current);
+          const id = Symbol();
+          activeReview.current = { id, workspace:mini.context?.workspace, account:mini.context?.account };
+          setNote(""); setConfirm(id);
         }}>Forget what Mini saw</Button>}
       {note === "done" && <p role="status" style={{ flexBasis: "100%", margin: 0 }}>Mini forgot the text of the pages it saw.</p>}
       {note === "problem" && <p role="alert" style={{ flexBasis: "100%", margin: 0 }}>Browser couldn’t confirm that everything was forgotten. Try again.</p>}
