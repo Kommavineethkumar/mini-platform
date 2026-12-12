@@ -215,6 +215,24 @@ describe("where a check is kept", () => {
     expect(await readPrechecks(kv, "b1")).toEqual({});
   });
 
+  it("rejects an old reviewed check again after a competing compare-and-swap", async () => {
+    const kv = new MemoryKv();
+    const prior = check("former", 10, 1000);
+    const current = check("newer", 20, 1001);
+    await kv.set(botPrecheckKey("b1"), { t1: prior });
+    let compares = 0;
+    const racing: KvStore = {
+      get: key => kv.get(key), set: (key, value) => kv.set(key, value),
+      compareExchange: async (key, expected, replacement) => {
+        if (++compares === 1) await kv.set(key, { t1: current });
+        return kv.compareExchange(key, expected, replacement);
+      },
+    };
+    await expect(setPrecheck(racing, "b1", "t1", undefined, undefined, 1002, prior)).rejects.toThrow("The saved check changed");
+    expect(compares).toBe(1);
+    expect((await readPrechecks(kv, "b1")).t1).toEqual(current);
+  });
+
   it("gives a changed command a later stamp even within one millisecond", async () => {
     const kv = new MemoryKv();
     await setPrecheck(kv, "b1", "t1", check("one"), undefined, 1000);
