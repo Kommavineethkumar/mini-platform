@@ -86,3 +86,41 @@ it("waits for composed title text before creating a worktree thread", async () =
     root.remove();
   }
 });
+
+it.each(["rejection", "synchronous refusal"] as const)("recovers the base branch picker after %s without changing the draft", async failure => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const make = vi.fn<Controller["newWorktreeThread"]>();
+  const branches = vi.fn<Controller["gitBranches"]>();
+  if (failure === "rejection") branches.mockRejectedValueOnce(new Error("Branch list briefly unavailable"));
+  else branches.mockImplementationOnce(() => { throw new Error("Git not ready"); });
+  branches.mockResolvedValueOnce({ current: "main", branches: [
+    { name: "team/review", head: "sha", upstream: null, current: false, remote: false, at: 1, subject: "Fixture" },
+  ] });
+  try {
+    await act(async () => { render(<WorktreeDialog c={{ gitBranches: branches, newWorktreeThread: make }} onClose={vi.fn()} />, root); });
+    await vi.waitFor(() => expect(branches).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not list base branches."));
+    const base = root.querySelector<HTMLSelectElement>('select[aria-label="Base branch"]')!;
+    const [title, branch, start] = root.querySelectorAll<HTMLInputElement>("form input");
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent === "Retry branch list");
+    expect(base.disabled).toBe(true);
+    expect(start.disabled).toBe(false);
+    expect(retry?.type).toBe("button");
+    await act(() => {
+      for (const [field, value] of [[title, "Finish the notes"], [branch, "mini/notes"], [start, "review~2"]] as const) {
+        field.value = value;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await act(async () => { retry?.click(); });
+    expect(branches).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect([...base.options].map(x => x.value)).toContain("team/review"));
+    expect(base.disabled).toBe(false);
+    expect([title.value, branch.value, start.value]).toEqual(["Finish the notes", "mini/notes", "review~2"]);
+    expect(root.textContent).not.toContain("Could not list base branches.");
+    expect(make).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
