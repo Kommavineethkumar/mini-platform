@@ -127,7 +127,8 @@ async function main() {
   const pp = spawn(BIN, ["portal", "--data", pdata, "--listen", `127.0.0.1:${PP}`]); procs.push(pp);
   pp.stdout.on("data", (d) => (pout += d)); pp.stderr.on("data", (d) => (pout += d));
   await waitFor(() => /Setup code: ([\w-]+)/.test(pout), "portal start");
-  hp = spawn(BIN, ["serve", "--port", String(HP), "--profile", home], { stdio: "ignore", env: { ...process.env, MINI_HOME: home } }); procs.push(hp);
+  // The keystore is a key file in the profile, never the login Keychain (a caller's own MINI_KEYSTORE still wins; see lib.mjs).
+  hp = spawn(BIN, ["serve", "--port", String(HP), "--profile", home], { stdio: "ignore", env: { MINI_KEYSTORE: "keyfile", ...process.env, MINI_HOME: home } }); procs.push(hp);
   await waitFor(() => existsSync(join(home, "runtime.json")) && host("GET", "/apps").then((r) => r.status === 200), "host start");
   const hostPid = hp.pid;
 
