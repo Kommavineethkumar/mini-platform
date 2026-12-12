@@ -4,6 +4,7 @@ import type { CollabScope, Context } from "@mini/types";
 import { capabilitiesFor, collabScopeKey, parseCollabScope, personalCollabScope } from "@mini/types";
 import { makeKv, type CapCaller } from "./caps";
 import type { CollabAccess, CollabHost, MiniCollab } from "./collab";
+import { CollabError } from "./errors";
 import { isRecord } from "./protocol";
 
 function fallbackScope(c: Context): CollabScope {
@@ -26,8 +27,11 @@ function fallbackScope(c: Context): CollabScope {
 export function makeCollabLazy(c: CapCaller, a: CollabAccess): MiniCollab {
   let current: CollabScope | null = null;
   let told = false;
+  let companion: CollabScope | undefined;
   let asked: Promise<void> | null = null;
   const scopeSubs = new Set<(s: CollabScope) => void>();
+  const teamSubs = new Set<() => void>();
+  const notifyTeam = () => teamSubs.forEach(cb => cb());
   const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
   const notify = (s: CollabScope) =>
     scopeSubs.forEach((cb) => {
@@ -42,15 +46,29 @@ export function makeCollabLazy(c: CapCaller, a: CollabAccess): MiniCollab {
     }
     return current;
   };
-  const take = (x: unknown) => {
+  const teamScope = (): CollabScope | undefined => {
+    const visible = scope();
+    const candidate = visible.kind === "personal" ? companion : visible;
+    const ctx = a.init().context;
+    const kind = ctx.project ? "project" : "workspace";
+    if (!ctx.account || !ctx.org || !candidate?.self?.id || candidate.kind !== kind ||
+        candidate.account !== ctx.account || candidate.orgId !== ctx.org ||
+        candidate.workspaceId !== ctx.workspace || candidate.projectId !== ctx.project ||
+        candidate.key !== collabScopeKey(kind, { account: ctx.account, orgId: ctx.org, workspaceId: ctx.workspace, projectId: ctx.project })) return;
+    return candidate;
+  };
+  const take = (x: unknown, team: unknown) => {
     const r = parseCollabScope(x);
     if (!r.ok) { console.error(`[mini] ignored an invalid collab scope: ${r.problem}`); return; }
     current = r.scope;
+    const parsed = parseCollabScope(team);
+    companion = parsed.ok && parsed.scope.kind !== "personal" ? parsed.scope : undefined;
     told = true;
+    notifyTeam();
     notify(r.scope);
   };
 
-  a.onBridge("collab.scope", (m) => take(m.scope));
+  a.onBridge("collab.scope", (m) => take(m.scope, m.teamScope));
   a.onBridge("collab.local", (m) => {
     if (typeof m.room !== "string" || typeof m.scopeKey !== "string") return;
     const msg = { room: m.room, scopeKey: m.scopeKey, payload: m.payload };
@@ -59,7 +77,8 @@ export function makeCollabLazy(c: CapCaller, a: CollabAccess): MiniCollab {
     });
   });
   a.onBridge("context", (m) => {
-    if (told || !isRecord(m.context) || typeof m.context.workspace !== "string") return;
+    if (!isRecord(m.context) || typeof m.context.workspace !== "string") return;
+    if (told) { notifyTeam(); return; }
     current = fallbackScope(m.context as unknown as Context);
     notify(current);
   });
@@ -67,7 +86,7 @@ export function makeCollabLazy(c: CapCaller, a: CollabAccess): MiniCollab {
   const refine = (): Promise<void> => {
     scope();
     if (told) return Promise.resolve();
-    asked ??= a.request("collab.scope.get", {}, 1500).then((m) => { if (!told) take(m.scope); }, () => {});
+    asked ??= a.request("collab.scope.get", {}, 1500).then((m) => { if (!told) take(m.scope, m.teamScope); }, () => {});
     return asked;
   };
 
@@ -85,12 +104,27 @@ export function makeCollabLazy(c: CapCaller, a: CollabAccess): MiniCollab {
   };
 
   return {
-    scope,
+    scope, teamScope,
     onScope: host.onScope,
     async room(name, opts) {
       a.init();
       const [{ createCollabRoom }] = await Promise.all([import("./collab"), refine()]);
-      return createCollabRoom(host, name, opts);
+      if (opts?.scope !== "team") return createCollabRoom(host, name, opts);
+      const initial = teamScope();
+      if (!initial) throw new CollabError("collab_offline", "The team scope is not available.");
+      const currentTeam = () => {
+        const now = teamScope();
+        return now && now.key === initial.key && now.self?.id === initial.self?.id
+          ? now : personalCollabScope(initial.workspaceId);
+      };
+      return createCollabRoom({
+        ...host, scope: currentTeam,
+        onScope(cb) {
+          const notify = () => cb(currentTeam());
+          teamSubs.add(notify);
+          return () => { teamSubs.delete(notify); };
+        },
+      }, name, opts);
     },
     setMode(mode) { a.init(); a.post("collab.mode", { mode }); },
   };

@@ -1,8 +1,9 @@
 // The project brief (handoff Prompt 31): two people on one project, each on their own device, writing one brief.
 // The rooms are the SDK's real `mini.collab` rooms; only the portal is a stand-in (`brief-portal.ts`) that keeps the
 // portal's compare-and-set, merge and permission rules.
-import { describe, expect, it } from "vitest";
-import { briefSession, diffLines, MAX_HEADING, MAX_SECTIONS, draftStore, joinSections, orderedSections, shareAsBrief, splitSections, validSection, type BriefRoom } from "../src/brief";
+import { describe, expect, it, vi } from "vitest"
+import { MiniApiError } from "@mini/sdk";
+import { briefSession, diffLines, MAX_HEADING, MAX_SECTIONS, draftStore, joinSections, orderedSections, initializeSharedBrief, shareAsBrief, splitSections, validSection, type BriefRoom, type Section } from "../src/brief";
 import { briefPortal } from "./brief-portal";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -232,5 +233,53 @@ describe("drafts on this device", () => {
     const again = draftStore(store, "scope/1");
     expect((await again.list()).map((d) => d.sectionId)).toEqual(["s1"]);
     expect(await draftStore(store, "scope/2").list()).toEqual([]);
+  });
+});
+
+describe("online first brief initialization", () => {
+  it("submits reviewed sections once and confirms a lost response by reading the exact entries", async () => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const calls: string[] = [];
+    const batch = vi.spyOn(room, "batch");
+    let submitted: Section[] = [];
+    try {
+      const result = await initializeSharedBrief(room, "# Goal\nShip it.\n# Risks\nNone.", () => room.scope, async (method, path, body) => {
+        calls.push(method);
+        expect(path).toContain("/notes.brief");
+        expect(new URL(path, "http://localhost").searchParams.get("account")).toBe(room.scope.account);
+        expect(new URL(path, "http://localhost").searchParams.get("org")).toBe(room.scope.orgId);
+        if (method === "POST") {
+          expect(path).toContain("/notes-brief-initialize-v1?");
+          submitted = (body as { sections: Section[] }).sections;
+          throw new MiniApiError("network_error", "Lost response.");
+        }
+        expect(path).not.toContain("notes-brief-initialize-v1");
+        return { v: 1, room: "notes.brief", entries: Object.fromEntries(submitted.map((value, i) => [value.id, { value, seq: i + 1, by: room.scope.self?.id }])) };
+      });
+      expect(result).toEqual({ count: 2, confirmed: true });
+      expect(calls).toEqual(["POST", "GET"]);
+      expect(submitted.map(({ heading, body }) => [heading, body])).toEqual([["Goal", "Ship it."], ["Risks", "None."]]);
+      expect(batch).not.toHaveBeenCalled();
+    } finally { room.close(); }
+  });
+
+  it.each([404, 409])("does not fall back, re-send or read after a definite server refusal (%i)", async status => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const request = vi.fn(async () => { throw new MiniApiError("not_found", "Refused.", status); });
+    const batch = vi.spyOn(room, "batch");
+    try {
+      await expect(initializeSharedBrief(room, "Private draft.", () => room.scope, request)).rejects.toThrow(/nothing was shared/i);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(batch).not.toHaveBeenCalled();
+    } finally { room.close(); }
+  });
+
+  it("does not send when the reviewed writer has changed", async () => {
+    const room = await briefPortal().user("usr_ada", "Ada", "member").open();
+    const request = vi.fn();
+    try {
+      await expect(initializeSharedBrief(room, "Private draft.", () => ({ ...room.scope, self: { id: "usr_ben", name: "Ben" } }), request)).rejects.toThrow(/nothing was shared/i);
+      expect(request).not.toHaveBeenCalled();
+    } finally { room.close(); }
   });
 });

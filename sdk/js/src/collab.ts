@@ -23,8 +23,8 @@ import { isRecord, type Envelope, type InitInfo } from "./protocol";
 // ------------------------------------------------------------------ public types
 
 export interface CollabRoomOptions<_T = unknown> {
-  /** Force personal storage even in a team context. Default: follow scope. */
-  scope?: "auto" | "personal";
+  /** Follow the visible mode by default, force a private room, or request an independently verified team room. */
+  scope?: "auto" | "personal" | "team";
   /** Reject a remote or local value; return a reason string to refuse. */
   validate?: (id: string, value: unknown) => string | null;
   policy?: CollabRoomPolicy;
@@ -143,6 +143,8 @@ export interface MiniCollab {
   /** Current scope; throws not_ready before mini.ready(). */
   scope(): CollabScope;
   onScope(cb: (s: CollabScope) => void): () => void;
+  /** The Shell-verified team identity of this frame, even while personal mode is selected. */
+  teamScope?(): CollabScope | undefined;
   room<T = unknown, A = unknown>(name: string, opts?: CollabRoomOptions<T>): Promise<CollabRoom<T, A>>;
   /** Ask the shell to show this app's personal copy, or the team's again. The shell answers with a new scope. */
   setMode(mode: "personal" | "team"): void;
@@ -1312,6 +1314,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   /** A room forced to personal keeps the person's own copy even while the app shows a team scope. */
   const roomScope = (s: CollabScope): CollabScope => (opts.scope === "personal" && s.kind !== "personal" ? personalCollabScope(s.workspaceId, s.label) : s);
   let scope = roomScope(host.scope());
+  if (opts.scope === "team" && scope.kind === "personal") throw new CollabError("collab_offline", "The team scope is not available.");
   const preview = opts.previewExisting;
   if (preview && (opts.driver || scope.kind === "personal" || !scope.capabilities.canRead ||
       !scope.capabilities.canWrite || scope.key !== preview.expected.key || scope.self?.id !== preview.expected.self?.id)) {
