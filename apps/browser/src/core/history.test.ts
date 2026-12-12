@@ -118,3 +118,14 @@ describe("agent visits carry their run", () => {
     expect(recordVisit([], { url: "https://example.com/a", at: T0 }, { private: true, by: "agent", run: "run_1" })).toEqual([]);
   });
 });
+
+it.each([
+  ["https://example.com/Report", "https://example.com/report"],
+  ["https://example.com/search?q=ABC", "https://example.com/search?q=abc"],
+])("keeps %s distinct from %s and updates the matching visit title", (first, second) => {
+  const before = recordVisit([], { url: first, at: T0 });
+  const both = recordVisit(before, { url: second, title: "Other document", at: T0 + 1 });
+  expect(both.map(row => row.url)).toEqual([first, second]);
+  const titled = updateTitle(both, first, "First document");
+  expect(titled.map(row => row.title)).toEqual(["First document", "Other document"]);
+});

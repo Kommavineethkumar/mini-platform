@@ -344,3 +344,44 @@ it("does not save an earlier assignee when a teammate is selected immediately be
   }));
   expect(onClose).toHaveBeenCalledTimes(1);
 });
+
+it.each(["confirmed", "refused"] as const)("locks draft editing until a pending save is %s", async outcome => {
+  const dataStore = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(dataStore.get(key)) as T | undefined,
+    set: async (key, value) => { dataStore.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = must(data.tasks[0]);
+  const close = vi.fn();
+  let answer: (task: Task) => void = () => { throw new Error("Fixture write not started"); };
+  let refuse: (error: Error) => void = () => { throw new Error("Fixture write not started"); };
+  const held = new Promise<Task>((resolve, reject) => { answer = resolve; refuse = reject; });
+  const updateTask = vi.fn<typeof api.updateTask>().mockReturnValueOnce(held);
+  document.body.append(root);
+  await act(() => render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
+    onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+  const title = must(root.querySelector<HTMLInputElement>('input[aria-label="Task title"]'));
+  const notes = must(root.querySelector<HTMLTextAreaElement>("#ts-notes"));
+  const column = must(root.querySelector<HTMLSelectElement>("#ts-col"));
+  expect(title.readOnly).toBe(false);
+  expect(notes.readOnly).toBe(false);
+  expect(column.disabled).toBe(false);
+  await act(() => { title.value = "Draft being saved"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => must(button("Save")).click());
+  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { title: "Draft being saved" });
+  expect(title.readOnly).toBe(true);
+  expect(notes.readOnly).toBe(true);
+  expect(column.disabled).toBe(true);
+  expect(close).not.toHaveBeenCalled();
+  if (outcome === "confirmed") {
+    await act(async () => answer({ ...task, title: "Draft being saved" }));
+    expect(close).toHaveBeenCalledOnce();
+  } else {
+    await act(async () => { refuse(new Error("Fixture save refused")); await held.catch(() => {}); });
+    await vi.waitFor(() => expect(title.readOnly).toBe(false));
+    expect(notes.readOnly).toBe(false);
+    expect(column.disabled).toBe(false);
+    expect(title.value).toBe("Draft being saved");
+    expect(close).not.toHaveBeenCalled();
+  }
+});

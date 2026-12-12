@@ -16,8 +16,9 @@ export function ReceivedPartnerProposal({ message, conversationId, kind, me }: {
   if (kind !== "dm" || message.notice || message.pending || message.conversation !== conversationId ||
       recipient?.kind !== "user" || recipient.host || recipient.id !== s.me.user.id ||
       sender?.kind !== "user" || !sender.host || message.origin !== sender.host) return null;
-  return <OpenProposal key={JSON.stringify([s.account, s.org.id, s.me.user.id, conversationId, message.id, sender.host])}
-    conversationId={conversationId} messageId={message.id} origin={sender.host}
+  const workspace = mini.context?.workspace;
+  return <OpenProposal key={JSON.stringify([s.account, s.org.id, s.me.user.id, workspace, conversationId, message.id, sender.host])}
+    workspace={workspace} conversationId={conversationId} messageId={message.id} origin={sender.host}
     account={s.account} org={s.org.id} recipientId={s.me.user.id} />;
 }
 
@@ -27,8 +28,8 @@ const sameCounter = (row: api.PartnerCounter, expected: RevisedTerms) =>
   row.acceptanceCondition === expected.acceptanceCondition;
 type CounterState = api.PartnerCounter | null | "unsupported" | "unknown";
 
-function OpenProposal({ account, org, recipientId, conversationId, messageId, origin }: {
-  account: string; org: string; recipientId: string; conversationId: string; messageId: string; origin: string;
+function OpenProposal({ account, org, recipientId, workspace, conversationId, messageId, origin }: {
+  account: string; org: string; recipientId: string; workspace?: string; conversationId: string; messageId: string; origin: string;
 }) {
   const [proposal, setProposal] = useState<api.ReceivedPartnerProposalReview["proposal"]>();
   const [busy, setBusy] = useState(false);
@@ -46,6 +47,7 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
   const closed = proposal?.withdrawnAt !== undefined || (typeof counter === "object" && counter?.state === "withdrawn");
   const live = useRef(false);
   const inflight = useRef(false);
+  const current = () => live.current && mini.context?.workspace === workspace;
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
   const validCounter = (reply: Awaited<ReturnType<typeof api.receivedPartnerCounterStatus>>) => {
@@ -89,12 +91,12 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
   };
 
   const review = async () => {
-    if (!live.current || inflight.current) return;
+    if (!current() || inflight.current) return;
     inflight.current = true;
     setBusy(true); setProposal(undefined); setNotice("");
     try {
       const result = await api.reviewReceivedPartnerProposal(account, org, conversationId, messageId);
-      if (!live.current) return;
+      if (!current()) return;
       const p = result?.proposal;
       const recipient = addressParts(p?.recipient);
       if (result?.messageId !== messageId || p?.origin !== origin || p.readOnly !== true || typeof p.accepted !== "boolean" ||
@@ -105,7 +107,7 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
         return;
       }
       const savedCounter = p.accepted ? null : await counterStatus();
-      if (!live.current) return;
+      if (!current()) return;
       if (p.withdrawnAt !== undefined || (typeof savedCounter === "object" && savedCounter?.state === "withdrawn")) {
         clearAttempts();
         setCounter(typeof savedCounter === "object" && savedCounter?.state === "withdrawn" ? savedCounter : null);
@@ -126,7 +128,7 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
       reconcileCounter(savedCounter);
       setProposal(p);
     } catch (error) {
-      if (!live.current) return;
+      if (!current()) return;
       const e = toPortalError(error);
       if (e.status === 404 || e.status === 405 || e.code === "not_found") {
         setNotice("No verified partner proposal is available for this message.");
@@ -142,7 +144,7 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
   };
   const accept = async () => {
     if (!proposal || proposal.accepted || closed || pendingDigest || pendingCounter ||
-        (counter !== null && counter !== "unsupported") || !live.current || inflight.current) return;
+        (counter !== null && counter !== "unsupported") || !current() || inflight.current) return;
     const reviewed = proposal;
     inflight.current = true; setBusy(true); setNotice("");
     try {
@@ -152,11 +154,11 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
         confirmLabel: "Confirm acceptance",
         danger: false,
       });
-      if (!ok || !live.current) return;
+      if (!ok || !current()) return;
       setPendingDigest(reviewed.reviewDigest);
       try {
         const r = await api.acceptReceivedPartnerProposal(account, org, conversationId, messageId, reviewed.reviewDigest);
-        if (!live.current) return;
+        if (!current()) return;
         const a = r?.agreement;
         if (r?.messageId !== messageId || a?.message !== reviewed.message || a.recipient !== reviewed.recipient ||
             a.reviewDigest !== reviewed.reviewDigest || a.accepted !== true || a.workStarted !== false ||
@@ -167,7 +169,7 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
         setPendingDigest(undefined); setProposal({ ...reviewed, accepted: true });
         setNotice("Acceptance recorded. Mini did not start any work.");
       } catch (error) {
-        if (!live.current) return;
+        if (!current()) return;
         const e = toPortalError(error);
         if (withdrawalRefusal(e)) return;
         if ([403, 404, 405, 409].includes(e.status)) {
@@ -186,12 +188,12 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
 
   const proposeCounter = async () => {
     if (!proposal || closed || !counterPreview || counterPreview !== exactCounterPreview.current ||
-        counter !== null || pendingCounter || pendingDigest || !live.current || inflight.current) return;
+        counter !== null || pendingCounter || pendingDigest || !current() || inflight.current) return;
     const expected = counterPreview;
     inflight.current = true; setBusy(true); setNotice(""); setPendingCounter(expected); setCounterPreview(undefined);
     try {
       const row = validCounter(await api.counterReceivedPartnerProposal(account, org, conversationId, messageId, expected));
-      if (!live.current) return;
+      if (!current()) return;
       if (!row || !sameCounter(row, expected)) {
         setNotice("Portal did not confirm the exact counteroffer. Check what was recorded.");
         return;
@@ -199,7 +201,7 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
       setCounter(row); setPendingCounter(undefined); setEditing(undefined); setCounterPreview(undefined);
       setNotice(row.state === "pending" ? "Counteroffer recorded. No terms have been accepted." : "The sender already decided on this revision.");
     } catch (error) {
-      if (!live.current) return;
+      if (!current()) return;
       const e = toPortalError(error);
       if (withdrawalRefusal(e)) return;
       if (e.status === 400) {
@@ -260,8 +262,8 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
       }>
         <KV rows={[["Revised objective", counter.objective],["Revised acceptance condition", counter.acceptanceCondition]]} />
       </Section>}
-      {!closed && agreement && <ReceivedPartnerResultPanel key={JSON.stringify([agreement.revision, agreement.digest, mini.context?.workspace])}
-        account={account} org={org} recipientId={recipientId} workspace={mini.context?.workspace} conversationId={conversationId} messageId={messageId} agreement={agreement} />}
+      {!closed && agreement && <ReceivedPartnerResultPanel key={JSON.stringify([agreement.revision, agreement.digest])}
+        account={account} org={org} recipientId={recipientId} workspace={workspace} conversationId={conversationId} messageId={messageId} agreement={agreement} />}
       <Button size="sm" disabled={busy} onClick={() => {setProposal(undefined); if (!pendingCounter) {setEditing(undefined); setCounterPreview(undefined);}}}>Close proposal review</Button>
     </Section>}
   </div>;

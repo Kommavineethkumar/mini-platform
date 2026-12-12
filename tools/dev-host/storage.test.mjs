@@ -27,7 +27,7 @@ before(async () => {
   tmp = mkdtempSync(join(tmpdir(), "mini-dev-host-kv-"));
   const packages = join(tmp, "packages");
   mkdirSync(packages);
-  for (const [id, capabilities] of [[ALPHA, [{ id: "storage.kv" }]], [BETA, [{ id: "storage.kv" }]], [BARE, []]]) {
+  for (const [id, capabilities] of [[ALPHA, [{ id: "storage.kv" }, { id: "host.fs" }]], [BETA, [{ id: "storage.kv" }]], [BARE, []]]) {
     const manifest = { id, version: "1.0.0", name: id, capabilities };
     writeFileSync(join(packages, `${id}.minipkg`), zipSync({ "manifest.json": new TextEncoder().encode(JSON.stringify(manifest)) }));
   }
@@ -456,4 +456,24 @@ test("the existing guards still stand in front of compareExchangeMany", async ()
   const noSuchOp = await kv(ALPHA, "compareExchangeAll", batch);
   assert.equal(noSuchOp.status, 404);
   assert.deepEqual(await rows(ALPHA, "cas/guard/"), []);
+});
+
+test("text reads reject malformed UTF-8 rather than substituting characters", async () => {
+  const bytes = Buffer.from([0xff, 0xff, 0xff]);
+  const text = "\uFEFFDecoded log: \uFFFD\uFFFD\uFFFD";
+  writeFileSync(join(tmp, "workspace", "invalid.txt"), bytes);
+  writeFileSync(join(tmp, "workspace", "valid.txt"), text);
+  async function read(path, extra = {}) {
+    const r = await fetch(`${host.url}/api/v1/cap/host.fs/read`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${tokens[ALPHA]}` },
+      body: JSON.stringify({ path, ...extra }),
+    });
+    return { status: r.status, ...await r.json() };
+  }
+  assert.equal((await read("valid.txt")).content, text);
+  assert.equal((await read("invalid.txt", { encoding: "base64" })).content, bytes.toString("base64"));
+  const invalidText = await read("invalid.txt");
+  assert.equal(invalidText.status, 400);
+  assert.equal(invalidText.error?.code, "invalid_input");
+  assert.match(invalidText.error?.message, /not valid UTF-8/);
 });

@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { isCollabPermissionError } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
-import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type ThreadView } from "./feedback";
+import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
 import { kindName } from "./kinds";
 import { FILLS, isBox, isConnector, isKnown, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
@@ -43,8 +43,11 @@ export interface ReviewPanelProps {
 /** What a frame shows of what it holds (clip.ts): `on` is `BoxShape.clip`. */
 const CLIP_CHOICES: { value: "off" | "on"; label: string }[] = [{ value: "off", label: "Show all" }, { value: "on", label: "Clip to frame" }];
 
-type CommentDraft = { text: string; pending: boolean; problem?: string };
-const emptyComment: CommentDraft = { text: "", pending: false };
+type CommentDraft = { text: string; pending?: { id: ThreadId; note: Thread }; problem?: string };
+const emptyComment: CommentDraft = { text: "" };
+const matchesPinned = (value: Note | undefined, note: Thread) => value?.kind === "thread" &&
+  value.frame === note.frame && value.shape === note.shape && value.author.id === note.author.id &&
+  value.text === note.text && value.created === note.created;
 
 export function ReviewPanel(p: ReviewPanelProps) {
   const all = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
@@ -60,6 +63,30 @@ export function ReviewPanel(p: ReviewPanelProps) {
   // An open inspector keeps private drafts only for its current room and author.
   const drafts = useMemo(() => new Map<string, CommentDraft>(), [p.comments.room, p.me.id]);
   const [, redrawDrafts] = useState(0);
+  // Receipt handling belongs to the open Inspector, even while another shape is selected.
+  useLayoutEffect(() => {
+    const room = p.comments.room;
+    if (!room) return;
+    const settle = (key: string, draft: CommentDraft, confirmed: boolean) => {
+      if (!confirmed) drafts.set(key, { text: draft.text, problem: "The comment was not posted. Your draft was kept." });
+      else if (draft.text === draft.pending?.note.text) drafts.delete(key);
+      else drafts.set(key, { text: draft.text });
+      redrawDrafts(n => n + 1);
+    };
+    const change = room.subscribe("change", ({ entries }) => {
+      for (const [key, draft] of drafts) {
+        const sent = draft.pending;
+        if (sent && entries.some(e => e.id === sent.id && !e.pending && e.seq > 0 && matchesPinned(e.value, sent.note))) settle(key, draft, true);
+      }
+    });
+    const conflict = room.subscribe("conflict", ({ id, mine, theirs }) => {
+      for (const [key, draft] of drafts) {
+        const sent = draft.pending;
+        if (sent?.id === id && matchesPinned(mine, sent.note)) settle(key, draft, !theirs.pending && theirs.seq > 0 && matchesPinned(theirs.value, sent.note));
+      }
+    });
+    return () => { change(); conflict(); };
+  }, [p.comments.room, drafts]);
   const draftKey = JSON.stringify([p.frame, oneId]);
   const open = useRef(true);
   useLayoutEffect(() => () => { open.current = false; }, []);
@@ -306,19 +333,27 @@ function PinnedComments(p: ReviewPanelProps & {
     const draft = box.current.value;
     const why = textProblem(draft);
     if (why) { edit({ ...read(), problem: why }); return; }
-    edit({ text: draft, pending: true });
+    const pending = { id: noteId("t"), note: newThread(frame, p.me, draft, Date.now(), p.shape) };
+    edit({ text: draft, pending });
     try {
-      await room.update(noteId("t"), newThread(frame, p.me, draft, Date.now(), p.shape));
+      const saved = await room.update(pending.id, pending.note);
       const latest = read();
-      edit({ text: latest.text === draft ? "" : latest.text, pending: false });
+      if (latest.pending !== pending) return; // An exact receipt already settled this submission.
+      if (saved.pending) {
+        const current = room.get(pending.id);
+        if (!current || current.pending || current.seq <= 0 || !matchesPinned(current.value, pending.note)) return;
+      }
+      edit({ text: latest.text === draft ? "" : latest.text });
     } catch (e) {
-      edit({ ...read(), pending: false, problem: isCollabPermissionError(e)
+      if (read().pending !== pending) return;
+      edit({ text: read().text, problem: isCollabPermissionError(e)
         ? "Your access to this canvas is view only, so the comment was not added." : explain(e) });
     }
   };
   return (
     <Section title="Comments here">
       <ErrorNote error={problem} />
+      {busy && <p class="chat-note" role="status">Waiting for confirmation of your comment…</p>}
       {status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
       {p.threads.length > 0
         ? <p class="chat-note" role="status">{unconfirmed ? `${open} open, ${unconfirmed} awaiting confirmation` : open ? plural(open, "open thread") : "Every thread here is resolved"}</p>
@@ -340,7 +375,7 @@ function PinnedComments(p: ReviewPanelProps & {
       {canWrite && (
         <div class="chat-compose">
           <label class="chat-input">
-            <textarea ref={box} rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={busy}
+            <textarea ref={box} rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={!!busy}
               onInput={(e) => edit({ ...read(), text: (e.currentTarget as HTMLTextAreaElement).value })}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}
@@ -350,7 +385,7 @@ function PinnedComments(p: ReviewPanelProps & {
                 if (!e.repeat) void submit();
               }} />
           </label>
-          <Button size="sm" kind="primary" disabled={busy || !text.trim()} onClick={() => void submit()}>Comment</Button>
+          <Button size="sm" kind="primary" disabled={!!busy || !text.trim()} onClick={() => void submit()}>Comment</Button>
         </div>
       )}
     </Section>

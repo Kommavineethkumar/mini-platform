@@ -123,6 +123,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [values, setValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
   const [saving, setSaving] = useState(false);
   const savingTask = useRef(false);
+  const editDraft = (change: () => void) => { if (sheet.open && canEdit && !savingTask.current) change(); };
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
     scope: string; generation: number; phase: "loading" | "ready" | "sending" | "expired" | "unknown"; review?: TaskDeletionReview;
@@ -400,7 +401,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   return (
     <>
       <Sheet label={`Task: ${task.title}`} width={440} onClose={close}
-        title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit} maxLength={200} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />}
+        title={<input class="sheet-title" aria-label="Task title" value={title} readOnly={!canEdit || saving} maxLength={200} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))} />}
         sub={<span class="sheet-sub"><AssigneeMark task={task} size={16} /> {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}</span>}
         footer={
           discard ? (
@@ -462,7 +463,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} {...(onOpenTask ? { onOpenTask } : {})} />
           <div class="kv">
             <label for="ts-col">Status</label>
-            <select id="ts-col" class="inp" value={column} disabled={!canEdit} onChange={(e) => setColumn((e.target as HTMLSelectElement).value)}>
+            <select id="ts-col" class="inp" value={column} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setColumn(e.currentTarget.value))}>
               {data.board.columns.map((c) => {
                 const reason = reviewMoveReason(data.board, task.column, c.id, meId, completionAuthority);
                 return <option value={c.id} disabled={!!reason}>{c.name}{reason ? ` · ${reason}` : ""}</option>;
@@ -470,8 +471,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             </select>
             <span class="k">Assignee</span>
             <div class="stack">
-              <Listbox ariaLabel="Assignee" value={assignee} options={assigneeOptions} disabled={!canEdit} onChange={setAssignee} />
-              {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} onInput={(e) => setAgentName((e.target as HTMLInputElement).value)} />}
+              <Listbox ariaLabel="Assignee" value={assignee} options={assigneeOptions} disabled={!canEdit || saving} onChange={(value) => editDraft(() => setAssignee(value))} />
+              {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} disabled={!canEdit || saving} onInput={(e) => editDraft(() => setAgentName(e.currentTarget.value))} />}
             </div>
             {task.work && (
               <>
@@ -500,13 +501,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             )}
             <span class="k">Due</span>
             <div class="due-row">
-              <DateField ariaLabel="Due" value={due} disabled={!canEdit} min="1970-01-01" max="2200-12-31" onInput={setDue} />
-              {due && canEdit && <button type="button" class="btn ghost sm" onClick={() => setDue("")}>Clear</button>}
+              <DateField ariaLabel="Due" value={due} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
+              {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={() => editDraft(() => setDue(""))}>Clear</button>}
             </div>
             {(ready.length > 0 || task.milestoneId) && (
               <>
                 <label for="ts-ms">Milestone</label>
-                <select id="ts-ms" class="inp" value={milestoneId} disabled={!canEdit} onChange={(e) => setMilestoneId((e.target as HTMLSelectElement).value)}>
+                <select id="ts-ms" class="inp" value={milestoneId} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setMilestoneId(e.currentTarget.value))}>
                   <option value="">No milestone</option>
                   {ready.map((m) => <option value={m.id}>{milestoneOption(m, msProgress(m))}</option>)}
                   {task.milestoneId && !ready.some((m) => m.id === task.milestoneId) && <option value={task.milestoneId}>Milestone no longer listed</option>}
@@ -515,14 +516,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             )}
             <label for="ts-risk">Risk</label>
             <div class="fld-c">
-              <select id="ts-risk" class="inp" value={risk} disabled={!canEdit} onChange={(e) => setRisk((e.target as HTMLSelectElement).value as Risk | "")}>
+              <select id="ts-risk" class="inp" value={risk} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setRisk(e.currentTarget.value as Risk | ""))}>
                 <option value="">Not set</option>
                 {RISKS.map((r) => <option value={r.value}>{r.label}</option>)}
               </select>
               {risk === "high" && !personal && task.risk !== "high" && <span class="hint">Save first. A high risk task needs an approval before an agent runs it.</span>}
             </div>
             <label for="ts-labels">Labels</label>
-            <input id="ts-labels" class="inp" value={labels} disabled={!canEdit} placeholder="Docs, Bug" onInput={(e) => setLabels((e.target as HTMLInputElement).value)} />
+            <input id="ts-labels" class="inp" value={labels} disabled={!canEdit || saving} placeholder="Docs, Bug" onInput={(e) => editDraft(() => setLabels(e.currentTarget.value))} />
             {shownFields.map((d) => {
               const id = `ts-f-${d.id}`;
               const bad = cleared.some((x) => x.id === d.id);
@@ -531,7 +532,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <label id={`${id}-l`} for={id} class="fld" title={d.description}>{d.name}{d.required ? <span class="req" aria-label="required"> *</span> : null}</label>
                   <div class="fld-c">
                     {canEdit
-                      ? <FieldControl def={d} value={values[d.id]} onChange={(v) => setValues((cur) => ({ ...cur, [d.id]: v }))} people={people} agents={agents} meId={meId} id={id} invalid={bad} />
+                      ? <FieldControl def={d} value={values[d.id]} disabled={saving} onChange={(v) => editDraft(() => setValues((cur) => ({ ...cur, [d.id]: v })))} people={people} agents={agents} meId={meId} id={id} invalid={bad} />
                       : <FieldReadout def={d} value={values[d.id]} people={people} today={today} />}
                     {bad && <span class="hint err">{d.name} is required.</span>}
                   </div>
@@ -545,13 +546,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
           <div class="notes-field">
             {canEdit && (
               <div class="t-labels" role="group" aria-label="Decision record">
-                <Button size="sm" icon="check" aria-pressed={decision} onClick={toggleDecision}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
-                <Button size="sm" onClick={() => setNotes((n) => applyDecisionTemplate(n))} disabled={!decision}>Insert decision template</Button>
+                <Button size="sm" icon="check" aria-pressed={decision} disabled={saving} onClick={() => editDraft(toggleDecision)}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
+                <Button size="sm" onClick={() => editDraft(() => setNotes(applyDecisionTemplate))} disabled={!decision || saving}>Insert decision template</Button>
               </div>
             )}
             {decision && reviewOverdue({ labels: parseLabels(labels), notes }, today) && <div class="approval pending" role="status">Review date {reviewDate} has passed. Revisit this decision.</div>}
             <label class="lbl" for="ts-notes">Notes</label>
-            <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} />
+            <textarea id="ts-notes" class="inp notes" rows={4} value={notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details, links or acceptance criteria" : "No notes"} maxLength={10000} onInput={(e) => editDraft(() => setNotes(e.currentTarget.value))} />
           </div>
 
           {!data.board.personal && (isDecision(task)

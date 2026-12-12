@@ -111,26 +111,32 @@ let port: Worker | null = null;
 let portFailed: Promise<never> | null = null;
 let mainThread = false;
 let started: Promise<void> | null = null;
+let mainStart: Promise<void> | null = null;
 
 const scriptUrl = (workerSource: string) => (url ??= URL.createObjectURL(new Blob([workerScript(workerSource)], { type: "text/javascript" })));
 
 /** Run the worker script in this page: pdf.js then finds `globalThis.pdfjsWorker` and parses on the main thread. */
-async function runOnMainThread(): Promise<void> {
-  const { pdfjs, workerSource } = await loadPdfEngine();
+function runOnMainThread(): Promise<void> {
+  // Concurrent opens share one fallback script; later opens must also wait for it to finish loading.
   mainThread = true;
-  pdfjs.GlobalWorkerOptions.workerPort = null;
-  port?.terminate(); port = null; portFailed = null;
-  return new Promise<void>((resolve, reject) => {
-    const el = document.createElement("script");
-    el.src = scriptUrl(workerSource);
-    el.onload = () => resolve();
-    el.onerror = () => reject(new Error("The PDF engine could not start in this window."));
-    document.head.append(el);
-  });
+  mainStart ??= (async () => {
+    const { pdfjs, workerSource } = await loadPdfEngine();
+    pdfjs.GlobalWorkerOptions.workerPort = null;
+    port?.terminate(); port = null; portFailed = null;
+    await new Promise<void>((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = scriptUrl(workerSource);
+      el.onload = () => resolve();
+      el.onerror = () => reject(new Error("The PDF engine could not start in this window."));
+      document.head.append(el);
+    });
+  })().catch((e) => { mainStart = null; throw e; });
+  return mainStart;
 }
 
 /** Start the parser once (this is what fetches pdf.js). Safe to call repeatedly; a start that failed is retried by the next call. */
 export function startPdf(): Promise<void> {
+  if (mainThread) return runOnMainThread();
   started ??= (async () => {
     const { pdfjs, workerSource } = await loadPdfEngine();
     try {

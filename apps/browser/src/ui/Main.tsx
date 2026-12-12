@@ -136,6 +136,7 @@ const readerFor = (id: string): ReaderState | undefined => {
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
 /** Typeset Reader (Labs): the finder of the typeset article shown for this tab, or null when the page itself is searched. */
 const typesetFinder = (id: string) => (settings.peek().labsTypeset === true && readerFor(id)?.state === "ready" ? readerFinder.peek() : null);
+const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
 const activeEngine = computed(() => { const t = activeTab.value; return t ? engineInfoOfTab(t.id) : undefined; });
@@ -329,11 +330,13 @@ export function Main() {
       if ("open" in plan) void (openedBy ? openIn(url, plan.open, { openedBy }) : openIn(url, plan.open)); else setProfileDialog({ kind: "ask", url, ask: plan.ask, ...(openedBy ? { openedBy } : {}) });
     });
     // Downloads in progress show as a status item in Mini's top band; clicking it opens the downloads list.
-    let statusShown = false;
+    let statusShown: string | undefined;
     if (!standalone) stops.push(effect(() => {
       const item = downloadStatus(downloads.value);
-      if (item) { statusShown = true; void mini.status.set(item).catch(() => {}); }
-      else if (statusShown) { statusShown = false; void mini.status.clear().catch(() => {}); }
+      if (item?.tooltip === statusShown) return;
+      statusShown = item?.tooltip;
+      if (item) void mini.status.set(item).catch(() => { if (statusShown === item.tooltip) statusShown = undefined; });
+      else void mini.status.clear().catch(() => {});
     }));
     const offStatus = standalone ? () => {} : mini.status.onClick(() => commandRef.current("browser.downloads"));
     // The engine registry updates defaults; running pages keep their engine and state.
@@ -696,7 +699,7 @@ export function Main() {
   useEffect(() => { setPageMenu(null); }, [tab?.id]);
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
-  const unseen = downloadsUnseen.value, busy = inProgress(downloads.value);
+  const unseen = downloadsUnseen.value, busy = runningDownloads.value;
   const sec = tab ? securityOf(tab.url) : "none";
   const open = (kind: NonNullable<Menu>["kind"], el: Element, width: number) => setMenu(menu?.kind === kind ? null : { kind, ...anchorBelow(el, width) });
 
@@ -883,7 +886,7 @@ export function Main() {
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
         <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--agent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         <span class="tb-dl">
-          <IconButton icon="download" label={busy ? "Downloads, one in progress" : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
+          <IconButton icon="download" label={busy ? `Downloads, ${busy} in progress` : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
           {(unseen > 0 || busy > 0) && <span class={`tb-dot ${busy ? "busy" : ""}`} aria-hidden="true" />}
         </span>
         <IconButton icon="more" label="More" active={menu?.kind === "more"} onClick={(e) => open("more", e.currentTarget as Element, 252)} />

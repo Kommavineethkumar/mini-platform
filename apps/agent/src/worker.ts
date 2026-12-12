@@ -49,6 +49,7 @@ import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
+import { botInScope } from "./core/handoff";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { companionEntryRoom } from "./core/customs-companions";
@@ -100,6 +101,8 @@ import { DEVICE_TZ_KEY } from "./core/run-health-records";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
+import { readNotesCarried, type NoteStain } from "./core/stain-notes";
+import { stainOn } from "./core/stain-wash";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
@@ -931,7 +934,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
   if (input.botId !== undefined) {
     const id = trimmed(input.botId, 200);
     bot = id ? await new AgentStore(platform.store).getConversation(id) : undefined;
-    if (!bot?.bot) throw notFound("That bot does not exist.", { conversation: input.botId });
+    if (!bot || !botInScope(bot, ctx.context ?? {})) throw notFound("That bot does not exist.", { conversation: input.botId });
   }
   const roleName = trimmed(input.role, 100);
   const roleSpec: RoleSpec | undefined = roleName
@@ -2833,6 +2836,17 @@ export default {
   /** The Bot fleet widget: every bot, archived ones last, those that need attention first. */
   async "agent.widget.bots.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     return botsWidget(await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: true }), input);
+  },
+
+  /**
+   * Stain (labs, round seventy-eight): the values the Agent wrote into Notes from web pages in this workspace, each with its
+   * page's site, for Mini's own window to tell Notes frames (core/stain-notes.ts). Only the person may read it; none while
+   * the lab is off. Reads only.
+   */
+  async "agent.stain.notes.v1"(_input: Record<string, never>, ctx: WorkerCtx): Promise<{ values: NoteStain[] }> {
+    if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window reads which values in Notes came from web pages."), { code: "forbidden" });
+    if (!stainOn(ctx.settings)) return { values: [] };
+    return { values: await readNotesCarried(createWorkerPlatform(ctx).store, ctx.context?.workspace ?? "", Date.now()) };
   },
 
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {

@@ -47,6 +47,7 @@ import { MAX_PAGE_HITS, ReaderSession } from "../src/session";
 import { PdfPasswordError } from "../src/pdf";
 import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "../src/ranged";
 import { findInItems } from "../src/view/find";
+import { hostPath } from "../src/policy";
 
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -69,6 +70,37 @@ describe("ReaderSession", () => {
     expect(h.saved[0]).toMatchObject({ path: "docs/a.pdf", page: 1, pages: 1 });
   });
 
+  it("keeps bookmarks from the current PDF when the old outline resolves during current text extraction", async () => {
+    type Node = { title: string; dest: [number, { name: string }]; items: Node[] };
+    const outline = (title: string): Node[] => [{ title, dest: [0, { name: "Fit" }], items: [] }];
+    let finishOldOutline: (rows: Node[]) => void = () => { throw new Error("Old outline was not held"); };
+    const oldOutline = new Promise<Node[]>(resolve => { finishOldOutline = resolve; });
+    let releaseCurrentText: () => void = () => { throw new Error("Current text was not held"); };
+    const currentText = new Promise<void>(resolve => { releaseCurrentText = resolve; });
+    const oldDoc = await openFixture("structured-fixture.pdf");
+    const currentDoc = await openFixture("structured-fixture.pdf");
+    const oldLookup = vi.fn(() => oldOutline);
+    const currentLookup = vi.fn(async (n: number) => { await currentText; return currentDoc.getPage(n); });
+    h.openPdf.mockResolvedValueOnce(Object.assign(Object.create(oldDoc), { getOutline: oldLookup, destroy: () => oldDoc.destroy() }));
+    h.openPdf.mockResolvedValueOnce(Object.assign(Object.create(currentDoc), {
+      getOutline: async () => outline("Current PDF bookmark"), getPage: currentLookup, destroy: () => currentDoc.destroy(),
+    }));
+    const session = new ReaderSession();
+    try {
+      await session.openBytes(new Uint8Array([1]), "old.pdf");
+      expect(oldLookup).toHaveBeenCalledOnce();
+      await session.openBytes(new Uint8Array([2]), "current.pdf");
+      await vi.waitFor(() => expect(currentLookup).toHaveBeenCalledOnce());
+      finishOldOutline(outline("Previous PDF bookmark"));
+      await tick();
+      releaseCurrentText();
+      await session.ensureModel();
+      expect(session.state.outline).toEqual([expect.objectContaining({ title: "Current PDF bookmark", page: 1, source: "pdf" })]);
+    } finally {
+      session.close();
+    }
+  });
+
   it("resumes at the saved page when the page count still matches, and a requested page wins", async () => {
     h.files.set("${workspace}/docs/a.pdf", fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));
@@ -77,6 +109,34 @@ describe("ReaderSession", () => {
     expect((await s.openPath("docs/a.pdf")).page).toBe(1);
     h.library.splice(0, 1, { path: "docs/a.pdf", page: 7, pages: 30 }); // a different edition of the file: do not trust the old page
     expect((await new ReaderSession().openPath("docs/a.pdf")).page).toBe(1);
+  });
+
+  it("reopens a loading workspace PDF at the last requested page, without opening it twice", async () => {
+    h.files.set(hostPath("docs/a.pdf"), fixture("viewer-fixture.pdf"));
+    const doc = await openFixture("viewer-fixture.pdf");
+    let finishLoading: () => void = () => { throw new Error("PDF loading was not held"); };
+    h.openPdf.mockImplementationOnce(() => new Promise(resolve => { finishLoading = () => { resolve(doc); }; }));
+    const s = new ReaderSession();
+    try {
+      const opening = s.openPath("docs/a.pdf", 2);
+      await vi.waitFor(() => expect(h.openPdf).toHaveBeenCalledOnce());
+      await s.openPath("docs/a.pdf", 3);
+      await s.openPath("docs/a.pdf", 5);
+      await s.openPath("docs/a.pdf");
+      finishLoading();
+      expect(await opening).toMatchObject({ status: "ready", page: 5 });
+      expect(h.openPdf).toHaveBeenCalledOnce();
+    } finally { s.close(); }
+  });
+
+  it("keeps the requested workspace PDF page after entering its password", async () => {
+    h.files.set(hostPath("docs/a.pdf"), fixture("viewer-fixture.pdf"));
+    h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false)).mockImplementationOnce(() => openFixture("viewer-fixture.pdf"));
+    const s = new ReaderSession();
+    try {
+      expect(await s.openPath("docs/a.pdf", 4)).toMatchObject({ status: "password" });
+      expect(await s.submitPassword("fixture")).toMatchObject({ status: "ready", page: 4 });
+    } finally { s.close(); }
   });
 
   it("refuses to open a path outside the workspace or a non-PDF before reading anything", async () => {

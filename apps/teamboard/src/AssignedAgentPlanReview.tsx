@@ -123,7 +123,11 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
         if (!active()) return;
         if (await mini.kv.compareExchange?.(key,undefined,saved,scope.workspace) !== true)
           throw new Error("Mini could not save this private check.");
-        if (!active()) return;
+        if (!active()) {
+          // Nothing was sent: remove only the unused check this review reserved.
+          await mini.kv.compareExchange?.(key,saved,undefined,scope.workspace);
+          return;
+        }
         const confirmed = await changes("POST",plan,note);
         if (!active()) return;
         if (confirmed !== note || await mini.kv.compareExchange?.(key,saved,undefined,scope.workspace) !== true)

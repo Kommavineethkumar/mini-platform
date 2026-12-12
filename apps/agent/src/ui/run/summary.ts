@@ -83,8 +83,8 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
       }
       if (s.kind === "model") continue;
       if (s.simulated || s.blocked) continue;
-      // A local agent works with its own access: Mini cannot say what it changed.
-      if (s.kind === "agent") { if (s.risk !== "read" && (s.status === "ok" || s.status === "running")) out.unsure = true; continue; }
+      // A local agent works with its own access; stopped also covers calls that never reported their outcome.
+      if (s.kind === "agent") { if (s.risk !== "read" && (s.status === "ok" || s.status === "running" || s.status === "stopped")) out.unsure = true; continue; }
       if (s.virtual || !s.action) continue;
       const action = s.action;
       const writes = !!s.risk && WRITES.has(s.risk);

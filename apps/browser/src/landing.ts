@@ -46,7 +46,9 @@ export function closeStrip(): void { landedIds.value = []; shelfOpen.value = fal
 let hiddenLoaded: Promise<void> | null = null;
 let hiddenWrites = Promise.resolve();
 function loadHidden(): Promise<void> {
-  hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => { shelfHidden.value = [...new Set([...shelfHidden.peek(), ...readHidden(raw)])]; }, () => {});
+  hiddenLoaded ??= mini.kv.get<unknown>(KV.downloadShelf).then((raw) => {
+    shelfHidden.value = [...new Set([...shelfHidden.peek(), ...readHidden(raw)])];
+  }, () => { hiddenLoaded = null; });
   return hiddenLoaded;
 }
 

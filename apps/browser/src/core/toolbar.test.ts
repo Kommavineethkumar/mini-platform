@@ -136,6 +136,7 @@ describe("toolbarItems", () => {
     expect(byId({ ...base, web: false }).bookmark?.disabled).toBe(true);
   });
   it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {
+    expect(byId({ ...base, downloadsBusy: 3 }).downloads?.title).toBe("Downloads, 3 in progress");
     expect(byId({ ...base, downloadsBusy: 1 }).downloads?.dot).toBe("busy");
     expect(byId({ ...base, downloadsUnseen: 2 }).downloads?.dot).toBe("new");
     expect("dot" in must(byId(base).downloads)).toBe(false);

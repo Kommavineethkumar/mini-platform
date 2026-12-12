@@ -286,3 +286,8 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** agent-app (run health).
 - **Needs:** The owner's answer to the spec's open question 1: "Should Dream and compaction move onto the background-model resolver later?" Until answered, they stay as they are and this change request stays open.
 - **Status:** open
+
+### Desktop runtime capabilities for Mini apps
+
+- **From** desktop, following the Linux compatibility review.
+- **Status** implemented in the host, desktop and SDK. `RunningHost::attach_desktop_capabilities` registers a weak provider after the host starts. The authenticated `GET /api/v1/desktop/capabilities` route and `mini.desktopCapabilities()` return the typed snapshot or null. `Delivery::platform_state` reads the in-memory notification state without loading preferences.

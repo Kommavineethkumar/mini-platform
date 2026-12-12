@@ -146,6 +146,9 @@ export function boardPicks(contexts: ProjectChoice[] | null | undefined): BoardP
 export const pickKey = (board: BoardTarget | undefined): string => (!board?.ws ? "auto" : board.prj ? `prj:${board.ws}:${board.prj}` : `ws:${board.ws}`);
 
 const PARAM_OK = /^[A-Za-z0-9._~,:-]{1,2000}$/;
+// Like Canvas LINK_RULES, accept scoped IDs without widening the other parameters.
+const WORKSPACE_PARAM = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,95}$/;
+const PROJECT_PARAM = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/;
 
 /**
  * The pane to open for a board's link. Canvas gives the link (`mini://open?app=dev.mini.canvas&view=main&go=…`); only a
@@ -156,7 +159,11 @@ export function boardPane(link: string | undefined, board?: BoardTarget): { app:
   const params: Record<string, string> = {};
   const q = link && /^mini:\/\/open\?/.test(link) ? new URLSearchParams(link.slice(link.indexOf("?") + 1)) : undefined;
   if (q && q.get("app") === CANVAS_APP && (q.get("view") ?? CANVAS_VIEW) === CANVAS_VIEW) {
-    for (const [k, v] of q) if (k !== "app" && k !== "view" && PARAM_OK.test(v)) params[k] = v;
+    for (const [k, v] of q) {
+      if (k === "app" || k === "view") continue;
+      const rule = k === "ws" ? WORKSPACE_PARAM : k === "prj" ? PROJECT_PARAM : PARAM_OK;
+      if (rule.test(v)) params[k] = v;
+    }
   }
   if (!params.ws && board?.ws) params.ws = board.ws;
   if (!params.prj && board?.prj) params.prj = board.prj;

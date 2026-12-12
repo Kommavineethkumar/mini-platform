@@ -58,3 +58,9 @@ describe("the list the History page shows", () => {
     expect(mergeByTime(shuffled, b)).toEqual(sorted(shuffled, b));
   });
 });
+
+it("keeps the local visit when the only nearby host visit differs in path or query case", () => {
+  const local = [e("https://a.example/Report?q=ABC", T0), e("https://a.example/search?q=ABC", T0 + 1)];
+  const remote = [e("https://a.example/report?q=ABC", T0 + 2), e("https://a.example/search?q=abc", T0 + 3)];
+  expect(mergeHistory(local, remote).map(row => row.url)).toEqual([...local, ...remote].map(row => row.url));
+});

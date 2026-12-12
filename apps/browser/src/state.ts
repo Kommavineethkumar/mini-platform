@@ -100,9 +100,10 @@ async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsSta
       const { tabs: publicTabs, groups } = split.shared;
       const storedActive = shared.activeId;
       const selected = next.activeId !== base.activeId || actions.some((a) => a.type === "activate" && a.id === next.activeId);
-      const activeId = (selected ? split.shared.activeId : null)
-        ?? (publicTabs.some((t) => t.id === storedActive) ? storedActive : null)
-        ?? [...publicTabs].sort((a, b) => b.lastActive - a.lastActive)[0]?.id ?? null;
+      const available = publicTabs.filter(t => !t.snoozedUntil);
+      const activeId = (selected && available.some(t => t.id === split.shared.activeId) ? split.shared.activeId : null)
+        ?? (available.some(t => t.id === storedActive) ? storedActive : null)
+        ?? available.sort((a, b) => b.lastActive - a.lastActive)[0]?.id ?? null;
       if (!same(publicTabs, shared.tabs) || !same(groups, shared.groups) || activeId !== storedActive) {
         savedShared = { tabs: publicTabs, groups, activeId, rev };
         if (!await writeTabs(KV.tabs, rawShared, savedShared)) continue;
@@ -487,7 +488,7 @@ export async function boot(opts: { wipePrivate: boolean }) {
   const wanted = viewParams().tabId as string | undefined;
   // The focus hint only picks which tab is active; without it the saved active tab is used.
   const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus).catch(() => undefined);
-  const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) as string | undefined ?? null;
+  const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id && !t.snoozedUntil)) as string | undefined ?? null;
   tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev };
   await Promise.all([loadHistory().catch(() => {}), loadBookmarks().catch(() => {}), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms(), loadAskedFrom()]);
   noteSnoozed();

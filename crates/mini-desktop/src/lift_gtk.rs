@@ -12,6 +12,7 @@
 
 use crate::occlusion::{subtract, Rect};
 use gtk::glib::translate::ToGlibPtr;
+use crate::platform::{Backend, Current};
 use gtk::prelude::*;
 use std::cell::RefCell;
 
@@ -103,7 +104,7 @@ fn whole(win: &gtk::gdk::Window) {
 /// window) on first use, because GDK does not clip what is drawn in a client-side window to its shape. X11 only:
 /// elsewhere `None`, and the window keeps snapshots.
 fn window_of(page: &gtk::Widget) -> Option<gtk::gdk::Window> {
-    if !page.parent().is_some_and(|p| p.is::<gtk::Overlay>()) || !on_x11() {
+    if !page.parent().is_some_and(|p| p.is::<gtk::Overlay>()) || Current::display() != crate::capabilities::Display::X11 {
         return None;
     }
     let win = page.parent_window()?;
@@ -112,10 +113,6 @@ fn window_of(page: &gtk::Widget) -> Option<gtk::gdk::Window> {
         return None;
     }
     Some(win)
-}
-
-fn on_x11() -> bool {
-    gtk::gdk::Display::default().is_some_and(|d| d.type_().name() == "GdkX11Display")
 }
 
 /// Shape every page for the overlays now open. `false` when a shown page has no window of its own to shape yet (not

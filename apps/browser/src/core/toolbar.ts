@@ -88,7 +88,7 @@ const PAGE_ACTIONS: [string, string, string][] = [
 
 export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const pct = Math.round(i.zoom * 100);
-  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? "Downloads, one in progress" : "Downloads", icon: "download", default: "band" };
+  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: "band" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   const list: ToolbarItem[] = [
     ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: i.identity.kind === "personal" ? "menu" : "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),

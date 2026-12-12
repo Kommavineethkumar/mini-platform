@@ -2660,6 +2660,36 @@
       "handler": "worker"
     },
     {
+      "id": "agent.stain.notes.v1",
+      "title": "Values in Notes from web pages",
+      "description": "Labs (Stain): the values the agent wrote into Notes from web pages in this workspace, each with its page's site, so Mini can mark them in an open note. Only Mini's own window may read it; none while Stain is off. Reads only.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "maxItems": 300,
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": { "type": "string", "maxLength": 200 },
+                "origin": { "type": "string", "maxLength": 253 }
+              },
+              "required": ["value", "origin"]
+            }
+          }
+        },
+        "required": ["values"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.memory.remember.v1",
       "title": "Remember something",
       "description": "Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. It goes to this workspace, this project or this chat, or follows the person when it is a preference learned in a personal workspace. Pass `replaces` when it corrects an older item. Never for secrets or private details. It can be refused or turned into a suggestion for the person to confirm (for example after a page tried to instruct the agent). With kind \"task\" it keeps a finished task for 90 days.",

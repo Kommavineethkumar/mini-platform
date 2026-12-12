@@ -1518,12 +1518,16 @@ export class Controller {
     // Compare identities at publication so events during any awaited read win over storage.
     const before = this.state.runs;
     const loaded: Record<string, Run> = {};
+    let historyUnreadable = false;
     const loadRunsP = (async () => {
       for (let i = 0; i < runIds.length; i += 8) {
         if (seq !== this.navSeq) return false;
         await Promise.all(runIds.slice(i, i + 8).map(async (r) => {
           if (this.state.sessions[id]?.runId === r && this.state.runs[r]) return;
-          const run = await this.store.getRun(r);
+          const run = await this.store.getRun(r).catch(() => {
+            historyUnreadable = true;
+            return undefined;
+          });
           if (run) {
             let bgChanged = false;
             for (const task of run.bgTasks ?? []) {
@@ -1573,6 +1577,9 @@ export class Controller {
     });
     this.set({ session: this.currentSessionState() });
     if (skillContextChanged) void this.loadSkills();
+    if (historyUnreadable) {
+      try { this.mini.ui.toast("Some run history could not be read. Reopen this chat to try again."); } catch { /* outside the shell */ }
+    }
     this.rememberConv(id);
     void this.restoreReview(id);
     void this.markSeen(conv);

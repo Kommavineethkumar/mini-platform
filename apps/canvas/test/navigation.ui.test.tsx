@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown, kv: undefined as unknown, params: {} as Record<string, unknown> }));
+const mocks = vi.hoisted(() => ({ workspace: "local:ws_1", collab: undefined as unknown, kv: undefined as unknown, params: {} as Record<string, unknown> }));
 const listeners = vi.hoisted(() => new Map<string, Set<(c: unknown) => void>>());
 const handlers = vi.hoisted(() => new Map<string, (input: unknown) => unknown>());
 const posted = vi.hoisted(() => [] as { type: string; payload: Record<string, unknown> }[]);
@@ -17,7 +17,7 @@ vi.mock("@mini/sdk", async (actual) => {
   return {
     ...real,
     mini: {
-      get collab() { return mocks.collab; }, get context() { return { workspace: "local:ws_1" }; }, settings: {},
+      get collab() { return mocks.collab; }, get context() { return { workspace: mocks.workspace }; }, settings: {},
       get kv() { return mocks.kv; },
       view: { get params() { return mocks.params; } }, handle,
       on: (name: string, fn: (c: unknown) => void) => { const set = listeners.get(name) ?? new Set(); listeners.set(name, set); set.add(fn); return () => set.delete(fn); },
@@ -74,6 +74,7 @@ beforeEach(async () => {
   kv = fakeKv();
   host = { kv: kv as unknown as CollabHost["kv"], scope: () => scope, onScope: () => () => {}, workspace: () => scope.workspaceId, appId: () => "dev.mini.canvas" };
   const collab: MiniCollab = { scope: () => scope, onScope: host.onScope, room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, opts)) as MiniCollab["room"], setMode: vi.fn() };
+  mocks.workspace = scope.workspaceId;
   mocks.collab = collab;
   mocks.params = {};
   mocks.kv = kv;
@@ -336,6 +337,52 @@ describe("links", () => {
 });
 
 describe("a link to another board", () => {
+  /** Delay the device check, not a timeout or the eventual opening of a board. */
+  const holdCopy = async () => {
+    await seed(); await seedCopy();
+    await mount();
+    const collab = mocks.collab as MiniCollab, openRoom = collab.room.bind(collab);
+    let release!: () => void, probes = 0;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(collab, "room").mockImplementation(async (name, opts) => {
+      if (name === COPY && ++probes === 1) await gate;
+      return openRoom(name, opts);
+    });
+    await arrive(linkParams([C1], COPY));
+    expect(probes).toBe(1);
+    return async () => {
+      await act(async () => { release(); });
+      await tick(60);
+      expect(probes).toBe(1); // No second open of the copy as the active board.
+    };
+  };
+
+  it.each([false, true])("keeps the newer shared link when an older copy check finishes late (dialog: %s)", async (held) => {
+    const finish = await holdCopy();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("aria-modal", "true");
+    if (held) document.body.append(dialog);
+    try {
+      await arrive(linkParams([R, F1], null, HERE));
+      if (held) expect(notice()).toContain(LINK_HELD);
+      else expect(canvasLabel()).toContain("2 selected");
+      await finish();
+    } finally { dialog.remove(); }
+    await settled("2 selected");
+    expect(canvasLabel()).toContain("2 selected");
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("3 selected"); // All three shapes of the shared board, not the copy's one.
+  });
+
+  it("drops a late copy check when the workspace changed, even for a link without a workspace", async () => {
+    const finish = await holdCopy();
+    mocks.workspace = "local:ws_2";
+    await finish();
+    expect(notice()).toBeNull();
+    await key("a", { ctrlKey: true });
+    expect(canvasLabel()).toContain("3 selected");
+  });
+
   it("goes to the copy and its shapes when it arrives while the Canvas is open on the shared board", async () => {
     await seed(); await seedCopy();
     await mount();
