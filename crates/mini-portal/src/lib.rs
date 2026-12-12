@@ -41,6 +41,7 @@ pub mod events;
 pub mod health;
 pub mod federation;
 pub mod gateway_proxy;
+pub mod global_scale;
 pub mod http;
 pub mod joint_run;
 pub mod knowledge;

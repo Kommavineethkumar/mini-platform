@@ -946,5 +946,346 @@ fn bench_one_billion_users_planetary() {
     );
 }
 
+/// 10B (10,000,000,000) concurrent users, 10,000,000 active team scopes, and live event storms on a
+/// **2-core, 2 GB RAM, 2 GB storage** machine via `GlobalHub` + `CompactEventWal`.
+#[test]
+#[ignore = "10B-user benchmark (~120-200 MiB RAM): CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test -p mini-portal --release --lib bench_ten_billion_users_global -- --ignored --nocapture --test-threads=1"]
+fn bench_ten_billion_users_global() {
+    use crate::global_scale::{CompactEventWal, GlobalHub, GlobalPresenceDelta, NUM_SUPER_REGIONS};
+    use axum::body::Bytes;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let total_users: u64 = std::env::var("MINI_SCALE_10B")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10_000_000_000);
+    let total_scopes: usize = 10_000_000; // 10M active team scopes across 10B users (1,000 users/team avg)
+    let multinational_scopes: usize = 500_000; // 500k giant multinational teams spanning 16-64 Super-Regions
+
+    let rss0 = rss_kib().unwrap_or(0);
+    let t_alloc = Instant::now();
+    let hub = Arc::new(GlobalHub::new(total_users, total_scopes));
+    let t_online = Instant::now();
+    hub.mark_users_online_range(0, total_users);
+    let online_elapsed = t_online.elapsed();
+
+    // Populate 10,000,000 active scopes:
+    // - 9,500,000 regional teams (1..=6 Super-Regions, packed inline in 8 bytes each!)
+    // - 500,000 multinational teams (16..=64 Super-Regions, chunked 256-bit overflow slab)
+    for s in 0..total_scopes as u32 {
+        if (s as usize) < multinational_scopes {
+            let shift = (s & 31) as u32;
+            let w0 = 0x000F_000F_000F_000Fu64.rotate_left(shift);
+            let w1 = if (s & 1) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
+            let w2 = if (s & 3) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
+            let w3 = if (s & 7) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
+            hub.set_scope_mask(s, [w0, w1, w2, w3]);
+        } else {
+            let b = (s & 255) as u8;
+            let n = ((s % 5) + 1) as usize; // 1..=5 Super-Regions
+            let regs = [b, b.wrapping_add(17), b.wrapping_add(53), b.wrapping_add(101), b.wrapping_add(197)];
+            hub.set_scope_inline(s, &regs[..n]);
+        }
+    }
+    let reg_elapsed = t_alloc.elapsed();
+    let rss1 = rss_kib().unwrap_or(0);
+    let delta_kib = rss1.saturating_sub(rss0);
+    let (online_b, rev_b, sc_in_b, sc_ov_b, rings_b) = hub.memory_breakdown_bytes();
+    let total_accounted = online_b + rev_b + sc_in_b + sc_ov_b + rings_b;
+    let bytes_per_user = (delta_kib * 1024) as f64 / total_users as f64;
+
+    assert_eq!(hub.online_user_count(), total_users);
+    assert!(hub.is_user_online(0));
+    assert!(hub.is_user_online(5_000_000_000));
+    assert!(hub.is_user_online(total_users - 1));
+    assert!(!hub.is_user_online(total_users));
+    println!(
+        "BENCH 10B_register (users={total_users}, scopes={total_scopes}, sr={NUM_SUPER_REGIONS}): online_10B={:?} total_init={:?} rss_delta={:.1} MiB ({:.5} bytes/user) [online={:.2}MiB revoked={:.2}MiB scopes_inline={:.1}MiB scopes_ov={:.1}MiB rings={:.1}MiB accounted={:.1}MiB]",
+        online_elapsed,
+        reg_elapsed,
+        delta_kib as f64 / 1024.0,
+        bytes_per_user,
+        online_b as f64 / (1024.0 * 1024.0),
+        rev_b as f64 / (1024.0 * 1024.0),
+        sc_in_b as f64 / (1024.0 * 1024.0),
+        sc_ov_b as f64 / (1024.0 * 1024.0),
+        rings_b as f64 / (1024.0 * 1024.0),
+        total_accounted as f64 / (1024.0 * 1024.0),
+    );
+    assert!(
+        delta_kib < 256 * 1024,
+        "10B user + 10M scope footprint must stay < 256 MiB for 2 GB RAM hosts (got {:.1} MiB)",
+        delta_kib as f64 / 1024.0
+    );
+
+    let pct = |v: &[u128], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
+
+    // Workload A: Live random churn across 10B u64 users (100,000 disconnects + 50,000 reconnects across [0..10B)).
+    let t_churn = Instant::now();
+    for k in 0..100_000u64 {
+        let uid = (k.wrapping_mul(99_991)) % total_users;
+        assert!(hub.mark_user_offline(uid));
+    }
+    for k in 0..50_000u64 {
+        let uid = (k.wrapping_mul(99_991)) % total_users;
+        assert!(hub.mark_user_online(uid));
+    }
+    let churn_elapsed = t_churn.elapsed();
+    assert_eq!(hub.online_user_count(), total_users - 50_000);
+    let rss_churn = rss_kib().unwrap_or(0).saturating_sub(rss0);
+    println!(
+        "BENCH 10B_live_churn (150000 random connect/disconnects across 10B users): elapsed={:?} throughput={:.0} churn/s rss_delta={:.1}MiB",
+        churn_elapsed,
+        150_000.0 / churn_elapsed.as_secs_f64(),
+        rss_churn as f64 / 1024.0,
+    );
+
+    // Workload B: Targeted team fanout across 10M scopes & 10B users (10k inline regional + 10k multinational).
+    let frame = Bytes::from_static(
+        b"event: message.created\nid: 1\ndata: {\"conv\":\"c_1\",\"body\":\"hello 10B world\"}\n\n",
+    );
+    let mut inline_ns = Vec::with_capacity(10_000);
+    let t_in = Instant::now();
+    let mut in_pushes = 0usize;
+    for i in 0..10_000u64 {
+        let scope = (multinational_scopes + ((i as usize * 997) % (total_scopes - multinational_scopes))) as u32;
+        let t0 = Instant::now();
+        in_pushes += hub.dispatch_scope(scope, i + 1, &frame);
+        inline_ns.push(t0.elapsed().as_nanos());
+    }
+    let in_elapsed = t_in.elapsed();
+    inline_ns.sort_unstable();
+    println!(
+        "BENCH 10B_regional_inline_fanout (10000 events across 9.5M inline scopes, sr_pushes={in_pushes}): elapsed={:?} throughput={:.0} events/s p50={:.2}us p95={:.2}us p99={:.2}us",
+        in_elapsed,
+        10_000.0 / in_elapsed.as_secs_f64(),
+        pct(&inline_ns, 0.50),
+        pct(&inline_ns, 0.95),
+        pct(&inline_ns, 0.99),
+    );
+
+    let mut multi_ns = Vec::with_capacity(10_000);
+    let t_mu = Instant::now();
+    let mut mu_pushes = 0usize;
+    for i in 0..10_000u64 {
+        let scope = ((i as usize * 97) % multinational_scopes) as u32;
+        let t0 = Instant::now();
+        mu_pushes += hub.dispatch_scope(scope, i + 1, &frame);
+        multi_ns.push(t0.elapsed().as_nanos());
+    }
+    let mu_elapsed = t_mu.elapsed();
+    multi_ns.sort_unstable();
+    println!(
+        "BENCH 10B_multinational_fanout (10000 events across 500k global scopes, sr_pushes={mu_pushes}): elapsed={:?} throughput={:.0} events/s p50={:.2}us p95={:.2}us p99={:.2}us",
+        mu_elapsed,
+        10_000.0 / mu_elapsed.as_secs_f64(),
+        pct(&multi_ns, 0.50),
+        pct(&multi_ns, 0.95),
+        pct(&multi_ns, 0.99),
+    );
+
+    // Workload C: Global broadcast reaching ALL 10,000,000,000 users (1,000 broadcasts).
+    let mut bcast_ns = Vec::with_capacity(1_000);
+    let t_bcast = Instant::now();
+    let mut bcast_pushes = 0usize;
+    for seq in 1..=1_000u64 {
+        let t0 = Instant::now();
+        bcast_pushes += hub.broadcast_all(seq, &frame);
+        bcast_ns.push(t0.elapsed().as_nanos());
+    }
+    let bcast_elapsed = t_bcast.elapsed();
+    assert_eq!(bcast_pushes, 1_000 * NUM_SUPER_REGIONS);
+    bcast_ns.sort_unstable();
+    let naive_gb_per_bcast = (frame.len() as f64 * total_users as f64) / 1e9;
+    let core_kib_per_bcast = (frame.len() * NUM_SUPER_REGIONS) as f64 / 1024.0;
+    println!(
+        "BENCH 10B_global_broadcast (1000 broadcasts to ALL 10B users): elapsed={:?} throughput={:.0} bcast/s p50={:.2}us p95={:.2}us p99={:.2}us core_bw={:.2}KiB/bcast (vs {:.0}GB naive = 99.999997% saved)",
+        bcast_elapsed,
+        1_000.0 / bcast_elapsed.as_secs_f64(),
+        pct(&bcast_ns, 0.50),
+        pct(&bcast_ns, 0.95),
+        pct(&bcast_ns, 0.99),
+        core_kib_per_bcast,
+        naive_gb_per_bcast,
+    );
+
+    // Verify uplink micro-batcher packs 512 queued frames into 1 contiguous syscall write buffer.
+    let (batched_frames, batch_bytes) = hub.super_region(0).drain_wire_batch(64 * 1024);
+    println!(
+        "BENCH 10B_uplink_microbatch (sr=0): packed_frames={batched_frames} into 1 write ({} KiB, {:.1}x syscall reduction)",
+        batch_bytes.len() / 1024,
+        batched_frames as f64,
+    );
+    assert!(batched_frames >= 256);
+
+    // Workload D: 2-core 64-bit presence storm coalescing (2,000,000 raw cursor events -> 100,000 unique peers in 1,000 rooms).
+    let raw_events = 2_000_000usize;
+    let t_pres = Instant::now();
+    std::thread::scope(|sc| {
+        for tid in 0..2u64 {
+            let h = hub.clone();
+            sc.spawn(move || {
+                let per_thread = raw_events / 2;
+                for i in 0..per_thread {
+                    let scope = ((i / 50) % 1_000) as u32;
+                    let peer = (i % 50) as u64 + tid * 50;
+                    h.presence.ingest(
+                        scope,
+                        GlobalPresenceDelta {
+                            user_id: 7_000_000_000 + (scope as u64) * 100 + peer,
+                            x: (i & 0x3FFF) as i16,
+                            y: ((i >> 4) & 0x3FFF) as i16,
+                            flags: 1,
+                            tool: 4,
+                        },
+                    );
+                }
+            });
+        }
+    });
+    let ingest_elapsed = t_pres.elapsed();
+    let t_flush = Instant::now();
+    let batches = hub.presence.flush_batches();
+    let binary_bytes: usize = batches.iter().map(|(_, b)| b.len()).sum();
+    let batch_count = batches.len();
+    let (_, _, coalesced_peers) = hub.presence.stats();
+    assert_eq!(coalesced_peers, 100_000);
+    let mut pres_pushes = 0usize;
+    for (sid, bytes) in batches {
+        pres_pushes += hub.dispatch_scope(sid, 99_999, &bytes);
+    }
+    let flush_elapsed = t_flush.elapsed();
+    let raw_json_bytes = raw_events * 145; // ~145 B JSON SSE with 10-digit user IDs
+    let bw_reduction_pct = (1.0 - (binary_bytes as f64 / raw_json_bytes as f64)) * 100.0;
+    println!(
+        "BENCH 10B_presence_storm_2cores (raw_events={raw_events} -> peers={coalesced_peers} batches={batch_count}, sr_pushes={pres_pushes}): ingest={:?} ({:.0} raw_ev/s) flush+dispatch={:?} wire={:.1}KiB vs {:.1}MiB raw JSON ({:.2}% wire reduction)",
+        ingest_elapsed,
+        raw_events as f64 / ingest_elapsed.as_secs_f64(),
+        flush_elapsed,
+        binary_bytes as f64 / 1024.0,
+        raw_json_bytes as f64 / (1024.0 * 1024.0),
+        bw_reduction_pct,
+    );
+
+    // Workload E: Instant O(1) 64-bit revocation out of 10,000,000,000 users (10,000 spread revocations).
+    let mut rev_ns = Vec::with_capacity(10_000);
+    for k in 0..10_000u64 {
+        let uid = (k.wrapping_mul(999_983) + 5_000_000_001) % total_users;
+        let t0 = Instant::now();
+        let ok = hub.revoke_user(uid);
+        rev_ns.push(t0.elapsed().as_nanos());
+        assert!(ok);
+        assert!(hub.is_revoked(uid));
+        assert!(!hub.is_user_online(uid));
+    }
+    rev_ns.sort_unstable();
+    let (_, rev_b_after, _, _, _) = hub.memory_breakdown_bytes();
+    println!(
+        "BENCH 10B_instant_revoke (10000 spread u64 revocations out of 10B users): p50={:.2}us p95={:.2}us p99={:.2}us revoked_mem={:.2}MiB",
+        pct(&rev_ns, 0.50),
+        pct(&rev_ns, 0.95),
+        pct(&rev_ns, 0.99),
+        rev_b_after as f64 / (1024.0 * 1024.0),
+    );
+
+    // Workload F: Strict 2 GB-storage bounded binary WAL (1,000,000 events under a hard 4 MiB ring cap).
+    let wal_dir = tempfile::tempdir().unwrap();
+    let wal_cap: u64 = 4 * 1024 * 1024;
+    let mut wal = CompactEventWal::open(wal_dir.path(), wal_cap, 512 * 1024).unwrap();
+    let t_wal = Instant::now();
+    let mut raw_written_bytes = 0u64;
+    for i in 1..=1_000_000u64 {
+        raw_written_bytes += wal
+            .append(i, 1_760_000_000_000 + i, (i % 10_000_000) as u32, 8_000_000_000 + i, 2, b"msg")
+            .unwrap() as u64;
+    }
+    wal.flush().unwrap();
+    let wal_elapsed = t_wal.elapsed();
+    let bytes_per_rec = raw_written_bytes as f64 / 1_000_000.0;
+    let disk_after = wal.total_disk_bytes();
+    assert!(disk_after <= wal_cap);
+    println!(
+        "BENCH 10B_bounded_wal_storage (1000000 events, hard_cap=4.0MiB): elapsed={:?} throughput={:.0} rec/s avg={:.1}B/rec (vs ~450B SQLite+JSON = {:.1}% disk saved) retained_disk={:.2}MiB evicted_segs={}",
+        wal_elapsed,
+        1_000_000.0 / wal_elapsed.as_secs_f64(),
+        bytes_per_rec,
+        (1.0 - bytes_per_rec / 450.0) * 100.0,
+        disk_after as f64 / (1024.0 * 1024.0),
+        wal.evicted_segments(),
+    );
+
+    // Workload G: Concurrent 2-core 10B-user mixed event storm (400,000 ops).
+    let storm_ops_per_thread = 200_000usize;
+    let total_sr_pushes = Arc::new(AtomicUsize::new(0));
+    let t_storm = Instant::now();
+    std::thread::scope(|sc| {
+        for tid in 0..2u64 {
+            let h = hub.clone();
+            let f = frame.clone();
+            let pushes = total_sr_pushes.clone();
+            sc.spawn(move || {
+                let mut local_pushes = 0usize;
+                for i in 0..storm_ops_per_thread {
+                    let kind = i % 100;
+                    if kind < 65 {
+                        let scope = ((i + tid as usize * 333) % 2_000) as u32;
+                        h.presence.ingest(
+                            scope,
+                            GlobalPresenceDelta {
+                                user_id: 9_000_000_000 + (scope as u64) * 64 + (i % 64) as u64,
+                                x: (i & 0x1FFF) as i16,
+                                y: ((i >> 3) & 0x1FFF) as i16,
+                                flags: 1,
+                                tool: 2,
+                            },
+                        );
+                        if (i % 10_000) == 9_999 && tid == 0 {
+                            let (_, rp) = h.flush_presence_batches(i as u64);
+                            local_pushes += rp;
+                        }
+                    } else if kind < 90 {
+                        let scope = if (i & 3) == 0 {
+                            ((i * 97 + tid as usize * 13) % multinational_scopes) as u32
+                        } else {
+                            (multinational_scopes + ((i * 131 + tid as usize * 17) % (total_scopes - multinational_scopes))) as u32
+                        };
+                        local_pushes += h.dispatch_scope(scope, i as u64, &f);
+                    } else if kind < 95 {
+                        let uid = (3_000_000_000 + tid * 50_000_000 + (i as u64) * 3) % total_users;
+                        let _ = h.mark_user_offline(uid);
+                    } else if kind < 99 {
+                        let uid = (6_000_000_000 + tid * 100_000_000 + (i as u64) * 11) % total_users;
+                        if h.revoke_user(uid) {
+                            local_pushes += 1;
+                        }
+                    } else {
+                        local_pushes += h.broadcast_all(i as u64 + tid, &f);
+                    }
+                }
+                pushes.fetch_add(local_pushes, Ordering::Relaxed);
+            });
+        }
+    });
+    let storm_elapsed = t_storm.elapsed();
+    let (_, tail_rp) = hub.flush_presence_batches(999_999);
+    let final_pushes = total_sr_pushes.load(Ordering::Relaxed) + tail_rp;
+    let peak_rss_delta_kib = rss_kib().unwrap_or(0).saturating_sub(rss0);
+    let total_storm_ops = storm_ops_per_thread * 2;
+    println!(
+        "BENCH 10B_mixed_storm_2cores (ops={total_storm_ops}, sr_pushes={final_pushes}): elapsed={:?} sustained={:.0} ops/s peak_rss_delta={:.1} MiB ({:.5} bytes/user)",
+        storm_elapsed,
+        total_storm_ops as f64 / storm_elapsed.as_secs_f64(),
+        peak_rss_delta_kib as f64 / 1024.0,
+        (peak_rss_delta_kib * 1024) as f64 / total_users as f64,
+    );
+    assert!(
+        peak_rss_delta_kib < 300 * 1024,
+        "Peak RSS under 10B-user storm must stay < 300 MiB for 2 GB RAM hosts (got {:.1} MiB)",
+        peak_rss_delta_kib as f64 / 1024.0
+    );
+}
+
+
 
 
