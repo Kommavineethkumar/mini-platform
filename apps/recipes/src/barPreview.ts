@@ -7,6 +7,9 @@
 // same order and with the same gates the worker uses (the recipe's list of actions, the routine's list, its mode, steps that
 // ask first, an app that is not installed).
 //
+// Since one undo came to Recipes (undo.ts), the strip also says whether Undo in the bar can take a pause or a resume back,
+// and that a run can't be.
+//
 // Pure: worked out only from what the view already holds (the recipes, routines and installed actions as last listed).
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
 import {
@@ -280,6 +283,24 @@ export function dryCaption(run: RecipesDryRun): string {
     case "pause": return run.already ? `${q(run.label)} is already paused` : `${q(run.label)} would pause`;
     case "resume": return run.already ? `${q(run.label)} is already on` : `${q(run.label)} would resume`;
     case "refused": return run.action === "run" || run.action === "routineRun" ? "Recipes can't run this" : "Recipes can't do this";
+  }
+}
+
+/**
+ * Whether Undo in the bar could take the change back (undo.ts), or null when there is nothing to say (nothing would
+ * change, or Recipes would refuse). The undo is kept only for a change run from the bar, which is the only place this
+ * strip shows.
+ */
+export function dryUndo(run: RecipesDryRun): string | null {
+  switch (run.kind) {
+    case "pause": return run.already ? null : "For 10 minutes, Undo in the bar can turn it back on, if it has not changed since.";
+    case "resume": return run.already ? null
+      : run.reason ? "For 10 minutes, Undo in the bar can pause it again, if it has not changed since, but the note on why it was paused would not come back."
+        : "For 10 minutes, Undo in the bar can pause it again, if it has not changed since.";
+    case "run":
+    case "routineRun": return "Undo in the bar can't take a run back: its steps may already have reached other apps.";
+    case "heartbeat": return "Undo in the bar can't take this back: the message would already be in the chat.";
+    case "refused": return null;
   }
 }
 
