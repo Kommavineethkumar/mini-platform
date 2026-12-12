@@ -801,8 +801,15 @@ it("checks for a lost decision without re-sending and keeps the rationale if a r
   await act(async () => {
     decision.value = "combine";
     decision.dispatchEvent(new Event("change", { bubbles: true }));
-    rationale.value = "Keep the two findings.";
+    rationale.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    rationale.value = "Keep the two find";
     rationale.dispatchEvent(new Event("input", { bubbles: true }));
+    save.click();
+  });
+  expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(0);
+  await act(async () => {
+    rationale.value = "Keep the two findings.";
+    rationale.dispatchEvent(new Event("compositionend", { bubbles: true }));
     save.click();
   });
   const writes = fx.request.mock.calls.filter(c => c[1] === "POST");

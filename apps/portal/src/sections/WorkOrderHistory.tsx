@@ -244,6 +244,8 @@ function ComparisonDecision({ initial, account, left, right }: {
   const [choice, setChoice] = useState<RecommendationChoice | "">("");
   const [reason, setReason] = useState("");
   const draft = useRef<{ choice: RecommendationChoice | ""; reason: string }>({ choice: "", reason: "" });
+  const composingReason = useRef(false);
+  const editReason = (text: string) => { draft.current.reason = text; setReason(text); };
   const [pending, setPending] = useState(false);
   const [needsCheck, setNeedsCheck] = useState(false);
   const [message, setMessage] = useState("");
@@ -256,7 +258,7 @@ function ComparisonDecision({ initial, account, left, right }: {
   const { binding, comparisonDecision: saved } = report;
   const save = async () => {
     const { choice, reason } = draft.current;
-    if (!active() || busy.current || needsCheck || !binding || !current || saved || !choice || !reason.trim()) return;
+    if (!active() || busy.current || composingReason.current || needsCheck || !binding || !current || saved || !choice || !reason.trim()) return;
     busy.current = true;
     setPending(true); setMessage("");
     try {
@@ -323,7 +325,9 @@ function ComparisonDecision({ initial, account, left, right }: {
       <label style={{ display: "block", marginBlock: "var(--sp-2)" }}>Decision rationale
         <textarea aria-label="Decision rationale" rows={3} maxLength={500} value={reason}
           readOnly={!current || pending || needsCheck} style={{ display: "block", width: "100%" }}
-          onInput={event => { draft.current.reason = event.currentTarget.value; setReason(draft.current.reason); }} />
+          onCompositionStart={() => { composingReason.current = true; }}
+          onCompositionEnd={event => { editReason(event.currentTarget.value); composingReason.current = false; }}
+          onInput={event => editReason(event.currentTarget.value)} />
       </label>
     </>}
     {message && <p role="status">{message}</p>}
