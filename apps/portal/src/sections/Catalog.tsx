@@ -146,7 +146,13 @@ export function ReviewSheet(props: ReviewSheetProps) {
 function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheetProps & { account: string }) {
   const s = useSession();
   const [availability, setAvailability] = useState<"available" | "required">(listing.availability);
+  const currentAvailability = useRef(availability);
   const [note, setNote] = useState("");
+  const currentNote = useRef(note);
+  const changeNote = (text: string) => { currentNote.current = text; setNote(text); };
+  const chooseAvailability = (value: string) => {
+    if (value === "available" || value === "required") { currentAvailability.current = value; setAvailability(value); }
+  };
   const { busy, mutate, retire } = useCatalogMutation(account, onDecided);
   const pending = listing.status === "pending";
   const name = listing.name ?? listing.packageId;
@@ -155,9 +161,10 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
 
   const decide = (decision: "approve" | "reject" | "block") => {
     const label = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "blocked";
-    return mutate(`${name} ${label}`, () => api.decideListing(listing.id, {
-      decision, note: note.trim() || undefined, availability: decision === "approve" && canRequire ? availability : undefined,
-    }), decision === "block" ? {
+    const reviewed = {
+      decision, note: currentNote.current.trim() || undefined, availability: decision === "approve" && canRequire ? currentAvailability.current : undefined,
+    };
+    return mutate(`${name} ${label}`, () => api.decideListing(listing.id, reviewed), decision === "block" ? {
       title: `Block ${name} ${listing.version}?`,
       body: "A blocked version is blocked everywhere it is listed in this portal, and cannot be installed until someone approves it again.",
       confirmLabel: "Block",
@@ -193,9 +200,9 @@ function ScopedReviewSheet({ listing, onClose, onDecided, account }: ReviewSheet
       <ScanCard listing={listing} />
       <CapabilitiesCard listing={listing} />
 
-      {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
+      {pending && canRequire && <Select label="Make it" disabled={busy} value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={chooseAvailability} />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required (installed for everyone it covers)" : "suggested (members choose)"}.</div>}
-      {pending && <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={setNote} placeholder="Why you decided this" />}
+      {pending && <TextArea label="Note to the requester (optional)" disabled={busy} rows={2} value={note} onInput={changeNote} placeholder="Why you decided this" />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Rejected" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
     </Sheet>
   );

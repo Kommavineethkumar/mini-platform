@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Listing } from "./types";
 
-const world = vi.hoisted(() => ({ operator: true, confirm: true, fail: false, calls: [] as string[], holdReview: undefined as Promise<boolean> | undefined, holdDecision: undefined as Promise<unknown> | undefined }));
+const world = vi.hoisted(() => ({ operator: true, confirm: true, fail: false, calls: [] as string[], decisions: [] as unknown[], holdReview: undefined as Promise<boolean> | undefined, holdDecision: undefined as Promise<unknown> | undefined }));
 
 vi.mock("./session", () => ({
   useSession: () => ({ isOperator: world.operator, nameOf: (id: string) => id }),
@@ -21,7 +21,7 @@ vi.mock("./kitx", async (orig) => ({
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
-  decideListing: async (id: string, body: { decision: string }) => { world.calls.push(`decide ${id} ${body.decision}`); return world.holdDecision; },
+  decideListing: async (id: string, body: { decision: string }) => { world.calls.push(`decide ${id} ${body.decision}`); world.decisions.push(body); return world.holdDecision; },
   unblockVersion: async (id: string, v: string) => { world.calls.push(`unblock ${id} ${v}`); if (world.fail) throw new Error("refused"); return {}; },
 }));
 
@@ -32,7 +32,7 @@ const listing = (o: Partial<Listing> = {}) => ({
 
 const root = document.createElement("div");
 document.body.appendChild(root);
-afterEach(() => { render(null, root); Object.assign(world, { operator: true, confirm: true, fail: false, calls: [], holdReview: undefined, holdDecision: undefined }); });
+afterEach(() => { render(null, root); Object.assign(world, { operator: true, confirm: true, fail: false, calls: [], decisions: [], holdReview: undefined, holdDecision: undefined }); });
 
 async function open(l: Listing) {
   const { ReviewSheet } = await import("./sections/Catalog");
@@ -102,6 +102,19 @@ it("sends only one Catalog decision when Approve and Reject are pressed before r
     await act(async () => { release({}); await world.holdDecision; });
     expect(opened.decided()).toBe(1);
   } finally { release({}); }
+});
+
+it("uses the latest suggested choice and note in a Catalog approval before repaint", async () => {
+  await open(listing({ status: "pending", versionBlockedAt: null, availability: "required" }));
+  const menu = root.querySelector("select")!, note = root.querySelector("textarea")!;
+  const approve = [...root.querySelectorAll("button")].find(b => b.textContent?.startsWith("Approve for "))!;
+  expect(menu.value).toBe("required");
+  await act(async () => {
+    menu.value = "available"; menu.dispatchEvent(new Event("change", { bubbles: true }));
+    note.value = " Let teammates choose "; note.dispatchEvent(new Event("input", { bubbles: true }));
+    approve.click();
+  });
+  expect(world.decisions).toEqual([{ decision: "approve", note: "Let teammates choose", availability: "available" }]);
 });
 
 it("retires Catalog approvals immediately after the listing sheet closes", async () => {
