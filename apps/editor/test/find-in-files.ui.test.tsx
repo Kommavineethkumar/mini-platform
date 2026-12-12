@@ -252,3 +252,23 @@ it("does not change search mode or rerun the old query while composing new text"
     ["needle", { caseSensitive: false }], ["新しい", { caseSensitive: false }], ["新しい", { caseSensitive: true }],
   ]);
 });
+
+it.each(["needle", "新しい"])("waits for composition if a search delay expires, then searches %s", async finalText => {
+  document.body.append(root);
+  const run = vi.fn().mockResolvedValue(result("/fixture/settled.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={vi.fn()} onClose={() => {}} />, root); });
+  const input = must(root.querySelector<HTMLInputElement>("input"));
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "新し";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await new Promise(resolve => setTimeout(resolve, 350));
+  expect(run).not.toHaveBeenCalled();
+  await act(() => {
+    input.value = finalText;
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("settled.txt"));
+  expect(run).toHaveBeenCalledExactlyOnceWith(finalText, { caseSensitive: false }, expect.any(Function));
+});
