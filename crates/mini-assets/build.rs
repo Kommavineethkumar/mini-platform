@@ -44,7 +44,7 @@ fn main() {
     }
 
     let out = out_dir.join("catalog.json");
-    write_if_changed(&out, &embedded_catalog(Path::new(&packages), &out_dir));
+    write_if_changed(&out, &embedded_catalog(Path::new(&packages)));
     println!("cargo:rustc-env=MINI_LOCAL_CATALOG={}", out.display());
 
     let licences = format!("{manifest_dir}/../../third-party-licenses.json");
@@ -108,7 +108,8 @@ fn same_file_meta(src: &Path, dst: &Path) -> bool {
             return true;
         }
     }
-    a.modified().ok() == b.modified().ok() && a.modified().is_ok()
+    // Atomic replacements and restored archives can retain both length and mtime.
+    false
 }
 
 /// Every file under `dist` with its bytes and precomputed SHA-256 hex (computed once), in sorted
@@ -198,43 +199,17 @@ fn write_shell_table(files: &[(String, Vec<u8>, String)], out_dir: &Path, is_rel
 }
 
 /// `packages/catalog.json` as the host embeds it, without whitespace (empty when there is none).
-/// Warns when `packages/*.minipkg` does not match the committed catalog checksums; caches per-package
-/// SHA-256 by `(size, mtime_nanos)` under `OUT_DIR/pkg-sha-cache.json` to avoid re-hashing 8 MB on every run.
-fn embedded_catalog(packages: &Path, out_dir: &Path) -> Vec<u8> {
+/// Check the bytes being packaged even when an archive preserved the original timestamps.
+fn embedded_catalog(packages: &Path) -> Vec<u8> {
     let Ok(committed) = std::fs::read(packages.join("catalog.json")) else { return Vec::new() };
     let Ok(entries) = serde_json::from_slice::<Vec<serde_json::Value>>(&committed) else { return committed };
-    let cache_path = out_dir.join("pkg-sha-cache.json");
-    let prev_cache: HashMap<String, (u64, u128, String)> = std::fs::read(&cache_path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    let mut next_cache: HashMap<String, (u64, u128, String)> = HashMap::new();
     let mut stale = Vec::new();
     for entry in &entries {
         let Some(id) = entry["packageId"].as_str() else { continue };
-        let pkg_path = packages.join(format!("{id}.minipkg"));
-        let Ok(meta) = std::fs::metadata(&pkg_path) else { continue };
-        let len = meta.len();
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos());
-        let sha = match prev_cache.get(id) {
-            Some((c_len, c_mtime, c_sha)) if *c_len == len && *c_mtime == mtime && mtime != 0 => c_sha.clone(),
-            _ => {
-                let Ok(bytes) = std::fs::read(&pkg_path) else { continue };
-                hex::encode(Sha256::digest(&bytes))
-            }
-        };
-        next_cache.insert(id.to_string(), (len, mtime, sha.clone()));
+        let Ok(bytes) = std::fs::read(packages.join(format!("{id}.minipkg"))) else { continue };
+        let sha = hex::encode(Sha256::digest(&bytes));
         if entry["sha256"].as_str() != Some(sha.as_str()) {
             stale.push(id.to_string());
-        }
-    }
-    if next_cache != prev_cache {
-        if let Ok(bytes) = serde_json::to_vec(&next_cache) {
-            let _ = std::fs::write(&cache_path, bytes);
         }
     }
     if !stale.is_empty() {
