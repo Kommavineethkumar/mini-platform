@@ -169,21 +169,28 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
-        const batch: Record<string, ChatMessage> = {};
-        let found = false;
-        await Promise.all(todo.slice(i, i + 4).map(async (c) => {
+        const replies = await Promise.all(todo.slice(i, i + 4).map(async (c) => {
           fetched.set(c.id, c.head);
           const h = msgs.open(c.id);
           try {
             const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (fetched.get(c.id) !== c.head) return;
-            if (!previewScope.open || previewScope.heads.get(c.id) !== c.head) { fetched.delete(c.id); return; }
-            if (page.length) { batch[c.id] = page[page.length - 1]!; found = true; }
+            return { c, latest: page.at(-1) };
           } catch {
             if (fetched.get(c.id) === c.head) fetched.delete(c.id);
           } finally { h.close(); }
         }));
-        if (live && found) setPreviews((p) => ({ ...p, ...batch }));
+        // A refresh may end this loop while unchanged previews are still in flight.
+        // Validate the heads after the slowest reply, just before publishing the batch.
+        if (!previewScope.open) return;
+        const batch: Record<string, Message> = {};
+        for (const reply of replies) {
+          if (!reply) continue;
+          const { c, latest } = reply;
+          if (fetched.get(c.id) !== c.head) continue;
+          if (previewScope.heads.get(c.id) !== c.head) { fetched.delete(c.id); continue; }
+          if (latest?.seq === c.head) batch[c.id] = latest;
+        }
+        if (Object.keys(batch).length) setPreviews((p) => ({ ...p, ...batch }));
       }
     })();
     return () => { live = false; };
@@ -212,9 +219,10 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         if (!ours(e)) return;
         const d = (e.data ?? {}) as { conversation?: string; seq?: number; message?: Message };
         const cid = d.conversation;
-        const seq = Number(d.seq) || 0;
         const m = d.message;
-        const known = typeof cid === "string" && convsRef.current.some((c) => c.id === cid);
+        const seq = m?.seq ?? (Number(d.seq) || 0);
+        const known = convsRef.current.find((c) => c.id === cid);
+        if (m && cid && seq <= Math.max(known?.head ?? 0, fetched.get(cid) ?? 0)) return;
         setConvs((list) => {
           const at = list.findIndex((c) => c.id === cid);
           const c = list[at];
@@ -223,8 +231,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           const mine = m
             ? c.mine.map((x) => {
               if (x.address !== me) return x;
-              const readSeq = m.from === me || openIdRef.current === cid ? Math.max(x.readSeq, head) : x.readSeq;
-              return { ...x, readSeq, unread: Math.max(0, head - readSeq) };
+              if (m.from === me || openIdRef.current === cid) return { ...x, readSeq: Math.max(x.readSeq, head), unread: 0 };
+              return { ...x, unread: x.unread + (head - c.head) };
             })
             : c.mine;
           const next = { ...c, head, mine, lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };

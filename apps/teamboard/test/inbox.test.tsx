@@ -382,6 +382,30 @@ it("keeps an in-flight channel preview when a list refresh returns the same mess
   } finally { finish(); spy.mockRestore(); }
 });
 
+it("keeps a newer live preview when a slower sibling completes or an old event replays", async () => {
+  seedTeam();
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const open = sdk.mini.messages.open;
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const handle = open(id);
+    return id === "c1" ? { ...handle, history: async () => { await held; return handle.history(); } } : handle;
+  });
+  try {
+    await mount(TEAM);
+    const send = (seq: number, body: string) => emitHost("portal.message.created", {
+      account: "acct", orgId: "org1", data: { conversation: "c2", seq, message: msg("c2", seq, PRIYA, body, 5_000 + seq) },
+    });
+    await send(2, "Current reply");
+    await act(async () => { finish(); await held; });
+    await flush();
+    expect(need(rows()[0]).textContent).toContain("Current reply");
+    await send(1, "Replayed reply");
+    expect(need(rows()[0]).textContent).toContain("Current reply");
+    expect(need(rows()[0]).getAttribute("aria-label")).toContain("1 unread");
+  } finally { finish(); spy.mockRestore(); }
+});
+
 it("does not open a late direct-message reply over a conversation selected afterward", async () => {
   seedTeam();
   fake.hist.c1 = [msg("c1", 3, PRIYA, `Ask @{${PRIYA}} about the mockups`)];
