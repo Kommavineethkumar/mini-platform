@@ -201,7 +201,7 @@ const CHROME = /^\s*(?:[✻✽✶✳✢·*]\s.*…|.*\besc to interrupt\b.*|\? f
 /** Remove the indent every non-empty line shares (a reply's continuation lines hang under its bullet). */
 function dedent(lines: string[]): string {
   const depth = Math.min(...lines.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length));
-  return lines.map((l) => l.slice(Number.isFinite(depth) ? depth : 0)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return lines.map((l) => l.slice(Number.isFinite(depth) ? depth : 0)).join("\n").replace(/\n{3,}/g, "\n\n").trimEnd();
 }
 
 /**
@@ -240,7 +240,7 @@ export function replyBlocks(reply: string): ReplyBlock[] {
   }
   return blocks.map((b): ReplyBlock => (b.kind === "tool"
     ? { kind: "tool", name: b.name, args: b.args.trim(), result: b.result.join("\n").trim() }
-    : { kind: "text", text: [b.first, dedent(b.rest)].filter(Boolean).join("\n").trim() }))
+    : { kind: "text", text: [b.first, dedent(b.rest)].filter((part) => part.trim()).join("\n").trim() }))
     .filter((b) => b.kind === "tool" || b.text);
 }
 
@@ -261,15 +261,77 @@ export function paragraphs(text: string): Para[] {
   });
 }
 
-/** Prose split at `code` and **bold** marks, for drawing; the marks themselves are dropped. */
-export function inline(text: string): { kind: "text" | "code" | "bold"; text: string }[] {
-  const out: { kind: "text" | "code" | "bold"; text: string }[] = [];
+// A bare address in prose. It stops at space, angle brackets and a backtick, so it never runs into a code span.
+const INLINE = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|https?:\/\/[^\s<>`]+/g;
+
+/**
+ * Prose split at `code` and **bold** marks and at bare web addresses, for drawing; the marks themselves are dropped.
+ * Punctuation that ends an address belongs to the sentence, so it stays in the text that follows.
+ */
+export function inline(text: string): { kind: "text" | "code" | "bold" | "link"; text: string }[] {
+  const out: { kind: "text" | "code" | "bold" | "link"; text: string }[] = [];
   let at = 0;
-  for (const m of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g)) {
+  for (const m of text.matchAll(INLINE)) {
+    const url = m[1] === undefined && m[2] === undefined ? m[0].replace(/[.,;:!?)]+$/, "") : null;
+    if (url !== null && !/^https?:\/\/./.test(url)) continue; // only the scheme: not an address
     if (m.index > at) out.push({ kind: "text", text: text.slice(at, m.index) });
-    out.push(m[1] !== undefined ? { kind: "code", text: m[1] } : { kind: "bold", text: m[2] ?? "" });
-    at = m.index + m[0].length;
+    if (url !== null) out.push({ kind: "link", text: url });
+    else out.push(m[1] !== undefined ? { kind: "code", text: m[1] } : { kind: "bold", text: m[2] ?? "" });
+    at = m.index + (url ?? m[0]).length;
   }
   if (at < text.length) out.push({ kind: "text", text: text.slice(at) });
   return out;
+}
+
+// ------------------------------------------------------------------ the tools of a turn, as a card
+
+export type ToolBlock = Extract<ReplyBlock, { kind: "tool" }>;
+
+/** How many tool rows a card shows before "Show N more". */
+export const TOOLS_SHOWN = 4;
+
+const EDITS = new Set(["Update", "Edit", "MultiEdit", "Write", "NotebookEdit", "Create"]);
+
+/** True for a tool that changes a file, whose `args` is the file's path. */
+export const isEdit = (t: ToolBlock): boolean => EDITS.has(t.name);
+
+/**
+ * Lines an edit added and removed, read from what Claude Code prints under it ("Updated a.ts with 3 additions and 1
+ * removal", "Wrote 84 lines to a.ts"). Null when the result says nothing of the kind, so no count is made up.
+ */
+export function toolDelta(t: ToolBlock): { added: number; removed: number } | null {
+  const added = /(\d+)\s+additions?\b/i.exec(t.result);
+  const removed = /(\d+)\s+removals?\b/i.exec(t.result);
+  if (added || removed) return { added: Number(added?.[1] ?? 0), removed: Number(removed?.[1] ?? 0) };
+  const wrote = /\bwrote\s+(\d+)\s+lines?\b/i.exec(t.result);
+  return wrote ? { added: Number(wrote[1] ?? 0), removed: 0 } : null;
+}
+
+/** The card's heading: the files changed when the tools were all edits (a file edited twice counts once), else how many tools ran. */
+export function toolsHeading(tools: readonly ToolBlock[]): string {
+  if (tools.length && tools.every(isEdit)) {
+    const files = new Set(tools.map((t) => t.args.trim())).size;
+    return `Edited ${files} ${files === 1 ? "file" : "files"}`;
+  }
+  return `Used ${tools.length} ${tools.length === 1 ? "tool" : "tools"}`;
+}
+
+/** Lines added and removed across the tools that said; null when none did. */
+export function toolsTotal(tools: readonly ToolBlock[]): { added: number; removed: number } | null {
+  const deltas = tools.map(toolDelta).filter((d) => d !== null);
+  if (!deltas.length) return null;
+  return { added: deltas.reduce((n, d) => n + d.added, 0), removed: deltas.reduce((n, d) => n + d.removed, 0) };
+}
+
+/**
+ * How long ago a turn began, for the small line under the person's message. Null when `from` is not a believable time
+ * (ahead of now, over a week back, or not a number): a turn's key is not always a clock time.
+ */
+export function agoText(from: number, now: number): string | null {
+  const s = (now - from) / 1000;
+  if (!Number.isFinite(s) || s < 0 || s > 7 * 86_400) return null;
+  if (s < 60) return "Just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86_400)} d ago`;
 }

@@ -55,9 +55,15 @@ Turns from before the chat view could see them (Terminal opened later, or the ag
 the terminal.
 
 Claude Code's chat follows the design language of Claude's own app: a quiet warm-grey ground in light and dark, one
-centred column of sans-serif prose, your message in a soft bubble on the right, the tools it ran gathered in a bordered
-card with what each was given and what came back, a turning star beside a shimmering word while it works, and a rounded
-composer underneath. It uses the system font, and no logo or brand artwork.
+centred column of sans-serif prose, your message in a soft bubble on the right, a turning star beside a shimmering
+word while it works, and a rounded composer underneath. It uses the system font, and no logo or brand artwork.
+
+- **Under your message** is how long ago you sent it and a button that copies it.
+- **The tools it ran** are gathered in a bordered card. Files it edited or wrote are one row each, with the lines
+  added in green and removed in red, read from the result Claude Code printed ("with 3 additions and 1 removal"); the
+  card is headed "Edited 3 files" and its foot gives the total. Other tools show what they were given and what came
+  back. A card shows four rows, and **Show N more** opens the rest.
+- **Links** in the reply open through the same `open.url` intent as links in the terminal.
 
 To draw that, the reply is read back from what Claude Code printed: each bullet starts a block, `Name(arguments)` after
 a bullet is a tool, and the lines under its corner mark are the result. The prompt it echoes and its status lines are

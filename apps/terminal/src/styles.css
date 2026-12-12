@@ -459,8 +459,8 @@ body { overflow: hidden; }
 /* Claude Code's chat, in the design language of Claude's own app: a quiet warm-grey ground, one centred column of
    sans-serif prose, what you said in a soft bubble on the right, tools gathered in a bordered card, and a rounded
    composer under it. `--cl-*` are that palette, light and dark. No logo or brand artwork is used. */
-.term :is(.agentchat, .agentbar.chat)[data-agent="claude"] { --cl-bg: #faf9f5; --cl-ink: #1f1e1d; --cl-dim: #73726c; --cl-bubble: #f0eee6; --cl-line: rgba(31,30,29,.14); --cl-field: #ffffff; --cl-chip: rgba(31,30,29,.05); --cl-col: 680px; } /* style-ok: the Claude app's light palette: ground, text, secondary text, message bubble, hairline, field, code chip */
-.dark .term :is(.agentchat, .agentbar.chat)[data-agent="claude"] { --cl-bg: #1c1c1b; --cl-ink: #e9e7e2; --cl-dim: #a3a199; --cl-bubble: #2d2d2b; --cl-line: rgba(255,255,255,.11); --cl-field: #262624; --cl-chip: rgba(255,255,255,.06); } /* style-ok: the Claude app's dark palette, the same seven roles */
+.term :is(.agentchat, .agentbar.chat)[data-agent="claude"] { --cl-bg: #faf9f5; --cl-ink: #1f1e1d; --cl-dim: #73726c; --cl-bubble: #f0eee6; --cl-line: rgba(31,30,29,.14); --cl-field: #ffffff; --cl-chip: rgba(31,30,29,.05); --cl-link: #2c5fc9; --cl-plus: #1f7a3a; --cl-minus: #b3323f; --cl-col: 680px; } /* style-ok: the Claude app's light palette: ground, text, secondary text, message bubble, hairline, field, code chip */
+.dark .term :is(.agentchat, .agentbar.chat)[data-agent="claude"] { --cl-bg: #1c1c1b; --cl-ink: #e9e7e2; --cl-dim: #a3a199; --cl-bubble: #2d2d2b; --cl-line: rgba(255,255,255,.11); --cl-field: #262624; --cl-chip: rgba(255,255,255,.06); --cl-link: #7fa9f5; --cl-plus: #4cc26a; --cl-minus: #f0707d; } /* style-ok: the Claude app's dark palette, the same seven roles */
 .term .agentchat[data-agent="claude"] { --ac-dim: var(--cl-dim); --ac-you: var(--cl-bubble); background: var(--cl-bg); color: var(--cl-ink); font-family: var(--font); }
 .term .agentchat[data-agent="claude"] .achead { padding: var(--sp-25) var(--sp-4); border-bottom: 0; font-size: var(--fs-body); }
 .term .agentchat[data-agent="claude"] .achead .acstar { display: none; }
@@ -469,7 +469,7 @@ body { overflow: hidden; }
 .term .agentchat[data-agent="claude"] .aclog > * { max-width: var(--cl-col); }
 .term .agentchat[data-agent="claude"] .acturn { gap: var(--sp-5); }
 .term .agentchat[data-agent="claude"] .acwho { display: none; }
-.term .agentchat[data-agent="claude"] .acyou { max-width: 80%; padding: var(--sp-2) var(--sp-35, var(--sp-3)); border-radius: var(--r-2xl); }
+.term .agentchat[data-agent="claude"] .acyou { max-width: 80%; padding: var(--sp-2) var(--sp-35); border-radius: var(--r-xl); }
 .term .agentchat[data-agent="claude"] .acyou p { font-size: var(--fs-title); line-height: 1.5; }
 .term .agentchat[data-agent="claude"] .acthem { display: flex; flex-direction: column; gap: var(--sp-3); }
 .term .agentchat[data-agent="claude"] .acprose { display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-title); line-height: 1.6; animation: ac-in var(--dur-enter) var(--ease) backwards; }
@@ -486,12 +486,28 @@ body { overflow: hidden; }
 .term .agentchat[data-agent="claude"] .actrow { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) var(--sp-3); }
 .term .agentchat[data-agent="claude"] .actrow .actool { flex: none; font-weight: var(--fw-medium); }
 .term .agentchat[data-agent="claude"] .actargs { flex: 0 1 auto; min-width: 0; font: var(--fs-sm) var(--mono); color: var(--cl-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.term .agentchat[data-agent="claude"] .actres { flex: 1 1 0; min-width: 0; text-align: right; font-size: var(--fs-sm); color: var(--cl-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term .agentchat[data-agent="claude"] .actres { flex: 0 1 auto; min-width: 0; text-align: right; font-size: var(--fs-sm); color: var(--cl-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .term .agentchat[data-agent="claude"] .acsteps li { font-size: var(--fs-sm); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-md); background: transparent; border: 1px solid var(--cl-line); color: var(--cl-dim); }
 .term .agentchat[data-agent="claude"] .acsteps li:not(.tool) { color: var(--cl-ink); }
 .term .agentchat[data-agent="claude"] .acnote { margin: 0; font-size: var(--fs-title); }
 .term .agentchat[data-agent="claude"] .acnote .acstar { font-size: var(--fs-lg); }
 .term .agentchat[data-agent="claude"] .acempty { font-size: var(--fs-title); line-height: 1.6; }
+/* Under your message: when it was sent and a copy button, small and dim on the right. */
+.term .agentchat .acmeta { align-self: flex-end; display: inline-flex; align-items: center; gap: var(--sp-15); margin-top: calc(-1 * var(--sp-15)); font-size: var(--fs-meta); color: var(--ac-dim); }
+.term .agentchat .acmeta button { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: inherit; cursor: pointer; }
+.term .agentchat .acmeta button:hover { background: var(--hover); color: var(--term-ink); }
+.term .agentchat .acmeta button:focus-visible, .term .agentchat .actmore:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.term .agentchat[data-agent="claude"] .acturn > .acmeta { margin-top: calc(-1 * var(--sp-4)); }
+.term .agentchat[data-agent="claude"] .acprose a { color: var(--cl-link); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.term .agentchat[data-agent="claude"] .acticon { flex: none; display: inline-flex; align-self: center; color: var(--cl-dim); }
+.term .agentchat[data-agent="claude"] .actfile { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term .agentchat[data-agent="claude"] .actgrow { flex: 1 1 var(--sp-2); }
+.term .agentchat[data-agent="claude"] .acdelta { flex: none; font: var(--fs-sm) var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.term .agentchat[data-agent="claude"] .acdelta .plus { color: var(--cl-plus); }
+.term .agentchat[data-agent="claude"] .acdelta .minus { color: var(--cl-minus); }
+.term .agentchat[data-agent="claude"] .actmore { display: block; margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-1) calc(var(--sp-3) + 13px + var(--sp-2)); border: 0; background: transparent; color: var(--cl-dim); font: inherit; font-size: var(--fs-sm); cursor: pointer; /* style-ok: lines up with the file names, past the 13px row icon */ }
+.term .agentchat[data-agent="claude"] .actmore:hover { color: var(--cl-ink); }
+.term .agentchat[data-agent="claude"] .actfoot { display: flex; align-items: baseline; gap: var(--sp-2); margin-top: var(--sp-15); padding: var(--sp-2) var(--sp-3) var(--sp-05); border-top: 1px solid var(--cl-line); }
 /* Its composer: the same column, a rounded field on the same ground, and the row of controls under it. */
 .term .agentbar.chat[data-agent="claude"] { background: var(--cl-bg); border-top-color: transparent; color: var(--cl-ink); padding-bottom: var(--sp-1); }
 .term .agentbar.chat[data-agent="claude"] :is(.abcompose, .abrow) { width: calc(100% - 2 * var(--sp-5)); max-width: var(--cl-col); margin-inline: auto; box-sizing: border-box; }

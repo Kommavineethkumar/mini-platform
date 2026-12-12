@@ -2,7 +2,7 @@
 // becomes a reply.
 import { describe, expect, it } from "vitest";
 import { parseAgent, type AgentInfo } from "../src/agents";
-import { CHAT_TURNS_MAX, NO_CHAT, chatInTurn, chatNote, chatReply, chatStep, chatTranscript, cleanReply, handoffIntent, inline, paragraphs, replyBlocks, stepText, turnNote, type ChatLog } from "../src/agentChat";
+import { CHAT_TURNS_MAX, NO_CHAT, TOOLS_SHOWN, agoText, chatInTurn, chatNote, chatReply, chatStep, chatTranscript, cleanReply, handoffIntent, inline, isEdit, paragraphs, replyBlocks, stepText, toolDelta, toolsHeading, toolsTotal, turnNote, type ChatLog, type ToolBlock } from "../src/agentChat";
 
 const agent = (extra: Record<string, unknown> = {}): AgentInfo => {
   const a = parseAgent({ id: "claude", label: "Claude Code", status: "working", rich: true, since: 1, ...extra });
@@ -158,5 +158,76 @@ describe("a reply read as blocks", () => {
       { kind: "text", text: "run " }, { kind: "code", text: "npm test" }, { kind: "text", text: " and " }, { kind: "bold", text: "wait" }, { kind: "text", text: " now" },
     ]);
     expect(inline("nothing special")).toEqual([{ kind: "text", text: "nothing special" }]);
+  });
+
+  it("marks bare web addresses as links, leaving the sentence's punctuation in the text", () => {
+    expect(inline("see https://example.com/a?b=1, then http://x.test.")).toEqual([
+      { kind: "text", text: "see " }, { kind: "link", text: "https://example.com/a?b=1" }, { kind: "text", text: ", then " }, { kind: "link", text: "http://x.test" }, { kind: "text", text: "." },
+    ]);
+    expect(inline("(docs: https://example.com/guide)!")).toEqual([{ kind: "text", text: "(docs: " }, { kind: "link", text: "https://example.com/guide" }, { kind: "text", text: ")!" }]);
+    expect(inline("https://example.com")).toEqual([{ kind: "link", text: "https://example.com" }]);
+    // An address in a code span is code; one beside code and bold is still a link.
+    expect(inline("run `curl https://example.com` now")).toEqual([{ kind: "text", text: "run " }, { kind: "code", text: "curl https://example.com" }, { kind: "text", text: " now" }]);
+    expect(inline("**read** https://a.test `x`")).toEqual([{ kind: "bold", text: "read" }, { kind: "text", text: " " }, { kind: "link", text: "https://a.test" }, { kind: "text", text: " " }, { kind: "code", text: "x" }]);
+    expect(inline("the https:// scheme, ftp://a.test and example.com")).toEqual([{ kind: "text", text: "the https:// scheme, ftp://a.test and example.com" }]);
+  });
+});
+
+describe("the tools of a turn", () => {
+  const tool = (name: string, args = "", result = ""): ToolBlock => ({ kind: "tool", name, args, result });
+
+  it("reads the lines an edit added and removed from its result", () => {
+    expect(toolDelta(tool("Update", "src/a.ts", "Updated src/a.ts with 3 additions and 1 removal"))).toEqual({ added: 3, removed: 1 });
+    expect(toolDelta(tool("Update", "src/a.ts", "Updated with 12 additions"))).toEqual({ added: 12, removed: 0 });
+    expect(toolDelta(tool("Edit", "a.ts", "UPDATED a.ts with 1 addition and 2 removals\n  1  const a = 1;"))).toEqual({ added: 1, removed: 2 });
+    expect(toolDelta(tool("Edit", "a.ts", "Updated a.ts with 4 removals"))).toEqual({ added: 0, removed: 4 });
+    expect(toolDelta(tool("Write", "src/a.ts", "Wrote 84 lines to src/a.ts"))).toEqual({ added: 84, removed: 0 });
+    expect(toolDelta(tool("Write", "a.ts", "Wrote 1 line to a.ts"))).toEqual({ added: 1, removed: 0 });
+    expect(toolDelta(tool("Read", "a.ts", "Read 84 lines"))).toBeNull();
+    expect(toolDelta(tool("Bash", "npm test", ""))).toBeNull();
+  });
+
+  it("knows which tools change a file", () => {
+    expect(["Update", "Edit", "MultiEdit", "Write", "NotebookEdit", "Create"].map((n) => isEdit(tool(n)))).toEqual([true, true, true, true, true, true]);
+    expect(["Read", "Bash", "edit", "Web Search"].map((n) => isEdit(tool(n)))).toEqual([false, false, false, false]);
+  });
+
+  it("heads the card with the files edited, or the tools used when they were not all edits", () => {
+    expect(toolsHeading([tool("Update", "src/a.ts")])).toBe("Edited 1 file");
+    expect(toolsHeading([tool("Update", "src/a.ts"), tool("Write", "src/b.ts"), tool("Edit", " src/a.ts ")])).toBe("Edited 2 files");
+    expect(toolsHeading([tool("Bash", "npm test")])).toBe("Used 1 tool");
+    expect(toolsHeading([tool("Read", "a.ts"), tool("Update", "a.ts"), tool("Bash", "npm test")])).toBe("Used 3 tools");
+    expect(toolsHeading([])).toBe("Used 0 tools");
+    expect(TOOLS_SHOWN).toBe(4);
+  });
+
+  it("adds up the lines changed across the tools that said", () => {
+    expect(toolsTotal([tool("Update", "a.ts", "Updated a.ts with 3 additions and 1 removal"), tool("Bash", "npm test", "ok"), tool("Write", "b.ts", "Wrote 10 lines to b.ts")])).toEqual({ added: 13, removed: 1 });
+    expect(toolsTotal([tool("Read", "a.ts", "Read 84 lines"), tool("Bash", "ls", "")])).toBeNull();
+    expect(toolsTotal([])).toBeNull();
+  });
+});
+
+describe("how long ago a turn began", () => {
+  const now = 1_800_000_000_000;
+  const min = 60_000, hour = 60 * min, day = 24 * hour;
+
+  it("says it in the largest whole unit", () => {
+    expect(agoText(now, now)).toBe("Just now");
+    expect(agoText(now - 59_999, now)).toBe("Just now");
+    expect(agoText(now - min, now)).toBe("1 min ago");
+    expect(agoText(now - 59 * min - 59_000, now)).toBe("59 min ago");
+    expect(agoText(now - hour, now)).toBe("1 h ago");
+    expect(agoText(now - 23 * hour - 59 * min, now)).toBe("23 h ago");
+    expect(agoText(now - day, now)).toBe("1 d ago");
+    expect(agoText(now - 7 * day, now)).toBe("7 d ago");
+  });
+
+  it("says nothing of a time that cannot be when the turn began", () => {
+    expect(agoText(now + 1, now)).toBeNull();
+    expect(agoText(now - 7 * day - 1, now)).toBeNull();
+    expect(agoText(5, now)).toBeNull(); // a turn keyed by a counter, not a clock
+    expect(agoText(Number.NaN, now)).toBeNull();
+    expect(agoText(now, Number.POSITIVE_INFINITY)).toBeNull();
   });
 });

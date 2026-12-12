@@ -1349,6 +1349,8 @@ export function App() {
               <AgentChat key={`chat-${active.id}`} agent={barAgent} log={chatLogs.current.get(active.id) ?? NO_CHAT}
                 style={{ left: `calc(${chatRect.x * 100}% + ${chatRect.x > 0 ? GAP : 0}px)`, top: `calc(${chatRect.y * 100}% + ${chatRect.y > 0 ? GAP : 0}px)`, width: `calc(${chatRect.w * 100}% - ${chatRect.x > 0 ? GAP : 0}px)`, height: `calc(${chatRect.h * 100}% - ${chatRect.y > 0 ? GAP : 0}px)` }}
                 canStop={barActions(barAgent).some((x) => x.id === "stop" && x.keys === "\x1b")}
+                onLink={(url) => { void mini.intents.send({ intent: "open.url", data: linkData(url, active.id, sessionsRef.current) }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); }}
+                onCopy={(text) => { void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"))); }}
                 onHandoff={agent === false ? undefined : () => handoff(active.id)} onTerminal={() => viewChat(active.id, false)} />
             )}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (

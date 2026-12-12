@@ -1,9 +1,9 @@
 // The chat view (agentChat.ts): a coding agent's session read as a conversation, laid over its terminal pane.
-// Claude Code's is drawn the way Claude Code draws itself in a terminal (styles.css); the others share one plain look.
+// Claude Code's follows the design language of Claude's own app (styles.css); the others share one plain look.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { LinkButton } from "@mini/kit";
+import { Icon, LinkButton } from "@mini/kit";
 import type { AgentInfo } from "./agents";
-import { inline, paragraphs, replyBlocks, stepText, turnNote, workingWord, type ChatLog, type ChatStep, type ChatTurn, type ReplyBlock } from "./agentChat";
+import { TOOLS_SHOWN, agoText, inline, isEdit, paragraphs, replyBlocks, stepText, toolDelta, toolsHeading, toolsTotal, turnNote, workingWord, type ChatLog, type ChatStep, type ChatTurn, type ReplyBlock, type ToolBlock } from "./agentChat";
 
 /** The star that turns while Claude Code works: these frames forward, then back. */
 const STAR = ["·", "✢", "✳", "✶", "✻", "✽"];
@@ -34,27 +34,57 @@ function Step({ step }: { step: ChatStep }) {
   return <li class={step.kind}>{stepText(step)}</li>;
 }
 
-const Inline = ({ text }: { text: string }) => <>{inline(text).map((part, i) => (part.kind === "code" ? <code key={i}>{part.text}</code> : part.kind === "bold" ? <strong key={i}>{part.text}</strong> : part.text))}</>;
+/** What the chat can ask of the app: open a link the agent printed, copy a message. */
+interface ChatActions { onLink: (url: string) => void; onCopy: (text: string) => void }
 
-type ToolBlock = Extract<ReplyBlock, { kind: "tool" }>;
-/** The tools of one stretch of work, as one card: each with what it was given and the first line of what came back. */
+function Inline({ text, onLink }: { text: string; onLink: (url: string) => void }) {
+  return <>{inline(text).map((part, i) => (
+    part.kind === "code" ? <code key={i}>{part.text}</code>
+    : part.kind === "bold" ? <strong key={i}>{part.text}</strong>
+    : part.kind === "link" ? <a key={i} href={part.text} onClick={(e) => { e.preventDefault(); onLink(part.text); }}>{part.text}</a>
+    : part.text))}</>;
+}
+
+/** Lines added and removed, the way a diff is summed up: green plus, red minus. */
+function Delta({ d }: { d: { added: number; removed: number } }) {
+  return <span class="acdelta"><span class="plus">+{d.added}</span>{d.removed > 0 && <> <span class="minus">−{d.removed}</span></>}</span>;
+}
+
+const TOOL_ICON: Record<string, string> = { Bash: "term", Read: "doc", Grep: "search", Glob: "search", WebFetch: "globe", WebSearch: "globe", Task: "agent" };
+const baseName = (path: string) => path.trim().replace(/\/+$/, "").split("/").pop() || path.trim();
+
+/**
+ * The tools of one stretch of work, as one card: a heading that sums them up, a row each (a file by its name with the
+ * lines it gained and lost, anything else with what it was given and the first line of what came back), the rest
+ * behind "Show N more", and the total of the edits underneath.
+ */
 function Tools({ tools }: { tools: ToolBlock[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all || tools.length <= TOOLS_SHOWN + 1 ? tools : tools.slice(0, TOOLS_SHOWN);
+  const total = toolsTotal(tools);
   return (
     <div class="actools">
-      <div class="acthead">{tools.length === 1 ? "Used 1 tool" : `Used ${tools.length} tools`}</div>
-      {tools.map((t, i) => (
-        <div key={i} class="actrow" title={t.result || undefined}>
-          <b class="actool">{t.name}</b>
-          <code class="actargs">{t.args}</code>
-          {t.result && <span class="actres">{t.result.split("\n")[0]}</span>}
-        </div>
-      ))}
+      <div class="acthead">{toolsHeading(tools)}</div>
+      {shown.map((t, i) => {
+        const d = toolDelta(t);
+        const edit = isEdit(t);
+        return (
+          <div key={i} class="actrow" title={[edit ? t.args : "", t.result].filter(Boolean).join("\n") || undefined}>
+            <span class="acticon"><Icon name={edit ? "code" : TOOL_ICON[t.name] ?? "zap"} size={13} /></span>
+            {edit ? <span class="actfile">{baseName(t.args)}</span> : <><b class="actool">{t.name}</b><code class="actargs">{t.args}</code></>}
+            <span class="actgrow" />
+            {d ? <Delta d={d} /> : t.result && <span class="actres">{t.result.split("\n")[0]}</span>}
+          </div>
+        );
+      })}
+      {shown.length < tools.length && <button type="button" class="actmore" onClick={() => setAll(true)}>Show {tools.length - shown.length} more</button>}
+      {total && tools.length > 1 && <div class="actfoot"><span>Changes</span><Delta d={total} /></div>}
     </div>
   );
 }
 
 /** What the agent printed, read as prose and tool cards (agentChat.ts `replyBlocks`). */
-function Reply({ text }: { text: string }) {
+function Reply({ text, onLink }: { text: string; onLink: (url: string) => void }) {
   const groups: (ToolBlock[] | Extract<ReplyBlock, { kind: "text" }>)[] = [];
   for (const b of replyBlocks(text)) {
     const last = groups.at(-1);
@@ -66,24 +96,40 @@ function Reply({ text }: { text: string }) {
       {groups.map((g, i) => (Array.isArray(g)
         ? <Tools key={i} tools={g} />
         : paragraphs(g.text).map((para, k) => (para.kind === "list"
-            ? <ul key={`${i}-${k}`}>{para.items.map((item, n) => <li key={n}><Inline text={item} /></li>)}</ul>
+            ? <ul key={`${i}-${k}`}>{para.items.map((item, n) => <li key={n}><Inline text={item} onLink={onLink} /></li>)}</ul>
             : para.kind === "pre" ? <pre key={`${i}-${k}`}>{para.text}</pre>
-            : <p key={`${i}-${k}`}><Inline text={para.text} /></p>))))}
+            : <p key={`${i}-${k}`}><Inline text={para.text} onLink={onLink} /></p>))))}
     </div>
   );
 }
 
-function Turn({ turn, agent, canStop }: { turn: ChatTurn; agent: AgentInfo; canStop: boolean }) {
+/** Under the person's message: how long ago it was sent, and a button to copy it. */
+function Meta({ turn, onCopy }: { turn: ChatTurn; onCopy: (text: string) => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
+  const ago = agoText(turn.key, now);
+  const you = turn.you;
+  if (!ago && !you) return null;
+  return (
+    <div class="acmeta">
+      {ago && <span>{ago}</span>}
+      {you && <button type="button" aria-label="Copy your message" title="Copy your message" onClick={() => onCopy(you)}><Icon name="copy" size={12} /></button>}
+    </div>
+  );
+}
+
+function Turn({ turn, agent, canStop, onLink, onCopy }: { turn: ChatTurn; agent: AgentInfo; canStop: boolean } & ChatActions) {
   const note = turnNote(turn, agent.label);
   // Claude Code prints its tools and words in a form that can be read back; any other agent's text is shown as printed.
   const rich = agent.id === "claude";
   return (
     <article class={`acturn ${turn.state}`}>
       <div class="acyou"><span class="acwho">You</span><p>{turn.you ?? "Typed in the terminal"}</p></div>
+      <Meta turn={turn} onCopy={onCopy} />
       <div class="acthem">
         <span class="acwho">{agent.label}</span>
         {turn.steps.length > 0 && !(rich && turn.reply) && <ul class="acsteps">{turn.steps.map((s, i) => <Step key={i} step={s} />)}</ul>}
-        {turn.reply && (rich ? <Reply text={turn.reply} /> : <pre class="acreply">{turn.reply}</pre>)}
+        {turn.reply && (rich ? <Reply text={turn.reply} onLink={onLink} /> : <pre class="acreply">{turn.reply}</pre>)}
         {turn.state === "working"
           ? <p class="acnote working" role="status" aria-label={note ?? undefined}>
               <Star /><span class="acword">{workingWord(turn)}…</span>
@@ -105,7 +151,7 @@ export function AgentChat(props: {
   /** Hand the conversation to Mini's own Agent; absent when that app is not installed. */
   onHandoff?: () => void;
   onTerminal: () => void;
-}) {
+} & ChatActions) {
   const a = props.agent;
   const turns = props.log.turns;
   const end = useRef<HTMLDivElement>(null);
@@ -130,7 +176,7 @@ export function AgentChat(props: {
             Everything from before is in the terminal. <LinkButton onClick={props.onTerminal}>Show the terminal</LinkButton>
           </p>
         )}
-        {turns.map((t) => <Turn key={t.key} turn={t} agent={a} canStop={props.canStop} />)}
+        {turns.map((t) => <Turn key={t.key} turn={t} agent={a} canStop={props.canStop} onLink={props.onLink} onCopy={props.onCopy} />)}
         <div ref={end} />
       </div>
     </section>

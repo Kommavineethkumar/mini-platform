@@ -345,3 +345,30 @@ it("another agent's reply is shown as the terminal printed it", async () => {
   // Its steps stay: they are all this view knows about what it did.
   expect(chat()?.querySelector(".acsteps")?.textContent).toBe("Used shell");
 });
+
+it("Claude's edits become one card of files with the lines they gained and lost, and the rest of the reply stays readable", async () => {
+  await start([shell("one", { agent: agent({ status: "done", since: 1 }) })]);
+  await shown();
+  await toggle("Chat");
+  await write("tidy up");
+  await submit();
+  await say("one", agent({ status: "working", since: Date.now() - 5_000 }));
+  const edits = ["a.ts", "b.ts", "c.ts", "d.ts", "e.ts", "f.ts"].map((f, i) => `⏺ Update(src/${f})\n  ⎿  Updated src/${f} with ${i + 1} additions and 1 removal`).join("\n");
+  fixture.screen = `${edits}\n⏺ Done. What changed:\n\n  - one thing\n  - see https://example.com/x.`;
+  await say("one", agent({ status: "done", since: Date.now() }));
+  await vi.waitFor(() => expect(chat()?.querySelector(".acthead")?.textContent).toBe("Edited 6 files"));
+  // Four rows show, the rest wait behind one button.
+  expect([...(chat()?.querySelectorAll(".actfile") ?? [])].map((el) => el.textContent)).toEqual(["a.ts", "b.ts", "c.ts", "d.ts"]);
+  expect(chat()?.querySelector(".actrow .acdelta")?.textContent).toBe("+1 −1");
+  expect(chat()?.querySelector(".actfoot")?.textContent).toBe("Changes+21 −6");
+  await act(async () => { must(chat()?.querySelector<HTMLButtonElement>(".actmore"), "Show more").click(); });
+  expect(chat()?.querySelectorAll(".actfile").length).toBe(6);
+  // The paragraph and its list stay apart, and a link the agent printed opens through Mini.
+  expect(chat()?.querySelector(".acprose p")?.textContent).toBe("Done. What changed:");
+  expect(chat()?.querySelectorAll(".acprose li").length).toBe(2);
+  await act(async () => { must(chat()?.querySelector<HTMLAnchorElement>(".acprose a"), "the link").click(); });
+  expect((must(fixture.intents.mock.calls.at(-1), "an intent")[0] as { intent: string; data: { url?: string } }).intent).toBe("open.url");
+  // Under the message: when it was sent, and a way to copy it.
+  expect(chat()?.querySelector(".acmeta")?.textContent).toBe("Just now");
+  expect(chat()?.querySelector(".acmeta button")?.getAttribute("aria-label")).toBe("Copy your message");
+});
