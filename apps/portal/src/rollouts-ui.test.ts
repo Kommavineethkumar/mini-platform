@@ -326,6 +326,34 @@ it("retires a Portal pilot report and refresh immediately after Close", async ()
   expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
 
+it("freezes the old Portal pilot report as soon as a refresh starts", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  const payload = { rollouts: [{ id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+    portalRequirement: "canvasWorkshopPublicationV1", pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }] }] };
+  let resolve!: (v: typeof payload) => void;
+  const paused = new Promise<typeof payload>(r => { resolve = r; });
+  let reads = 0;
+  fx.request.mockImplementation(async (_account, method, _route, body) => {
+    if (method === "POST") return { rollout: { id: "rollout", orgId: "org-1", pilots: [{ workspaceId: "fixture-ws", check: { ...body, revision: 4 } }] } };
+    return ++reads === 2 ? paused : payload;
+  });
+  try {
+    await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+      workspaceName: "Pilot team", onClose: vi.fn() }), root));
+    await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+    await act(() => button("Start pilot check").click());
+    await fillPilot("0.1.1-beta.1");
+    const refresh = button("Refresh pilot checks"), submit = button("Submit pilot check");
+    await act(() => { refresh.click(); submit.click(); refresh.click(); });
+    expect(reads).toBe(2);
+    expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+    await act(async () => { resolve(payload); await paused; });
+    await vi.waitFor(() => expect(button("Submit pilot check").disabled).toBe(false));
+    await act(async () => button("Submit pilot check").click());
+    expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  } finally { resolve(payload); }
+});
+
 it("reports the pilot observation and note just entered before the form repaints", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   const reports: unknown[] = [];

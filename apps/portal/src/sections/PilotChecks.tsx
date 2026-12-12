@@ -30,6 +30,17 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const res = useResource(() => stagedRollouts(org, account), [account, org]);
   const fresh = !!res.data && !res.loading && !res.error;
+  const refreshGeneration = useRef(0);
+  const refreshing = useRef(false);
+  const reviewedRefresh = refreshGeneration.current;
+  const canReview = () => active() && !refreshing.current && reviewedRefresh === refreshGeneration.current && fresh;
+  const refresh = async () => {
+    if (!active() || sending.current || refreshing.current) return;
+    refreshing.current = true;
+    refreshGeneration.current++;
+    resetProbe();
+    try { await res.reload(); } finally { refreshing.current = false; }
+  };
   const latest = draft && res.data?.find(r => r.orgId === org && r.id === draft.rollout.id && r.toVersion === draft.rollout.toVersion
     && r.portalRequirement === draft.capability);
   const pilot = latest?.pilots.find(p => p.workspaceId === workspace);
@@ -40,7 +51,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   const resetProbe = () => { probeId.current++; probing.current = false; setProbe(undefined); };
   useEffect(() => mini.on?.("context", resetProbe), []);
   const checkPortal = async () => {
-    if (!active() || !draft || !draftCurrent || !fresh || sending.current || probing.current) return;
+    if (!canReview() || !draft || !draftCurrent || sending.current || probing.current) return;
     const id = ++probeId.current;
     probing.current = true;
     setProbe("checking");
@@ -59,7 +70,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   };
   const submit = async () => {
     const exact = currentDraft.current;
-    if (!active() || sending.current || !draft || !exact || !fresh || needsRefresh || !draftCurrent
+    if (!canReview() || sending.current || !draft || !exact || needsRefresh || !draftCurrent
       || exact.rollout !== draft.rollout || exact.revision !== draft.revision
       || !exact.result || !exact.status || !isVersion(exact.version.trim())) return;
     sending.current = true;
@@ -92,7 +103,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
     footer={<Button disabled={busy} onClick={dismiss}>Close</Button>}>
     {notice && <p role="status">{notice}</p>}
     {!active() ? <p role="alert">The active Portal changed. Reopen Pilot checks.</p> : <>
-      <Button size="sm" disabled={busy || res.loading} onClick={() => { if (active() && !sending.current) void res.reload(); }}>Refresh pilot checks</Button>
+      <Button size="sm" disabled={busy || res.loading} onClick={() => void refresh()}>Refresh pilot checks</Button>
       <Async res={res}>{rows => {
         const pilots = rows?.flatMap(r => {
           if (r.orgId !== org) return [];
@@ -105,7 +116,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
             <strong>{r.subject.id} · {r.toVersion}</strong>
             <p>{label} · {p.check?.portalObservation?.status ?? "Not checked"}</p>
             {p.canReport === true && <Button size="sm" disabled={!fresh || busy} onClick={() => {
-              if (!active() || !fresh || sending.current || !r.portalRequirement) return;
+              if (!canReview() || sending.current || !r.portalRequirement) return;
               resetProbe(); lockDraft(false); setNotice(""); setDraft({ rollout: r, revision: p.check?.revision ?? 0,
                 capability: r.portalRequirement, result: "", status: "", version: "", note: "" });
             }}>Start pilot check</Button>}
