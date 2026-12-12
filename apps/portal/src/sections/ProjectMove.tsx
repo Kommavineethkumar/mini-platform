@@ -31,7 +31,12 @@ function Excluded({ items, title = "Stays behind" }: { items: MoveExcluded[]; ti
 
 /** Preview, choose shared artifacts, then download the bundle. */
 export function ExportProjectDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
-  const res = useResource<ExportPreview>(() => api.previewProjectExport(projectId), [projectId]);
+  const res = useResource<ExportPreview>(async () => {
+    const preview = await api.previewProjectExport(projectId);
+    if (preview?.project?.id !== projectId) throw new Error("Portal did not return the export preview for the selected project.");
+    return preview;
+  }, [projectId]);
+  const previewReady = res.data?.project.id === projectId && !res.loading && !res.error;
   const [picked, setPicked] = useState<{ project: string; ids: Set<string> } | null>(null);
   const exactPick = useRef<typeof picked>(null);
   const [busy, wrap] = useBusy();
@@ -60,8 +65,8 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
   };
   return (
     <Dialog title="Export project" sub="Preview what travels before a file is made." width={600} onClose={close}
-      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || !res.data} onClick={() => res.data && save(res.data)}>{busy ? "Exporting…" : "Export"}</Button></>}>
-      <Async res={res}>
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || !previewReady} onClick={() => previewReady && res.data && save(res.data)}>{busy ? "Exporting…" : "Export"}</Button></>}>
+      <Async res={{ ...res, data: res.data?.project.id === projectId ? res.data : undefined }}>
         {(p) => {
           const sel = chosen(p);
           const toggle = (id: string, on: boolean) => {
