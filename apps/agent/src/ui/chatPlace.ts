@@ -300,3 +300,50 @@ export function useThreadPlace(o: ThreadPlaceInput): string | null {
 
   return note && note.conv === o.convId ? note.text : null;
 }
+
+// ---------------------------------------------------------------- Living seams: back to the message a passage came from
+
+/** Said when the chat a passage was copied from can't be opened here any more. */
+export const SEAM_CHAT_GONE = "The chat this came from is no longer here.";
+/** Said when the message a passage was copied from is no longer in its chat (rewound, edited away or on another branch). */
+export const SEAM_ITEM_GONE = "The message this came from is no longer in this chat.";
+
+const SEAM_TOKEN = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * The chat and message a seam's "Go to where it came from" names (`seams.ts` `chatSeamPlace`: `{ conversationId, seamItem,
+ * seam: true }`), or null when these view params are not that. Never throws.
+ */
+export function seamItemOf(params: unknown): { convId: string; item: string } | null {
+  if (!params || typeof params !== "object") return null;
+  const p = params as { conversationId?: unknown; seamItem?: unknown; seam?: unknown };
+  if (p.seam !== true || typeof p.conversationId !== "string" || typeof p.seamItem !== "string") return null;
+  return SEAM_TOKEN.test(p.conversationId) && SEAM_TOKEN.test(p.seamItem) ? { convId: p.conversationId, item: p.seamItem } : null;
+}
+
+/** Light the message briefly, as the turn rail does (`ag-flash`; an outline instead under reduced motion). */
+function flashItem(item: string): void {
+  const row = document.querySelector<HTMLElement>(`.ag-thread > [data-item="${CSS.escape(item)}"]`);
+  const target = (row?.firstElementChild as HTMLElement | null) ?? row;
+  if (!target) return;
+  target.classList.add("ag-flash");
+  setTimeout(() => target.classList.remove("ag-flash"), 1200);
+}
+
+/**
+ * Bring `item` of chat `convId` into view in this pane: open the chat if another is on screen, show the thread, mount back to
+ * the message in a long chat, put it at the top and light it. Answers `kept`, `closed` (the chat can't be opened),
+ * `gone` (the message is no longer in it) or null (the person moved on, or the thread never showed). Only the view moves.
+ */
+export async function showSeamItem(c: Pick<Controller, "open" | "state">, convId: string, item: string): Promise<"kept" | "closed" | "gone" | null> {
+  if (c.state.conv?.id !== convId && !(await c.open(convId))) return "closed";
+  const conv = c.state.conv;
+  if (conv?.id !== convId) return null;
+  if (!conv.items.some((i) => i.id === item)) return "gone";
+  const h = await threadFor(convId);
+  if (!h) return null;
+  const found = await h.show({ v: 1, item, frac: 0, px: 0, at: Date.now() });
+  if (found !== "kept") return found === "gone" ? "gone" : null;
+  flashItem(item);
+  return "kept";
+}

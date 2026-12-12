@@ -4,7 +4,7 @@
 // not a crossing. The shell records it as a seam only when another Mini pane copied it or dragged it; a paste from another
 // program is not one.
 import { mini, type SeamUi } from "@mini/sdk";
-import { parseSeamQuote, SEAM_QUOTE, SEAM_TAKE_MAX, SEAM_UNDO, SEAM_UPDATE } from "@mini/types/seam";
+import { parseSeamPlace, parseSeamQuote, SEAM_QUOTE, SEAM_TAKE_MAX, SEAM_UNDO, SEAM_UPDATE, type SeamPlace } from "@mini/types/seam";
 import { boxRefusal, createBoxLandings, landedEdit, quoteDraft } from "./core/seam-box";
 import { imageFiles } from "./ui/images";
 
@@ -98,4 +98,60 @@ export function answerSeams(m: SeamBoxMini, c: SeamBoxController, landings = cre
     return r;
   });
   return { landing, stop: () => { offQuote(); offUndo(); offUpdate(); } };
+}
+
+// ---------------------------------------------------------------- where in the Agent it came from
+//
+// Living seams, a copy or drag out of a chat leads back to the message (round seventy). People ask the Agent and then move
+// its answer into a document. The ledger's "Go to where it came from" only focused the Agent's pane, so a passage pasted from
+// a long chat could not be found again. Now a copy or drag of text in a message on screen (a selection, or the message's own
+// Copy in its menu) names the chat and the message by their ids, which the Agent already has (`mini.seam.place`). The SDK
+// reads it at each copy and drag start, and a Lasso quote or send carries the place of the selection it was made from.
+// Ids only reach the shell, never the words. The shell hands the place back to this pane alone, on the person's press there;
+// `seamItemOf` and `showSeamItem` (ui/chatPlace.ts) open that chat and bring the message into view. Only the view moves.
+
+/** A message row in the chat thread (Chat.tsx); the Panel and the other pages have none. */
+export const SEAM_ITEM_ROW = ".ag-thread > [data-item]";
+/** The menu of one message (MessageMenu.tsx), which names the message it belongs to. */
+export const SEAM_ITEM_MENU = "[data-seam-item]";
+
+const elementOf = (n: Node | null | undefined): Element | null => (!n ? null : n.nodeType === 1 ? (n as Element) : n.parentElement);
+
+/** The message an element sits in or whose menu it is in, or null. Nothing in the message box counts. */
+function itemAt(el: Element | null): string | null {
+  if (!el || el.closest(CHAT_BOX)) return null;
+  const menu = el.closest(SEAM_ITEM_MENU)?.getAttribute("data-seam-item");
+  if (menu) return menu;
+  return el.closest(SEAM_ITEM_ROW)?.getAttribute("data-item") || null;
+}
+
+/**
+ * Where a copy or drag in `doc` comes from: the chat on screen (`convId`) and the message it is in, as the view params that
+ * open it again (`{ conversationId, seamItem, seam: true }`), or null. Looked for in the focused message menu (its Copy), then
+ * where the selection starts, then an open message menu (a press that left the focus on the page), then the focused element.
+ * Only a message of that chat counts (`items`, its ids); a selection in the message box, the Panel or any other page names
+ * none.
+ */
+export function chatSeamPlace(doc: Document, convId: string | null | undefined, items: readonly string[]): SeamPlace | null {
+  if (!convId) return null;
+  const active = doc.activeElement;
+  const sel = doc.getSelection?.();
+  const selected = sel && !sel.isCollapsed && sel.rangeCount > 0 ? elementOf(sel.getRangeAt(0).startContainer) : null;
+  const menus = doc.querySelectorAll(SEAM_ITEM_MENU);
+  const openMenu = menus.length === 1 ? menus[0] ?? null : null;
+  const inMenu = active?.closest(SEAM_ITEM_MENU) ? active : null;
+  const item = itemAt(inMenu) ?? (selected ? itemAt(selected) : itemAt(openMenu) ?? itemAt(active));
+  if (!item || !items.includes(item)) return null;
+  return parseSeamPlace({ conversationId: convId, seamItem: item, seam: true });
+}
+
+/** What `placeChatSeams` reads of the controller. */
+export interface SeamPlaceController { state: { conv?: { id: string; items: readonly { id: string }[] } } }
+
+/** Say where a copy or drag from a chat comes from (`mini.seam.place`). Returns a function that stops it. */
+export function placeChatSeams(c: SeamPlaceController, seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam, doc: Document = document): () => void {
+  return seam?.place?.(() => {
+    const conv = c.state.conv;
+    return conv ? chatSeamPlace(doc, conv.id, conv.items.map((i) => i.id)) : null;
+  }) ?? (() => {});
 }
