@@ -25,10 +25,21 @@ const KIND: Record<Kind, [string, string]> = {
   ink: ["var(--accent-fill)", "var(--on-accent)"],
 };
 
-export function Icon({ name, size = 16, color = "currentColor", stroke = 1.4, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
+/** Thinnest line the family draws, in rendered pixels, so a 12px glyph stays legible. */
+const MIN_STROKE_PX = 1.25;
+/** Default `stroke`, in the old 16-unit space: 1.5px at 18px. */
+const DEFAULT_STROKE = 4 / 3;
+
+/**
+ * One glyph of the icon family (icons.ts: Lucide outlines on a 24-unit grid). `stroke` keeps its meaning from the old
+ * 16-unit space (the line is stroke x 1.5 units on the grid, so a given stroke renders as the same pixels as before) and
+ * is floored at 1.25 rendered pixels.
+ */
+export function Icon({ name, size = 16, color = "currentColor", stroke = DEFAULT_STROKE, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
   const d = ICONS[name as IconName] ?? ICONS["box"];
+  const width = Math.round(Math.max(stroke * 1.5, (MIN_STROKE_PX * 24) / size) * 100) / 100;
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke={color} stroke-width={stroke} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ flex: "none", ...style }} dangerouslySetInnerHTML={{ __html: d }} />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} stroke-width={width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ flex: "none", ...style }} dangerouslySetInnerHTML={{ __html: d }} />
   );
 }
 

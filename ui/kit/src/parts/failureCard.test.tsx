@@ -101,7 +101,7 @@ describe("FailureCard tones and variants", () => {
     const shapes = (["error", "warn", "info", "ok", "blocked"] as const).map(tone => { mount(<FailureCard {...base} tone={tone} />); return glyphOf(); });
     expect(new Set(shapes).size).toBe(5);
     mount(<FailureCard {...base} tone="error" />);
-    expect(glyphOf()).toContain("M5.6 1.8h4.8l3.8 3.8"); // the octagon
+    expect(glyphOf()).toContain("M15.312 2a2 2 0 0 1 1.414.586"); // the octagon
   });
 
   it("a warning is not an alert: it never interrupts like an error", () => {
