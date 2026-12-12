@@ -16810,3 +16810,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Skip untouched workflow settings when saving a column edit. If the confirmed workflow changes while a local workflow draft is open, keep that draft but do not submit the older reviewer.
 
 **Verification:** Both regression cases failed before the fix; 57 focused tests and strict Team Board TypeScript passed. Two live opt-ins were skipped; no Portal write or server compare-and-swap claim.
+
+## Prompt 1954: Protect a newer copied address from a delayed Reader link
+
+**Status:** Verified on main (093436e9e). Not deployed.
+
+**Prompt:** Keep clipboard fallback and feedback tied to the latest accepted link. A delayed web-link failure must not overwrite an email address copied afterward, and completed stale copies must not show feedback.
+
+**Verification:** Three mock regressions failed before the fix; all 155 focused Reader tests and full TypeScript passed. No actual clipboard was changed; an OS write already started cannot be canceled.
