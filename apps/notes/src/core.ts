@@ -68,7 +68,7 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };

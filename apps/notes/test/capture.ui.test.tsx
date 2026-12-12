@@ -1,0 +1,290 @@
+// @vitest-environment happy-dom
+// "Save to Notes": the capture sheet. What it offers for a payload, that nothing is saved before Save, the note picker and
+// its guarded append, the confirmation with Open note and Undo, and the team room as a second place to keep a capture.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+
+const sdk = vi.hoisted(() => ({
+  params: {} as unknown, listeners: new Map<string, (a: any) => void>(), collab: undefined as unknown,
+  call: vi.fn(async (_action: string, _input: any): Promise<any> => ({})), openView: vi.fn(), setTitle: vi.fn(),
+}));
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    context: { workspace: "local:ws_1" }, settings: {}, view: { id: "capture", get params() { return sdk.params; }, slot: "pane" },
+    get collab() { return sdk.collab; },
+    call: sdk.call, typed: () => ({ call: sdk.call }), on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; },
+    ui: { setTitle: sdk.setTitle, openView: sdk.openView },
+  },
+}));
+import { CaptureView } from "../src/capture/CaptureView";
+import { teamStore } from "../src/capture/store";
+import { parseCapture } from "../src/capture/capture";
+import type { NotesRoom } from "../src/collab";
+import type { Note } from "../src/core";
+
+const URL_A = "https://github.com/acme/ring";
+const PAGE = { capture: { url: URL_A, title: "Ring buffers", selection: "A ring buffer is a queue.", text: "All of the page.", app: "Browser" }, kinFrom: { id: "t7", appId: "dev.mini.browser" } };
+const NOTES = [
+  { id: "n_1", text: "Reading list\n\n- one", title: "Reading list", pinned: false, kind: "note", createdAt: 1, updatedAt: 5_000 },
+  { id: "n_2", text: "Cache work", title: "Cache work", pinned: true, kind: "note", createdAt: 1, updatedAt: 9_000 },
+];
+
+const host = document.createElement("div");
+document.body.append(host);
+beforeEach(() => {
+  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = PAGE; sdk.collab = undefined;
+  sdk.call.mockImplementation(async (action, input) => {
+    if (action === "notes.list.v1") return { notes: NOTES };
+    if (action === "notes.search.v1") return { notes: NOTES.filter((n) => n.text.toLowerCase().includes(String(input.query).toLowerCase())) };
+    if (action === "notes.create.v1") return { id: "n_new", note: { id: "n_new", title: "Ring buffers", text: input.text }, undo: { action: "notes.delete.v1", input: { id: "n_new", expectedUpdatedAt: 7 }, title: "Move to Trash" } };
+    if (action === "notes.update.v1") return { note: { id: input.id, title: "Reading list" }, undo: { action: "notes.revisions.restore.v1", input: { id: input.id, revisionId: "r_1", expectedUpdatedAt: 8 }, title: "Put back" } };
+    return {};
+  });
+});
+afterEach(() => render(null, host));
+
+const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
+const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); await tick(); };
+const mount = async () => { await act(async () => { render(<CaptureView />, host); }); await tick(); };
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
+const button = (name: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.textContent ?? "").trim() === name);
+const group = (legend: string) => [...host.querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent === legend);
+const radios = (legend: string) => [...(group(legend)?.querySelectorAll("label.mini-radio") ?? [])].map((l) => (l.querySelector("span:last-child")?.firstChild?.textContent ?? "").trim());
+const radio = (legend: string, name: string) => [...(group(legend)?.querySelectorAll<HTMLLabelElement>("label.mini-radio") ?? [])].find((l) => (l.textContent ?? "").startsWith(name))?.querySelector("input");
+const type = async (input: HTMLInputElement, value: string) => { await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
+const lineField = () => host.querySelector<HTMLInputElement>('input[placeholder="Optional"]')!;
+const writes = () => sdk.call.mock.calls.filter(([a]) => a !== "notes.list.v1" && a !== "notes.search.v1");
+
+describe("the sheet", () => {
+  it("says where the capture came from and offers what the payload supports", async () => {
+    await mount();
+    expect(host.querySelector("h1")?.textContent).toBe("Save to Notes");
+    expect(host.querySelector(".capture-from")?.textContent).toBe("From the Browser · github.com");
+    expect(radios("Save as")).toEqual(["Clip", "Bookmark", "Whole page"]);
+    expect(radio("Save as", "Clip")?.checked).toBe(true);
+    expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("A ring buffer is a queue.");
+    expect(radios("Add to")).toEqual(["New note", "Existing note"]);
+    expect(radio("Add to", "New note")?.checked).toBe(true);
+    // A personal workspace has one place to keep it, so the choice is not shown.
+    expect(group("Keep it in")).toBeUndefined();
+    expect(host.textContent).toContain("The page address and title are kept as the source. Private tabs cannot be saved.");
+    expect(sdk.setTitle).toHaveBeenCalledWith("Save to Notes", "github.com");
+    // A frame may not take the keyboard before the person has acted in it, so nothing is focused on opening.
+    expect(document.activeElement).not.toBe(lineField());
+    // Nothing is saved, or even read, by opening the sheet.
+    expect(sdk.call).not.toHaveBeenCalled();
+  });
+
+  it("leaves out Clip with no selection and Bookmark with no address", async () => {
+    sdk.params = { intent: "share.url", data: { url: URL_A, title: "Ring buffers" }, from: "dev.mini.browser" };
+    await mount();
+    expect(radios("Save as")).toEqual(["Bookmark"]);
+    expect(host.querySelector(".capture-bookmark")?.textContent).toContain(URL_A);
+    render(null, host);
+    sdk.params = { intent: "share.text", data: { text: "just words" }, from: "dev.acme.pad" };
+    await mount();
+    expect(radios("Save as")).toEqual(["Clip"]);
+    expect(host.querySelector(".capture-from")).toBeNull();
+  });
+
+  it("says when only the start of a long page was read", async () => {
+    sdk.params = { capture: { url: URL_A, title: "Ring buffers", text: "p".repeat(20_000), textCut: true } };
+    await mount();
+    expect(group("Save as")?.textContent).toContain("The first 20,000 characters of the page");
+  });
+
+  it("shows untrusted text as text", async () => {
+    sdk.params = { capture: { url: URL_A, title: "<img src=x onerror=alert(1)>", selection: "<script>alert(1)</script>" } };
+    await mount();
+    expect(host.querySelector("img, script")).toBeNull();
+    expect(host.querySelector(".capture-title")?.textContent).toBe("<img src=x onerror=alert(1)>");
+  });
+
+  it("says so when it opens with nothing to save", async () => {
+    sdk.params = {};
+    await mount();
+    expect(host.textContent).toContain("Nothing to save yet");
+    expect(button("Save")).toBeUndefined();
+    await click(button("Open Notes"));
+    expect(sdk.openView).toHaveBeenCalledWith({ view: "main" });
+  });
+
+  it("saves a new note of the chosen kind with the person's line, then offers Open note and Undo", async () => {
+    await mount();
+    await click(radio("Save as", "Bookmark"));
+    await type(lineField(), "for the cache work");
+    await click(button("Save"));
+    expect(writes()).toEqual([["notes.create.v1", {
+      text: "Ring buffers\n\nfor the cache work", kind: "bookmark", url: URL_A, sourceTitle: "Ring buffers", app: "Browser", expectedWorkspace: "local:ws_1",
+      kinSource: { appId: "dev.mini.browser", id: "t7" },
+    }]]);
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Saved to Notes");
+    await click(button("Open note"));
+    expect(sdk.openView).toHaveBeenCalledWith({ view: "main", params: { noteId: "n_new" } });
+    await click(button("Undo"));
+    expect(sdk.call).toHaveBeenLastCalledWith("notes.delete.v1", { id: "n_new", expectedUpdatedAt: 7, expectedWorkspace: "local:ws_1" });
+    // Back on the sheet with the capture still there.
+    expect(host.textContent).toContain("Taken back. The new note is in Trash.");
+    expect(button("Save")?.disabled).toBe(false);
+    expect(lineField().value).toBe("for the cache work");
+    expect(document.activeElement).toBe(lineField());
+  });
+
+  it("saves the whole page as a clip with Mod+Enter, once", async () => {
+    await mount();
+    await click(radio("Save as", "Whole page"));
+    const key = () => host.querySelector(".capture")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
+    await act(async () => { key(); key(); });
+    await tick();
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]![1]).toMatchObject({ text: "Ring buffers\n\nAll of the page.", kind: "clip" });
+    // Enter alone does not save.
+    render(null, host); sdk.call.mockClear();
+    await mount();
+    await act(async () => { host.querySelector(".capture")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("Cancel saves nothing and can be taken back", async () => {
+    await mount();
+    await click(button("Cancel"));
+    expect(host.textContent).toContain("Nothing was saved");
+    expect(writes()).toHaveLength(0);
+    await click(button("Back to the capture"));
+    expect(button("Save")).toBeTruthy();
+  });
+
+  it("shows why a save failed and keeps the sheet", async () => {
+    sdk.call.mockRejectedValueOnce(new Error("Workspace changed; return to the original workspace to save."));
+    await mount();
+    await click(button("Save"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Workspace changed");
+    expect(button("Save")?.disabled).toBe(false);
+  });
+
+  it("takes a later hand-off to the open sheet", async () => {
+    await mount();
+    await act(async () => { sdk.listeners.get("command")!({ name: "view.params", args: { intent: "share.url", data: { url: "https://example.org/a", title: "Another" }, from: "dev.mini.reader" } }); });
+    await tick();
+    expect(host.querySelector(".capture-from")?.textContent).toBe("From the Reader · example.org");
+    expect(radios("Save as")).toEqual(["Bookmark"]);
+  });
+});
+
+describe("adding to an existing note", () => {
+  const rows = () => [...host.querySelectorAll<HTMLButtonElement>(".capture-rows button")];
+  const pick = async () => { await mount(); await click(radio("Add to", "Existing note")); await wait(5); };
+
+  it("lists the notes edited last, and Save waits for a choice", async () => {
+    await pick();
+    expect(rows().map((r) => r.querySelector(".mini-lr-title, .title")?.textContent ?? r.textContent)).toEqual([expect.stringContaining("Cache work"), expect.stringContaining("Reading list")]);
+    expect(button("Save")?.disabled).toBe(true);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("searches, moves through the rows with the arrows, and appends with the guard", async () => {
+    await pick();
+    const search = host.querySelector<HTMLInputElement>('input[aria-label="Search notes"]')!;
+    await type(search, "reading");
+    await wait(140);
+    expect(sdk.call).toHaveBeenCalledWith("notes.search.v1", { query: "reading", limit: 20 });
+    expect(rows()).toHaveLength(1);
+    search.focus();
+    await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(rows()[0]);
+    await click(rows()[0]);
+    expect(rows()[0]!.getAttribute("aria-current")).toBe("true");
+    await click(button("Save"));
+    expect(writes()).toEqual([["notes.update.v1", {
+      id: "n_1", expectedUpdatedAt: 5_000, expectedWorkspace: "local:ws_1",
+      text: `Reading list\n\n- one\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser`,
+    }]]);
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("Added to “Reading list”");
+    await click(button("Undo"));
+    expect(sdk.call).toHaveBeenLastCalledWith("notes.revisions.restore.v1", { id: "n_1", revisionId: "r_1", expectedUpdatedAt: 8, expectedWorkspace: "local:ws_1" });
+    expect(host.textContent).toContain("Taken back. The note is as it was.");
+  });
+
+  it("leaves a note that changed since alone, says so and asks for the choice again", async () => {
+    await pick();
+    await click(rows()[1]);
+    sdk.call.mockImplementationOnce(async () => { throw new Error("That note changed since, so it was left as it is."); });
+    await click(button("Save"));
+    expect(host.querySelector('.capture > [role="alert"]')?.textContent).toContain("changed since");
+    expect(button("Save")?.disabled).toBe(true);
+    expect(rows().some((r) => r.getAttribute("aria-current") === "true")).toBe(false);
+  });
+});
+
+describe("a team workspace", () => {
+  /** A room that holds notes the way the SDK's does, as far as the capture store uses it. */
+  function fakeRoom(seed: Note[] = []) {
+    let seq = 0;
+    const map = new Map(seed.map((n) => [n.id, { id: n.id, value: n, seq: ++seq, by: "usr_me", at: 1 }]));
+    const room = {
+      scope: { kind: "workspace", label: { workspace: "Design" }, role: "editor", capabilities: { canWrite: true } }, readOnly: false, close: vi.fn(),
+      get: (id: string) => map.get(id), entries: () => [...map.values()],
+      batch: vi.fn(async (ops: any[]) => {
+        for (const op of ops) {
+          if (op.ifSeq !== undefined && map.get(op.id)?.seq !== op.ifSeq) throw new Error("conflict");
+          map.set(op.id, { id: op.id, value: op.value, seq: ++seq, by: "usr_me", at: 1 });
+        }
+      }),
+      remove: vi.fn(async (id: string) => { map.delete(id); }),
+    };
+    return { room: room as unknown as NotesRoom, raw: room, map };
+  }
+  const team = (r: ReturnType<typeof fakeRoom>, canWrite = true) => ({ scope: () => ({ ...r.raw.scope, capabilities: { canWrite } }), room: vi.fn(async () => r.room) });
+
+  it("offers the team beside Mine, keeps Mine as the choice, and says where a Mine save went", async () => {
+    const r = fakeRoom();
+    sdk.collab = team(r);
+    await mount();
+    expect(radios("Keep it in")).toEqual(["Mine", "Design"]);
+    expect(radio("Keep it in", "Mine")?.checked).toBe(true);
+    await click(button("Save"));
+    expect(writes()[0]![0]).toBe("notes.create.v1");
+    expect(r.raw.batch).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Kept in your own notes on this device.");
+    expect(button("Open note")).toBeUndefined();
+  });
+
+  it("saves into the team's room when the person chooses it, and takes it back", async () => {
+    const r = fakeRoom();
+    sdk.collab = team(r);
+    await mount();
+    await click(radio("Keep it in", "Design"));
+    await click(button("Save"));
+    expect(writes()).toHaveLength(0);
+    const [made] = [...r.map.values()];
+    expect(made!.value).toMatchObject({ kind: "clip", pinned: false, text: `Ring buffers\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser` });
+    await click(button("Open note"));
+    expect(sdk.openView).toHaveBeenCalledWith({ view: "main", params: { noteId: made!.id } });
+    await click(button("Undo"));
+    expect(r.map.size).toBe(0);
+  });
+
+  it("offers only Mine to someone who may not write there", async () => {
+    const r = fakeRoom();
+    const c = team(r, false);
+    sdk.collab = c;
+    await mount();
+    expect(group("Keep it in")).toBeUndefined();
+    expect(c.room).not.toHaveBeenCalled();
+  });
+
+  it("appends in the room on the version it read, and refuses a note that changed", async () => {
+    const note: Note = { id: "n_t1", text: "Team list", pinned: false, createdAt: 1, updatedAt: 10 };
+    const r = fakeRoom([note]);
+    const store = teamStore(r.room);
+    const c = parseCapture(PAGE)!;
+    const [target] = await store.recent();
+    const saved = await store.append(target!, c, "bookmark", "worth a look");
+    expect(r.raw.batch).toHaveBeenLastCalledWith([{ op: "set", id: "n_t1", value: expect.objectContaining({ text: `Team list\n\nworth a look\n\n> — Source: [Ring buffers](${URL_A}) · via Browser` }), ifSeq: 1 }]);
+    await expect(store.append(target!, c, "bookmark", "")).rejects.toThrow("changed since");
+    await saved.undo!();
+    expect(r.map.get("n_t1")!.value.text).toBe("Team list");
+    expect((await store.search("team")).map((t) => t.id)).toEqual(["n_t1"]);
+  });
+});

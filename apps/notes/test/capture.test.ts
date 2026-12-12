@@ -1,0 +1,229 @@
+// "Save to Notes": reading what another app handed over, and what each choice writes. Pure logic (src/capture/capture.ts),
+// the worker's rule for the tab a capture came from (src/capture/relay.ts) and the two places it can be kept (store.ts).
+import { describe, expect, it, vi } from "vitest";
+import type { WorkerCtx } from "@mini/sdk/worker";
+import {
+  MAX_LINE, MAX_PAGE_TEXT, MAX_SELECTION, MAX_TITLE, TOO_LONG, appendBlock, appendedText, captureModes, createInput, defaultMode, kindFor, parseCapture, previewOf,
+  sourceLine, undoOf,
+} from "../src/capture/capture";
+import { relayedSource } from "../src/capture/relay";
+import { workerStore } from "../src/capture/store";
+import { CHANGED_SINCE, MAX_TEXT } from "../src/core";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
+
+const BROWSER = "dev.mini.browser";
+const URL_A = "https://github.com/acme/ring";
+const direct = (capture: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ capture, ...extra });
+
+describe("parseCapture", () => {
+  it("reads a shared page: the excerpt is a passage, offered as a clip beside the bookmark", () => {
+    const c = parseCapture({ intent: "share.url", data: { url: URL_A, title: "  Ring\n buffers ", excerpt: "A ring buffer is a queue." }, from: BROWSER })!;
+    expect(c).toEqual({ url: URL_A, title: "Ring buffers", selection: "A ring buffer is a queue.", pageText: "", fromApp: BROWSER });
+    expect(captureModes(c)).toEqual(["clip", "bookmark"]);
+    expect(defaultMode(c)).toBe("clip");
+    expect(sourceLine(c)).toBe("From the Browser · github.com");
+  });
+
+  it("reads shared text with the page it came from", () => {
+    const c = parseCapture({ intent: "share.text", data: { text: "live deliberately.", title: "Where I Lived", url: "https://www.example.org/walden", sourceTitle: "Walden", app: "Browser" }, from: BROWSER })!;
+    expect(c).toMatchObject({ selection: "live deliberately.", title: "Walden", url: "https://www.example.org/walden", app: "Browser" });
+    expect(sourceLine(c)).toBe("From the Browser · example.org");
+  });
+
+  it("offers only what the payload supports", () => {
+    const text = parseCapture({ intent: "share.text", data: { text: "just words" }, from: "dev.acme.pad" })!;
+    expect(captureModes(text)).toEqual(["clip"]);
+    expect(sourceLine(text)).toBe("");
+    const link = parseCapture({ intent: "share.url", data: { url: URL_A }, from: "dev.acme.pad" })!;
+    expect(captureModes(link)).toEqual(["bookmark"]);
+    expect(defaultMode(link)).toBe("bookmark");
+    expect(sourceLine(link)).toBe("From github.com");
+    const page = parseCapture(direct({ url: URL_A, title: "Ring", text: "The whole page." }))!;
+    expect(captureModes(page)).toEqual(["bookmark", "page"]);
+    expect(defaultMode(page)).toBe("page");
+    const all = parseCapture(direct({ url: URL_A, title: "Ring", selection: "a quote", text: "The whole page.", prefer: "page" }))!;
+    expect(captureModes(all)).toEqual(["clip", "bookmark", "page"]);
+    expect(defaultMode(all)).toBe("page");
+    // A suggestion the payload cannot support is ignored.
+    expect(defaultMode(parseCapture(direct({ url: URL_A, selection: "a quote", prefer: "page" }))!)).toBe("clip");
+  });
+
+  it("is nothing when there is nothing to save, and never throws", () => {
+    for (const bad of [undefined, null, "x", 7, [], {}, { noteId: "n_1" }, { intent: "share.url" }, { intent: "share.url", data: "x" }, { intent: "share.text", data: { text: "   " } },
+      { intent: "share.url", data: { url: "javascript:alert(1)" } }, { capture: { url: "file:///etc/passwd" } }, { capture: [] }, { capture: { text: 5, selection: {} } }]) {
+      expect(parseCapture(bad)).toBeNull();
+    }
+  });
+
+  it("keeps only known fields, cuts each to a length and drops control characters", () => {
+    const c = parseCapture(direct({
+      url: URL_A, title: `T\u0000itle  ${"t".repeat(1000)}`, selection: `one\r\ntwo\u0007${"s".repeat(MAX_SELECTION)}`, text: "p".repeat(MAX_PAGE_TEXT + 50),
+      app: `Browser\n${"x".repeat(200)}`, kind: "recipe", pinned: true, id: "n_evil", __proto__: { polluted: true },
+    }))!;
+    expect(Object.keys(c).sort()).toEqual(["app", "pageCut", "pageText", "selection", "title", "url"]);
+    // The sender's word that it read only the start of the page is kept, as a flag only.
+    expect(parseCapture(direct({ url: URL_A, text: "start of it", textCut: true }))!.pageCut).toBe(true);
+    expect(parseCapture(direct({ url: URL_A, text: "all of it", textCut: "yes" }))).not.toHaveProperty("pageCut");
+    expect(c.title.length).toBe(MAX_TITLE);
+    expect(c.title.startsWith("Title ")).toBe(true);
+    expect(c.selection.length).toBe(MAX_SELECTION);
+    expect(c.selection.startsWith("one\ntwos")).toBe(true);
+    expect(c.pageText.length).toBe(MAX_PAGE_TEXT);
+    expect(c.app!.length).toBe(40);
+    expect(c.app).not.toContain("\n");
+  });
+
+  it("drops an address that is not a web page and keeps the text", () => {
+    const c = parseCapture({ intent: "share.text", data: { text: "words", url: "javascript:alert(1)" } })!;
+    expect(c.url).toBeUndefined();
+    expect(captureModes(c)).toEqual(["clip"]);
+    expect(parseCapture(direct({ selection: "words", url: "https://a.example/<script>" }))!.url).toBeUndefined();
+  });
+
+  it("keeps the Browser tab only when Mini said the Browser sent it (Kin)", () => {
+    // The shell stamps openView params' kinFrom with the calling app.
+    const stamped = parseCapture(direct({ url: URL_A, selection: "q" }, { kinFrom: { id: "t7", appId: BROWSER }, kinPage: `${URL_A}?token=1#x` }))!;
+    expect(stamped.kin).toEqual({ appId: BROWSER, id: "t7", page: URL_A });
+    expect(stamped.fromApp).toBe(BROWSER);
+    // A bare id was never stamped; another app's entry is not a tab; a bad page is dropped and the tab kept.
+    expect(parseCapture(direct({ url: URL_A, selection: "q" }, { kinFrom: "t7" }))!.kin).toBeUndefined();
+    expect(parseCapture(direct({ url: URL_A, selection: "q" }, { kinFrom: { id: "t7", appId: "dev.acme.pad" } }))!.kin).toBeUndefined();
+    expect(parseCapture(direct({ url: URL_A, selection: "q" }, { kinFrom: { id: "t7", appId: BROWSER }, kinPage: "ftp://x" }))!.kin).toEqual({ appId: BROWSER, id: "t7" });
+    // An intent: the host's `from` says who sent it, never the data.
+    expect(parseCapture({ intent: "share.text", data: { text: "q", kinFrom: "t7", kinPage: URL_A }, from: BROWSER })!.kin).toEqual({ appId: BROWSER, id: "t7", page: URL_A });
+    expect(parseCapture({ intent: "share.text", data: { text: "q", kinFrom: "t7", app: "Browser" }, from: "dev.acme.pad" })!.kin).toBeUndefined();
+  });
+});
+
+describe("what a choice writes", () => {
+  const c = parseCapture(direct({ url: URL_A, title: "Ring buffers", selection: "A ring buffer\n  is a queue.", text: "All of the page.", app: "Browser" }))!;
+
+  it("a clip is the title, the person's line and the quote; the worker adds the citation", () => {
+    expect(createInput(c, "clip", "  for the\ncache work  ", "local:ws_1")).toEqual({
+      text: "Ring buffers\n\nfor the cache work\n\n> A ring buffer\n>   is a queue.", kind: "clip", url: URL_A, sourceTitle: "Ring buffers", app: "Browser", expectedWorkspace: "local:ws_1",
+    });
+  });
+  it("a bookmark is the title and address only", () => {
+    expect(createInput(c, "bookmark", "")).toEqual({ text: "Ring buffers", kind: "bookmark", url: URL_A, sourceTitle: "Ring buffers", app: "Browser" });
+    expect(kindFor(c, "bookmark")).toBe("bookmark");
+  });
+  it("a whole page is a clip that holds the page's text", () => {
+    expect(createInput(c, "page", "")).toMatchObject({ text: "Ring buffers\n\nAll of the page.", kind: "clip" });
+  });
+  it("text with no web address is a plain note", () => {
+    const t = parseCapture({ intent: "share.text", data: { text: "just words" } })!;
+    expect(createInput(t, "clip", "")).toEqual({ text: "Capture\n\n> just words", kind: "note" });
+  });
+  it("cuts the person's line to one line of a fixed length", () => {
+    const text = createInput(c, "bookmark", "x".repeat(MAX_LINE + 20)).text;
+    expect(text).toBe(`Ring buffers\n\n${"x".repeat(MAX_LINE)}`);
+  });
+  it("passes the tab on for the worker, only when there is one", () => {
+    const kin = parseCapture(direct({ url: URL_A, selection: "q" }, { kinFrom: { id: "t7", appId: BROWSER } }))!;
+    expect(createInput(kin, "clip", "").kinSource).toEqual({ appId: BROWSER, id: "t7" });
+    expect(createInput(c, "clip", "")).not.toHaveProperty("kinSource");
+  });
+
+  it("appending adds the capture and its citation as a new block at the end", () => {
+    const block = appendBlock(c, "clip", "see this");
+    expect(block).toBe(`see this\n\n> A ring buffer\n>   is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser`);
+    expect(appendedText("Reading list\n\n- one\n\n", block)).toBe(`Reading list\n\n- one\n\n${block}`);
+    expect(appendBlock(c, "bookmark", "")).toBe(`> — Source: [Ring buffers](${URL_A}) · via Browser`);
+    expect(appendedText("", "x")).toBe("x");
+  });
+  it("refuses an append that would pass the note size limit", () => {
+    expect(() => appendedText("a".repeat(MAX_TEXT - 2), "bcd")).toThrow(TOO_LONG);
+  });
+  it("previews what is kept", () => {
+    expect(previewOf(c, "clip")).toEqual({ text: "A ring buffer\n  is a queue.", cut: false, length: 27 });
+    expect(previewOf(c, "bookmark").text).toBe("");
+    const long = parseCapture(direct({ url: URL_A, text: "p".repeat(5000) }))!;
+    expect(previewOf(long, "page")).toMatchObject({ cut: true, length: 5000 });
+  });
+  it("takes only Notes' own undo actions from an undo hint", () => {
+    expect(undoOf({ action: "notes.delete.v1", input: { id: "n_1" }, title: "Move to Trash" })).toEqual({ action: "notes.delete.v1", input: { id: "n_1" }, title: "Move to Trash" });
+    for (const bad of [null, {}, { action: "files.delete.v1", input: {} }, { action: "notes.delete.v1" }, { action: "notes.create.v1", input: {} }]) expect(undoOf(bad)).toBeNull();
+  });
+});
+
+describe("the tab a capture from the sheet came from (worker)", () => {
+  const NOTES = { kind: "app", appId: "dev.mini.notes" };
+  it("is kept only from Notes itself, and only for a Browser tab", () => {
+    expect(relayedSource({ appId: BROWSER, id: "t7", page: `${URL_A}?q=1` }, NOTES)).toEqual({ appId: BROWSER, id: "t7", page: URL_A });
+    expect(relayedSource({ appId: BROWSER, id: "t7", page: "not a page" }, NOTES)).toEqual({ appId: BROWSER, id: "t7" });
+    for (const actor of [{ kind: "user" }, { kind: "app", appId: BROWSER }, { kind: "app", appId: "dev.acme.pad" }, { kind: "agent", appId: "dev.mini.notes", runId: "r" }, null, undefined]) {
+      expect(relayedSource({ appId: BROWSER, id: "t7" }, actor)).toBeUndefined();
+    }
+    for (const bad of [null, "t7", { id: "t7" }, { appId: "dev.acme.pad", id: "t7" }, { appId: BROWSER }, { appId: BROWSER, id: "" }, { appId: BROWSER, id: "a\nb" }]) {
+      expect(relayedSource(bad, NOTES)).toBeUndefined();
+    }
+  });
+
+  it("notes.create.v1 keeps it from the sheet and ignores it from anyone else", async () => {
+    const f = fakeCtx();
+    const kinSource = { appId: BROWSER, id: "t7", page: URL_A };
+    f.ctx.actor = NOTES as WorkerCtx["actor"];
+    const kept = await worker["notes.create.v1"]({ text: "Ring buffers\n\n> q", kind: "clip", url: URL_A, sourceTitle: "Ring buffers", app: "Browser", kinSource }, f.ctx);
+    expect(kept.note.source).toEqual(kinSource);
+    expect(kept.note.text).toBe(`Ring buffers\n\n> q\n\n> — Source: [Ring buffers](${URL_A}) · via Browser`);
+    for (const actor of [{ kind: "user" }, { kind: "agent", appId: "dev.mini.agent", runId: "r1" }, { kind: "app", appId: "dev.acme.pad" }]) {
+      f.ctx.actor = actor as WorkerCtx["actor"];
+      expect((await worker["notes.create.v1"]({ text: "x", kinSource }, f.ctx)).note).not.toHaveProperty("source");
+    }
+  });
+});
+
+describe("Mine: the worker actions", () => {
+  const c = parseCapture(direct({ url: URL_A, title: "Ring buffers", selection: "a quote", app: "Browser" }))!;
+  /** The real worker behind `mini.call`, as Notes' own view reaches it. */
+  function live() {
+    const f = fakeCtx();
+    f.ctx.actor = { kind: "app", appId: "dev.mini.notes" } as WorkerCtx["actor"];
+    const call = vi.fn(async (action: string, input: unknown) => (worker as unknown as Record<string, (i: unknown, ctx: WorkerCtx) => Promise<unknown>>)[action]!(input, f.ctx));
+    return { f, call, store: workerStore(call, "local:ws_1") };
+  }
+
+  it("creates a note of the chosen kind and takes it back with the action's own undo", async () => {
+    const { call, store } = live();
+    const saved = await store.create(c, "bookmark", "read later");
+    expect(saved).toMatchObject({ title: "Ring buffers", appended: false });
+    const [made] = await store.recent();
+    expect(made).toMatchObject({ id: saved.id, text: `Ring buffers\n\nread later\n\n> — Source: [Ring buffers](${URL_A}) · via Browser` });
+    expect((await call("notes.list.v1", { kind: "bookmark" }) as { notes: unknown[] }).notes).toHaveLength(1);
+    await saved.undo!();
+    expect(call).toHaveBeenLastCalledWith("notes.delete.v1", expect.objectContaining({ id: saved.id, expectedWorkspace: "local:ws_1" }));
+    expect(await store.recent()).toEqual([]);
+  });
+
+  it("appends through notes.update.v1 with the expectedUpdatedAt guard, and undoes with the kept version", async () => {
+    const { call, store } = live();
+    const { id } = (await call("notes.create.v1", { text: "Reading list\n\n- one" })) as { id: string };
+    const [target] = await store.recent();
+    const saved = await store.append(target!, c, "clip", "");
+    expect(call).toHaveBeenLastCalledWith("notes.update.v1", { id, text: expect.stringContaining("- one\n\n> a quote\n\n> — Source: [Ring buffers]"), expectedUpdatedAt: target!.updatedAt, expectedWorkspace: "local:ws_1" });
+    expect(saved).toMatchObject({ id, appended: true, title: "Reading list" });
+    expect(saved.undo).toBeTypeOf("function");
+    await saved.undo!();
+    expect((await store.recent())[0]!.text).toBe("Reading list\n\n- one");
+  });
+
+  it("leaves a note alone that changed after the picker listed it", async () => {
+    const { call, store } = live();
+    const { id } = (await call("notes.create.v1", { text: "Reading list" })) as { id: string };
+    const [target] = await store.recent();
+    await new Promise((r) => setTimeout(r, 2));
+    await call("notes.update.v1", { id, text: "Reading list\n\nedited elsewhere" });
+    await expect(store.append(target!, c, "clip", "")).rejects.toThrow(CHANGED_SINCE);
+    expect((await store.recent())[0]!.text).toBe("Reading list\n\nedited elsewhere");
+  });
+
+  it("searches, and lists what was edited last first", async () => {
+    const { call, store } = live();
+    await call("notes.create.v1", { text: "Alpha plan", pinned: true });
+    await new Promise((r) => setTimeout(r, 2));
+    await call("notes.create.v1", { text: "Beta notes" });
+    expect((await store.recent()).map((t) => t.title)).toEqual(["Beta notes", "Alpha plan"]);
+    expect((await store.search("alpha")).map((t) => t.title)).toEqual(["Alpha plan"]);
+  });
+});

@@ -6,6 +6,7 @@ import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesAc
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
+import { relayedSource } from "./capture/relay";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 const MANY_BATCH = 16;
@@ -455,7 +456,8 @@ export default defineWorker<NotesActions>({
     const asked = optionalKind(input?.kind);
     const now = Date.now();
     // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
-    const source = captureSource(input?.kinFrom, ctx.actor, input?.kinPage);
+    // "Save to Notes": a capture the person saved from Notes' own sheet passes the Browser tab on (capture/relay.ts).
+    const source = captureSource(input?.kinFrom, ctx.actor, input?.kinPage) ?? relayedSource(input?.kinSource, ctx.actor);
     // Kin: a note an agent run created keeps the chat that made it (ids only), when the run's guard named one.
     const madeBy = makerOf(input?.kinFrom, ctx.actor);
     // Kin: a copy Notes made for Passing paper keeps the note it was copied from (Notes' own id, only from Notes itself).

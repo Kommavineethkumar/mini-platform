@@ -24,6 +24,16 @@
         "sidebar-panel"
       ],
       "default": "pane"
+    },
+    {
+      "id": "capture",
+      "title": "Save to Notes",
+      "slots": [
+        "pane",
+        "sidebar-panel",
+        "dock"
+      ],
+      "default": "pane"
     }
   ],
   "actions": [
@@ -748,24 +758,12 @@
     {
       "intent": "share.url",
       "title": "Save to Notes",
-      "action": "notes.create.v1",
-      "map": {
-        "text": "{$.title}\n{$.url}\n\n{$.excerpt}",
-        "url": "$.url",
-        "sourceTitle": "$.title",
-        "app": "$.app"
-      }
+      "view": "capture"
     },
     {
       "intent": "share.text",
       "title": "Save to Notes",
-      "action": "notes.create.v1",
-      "map": {
-        "text": "{$.title}\n\n{$.text}",
-        "url": "$.url",
-        "sourceTitle": "$.sourceTitle",
-        "app": "$.app"
-      }
+      "view": "capture"
     },
     {
       "intent": "create.note",
