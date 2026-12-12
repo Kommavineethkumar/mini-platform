@@ -174,7 +174,8 @@ pub enum Op {
     /// Third-party hosts the page may not load from (BRW-20), already checked by `sites::parse_block_hosts`.
     SetBlocked { id: String, hosts: Vec<String> },
     Navigate { id: String, url: String },
-    SetBounds { id: String, bounds: Bounds },
+    /// `radius`: bottom-corner radius of the page in shell CSS px (0 = square; macOS only, ignored elsewhere).
+    SetBounds { id: String, bounds: Bounds, radius: f64 },
     Show { id: String },
     Hide { id: String },
     Back { id: String },
@@ -257,6 +258,7 @@ impl Op {
             "setBounds" => Ok(Op::SetBounds {
                 id: id_of(args)?,
                 bounds: Bounds::parse(args.get("bounds").ok_or_else(|| MiniError::invalid("bounds is required."))?)?,
+                radius: page_radius(args)?,
             }),
             "show" => Ok(Op::Show { id: id_of(args)? }),
             "hide" => Ok(Op::Hide { id: id_of(args)? }),
@@ -399,6 +401,21 @@ fn id_of(args: &Value) -> MiniResult<String> {
         return Err(MiniError::invalid("id is not valid."));
     }
     Ok(id.to_string())
+}
+
+/// Optional `radius` of `setBounds`: bottom-corner radius in shell CSS px. Absent or `null` is 0 (square); it must be a
+/// finite number, negatives become 0 and anything above the glass cap ([`crate::glass::MAX_RADIUS`]) is capped.
+fn page_radius(args: &Value) -> MiniResult<f64> {
+    match args.get("radius") {
+        None | Some(Value::Null) => Ok(0.0),
+        Some(v) => {
+            let n = v.as_f64().ok_or_else(|| MiniError::invalid("radius must be a number."))?;
+            if !n.is_finite() {
+                return Err(MiniError::invalid("radius must be a finite number."));
+            }
+            Ok(n.clamp(0.0, crate::glass::MAX_RADIUS))
+        }
+    }
 }
 
 fn req_str<'a>(args: &'a Value, key: &str) -> MiniResult<&'a str> {
@@ -659,6 +676,24 @@ mod tests {
         let rect = Bounds { x: 12.0, y: 34.0, w: 560.0, h: 78.0 }.to_rect();
         assert_eq!(rect.position.to_logical::<f64>(2.0), wry::dpi::LogicalPosition::new(12.0, 34.0));
         assert_eq!(rect.size.to_logical::<f64>(2.0), wry::dpi::LogicalSize::new(560.0, 78.0));
+    }
+
+    #[test]
+    fn set_bounds_radius_is_optional_validated_and_capped() {
+        let b = json!({"x":0,"y":0,"w":1,"h":1});
+        let radius = |extra: Value| match Op::parse("setBounds", &extra).unwrap() {
+            Op::SetBounds { radius, .. } => radius,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(radius(json!({"id": "p", "bounds": b})), 0.0);
+        assert_eq!(radius(json!({"id": "p", "bounds": b, "radius": null})), 0.0);
+        assert_eq!(radius(json!({"id": "p", "bounds": b, "radius": 12})), 12.0);
+        assert_eq!(radius(json!({"id": "p", "bounds": b, "radius": 7.5})), 7.5);
+        assert_eq!(radius(json!({"id": "p", "bounds": b, "radius": -4})), 0.0);
+        assert_eq!(radius(json!({"id": "p", "bounds": b, "radius": 1e12})), crate::glass::MAX_RADIUS);
+        for bad in [json!("12"), json!(true), json!([1]), json!({})] {
+            assert_eq!(code(Op::parse("setBounds", &json!({"id": "p", "bounds": b, "radius": bad}))), ErrorCode::InvalidInput);
+        }
     }
 
     #[test]

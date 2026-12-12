@@ -175,8 +175,9 @@ impl Native {
                 self.mark_active(&id);
                 Ok(json!({}))
             }
-            NativeCmd::SetBounds { id, bounds } => {
+            NativeCmd::SetBounds { id, bounds, radius } => {
                 self.place(&id, bounds)?;
+                self.round_page(&id, radius);
                 Ok(json!({}))
             }
             NativeCmd::SetMuted { id, muted } => {
@@ -250,6 +251,20 @@ impl Native {
             | NativeCmd::SiteData { .. }
             | NativeCmd::ClearStore { .. }
             | NativeCmd::CookiesImport { .. } => Err(MiniError::internal("deferred command in the synchronous path")),
+        }
+    }
+
+    /// Round the page's bottom two corners (`radius` in shell CSS pixels, scaled by the shell zoom like the bounds).
+    /// macOS only: Windows and Linux pages stay square and ignore it.
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+    fn round_page(&mut self, id: &str, radius: f64) {
+        #[cfg(target_os = "macos")]
+        {
+            let zoom = self.children.get(id).and_then(|c| self.windows.get(&c.window)).map_or(1.0, |w| w.viewport.zoom);
+            let zoom = if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 };
+            if let Some(c) = self.children.get(id) {
+                c.container.set_bottom_radius(radius * zoom);
+            }
         }
     }
 
