@@ -411,13 +411,18 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   const conv = await store.getConversation(run.conversationId);
   if (!conv || conv.lastRunId !== runId) throw new Error("This chat has changed since the interruption; the run cannot replace its newer history.");
   if (conv.bot && await p.store.get(K.lock(conv.id))) throw new Error("Recover the bot's existing claim and any pending approvals before resuming this run.");
+  const stoppedBeforeClaim = (): TurnResult => ({ run, conversation: conv, text: "" });
   const actions = await p.listTools();
+  if (input.signal?.aborted) return stoppedBeforeClaim();
   if (!p.ask && (run.resume.pendingTools ?? []).some((tool) => !tool.result && tool.state === "dispatched" && !readOnly(tool, actions))) {
     throw new Error("This host cannot ask what to do with the interrupted action.");
   }
   const options: RunOptions = { ...run.resume.options, ...input.options, mode: run.mode, research: run.research, maxSteps: run.maxSteps };
   await verifiedResumeSkills(p, run, chatScope(conv, options));
+  if (input.signal?.aborted) return stoppedBeforeClaim();
   const reviewed = await reconcileProvider(p, { ...run, resume: run.resume }, input.signal);
+  // Stop during read-only preparation must not consume the recoverable checkpoint.
+  if (input.signal?.aborted) return stoppedBeforeClaim();
   const next: Run = { ...reviewed, status: "running", reason: undefined, endedAt: undefined, resume: { ...reviewed.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now() } };
   if (!await cas(K.run(runId), run, next)) throw new Error("Another owner already took this run.");
   try {
