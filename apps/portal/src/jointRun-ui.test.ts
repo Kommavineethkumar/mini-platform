@@ -91,6 +91,36 @@ it("retries an unreadable saved proposal check without re-sending the proposal",
   expect(fx.request.mock.calls.every(call => call[1] === "GET" && !call[2].includes(saved.id))).toBe(true);
 });
 
+it.each(["approval", "settlement"])("retries a saved %s check without making the decision again", async (decision) => {
+  const id = "joint-older";
+  const hash = createHash("sha256").update(JSON.stringify(["sponsor", "fin", "org", "joint-fixture", id])).digest("hex");
+  const prefix = "joint-" + decision;
+  const address = "joint-fixture" + prefix + ":" + hash;
+  const saved = { order: "earlier-order", from: "first", to: "producing", sponsor: "sponsor", ceiling: 50000,
+    ...(decision === "settlement" ? { settlement: "a".repeat(64) } : {}) };
+  fx.saved.set(address, saved);
+  fx.get.mockImplementation(async (key: string) => { if (key.startsWith(prefix + ":")) throw new Error("Could not read"); });
+  const workspace = (id: string) => ({ id, name: id });
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/workspaces")) return { workspaces: [] };
+    expect(path.endsWith("/joint-runs")).toBe(true);
+    return { jointRuns: [{ id, workOrder: { id: saved.order }, state: decision === "approval" ? "proposed" : "approved",
+      requestingWorkspace: workspace(saved.from), producingWorkspace: workspace(saved.to), sponsorWorkspace: workspace(saved.sponsor),
+      ceilingMicros: saved.ceiling, roles: { sponsor: true }, events: [], attempts: [], settlementReview: saved.settlement }] };
+  });
+  await show("sponsor", "org", "fin");
+  await vi.waitFor(() => expect(root.textContent).toContain("couldn’t read the saved " + decision + " check"));
+  const action = decision === "approval" ? "Approve and reserve" : "Reconcile";
+  expect(button(action)?.disabled).toBe(true);
+  fx.get.mockImplementation(async () => undefined);
+  await click("Retry saved " + decision + " check");
+  await vi.waitFor(() => expect(button("Check " + decision + " receipt")?.disabled).toBe(false));
+  expect(button(action)?.disabled).toBe(true);
+  expect(fx.saved.get(address)).toEqual(saved);
+  expect(fx.request.mock.calls.every(call => call[1] === "GET" && !call[2].endsWith(id))).toBe(true);
+});
+
 it("does not show or submit a delayed order from a workspace the requester left", async () => {
   let release!: (value: unknown) => void;
   const hold = new Promise(resolve => { release = resolve; });

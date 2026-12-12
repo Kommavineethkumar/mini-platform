@@ -29,6 +29,7 @@ function useJointDecision(account: string, person: string, org: string, id: stri
   const generation = useRef(0);
   const working = useRef(false);
   const [ready, setReady] = useState(false);
+  const [failedRead, setFailedRead] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Review>();
   const [receipt, setReceipt] = useState<{ reviewed: Review; result: JointRun }>();
@@ -51,18 +52,18 @@ function useJointDecision(account: string, person: string, org: string, id: stri
     if (typeof swapped !== "boolean") throw new Error("This Mini cannot save a decision check.");
     return swapped;
   };
+  const load = async () => {
+    const turn = ++generation.current;
+    setReady(false); setFailedRead(undefined); setBusy(false); setPending(undefined); setReceipt(undefined); setRefused(undefined); setError("");
+    if (!active()) return;
+    try {
+      const saved = await read(await key());
+      if (current(turn)) { setPending(saved); setReady(true); }
+    } catch {
+      if (current(turn)) { setFailedRead(turn); setError(`Mini couldn’t read the saved ${decision} check.`); }
+    }
+  };
   useEffect(() => {
-    const load = async () => {
-      const turn = ++generation.current;
-      setReady(false); setBusy(false); setPending(undefined); setReceipt(undefined); setRefused(undefined); setError("");
-      if (!active()) return;
-      try {
-        const saved = await read(await key());
-        if (current(turn)) { setPending(saved); setReady(true); }
-      } catch {
-        if (current(turn)) setError(`Mini couldn’t read the saved ${decision} check.`);
-      }
-    };
     void load();
     const stop = mini.on?.("context", () => { void load(); });
     return () => { generation.current++; stop?.(); };
@@ -143,5 +144,6 @@ function useJointDecision(account: string, person: string, org: string, id: stri
       if (current(turn)) setBusy(false);
     }
   };
-  return { ready, busy, pending, receipt, error, refused, submit: (r: JointRun) => perform(r), check: () => perform() };
+  return { ready, busy, pending, receipt, error, refused, canRetryLoad: failedRead !== undefined,
+    retryLoad: () => { if (failedRead !== undefined && current(failedRead)) void load(); }, submit: (r: JointRun) => perform(r), check: () => perform() };
 }

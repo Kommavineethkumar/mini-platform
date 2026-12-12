@@ -148,13 +148,17 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
         <p>Saved approval check for {approval.pending.order} · ceiling {money(approval.pending.ceiling)}.</p>
         <Button disabled={approval.busy} onClick={() => void approval.check().then(ok => { if (ok) onChanged(); })}>Check approval receipt</Button>
       </div>}
-      {r.roles.sponsor && approval.error && <div role="alert">{approval.error}</div>}
+      {r.roles.sponsor && approval.error && <div role="alert">{approval.error}{" "}
+        {approval.canRetryLoad && <Button size="sm" onClick={approval.retryLoad}>Retry saved approval check</Button>}
+      </div>}
       {r.roles.sponsor && approval.receipt && <p role="status">Approval recorded for {approval.receipt.reviewed.order} · original reservation {money(approval.receipt.reviewed.ceiling)}.</p>}
       {settlement.pending && <div>
         <p>Saved settlement check for {settlement.pending.order}.</p>
         <Button disabled={settlement.busy} onClick={() => void settlement.check().then(ok => { if (ok) onChanged(); })}>Check settlement receipt</Button>
       </div>}
-      {settlement.error && <div role="alert">{settlement.error}</div>}
+      {settlement.error && <div role="alert">{settlement.error}{" "}
+        {settlement.canRetryLoad && <Button size="sm" onClick={settlement.retryLoad}>Retry saved settlement check</Button>}
+      </div>}
       {settlement.receipt && <p role="status">
         {settlement.receipt.result.settlementReceipt?.by === person ? "Settlement recorded" : "Another owner recorded settlement"}
         {" for "}{settlement.receipt.reviewed.order} · charged {ledgerMoney(settlement.receipt.result.statement?.chargedMicros)} · released {ledgerMoney(settlement.receipt.result.statement?.releasedMicros)}.
