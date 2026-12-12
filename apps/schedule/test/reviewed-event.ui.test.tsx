@@ -34,6 +34,101 @@ const fill = (value: string) => act(() => {
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); fixture.entries = []; fixture.room.mockReset(); });
 
+it("does not duplicate a Schedule event after its create was recorded but the reply was lost", async () => {
+  const update = vi.fn(async (id: string, value: ScheduleEvent) => {
+    fixture.entries = [...fixture.entries, { id, value, seq: 1, by: "fixture", at: Date.now() }];
+    if (fixture.entries.length === 1) throw new Error("Fixture reply lost.");
+  });
+  const privateUpdate = vi.fn(async () => {});
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    close() {}, update: name === "schedule" ? update : privateUpdate,
+    get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
+  }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(button("New event")?.disabled).toBe(false));
+  await choose("New event");
+  await fill("One reviewed team event");
+  await choose("Create event");
+  await vi.waitFor(() => expect(root.textContent).toContain("Fixture reply lost."));
+  await choose("Only me");
+  await choose("Create event");
+  expect(privateUpdate).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(root.textContent).toContain("original audience"));
+  await choose("Everyone here");
+  await choose("Create event");
+  await vi.waitFor(() => expect(selected()).toBeNull());
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ title: "One reviewed team event" }), { ifSeq: 0 });
+  expect(fixture.entries).toHaveLength(1);
+});
+
+it("leaves both copies alone when the new Schedule audience already has that event", async () => {
+  const start = new Date(); start.setHours(11, 0, 0, 0);
+  const original: CollabEntry<ScheduleEvent> = {
+    id: "move-event", seq: 12, at: +start, by: "fixture",
+    value: { title: "Reviewed team event", kind: "meeting", start: +start, end: +start + 3600000,
+      host: { id: "fixture", name: "Fixture" }, attendees: [] },
+  };
+  const destination = { ...original, seq: 22, value: { ...original.value, notes: "Private copy, keep my changes" } };
+  fixture.entries = [original];
+  const update = vi.fn(async () => {});
+  const remove = vi.fn(async () => {});
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    close() {}, update, remove,
+    get: (id: string) => id === original.id ? (name === "schedule" ? original : destination) : undefined,
+  }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
+  await openEvent("Reviewed team event");
+  await choose("Only me");
+  await choose("Save");
+  expect(update).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(root.textContent).toContain("already has a copy"));
+  expect(selected().value).toBe("Reviewed team event");
+});
+
+it.each([false, true])("removes the original only if the destination copy is still confirmed (%s)", async retained => {
+  const start = new Date(); start.setHours(11, 0, 0, 0);
+  const original: CollabEntry<ScheduleEvent> = {
+    id: "move-review", seq: 12, at: +start, by: "fixture",
+    value: { title: "Move this event", kind: "meeting", start: +start, end: +start + 3600000,
+      host: { id: "fixture", name: "Fixture" }, attendees: [] },
+  };
+  fixture.entries = [original];
+  let copy: CollabEntry<ScheduleEvent> | undefined;
+  const update = vi.fn(async (id: string, value: ScheduleEvent) => {
+    const committed = { ...original, id, value, seq: 23 };
+    if (retained) copy = committed;
+    return committed;
+  });
+  const remove = vi.fn(async () => {});
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    close() {}, update, remove,
+    get: (id: string) => id === original.id ? (name === "schedule" ? original : copy) : undefined,
+  }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
+  await openEvent("Move this event");
+  await choose("Only me");
+  await choose("Save");
+  expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({ title: original.value.title }), { ifSeq: 0 });
+  if (retained) {
+    await vi.waitFor(() => expect(selected()).toBeNull());
+    expect(remove).toHaveBeenCalledExactlyOnceWith(original.id, { ifSeq: 12 });
+  } else {
+    expect(remove).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(root.textContent).toContain("original event was kept"));
+    expect(selected().value).toBe(original.value.title);
+  }
+});
+
 it.each(["save", "skip", "remove"] as const)("requires a fresh review after a teammate changes the event before %s", async action => {
   const start = new Date(); start.setHours(11, 0, 0, 0);
   const original: CollabEntry<ScheduleEvent> = {

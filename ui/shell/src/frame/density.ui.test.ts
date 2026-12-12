@@ -126,7 +126,7 @@ describe("safe areas and the viewport (NU5)", () => {
     const band = decls("styles.css", ".topband");
     expect([band.get("top"), band.get("right"), band.get("left")]).toEqual(["var(--safe-top)", "var(--safe-right)", "calc(var(--sbw) + var(--safe-left))"]);
     const main = decls("styles.css", ".main");
-    expect([main.get("top"), main.get("left"), main.get("bottom")]).toEqual(["calc(48px + var(--safe-top))", "calc(var(--sbw) + var(--safe-left))", "var(--safe-bottom)"]);
+    expect([main.get("top"), main.get("left"), main.get("bottom")]).toEqual(["calc(var(--band-h) + var(--safe-top))", "calc(var(--sbw) + var(--safe-left))", "var(--safe-bottom)"]);
     const sidebar = decls("sidebar.css", ".sidebar");
     expect([sidebar.get("width"), sidebar.get("padding")]).toEqual(["calc(var(--sbw) + var(--safe-left))", "var(--safe-top) 0 var(--safe-bottom) var(--safe-left)"]);
     expect(decls("sidebar.css", ".sidebar.sheet").get("padding")).toBe("0");

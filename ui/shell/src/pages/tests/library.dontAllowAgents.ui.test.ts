@@ -17,6 +17,7 @@ import {
   dontAllowAgentStayText, dontAllowAgents, dontAllowLabel, dontAllowRestoredText, dontAllowStruckText, dontAllowText,
 } from "../library/dontAllowPlan";
 import { labTouch, resetLabsForTest } from "../../state/labs";
+import { resetPutBacksForTest } from "../common/touchPutBack";
 
 const DAY = 86_400_000;
 const NOW = Date.now();
@@ -123,7 +124,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root); resetLabsForTest();
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 }));
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.useRealTimers(); resetLabsForTest(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.useRealTimers(); resetLabsForTest(); resetPutBacksForTest(); });
 
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -239,7 +240,8 @@ describe("the Library page", () => {
     expect(revokeGrant).not.toHaveBeenCalled();
     expect(trust.mock.calls.length).toBeGreaterThan(reads);
     expect([...root.querySelectorAll<HTMLElement>('[data-testid="app-agent"]')].map((e) => e.dataset.line)).toEqual(["rule:r3", "rule:r4"]);
-    await act(async () => { must(button("Undo"), "undo").click(); });
+    // The press's own Undo, under the map (the Network tile has its own put-back too, round fifty-nine).
+    await act(async () => { must(root.querySelector<HTMLButtonElement>('[data-testid="dont-allow-done"] button'), "undo").click(); });
     await flush();
     expect(host.calls.slice(3)).toEqual(["restore grant:g1", "restore rule:r1", "restore rule:r2"]);
     expect(root.querySelectorAll('[data-testid="app-agent"]').length).toBe(4);

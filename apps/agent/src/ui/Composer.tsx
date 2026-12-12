@@ -30,6 +30,7 @@ import { runningPlaceholder } from "./shadesModel";
 import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { PortholeCard, usePorthole } from "./Porthole";
+import { BoardStrip } from "./BoardStrip";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -410,6 +411,9 @@ export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: M
 }
 
 // ---------------------------------------------------------------- interaction mode
+
+/** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
+export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
 
 export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
   act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
@@ -988,6 +992,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const el = ta.current;
     if (el) { el.focus(); requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
   };
+  useEffect(() => {
+    // The shell moves keyboard focus onto this view's frame (first run, a palette open, a workspace switch). The frame's
+    // window then has focus with nothing inside it focused, and the message box is where typing goes. A document that
+    // loads inside a frame that is already focused gets no focus event, so the same check runs once on mount.
+    if (compact) return;
+    const claim = () => {
+      const el = ta.current;
+      if (!el || el.disabled) return;
+      const active = document.activeElement;
+      if (!active || active === document.body) el.focus({ preventScroll: true });
+    };
+    if (document.hasFocus()) claim();
+    window.addEventListener("focus", claim);
+    return () => window.removeEventListener("focus", claim);
+  }, [compact]);
   const wasSlash = useRef(false);
   useEffect(() => {
     // Typing "/" is the cue to refresh the list (an app may have been installed since the view opened).
@@ -1070,6 +1089,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, []);
   const notes = (
     <>
+      {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
+      <BoardStrip c={c} s={s} />
       {porthole ? <PortholeCard c={c} s={s} fallback={<TodoList items={c.todoItems()} />} /> : <TodoList items={c.todoItems()} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
@@ -1190,7 +1211,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             value={text}
             disabled={noModels}
             title={shades && running ? words.title : undefined}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;

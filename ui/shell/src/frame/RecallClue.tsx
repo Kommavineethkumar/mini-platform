@@ -132,7 +132,12 @@ export function ChipGroup({ label, chips, picked, onPick, id, onLevel, levelOf }
   );
 }
 
-export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () => void; onPick: (id: string) => void }) {
+/**
+ * `hidden`: layouts said Not it on the palette's typed rows in this search (frame/recallPaletteNotIt.tsx); they stay hidden
+ * here. `notItSaid`: that Not it was said under these very words, so the form opens with its offer to loosen, as if Not
+ * it had been said here.
+ */
+export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSaid = false }: { seed: string; onBack: () => void; onPick: (id: string) => void; hidden?: ReadonlySet<string>; notItSaid?: boolean }) {
   const now = useMemo(() => Date.now(), []);
   // Read again after a Forget or its Undo; the chips stay as they opened, so a picked clue keeps its name.
   const [record, setRecord] = useState(() => recallRecord(now));
@@ -145,13 +150,13 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   const [clues, setClues] = useState<RecallClues>(() => fuzzyCluesFromQuery(seed, record, now, recallAppName));
   // The sketch, in place of the chips: opens by itself when the search named what stood beside the thing.
   const [sketching, setSketching] = useState(() => !!sketchFromQuery(seed, choices.apps, now, [], sketchPlaces(record, recallAppName, Number.POSITIVE_INFINITY)));
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(hiddenBefore ?? []));
   const [active, setActive] = useState(0);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => (hidden.size ? `Layouts you said Not it to in the search stay hidden here.` : ""));
   // The last loosening, so one press puts the clue back (offered while the clues are still the loosened ones).
   const [loosened, setLoosened] = useState<{ before: RecallClues; after: RecallClues; name: string } | null>(null);
   // The clues a "Not it" was said under: the offer to loosen shows only while they are unchanged.
-  const [notItOn, setNotItOn] = useState<RecallClues | null>(null);
+  const [notItOn, setNotItOn] = useState<RecallClues | null>(() => (notItSaid && hidden.size ? clues : null));
   // The result whose panes are being picked for a partial restore, and the picks so far.
   const [picking, setPicking] = useState<{ id: string; picks: number[] } | null>(null);
   const pickingRef = useRef(picking);

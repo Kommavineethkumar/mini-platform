@@ -6,6 +6,7 @@
 // whose run found it, the Terminal session, PDF or file it was opened from) go in a Browser pane and that app's pane, and the
 // app is asked to show that row there, as pressing the row would. Never a private row on either side.
 import { announce } from "../../state/announce";
+import { recordLabUse } from "../../state/labUse";
 import { columnSlots, type ViewItem } from "../../state/layout";
 import { BROWSER_APP, labKin } from "../../state/labs";
 import { canPair, pairLayout, paneItemFor } from "../../state/pair";
@@ -57,7 +58,9 @@ function alreadyBeside(a: SbEntry, b: SbEntry): boolean {
 export function openKinBeside(row: SbEntry, rel: KinRelative): boolean {
   if (!canOpenBeside(row, rel)) return false;
   const [a, b] = besideOrder(row, rel)!;
-  return a.appId === BROWSER_APP && b.appId === BROWSER_APP ? tabsBeside(row, a, b) : acrossApps(row, a, b);
+  const opened = a.appId === BROWSER_APP && b.appId === BROWSER_APP ? tabsBeside(row, a, b) : acrossApps(row, a, b);
+  if (opened) recordLabUse("kin");
+  return opened;
 }
 
 function tabsBeside(row: SbEntry, a: SbEntry, b: SbEntry): boolean {

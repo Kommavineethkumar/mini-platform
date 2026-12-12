@@ -153,6 +153,35 @@ describe("rewindFiles: conflict-checked restore", () => {
     expect(readable.invocations.some((i) => i.action === "editor.write.v1")).toBe(false);
   });
 
+  it("only overwrites the exact reviewed version of a modified file", async () => {
+    const { p, r, setCurrent, getCurrent } = await editedChat();
+    const id = r.run.checkpointId!;
+    setCurrent("First reviewed edit");
+    const draft = await rewindFiles(p, r.conversation, id, { dryRun: true });
+    expect(draft.reviewedFiles).toHaveLength(1);
+    setCurrent("Newer edit");
+    const stale = await rewindFiles(p, r.conversation, id, { reviewed: draft.reviewedFiles });
+    expect(stale).toMatchObject({ restored: 0, errors: [expect.stringContaining("changed since review")] });
+    expect(getCurrent()).toBe("Newer edit");
+    const current = await rewindFiles(p, r.conversation, id, { dryRun: true });
+    const restored = await rewindFiles(p, r.conversation, id, { reviewed: current.reviewedFiles });
+    expect(restored.restored).toBe(1);
+    expect(getCurrent()).toBe(big);
+  });
+
+  it("does not overwrite an unreadable file even after an explicit force choice", async () => {
+    const conv = chat("c", { checkpoints: [{ id: "k", runId: "r", label: "l", itemCount: 0, historyLength: 0, createdAt: 1,
+      files: [{ action: "editor.write.v1", app: "dev.mini.editor", path: "/x.md", existed: true, beforeContent: "before", afterContent: "after", at: 1 }] }] });
+    const p = new FakePlatform({ actions: editor(), invoke: (id) => {
+      if (id === "editor.read.v1") throw new Error("Fixture read failed");
+      return { status: "ok", output: {} };
+    } });
+    expect(await rewindFiles(p, conv, "k", { force: true })).toMatchObject({
+      restored: 0, skipped: 1, errors: [expect.stringContaining("Cannot verify")],
+    });
+    expect(p.invocations.some(i => i.action === "editor.write.v1")).toBe(false);
+  });
+
   it("reports legacy truncated copies and unknown checkpoints", async () => {
     const p = new FakePlatform({ actions: editor() });
     const conv = chat("c", { checkpoints: [{ id: "k", runId: "r", label: "l", itemCount: 0, historyLength: 0, createdAt: 1, files: [{ action: "editor.write.v1", app: "dev.mini.editor", path: "/x.md", existed: true, beforeContent: "abc…[99 more characters]", at: 1 }] }] });

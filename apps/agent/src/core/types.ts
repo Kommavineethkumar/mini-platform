@@ -147,8 +147,8 @@ export interface Step {
    * person a surface in the chat (Labs: generative UI).
    */
   virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
-  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`). */
-  virtualKind?: "fanout" | "escalate";
+  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`). */
+  virtualKind?: "fanout" | "escalate" | "report";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
   /** Child sub-agent runs of a parallel `fanout` step (`delegate_parallel`). */
@@ -1192,7 +1192,7 @@ export interface AgentPlatform {
    * `mode` is the run's mode now: the host applies it as a downgrade only (CR A4). `extra.stain` (Labs: Stain) says the input
    * carries text read from other sites; the host then always asks, and offers only Allow once and Don't allow.
    */
-  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse>;
+  invoke(action: string, input: unknown, task: string, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse>;
   /**
    * Long-poll an approval request. An `allowed` answer carries the action's `result` when the host ran it, or says
    * `execution: "not_run"` only when the host's contract guarantees it did not; otherwise the action may have run (see
@@ -1304,7 +1304,11 @@ export interface RunOptions {
    * (`labs.customs`); notes the run saves are tagged with it and it reads only shared notes and that Room's
    * (core/memory/rooms.ts). Kept on the run (`Run.context`), so a memory action the run calls reads the same Room.
    */
-  context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string; room?: string; roomName?: string };
+  context?: {
+    workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string; room?: string; roomName?: string;
+    /** Customs (labs), round fifty-nine: the new chat came across the wall (core/customs-arrival.ts); untrusted, cleaned by the loop. */
+    customsCrossed?: { from?: string; chars: number; fresh: boolean };
+  };
   /** The context a sub-agent's calls run in: the project its parent's chat is scoped to. */
   scope?: RunContext;
   /** Memory settings (the Agent's settings, read once per run). Absent: the defaults. */
@@ -1324,6 +1328,9 @@ export interface RunOptions {
   worktree?: Pick<WorktreeInfo, "path" | "branch" | "base">;
   /** The model to switch to when the run's own keeps failing. */
   fallbackModel?: string;
+  /** Silence from the model stream, in ms, after which the call is retried: before its first chunk, and between chunks. */
+  modelFirstChunkMs?: number;
+  modelIdleMs?: number;
   /** Write nothing: record what each write would have done. */
   dryRun?: boolean;
   /** Run against an ephemeral conversation clone: skip CAS lock, skip saving `conv:<id>`, and omit from global run index. */
@@ -1388,6 +1395,10 @@ export interface AgentPlatform {
   hookSettings?: () => Promise<unknown>;
   fileAgentSettings?: () => Promise<unknown>;
   fileCommandSettings?: () => Promise<unknown>;
+  /** The run-health setting as stored (`true`/`false`/unset). Only an explicit `false` means off. Run health asks at each settle. */
+  runHealthSetting?: () => Promise<unknown>;
+  /** Who may call report_issue: "off" | "bots" | "all" (see core/run-health-reports reportScopeOf). Absent means not offered. */
+  selfReportScope?: () => Promise<unknown>;
   runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number; cwd?: string }, scope?: RunContext) => Promise<unknown>;
 }
 
@@ -1557,6 +1568,13 @@ export interface RewindPlanStep {
   reason?: string;
 }
 
+export interface RewindReviewedFile {
+  path: string;
+  action: string;
+  /** Digest of the current bytes; null means the file was known to be missing. */
+  sha256: string | null;
+}
+
 export interface RewindFilesResult {
   checkpointId: string;
   plan: RewindPlanStep[];
@@ -1564,6 +1582,7 @@ export interface RewindFilesResult {
   deleted: number;
   skipped: number;
   conflicts: RewindConflict[];
+  reviewedFiles?: RewindReviewedFile[];
   errors: string[];
   /** Labels (path, or note title) whose restore or delete action returned ok, in the order they ran. */
   changed: string[];
@@ -1924,6 +1943,13 @@ export interface Run { carrying?: import("./customs-carried").Carrying }
 
 /** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
 export interface Run { unresolved?: string[] }
+
+/** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
+export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsLiveBoard`): draw the run's thinking on a Canvas board. Absent: the feature is off. */
+  liveBoard?: import("./liveboard/types").LiveBoardOptions;
+}
 
 /**
  * A bot's earlier chat, filed by "Start fresh" (`AgentStore.startBotFresh`): what its list shows. A filed chat is

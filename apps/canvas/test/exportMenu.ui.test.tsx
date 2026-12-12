@@ -173,6 +173,106 @@ describe("downloading", () => {
     expect(say).toHaveBeenCalledWith("SVG downloaded.", true);
   });
 
+  it("exports only the frame just chosen, not the previously selected whole board", async () => {
+    const w = world();
+    mount(board(), [id(3)]);
+    await click(button());
+    await click(item("Whole board"));
+    const frame = item("Frame");
+    const download = item("Download SVG");
+    await act(() => { frame.click(); download.click(); });
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-plan.svg"]);
+    expect(await w.file()).toContain('viewBox="184 68 432 348"');
+  });
+
+  it("does not broaden an unavailable frame to the whole Canvas", async () => {
+    const w = world();
+    let current = board();
+    const say = vi.fn();
+    host = document.createElement("div");
+    const into = host;
+    document.body.append(into);
+    const show = (selection: ShapeId[]) => act(() => {
+      render(<ExportMenu doc={() => current} selection={selection} palette={() => palette} say={say} />, into);
+    });
+    show([id(3)]);
+    await click(button());
+    await click(item("Frame"));
+    current = new Map([...current].filter(([key]) => key !== id(2) && key !== id(3)));
+    show([]);
+    expect(item("Whole board").getAttribute("aria-current")).toBeNull();
+    expect(item("Download SVG").disabled).toBe(true);
+    await click(item("Download SVG"));
+    expect(w.downloads).toEqual([]);
+    await click(item("Whole board"));
+    await click(item("Download SVG"));
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-board.svg"]);
+  });
+
+  it("requires a fresh Selection choice if different Canvas shapes are selected", async () => {
+    const w = world();
+    const doc = board();
+    const say = vi.fn();
+    const into = document.createElement("div");
+    host = into;
+    document.body.append(into);
+    const show = (selection: ShapeId[]) => act(() => {
+      render(<ExportMenu doc={() => doc} selection={selection} palette={() => palette} say={say} />, into);
+    });
+    show([id(3)]);
+    await click(button());
+    const stale = item("Download SVG");
+    show([id(4)]);
+    await click(stale);
+    expect(w.downloads).toEqual([]);
+    expect(item("Selection").getAttribute("aria-current")).toBeNull();
+    expect(item("Download SVG").disabled).toBe(true);
+    await click(item("Selection"));
+    await click(item("Download SVG"));
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg"]);
+    expect(await w.file()).toContain('viewBox="884 684 132 82"');
+  });
+
+  it("does not substitute a teammate's new frame for the Canvas frame reviewed", async () => {
+    const w = world();
+    const doc = new Map(board());
+    mount(doc, [id(3)]);
+    await click(button());
+    await click(item("Frame"));
+    const before = item("Download SVG");
+    const moved = found(doc.get(id(3)), "selected shape");
+    await act(() => {
+      doc.set(id(5), shape({ kind: "frame", x: 700, y: 500, w: 300, h: 180, text: "Later", parent: { id: "root", pos: "d" } }));
+      doc.set(id(3), { ...moved, parent: { id: id(5), pos: "a" } });
+      before.click();
+    });
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual([]);
+    await click(button());
+    expect(item("Frame").textContent).toContain("Later");
+    await click(item("Frame"));
+    await click(item("Download SVG"));
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-later.svg"]);
+  });
+
+  it("does not download or copy after dismissing the Canvas export menu", async () => {
+    const w = world();
+    mount(board(), [id(3)]);
+    await click(button());
+    const download = item("Download SVG"), copy = item("Copy as PNG");
+    await act(() => { button().click(); download.click(); copy.click(); });
+    await settle();
+    expect(w.downloads).toEqual([]);
+    expect(w.write).not.toHaveBeenCalled();
+    expect(items()).toHaveLength(0);
+    await click(button());
+    const fresh = item("Download SVG");
+    await act(() => { fresh.click(); fresh.click(); });
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg"]);
+  });
+
   it("a frame's file is named after the frame, and a see-through picture has no ground", async () => {
     const w = world();
     mount(board(), [id(3)]);
@@ -186,6 +286,25 @@ describe("downloading", () => {
     const svg = await w.file();
     expect(svg).toContain('viewBox="184 68 432 348"');
     expect(svg).not.toContain('fill="#ffffff"/>');
+  });
+
+  it("uses the latest Canvas background choice before the menu repaints", async () => {
+    const w = world();
+    mount(board(), [id(3)]);
+    await click(button());
+    const toggle = item("Transparent background");
+    const svg = item("Download SVG");
+    await act(() => { toggle.click(); svg.click(); });
+    await settle();
+    expect(await w.file()).not.toContain('fill="#ffffff"/>');
+
+    await click(button());
+    const again = item("Transparent background");
+    const png = item("Download PNG");
+    await act(() => { again.click(); again.click(); png.click(); });
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg", "canvas-selection.png"]);
+    expect(w.painted().calls.filter(x => x.op === "=fillStyle").map(x => x.args[0])).not.toContain("#ffffff");
   });
 
   it("Download PNG draws the board with the canvas's renderer at two pixels to the unit, shapes only", async () => {

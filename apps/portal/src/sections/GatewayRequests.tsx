@@ -1,10 +1,10 @@
 // Prompt 28: the gateway's decision log and run reconciliation, inside the Gateway page.
 // A member sees only their own calls; an org owner/admin also sees who spent the budget. The portal decides
 // what each role gets; this view renders exactly that and never shows prompts, replies or keys (none are stored).
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Table } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, run, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, Note, run, useResource } from "../kitx";
 import { useSession } from "../session";
 import { GatewayEstimateReview } from "./GatewayEstimateReview";
 import { useGatewayHoldRelease, validHoldCase } from "../useGatewayHoldRelease";
@@ -60,7 +60,7 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
         <div class="hint">{log.canSeeEveryone ? "Only decisions, models and token counts are kept — never prompts, replies or provider keys." : "Only your own requests are shown. Prompts, replies and provider keys are never stored."}</div>
       </Section>
 
-      <Reconcile org={org} />
+      <Reconcile org={org} account={account} />
     </>
   );
 }
@@ -179,29 +179,62 @@ function HoldReview({ account, person, org, request, close, onRefresh }: {
 }
 
 /** Compare what the Portal booked for an Agent run with the run's own outcome (the numbers the run reports). */
-function Reconcile({ org }: { org: string }) {
-  const [runId, setRunId] = useState("");
-  const [tokens, setTokens] = useState({ inputTokens: "", outputTokens: "", requests: "" });
+function Reconcile({ org, account }: { org: string; account: string }) {
+  const [draft, setDraft] = useState({ runId: "", inputTokens: "", outputTokens: "", requests: "" });
+  const latest = useRef(draft);
+  const inFlight = useRef<AbortController>();
+  const [lifetime] = useState(() => new AbortController());
   const [result, setResult] = useState<GatewayReconcile | null>(null);
-  const [busy, wrap] = useBusy();
-  const num = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : undefined);
-  const check = () => wrap(async () => {
-    await run({ done: (r: GatewayReconcile) => verdictView(r.verdict).label }, async () => {
-      const r = await api.reconcileRun(org, { runId: runId.trim(), inputTokens: num(tokens.inputTokens), outputTokens: num(tokens.outputTokens), requests: num(tokens.requests) });
-      setResult(r);
-      return r;
+  const [busy, setBusy] = useState(false);
+  const retire = () => { inFlight.current?.abort(); inFlight.current = undefined; };
+  useLayoutEffect(() => () => { lifetime.abort(); retire(); }, [lifetime]);
+  const enter = (key: keyof typeof draft, value: string) => {
+    if (latest.current[key] === value || lifetime.signal.aborted) return;
+    retire();
+    setBusy(false);
+    setResult(null);
+    latest.current = { ...latest.current, [key]: value };
+    setDraft(latest.current);
+  };
+  const count = (s: string): number | undefined | null => {
+    const text = s.trim(), value = Number(text);
+    if (!text) return undefined;
+    return /^\d+$/.test(text) && Number.isSafeInteger(value) ? value : null;
+  };
+  const fields = ["inputTokens", "outputTokens", "requests"] as const;
+  const invalid = fields.some(key => count(draft[key]) === null);
+  const check = () => {
+    const current = latest.current;
+    const runId = current.runId.trim();
+    const inputTokens = count(current.inputTokens), outputTokens = count(current.outputTokens), requests = count(current.requests);
+    if (!runId || inputTokens === null || outputTokens === null || requests === null || inFlight.current || lifetime.signal.aborted || api.getAccount() !== account) return;
+    const check = new AbortController();
+    inFlight.current = check;
+    setBusy(true);
+    setResult(null);
+    return run({ signal: check.signal, done: (r: GatewayReconcile) => verdictView(r.verdict).label }, async () => {
+      try {
+        const r = await api.reconcileRun(org, { runId, inputTokens, outputTokens, requests });
+        if (!check.signal.aborted && api.getAccount() === account) setResult(r);
+        return r;
+      } finally { if (api.getAccount() !== account) check.abort(); }
+    }).finally(() => {
+      if (inFlight.current !== check) return;
+      inFlight.current = undefined;
+      setBusy(false);
     });
-  });
+  };
   return (
     <Section title="Check a run's usage" sub="Compare the Portal's record with an Agent run outcome">
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "end" }}>
-        <input class="inp" aria-label="Run id" placeholder="Run id" value={runId} onInput={(e) => setRunId((e.target as HTMLInputElement).value)} style={{ minWidth: 200 }} />
-        {(["inputTokens", "outputTokens", "requests"] as const).map((k) => (
+        <input class="inp" aria-label="Run id" placeholder="Run id" value={draft.runId} onInput={e => enter("runId", e.currentTarget.value)} style={{ minWidth: 200 }} />
+        {fields.map((k) => (
           <input key={k} class="inp num" inputMode="numeric" aria-label={`Run reported ${k}`} placeholder={k === "inputTokens" ? "Tokens in" : k === "outputTokens" ? "Tokens out" : "Requests"}
-            value={tokens[k]} onInput={(e) => setTokens({ ...tokens, [k]: (e.target as HTMLInputElement).value })} style={{ width: 110 }} />
+            value={draft[k]} aria-invalid={count(draft[k]) === null} onInput={e => enter(k, e.currentTarget.value)} style={{ width: 110 }} />
         ))}
-        <Button size="sm" kind="primary" disabled={busy || !runId.trim()} onClick={check}>Compare</Button>
+        <Button size="sm" kind="primary" disabled={busy || invalid || !draft.runId.trim()} onClick={check}>Compare</Button>
       </div>
+      {invalid && <p role="alert">Enter whole numbers of 0 or more within the supported range, or leave a count blank.</p>}
       {result && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }} aria-live="polite">
           <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>

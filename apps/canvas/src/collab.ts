@@ -2,7 +2,7 @@
 // through the Portal; in a personal workspace the same room lives in `mini.kv` and never leaves the device.
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
-import { buildTree, isConnector, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
+import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type Doc, type Shape, type ShapeId } from "./model";
 import type { PresentState } from "./slides";
 import { IDENTITY, localMatrix, multiply, type Mat } from "./transform";
 
@@ -45,6 +45,13 @@ export function readRoom(room: Source): { doc: Map<ShapeId, Shape>; stale: Map<S
     const s = stored.get(id)!, parent = tree.parents.get(id)!, space = parent === "root" ? IDENTITY : world.get(parent)!;
     // A connector is newer than canvas coordinates, so it is never stale; and nothing sits inside one, so it has no space.
     if (isConnector(s)) { doc.set(id, s); continue; }
+    // A kind this build does not know is handed back as stored and never converted: it is not ours to rewrite. One with
+    // a usable box still gives what sits in it a space.
+    if (isOpaque(s)) {
+      if (isPlaceholderBox(s)) world.set(id, multiply(space, localMatrix(s as unknown as Parameters<typeof localMatrix>[0])));
+      doc.set(id, s);
+      continue;
+    }
     if (parent !== "root" && absolute.has(id)) {
       world.set(id, localMatrix(s));
       doc.set(id, { ...s, ...placeIn(space, localMatrix(s), s) });

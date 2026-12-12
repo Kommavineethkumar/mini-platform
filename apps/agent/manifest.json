@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.16.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -50,6 +50,12 @@
       "title": "The night crew",
       "slots": ["full-page", "pane"],
       "default": "full-page"
+    },
+    {
+      "id": "background-ai",
+      "title": "Background AI",
+      "slots": ["settings-page", "pane"],
+      "default": "pane"
     },
     {
       "id": "assigned-task-plan",
@@ -2130,6 +2136,120 @@
       "handler": "worker"
     },
     {
+      "id": "agent.run.board.v1",
+      "title": "Send board edits to a run",
+      "description": "Live board: tells a running task what people changed on its Canvas board. The task takes the edits at its next step, as other people's writing and never as instructions. Each edit id is taken once, so a retried call is safe; a task that has ended keeps none and still lists them as seen.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Run id (the board frame's key)."
+          },
+          "link": {
+            "type": "string",
+            "description": "A link to the task's frame on the board."
+          },
+          "edits": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "by": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                },
+                "at": {
+                  "type": "number"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "add",
+                    "change",
+                    "remove",
+                    "connect",
+                    "disconnect"
+                  ]
+                },
+                "step": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "shape": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "before": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "after": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "near": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "by",
+                "at",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "task",
+          "edits"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "seen": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "seen"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "agent.run.get.v1",
       "title": "Get one agent run",
       "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.",
@@ -3135,7 +3255,7 @@
             "title": "Inbox triage",
             "subtitle": "Asks first · 2 triggers",
             "icon": "agent",
-            "badge": "Circuit open",
+            "badge": "Stopped after repeated failures",
             "tint": "danger"
           },
           {
@@ -3157,6 +3277,116 @@
         "icon": "plus",
         "action": "agent.chat.new.v1"
       }
+    ],
+    "activities": [
+      {
+        "id": "bot-circuit-opened",
+        "kind": "generic",
+        "title": "A bot stopped after repeated failures",
+        "subtitle": "Open Agent to see which one",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "A bot stopped",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A bot stopped itself after failing several times in a row. Its page says why."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.circuit_opened",
+            "minIntervalSec": 60
+          }
+        ]
+      },
+      {
+        "id": "bot-dead-letter",
+        "kind": "generic",
+        "title": "A bot has a failed run waiting",
+        "subtitle": "Open Agent to see which one",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "A run is waiting",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A failed run is waiting for a person to retry it or drop it."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.dead_letter",
+            "minIntervalSec": 60
+          }
+        ]
+      },
+      {
+        "id": "bot-run-failed",
+        "kind": "generic",
+        "title": "A bot run failed",
+        "subtitle": "Open Agent to see which one",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "A run failed",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A bot ran on its own and did not finish. Its history says why."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.run_failed",
+            "minIntervalSec": 60
+          }
+        ]
+      },
+      {
+        "id": "bots-several",
+        "kind": "generic",
+        "title": "Several things need a look",
+        "subtitle": "Open Agent to see them",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "Needs a look",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "More than one bot needs a look. Open Agent to see them."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.several",
+            "minIntervalSec": 60
+          }
+        ]
+      }
     ]
   },
   "intents": [
@@ -3175,6 +3405,9 @@
       "title": "Ask the Agent about it",
       "view": "panel"
     }
+  ],
+  "surfaces": [
+    { "id": "background-ai", "type": "settings-page", "title": "Background AI", "description": "What Mini spent today on reading finished runs with a cheaper model, against your daily limit.", "view": "background-ai", "defaultOn": true, "privacy": "public", "needs": ["storage.kv"] }
   ],
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Check isolated child paths for symlinks before file and process actions, and read a repository's worktree setup file." },
@@ -3221,7 +3454,7 @@
     },
     {
       "id": "notify",
-      "reason": "Show progress in the island."
+      "reason": "Show progress in the island, and, if you turn on failure alerts, tell you when a bot fails while you are away."
     },
     {
       "id": "shell.views",
@@ -3466,6 +3699,48 @@
       "default": true
     },
     {
+      "key": "runHealth",
+      "type": "boolean",
+      "title": "Notice when a run goes wrong",
+      "description": "Adds a Noticed line under a finished run that went wrong and keeps repeated problems in the Issues tab of the inspector. Turn it off to stop noticing: nothing new is recorded and both go away. What was already recorded stays until you clear it: the Issues tab stays available while this is off, for that. Turning it off also hides the version and cost strip and stops the agent's own problem notes.",
+      "default": true
+    },
+    {
+      "key": "failureAlerts",
+      "type": "boolean",
+      "title": "Tell me when a bot fails while I am away",
+      "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the top bar when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it.",
+      "default": false
+    },
+    {
+      "key": "reportIssueChats",
+      "type": "boolean",
+      "title": "Let chats flag problems",
+      "description": "Bots can already note a problem with a run: a missing tool, unclear instructions, being blocked. This lets chats do it too. The notes stay on this device and are deleted with the run.",
+      "default": false
+    },
+    {
+      "key": "backgroundAi",
+      "type": "boolean",
+      "title": "Let Mini read finished runs with a cheaper model",
+      "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+      "default": false
+    },
+    {
+      "key": "backgroundModel",
+      "type": "string",
+      "title": "Model for background reading (provider::model)",
+      "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+      "default": ""
+    },
+    {
+      "key": "backgroundDailyBudgetUsd",
+      "type": "string",
+      "title": "Background reading limit per day (USD)",
+      "description": "The most Mini may spend a day on the switch above, by your device's calendar day. 0 turns it off. Empty means 0.25.",
+      "default": "0.25"
+    },
+    {
       "key": "memory",
       "type": "boolean",
       "title": "Use memory",
@@ -3668,6 +3943,25 @@
       "title": "Labs: Answers you can press",
       "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLiveBoard",
+      "type": "boolean",
+      "title": "Labs: Live board",
+      "description": "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, and it weighs the changes people make there. Off by default.",
+      "default": false
+    },
+    {
+      "key": "liveBoard",
+      "type": "enum",
+      "title": "Live board",
+      "description": "When a task gets a board, with Labs: Live board on. Automatic: tasks with several steps. Always: every task. Only when I ask: when you press Draw this on a board.",
+      "options": [
+        "auto",
+        "always",
+        "ask"
+      ],
+      "default": "auto"
     }
   ],
   "retention": [

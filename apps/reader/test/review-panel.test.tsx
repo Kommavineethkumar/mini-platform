@@ -663,8 +663,15 @@ describe("share a review to the selected project", () => {
       await vi.waitFor(() => expect(select("share-target").textContent).toContain("beta existing review"));
       const title = must(form.querySelector<HTMLInputElement>("#share-title"));
       await act(() => {
-        title.value = "Exact title";
+        title.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+        title.value = "Exa";
         title.dispatchEvent(new Event("input", { bubbles: true }));
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual([]);
+      await act(() => {
+        title.value = "Exact title";
+        title.dispatchEvent(new Event("compositionend", { bubbles: true }));
         form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       });
       expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual([

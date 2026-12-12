@@ -105,6 +105,29 @@ it("shares only the final task proposal fields explicitly kept before repaint", 
   ]);
 });
 
+it.each(["title", "notes"] as const)("does not share an unfinished Agent proposal %s", async field => {
+  const f = fixture();
+  await show(f.mini);
+  await draft();
+  const share = await vi.waitFor(() => need(button("Share reviewed proposal"), "share"));
+  const input = field === "title" ? need(root.querySelector("input"), "title") : need(root.querySelector("textarea"), "notes");
+  const writes = () => f.request.mock.calls.filter(call => call[1] === "POST");
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "確";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    share.click();
+  });
+  expect(writes()).toHaveLength(0);
+  await act(() => {
+    input.value = "確認しました。";
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    share.click();
+  });
+  await vi.waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.[3]).toMatchObject({ reviewedRevision: rev, [field]: "確認しました。" });
+});
+
 it.each(["confirmed", "reply lost"] as const)("does not repeat an Agent proposal share after a fast %s", async result => {
   const f = fixture();
   f.request.mockImplementation(async (_account, method) => {

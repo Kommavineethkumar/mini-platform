@@ -1,5 +1,6 @@
 // What the pointer is doing, as one state machine instead of a handful of flags. `step` is pure: the app turns pointer
 // events into inputs (with hit tests already done) and carries out the effects (writes, selection, presence, panning).
+import { DEFAULT_SIZE } from "./kinds";
 import type { BoxKind, Rect, ShapeId, ShapeKind } from "./model";
 
 /** `connector` drags a line between shapes; every other kind drags out a box. */
@@ -73,10 +74,7 @@ export interface Ctx {
 export const WRITE_EVERY_MS = 250;
 /** Screen pixels a press may wander and still be a click. */
 const CLICK_SLOP = 3;
-export const DEFAULT_SIZE: Record<BoxKind, { w: number; h: number }> = {
-  rect: { w: 120, h: 90 }, ellipse: { w: 100, h: 100 }, text: { w: 200, h: 40 }, frame: { w: 400, h: 300 },
-  diamond: { w: 120, h: 100 }, pill: { w: 140, h: 56 }, hexagon: { w: 140, h: 100 }, cylinder: { w: 100, h: 120 }, sticky: { w: 160, h: 160 },
-};
+export { DEFAULT_SIZE };
 
 const idle: Mode = { kind: "idle" };
 const none = (mode: Mode) => ({ mode, effects: [] as Effect[] });
@@ -140,7 +138,8 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
   if (e.pan) return none({ kind: "panning", from: e.screen, start: c.viewport });
   if (c.tool === "connector" && !c.readOnly) return none({ kind: "connecting", id: null, end: "to", fixed: tipAt(e.at, e.over), start: e.at, tip: { at: e.at } });
   if (c.tool !== "select" && c.tool !== "connector" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at });
-  if (e.end && c.selection.length === 1 && !c.readOnly) return none({ kind: "connecting", id: c.selection[0]!, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
+  const only = c.selection.length === 1 ? c.selection[0] : undefined;
+  if (e.end && only !== undefined && !c.readOnly) return none({ kind: "connecting", id: only, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
   if (e.handle && c.selection.length === 1 && !c.readOnly) {
     const id = c.selection[0]!, box = c.rectOf(id);
     if (box) {

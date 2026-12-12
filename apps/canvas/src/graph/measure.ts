@@ -2,11 +2,11 @@
 // context (`layout` in render.ts); the engines are pure, so the measuring function
 // is passed in and the default is an estimate good enough to lay a graph out.
 
+import { LINE, TEXT_SIZE, wrapLines } from "../textLayout";
 import type { NodeShape, Size } from "./types";
 
-/** The canvas text size and line height (render.ts). */
-export const TEXT_SIZE = 16;
-export const LINE = 1.3;
+/** The canvas text size and line height (textLayout.ts). */
+export { LINE, TEXT_SIZE };
 
 /** The width of one line of text in canvas units. */
 export type Measure = (text: string) => number;
@@ -28,17 +28,7 @@ export const approxMeasure: Measure = (text) => {
 
 /** Lines of a text wrapped to a width, the way the canvas wraps: at spaces, never inside a word. */
 export function wrapText(text: string, width: number, measure: Measure = approxMeasure): string[] {
-  const lines: string[] = [];
-  for (const para of text.split("\n")) {
-    let line = "";
-    for (const word of para.split(/(\s+)/)) {
-      const next = line + word;
-      if (line && measure(next) > width) { lines.push(line.trimEnd()); line = word.trimStart(); }
-      else line = next;
-    }
-    lines.push(line);
-  }
-  return lines;
+  return wrapLines(text, width, measure);
 }
 
 const WRAP = 200;

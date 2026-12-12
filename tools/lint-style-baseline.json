@@ -161,7 +161,7 @@
     "apps/canvas/src/styles.css": {
       "radius": 1,
       "spacing": 2,
-      "zIndex": 4
+      "zIndex": 3
     },
     "apps/capital/src/styles.css": {
       "fontSize": 11,
@@ -180,7 +180,7 @@
       "radius": 9,
       "spacing": 21,
       "shadow": 15,
-      "zIndex": 11,
+      "zIndex": 10,
       "duration": 3
     },
     "apps/editor/src/cm.ts": {
@@ -215,7 +215,7 @@
       "radius": 7,
       "spacing": 32,
       "shadow": 5,
-      "duration": 13
+      "duration": 10
     },
     "apps/island/src/ui/draw.ts": {
       "color": 1
@@ -264,7 +264,7 @@
       "color": 2,
       "fontSize": 8,
       "radius": 4,
-      "spacing": 19,
+      "spacing": 18,
       "shadow": 10,
       "zIndex": 5,
       "duration": 5
@@ -417,7 +417,7 @@
       "spacing": 30,
       "shadow": 7,
       "zIndex": 15,
-      "duration": 6
+      "duration": 5
     },
     "apps/recipes/src/ui/styles.css": {
       "fontSize": 12,
@@ -462,11 +462,11 @@
     "apps/teamboard/src/styles.css": {
       "color": 1,
       "fontSize": 24,
-      "radius": 7,
-      "spacing": 83,
+      "radius": 4,
+      "spacing": 42,
       "shadow": 15,
-      "zIndex": 9,
-      "duration": 6
+      "zIndex": 8,
+      "duration": 5
     },
     "apps/terminal/src/App.tsx": {
       "fontSize": 1,
@@ -508,10 +508,10 @@
       "duration": 1
     },
     "ui/kit/src/components.tsx": {
-      "color": 15,
-      "radius": 3,
+      "color": 12,
+      "radius": 2,
       "spacing": 7,
-      "shadow": 4
+      "shadow": 2
     },
     "ui/kit/src/doorway.css": {
       "duration": 5
@@ -597,8 +597,7 @@
       "duration": 9
     },
     "ui/shell/src/frame/frames/frames.css": {
-      "zIndex": 2,
-      "duration": 1
+      "zIndex": 2
     },
     "ui/shell/src/frame/frames/island/island.css": {
       "fontSize": 8,
@@ -695,7 +694,7 @@
     "ui/shell/src/frame/layoutEdit/layoutEdit.css": {
       "color": 19,
       "fontSize": 21,
-      "radius": 21,
+      "radius": 18,
       "spacing": 22,
       "shadow": 12,
       "zIndex": 5
@@ -911,7 +910,7 @@
       "spacing": 3,
       "shadow": 1,
       "zIndex": 1,
-      "duration": 5
+      "duration": 2
     },
     "ui/shell/src/pages/widgets/suggested.css": {
       "fontSize": 2,
@@ -920,7 +919,7 @@
     "ui/shell/src/sidebar.css": {
       "color": 7,
       "fontSize": 36,
-      "radius": 13,
+      "radius": 7,
       "spacing": 29,
       "shadow": 10,
       "zIndex": 9,
@@ -936,7 +935,7 @@
       "color": 21
     },
     "ui/shell/src/styles.css": {
-      "color": 42,
+      "color": 41,
       "fontSize": 12,
       "radius": 3,
       "spacing": 18,

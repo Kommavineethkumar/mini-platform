@@ -312,3 +312,9 @@
 .app-part-n { font-weight: var(--fw-semibold); font-size: var(--fs-body); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-part-c { font-size: var(--fs-meta); color: var(--muted); }
 .app-part-all { align-self: flex-start; gap: var(--sp-15); }
+
+/* After Show all settings, the part's rows stay marked on the whole page (AppSettings.tsx): Settings' own dot before each marked
+   row's title (pages/settings/partFilter.css `.set-part-dot`), and its line naming them, here with Show only these and Hide marks. */
+.app-part-mark { margin-inline-end: var(--sp-15); }
+.app-part-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-2); }
+.app-part-marks .set-part-note { flex: 1 1 auto; min-width: 0; }

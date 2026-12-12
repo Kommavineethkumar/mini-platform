@@ -127,3 +127,23 @@ export function pagePlaceUndoneWords(u: PagePlaceUndo, done: boolean): string {
   if (!done) return "That changed since, so it stays as it is.";
   return u.kind === "pin" ? "Unpinned it, back where it was." : u.kind === "spot" ? "Put your earlier spot back." : "Brought back the place you had.";
 }
+
+/** What the toolbar's pin button shows and runs (`toolbarPlaceStep`). */
+export interface ToolbarPlaceStep extends PagePlaceItem {
+  /** The tab is pinned and showing its place, so the button is drawn pressed, as the star is for a bookmarked page. */
+  active: boolean;
+}
+
+/**
+ * The one place step the Browser's own toolbar offers for tab `t` (the hub's "Pin this place" button in the page's bar, beside
+ * the address), or null when the tab offers none. It is the page menu's first step, so the toolbar and the menu never disagree:
+ * Pin this place on an unpinned page, Back to … while away, Pin this place when no spot is kept or it was lost, Pin this place
+ * too while the page has room for another place, else Move your spot here. The toolbar cannot see a selection, so its words
+ * never name one; the step itself still keeps the selected words, as pinning from the tab menu does. Runs only on a press,
+ * through `pagePlaceRun.ts`, with the same Undo.
+ */
+export function toolbarPlaceStep(t: Tab | undefined): ToolbarPlaceStep | null {
+  const first = pagePlaceItems(t)[0];
+  if (!first || !t) return null;
+  return { ...first, active: t.pinned && atPlace(t) };
+}

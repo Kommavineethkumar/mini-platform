@@ -1,0 +1,17 @@
+# Caddy in front of the Portal and the Mini host (compose.example.yml). Replace both hostnames with your own; their
+# DNS records must point at this machine, and Caddy gets and renews the certificates itself.
+
+# The accounts server (Portal). `portal` is its compose service name.
+accounts.example.com {
+	reverse_proxy portal:7420
+}
+
+# Mini in a browser. Relay's gateway listens on 127.0.0.1:17411 only: this Caddy shares the host container's network
+# namespace (compose.example.yml), which is how it reaches it.
+# Caddy passes the Host header through unchanged, which the gateway requires (it refuses any other). WebSockets pass
+# without extra lines. flush_interval -1 sends event streams on as they arrive instead of buffering them.
+mini.example.com {
+	reverse_proxy 127.0.0.1:17411 {
+		flush_interval -1
+	}
+}

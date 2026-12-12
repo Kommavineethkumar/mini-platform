@@ -5,6 +5,9 @@ import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinne
 import { isHistoryShortcut } from "../core/history";
 import { isReadable, type Article } from "../core/reader";
 import { findBookmark } from "../core/bookmarks";
+import { toolbarPlaceStep } from "../core/pagePlace";
+import { gravityOn } from "../gravity";
+import { pagePlace } from "../pagePlaceRun";
 
 import { snoozeLabel } from "../core/snooze";
 import { liveTabs } from "../liveTabs";
@@ -105,8 +108,9 @@ import { DownloadLanding } from "./Landing";
 import { askParams, openUrlOf, shareData } from "../core/share";
 import { suggest } from "../core/suggest";
 import { enterPick, resolveCommit } from "../core/omnibox";
-import { EXT_HOLE_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { EXT_HOLE_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
+import { signedInThrough } from "../signIns";
 import { sharePageAction, type PageAction } from "../integrations";
 
 type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadCompletion?: number };
@@ -231,7 +235,7 @@ export function Main() {
       if (!ready.value || !visible.value) return; // a hidden instance (agent work) never invents tabs
       const s = tabs.value;
       const open = s.tabs.filter((t) => !t.snoozedUntil);
-      if (open.length === 0) { void openTab(homeUrl()); return; }
+      if (open.length === 0) { void openTab(homeUrl()).catch((e: unknown) => quietToast((e as Error).message)); return; }
       if (!s.activeId || !open.some((t) => t.id === s.activeId)) {
         const pick = [...open].sort((a, b) => b.lastActive - a.lastActive)[0];
         if (pick) void dispatch({ type: "activate", id: pick.id, now: Date.now() });
@@ -589,10 +593,10 @@ export function Main() {
   /** `atChange` (Labs, Look again): the address bar's row wore a change count, so open the page at the change. */
   function go(url: string, atChange = false) {
     const t = activeTab.value;
-    if (!t) { void openTab(url); return; }
+    if (!t) { void openTab(url).catch(toastErr); return; }
     setReader(t.id, null);
     if (atChange) { void openAtChange(t.id, url, () => navigate(t.id, url)).catch(toastErr); return; }
-    void navigate(t.id, url);
+    void navigate(t.id, url).catch(toastErr);
   }
   /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
   async function sharePage() {
@@ -642,6 +646,14 @@ export function Main() {
   const placeBack = hosted.on ? placeReturnFor(tab) : undefined;
   // BRW-31: a sign-in field has focus on the page in front (loginOffer.ts): offer the Vault's saved logins beside the address.
   const offer = loginOffer.value && loginOffer.value.tabId === tab?.id ? loginOffer.value : null;
+  // Gravity (Labs), Pins as places: the page bar's own "Pin this place" (the hub's button beside the address). The same step the
+  // page's right-click menu offers first, run only on a press, with the same Undo (core/pagePlace.ts, pagePlaceRun.ts).
+  const placeStep = gravityOn.value && tab ? toolbarPlaceStep(tab) : null;
+  const pressPlace = () => {
+    const t = activeTab.peek(), step = gravityOn.peek() && t ? toolbarPlaceStep(t) : null;
+    if (!t || !step) return;
+    void pagePlace().then((p) => p.press(t.id, step.action)).catch(toastErr);
+  };
   const toolbarInput: ToolbarInput = {
     tabId: tab?.id ?? null,
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web,
@@ -661,6 +673,7 @@ export function Main() {
     lens: lens ? { kind: lens.kind, name: lens.name, label: lensLabel(lens), site: !!lens.remembered } : undefined,
     extHole: holeAt ? { label: holeLabel(hole), filled: hole?.filled } : undefined,
     loginOffer: offer ? { host: offer.host } : undefined,
+    place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
     changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: chipCount(changeNote), open: changePanel.value === tab.id } : undefined,
   };
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
@@ -725,6 +738,7 @@ export function Main() {
         case "engine": pop(lens ? "lens" : "engine", lens ? 320 : 280); break;
         case EXT_HOLE_ITEM: if (holeAt) pop("exthole", 320); break;
         case LOGIN_OFFER_ITEM: if (offer) pop("login", 300); break;
+        case PLACE_ITEM: pressPlace(); break;
         case "identity": pop("identity", 300); break;
         case "menu:newTab": runCommand("browser.newTab"); break;
         case "menu:newPrivate": runCommand("browser.newPrivateTab"); break;
@@ -786,6 +800,7 @@ export function Main() {
         {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void zoomTab(tab.id, 1)}>{Math.round(zoomed * 100)}%</Chip>}
         {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => open("reader", e.currentTarget as Element, 280)}>Reader</Chip>}
         <IconButton icon="reader" label={rd ? "Leave reader mode" : "Reader mode"} active={!!rd} onClick={() => void toggleReader()} disabled={!web} />
+        {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
         <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--agent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         <span class="tb-dl">
           <IconButton icon="download" label={busy ? "Downloads, one in progress" : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
@@ -879,7 +894,7 @@ export function Main() {
             </PageNote>
           )}
           {blockedInfo && web && !covered && tab && (
-            <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u)} />
+            <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u).catch(toastErr)} />
           )}
           {/* This site does not allow embedding (Labs, SET-39): a framed page the site refused, in place of the blank frame. */}
           {mode.value === "iframe" && web && !covered && tab && !blockedInfo && (() => { const url = refusedFor(tab.id, iframeSrc.value[tab.id]); return url ? <FrameRefusedNote url={url} /> : null; })()}
@@ -1124,7 +1139,7 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   const fill = async (id: string) => {
     const wv = pages.value[tab.id]?.wvId;
     if (!wv) return;
-    try { await mini.vault.fill({ webviewId: wv, itemId: id }); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); }
+    try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(tab.id, host); mini.ui.toast("Login filled"); onClose(); } catch (e) { setMsg((e as Error).message); }
   };
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   return (

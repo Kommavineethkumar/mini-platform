@@ -301,7 +301,7 @@ fn with_urls(package_id: &str, l: &Value) -> Value {
         .collect();
     json!({
         "summary": l["summary"], "keywords": l["keywords"], "homepage": l["homepage"], "support": l["support"], "license": l["license"],
-        "whatsNew": l["whatsNew"], "screenshots": shots,
+        "whatsNew": l["whatsNew"], "needs": crate::listing::clean_needs(&l["needs"]), "screenshots": shots,
     })
 }
 
@@ -1728,6 +1728,17 @@ mod tests {
         let installed = prepared(&state, &ctx, None, Want::Installed).await.unwrap();
         assert_eq!(installed.iter().collect::<Vec<_>>(), all.iter().filter(|e| e["installed"] == json!(true)).collect::<Vec<_>>());
         assert_eq!(offers_seen(&installed, &Value::Null).len(), 1);
+    }
+
+    /// An entry's `needs` reaches the Library as the valid program names only: a bad name, or a `needs` that is not a list, is
+    /// dropped without touching the rest of the listing.
+    #[test]
+    fn a_listing_keeps_the_valid_needs_and_the_rest_of_its_fields() {
+        let l = with_urls("dev.x", &json!({ "summary": "s", "homepage": "https://x.test", "needs": ["python3", "../sh", 4, "npx"] }));
+        assert_eq!(l["needs"], json!(["python3", "npx"]));
+        assert_eq!((l["summary"].as_str(), l["homepage"].as_str()), (Some("s"), Some("https://x.test")));
+        assert_eq!(with_urls("dev.x", &json!({ "summary": "s", "needs": "python3" }))["needs"], json!([]));
+        assert_eq!(with_urls("dev.x", &json!({ "summary": "s" }))["needs"], json!([]));
     }
 
     /// The new `flatten_listing` writes what the old one wrote, for every entry shape, and adds nothing when re-run on a

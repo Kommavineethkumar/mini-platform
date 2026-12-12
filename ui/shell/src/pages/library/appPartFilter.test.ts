@@ -2,7 +2,7 @@
 // checked as an app's part is, and the page lists the manifest's rows in the part's order.
 import { describe, expect, it } from "vitest";
 import type { SettingDef } from "@mini/types";
-import { appPartCount, appPartDefs, appPartFilterFrom, appPartSays } from "./appPartFilter";
+import { appPartCount, appPartDefs, appPartFilterFrom, appPartMarksStatus, appPartSays } from "./appPartFilter";
 
 const DEFS = [
   { key: "fontSize", type: "number", title: "Font size" },
@@ -46,5 +46,14 @@ describe("the part's rows", () => {
     expect(appPartCount(3)).toBe("3 settings style this part");
     expect(appPartSays("Notes list", 1, "Notes")).toBe("Showing only the setting for Notes list in Notes settings.");
     expect(appPartSays("Terminal screen", 4, "Terminal")).toBe("Showing only the 4 settings for Terminal screen in Terminal settings.");
+  });
+});
+
+describe("appPartMarksStatus", () => {
+  it("says which of the part's rows are marked on the whole page", () => {
+    expect(appPartMarksStatus("Notes list", ["Sort notes by"])).toBe("Showing all settings. The setting for Notes list is marked: Sort notes by.");
+    expect(appPartMarksStatus("Terminal screen", ["Colour scheme", "Font size", "Cursor"]))
+      .toBe("Showing all settings. The 3 settings for Terminal screen are marked: Colour scheme, Font size and Cursor.");
+    expect(appPartMarksStatus("Old part", [])).toBe("Showing all settings.");
   });
 });

@@ -12,6 +12,7 @@ const page = readFileSync(here("../public/index.html"), "utf8");
 const record = readSizeRecord(here("../../.."));
 
 const stat = (bytes, limit) => `<div class="stat"><p class="stat-v">${bytes}<small> bytes</small></p><p class="stat-k">Binary size</p><p class="stat-s">Limit ${limit} bytes</p></div>`;
+const overStat = (bytes, limit, over) => `<div class="stat"><p class="stat-v">${bytes}<small> bytes</small></p><p class="stat-k">Binary size</p><p class="stat-s">Over the ${limit}-byte limit by ${over} bytes</p></div>`;
 const rec = (bytes) => ({ binary: { bytes } });
 
 test("the homepage's binary size agrees with the record and the budget", () => {
@@ -30,6 +31,23 @@ test("a size that differs from the record, or sits over the limit, is reported",
   assert.match(checkBinaryClaim(stat("30,000,000", "26,214,400"), rec(30000000)).join("\n"), /over its own limit/);
 });
 
+test("a size over the limit is allowed only when the page says so and gets the difference right", () => {
+  assert.deepEqual(readBinaryClaim(overStat("31,218,944", "26,214,400", "5,004,544")), { bytes: 31218944, limit: 26214400, over: 5004544 });
+  assert.deepEqual(checkBinaryClaim(overStat("31,218,944", "26,214,400", "5,004,544"), rec(31218944)), []);
+  assert.match(checkBinaryClaim(overStat("31,218,944", "26,214,400", "1"), rec(31218944)).join("\n"), /over the limit by 1 bytes but/);
+  assert.match(checkBinaryClaim(overStat("1,000", "26,214,400", "5"), rec(1000)).join("\n"), /over the limit by 5 bytes but/);
+});
+
+test("the homepage states the size of the newest record, over the limit or not", () => {
+  const claim = readBinaryClaim(page);
+  assert.equal(claim.over === null, claim.bytes <= claim.limit);
+});
+
+test("a binary that has come back within the limit makes an over-budget page stale", () => {
+  const html = overStat("31,218,944", "26,214,400", "5,004,544");
+  assert.match(checkBinaryClaim(html, rec(31218944), 25000000).join("\n"), /within 26,214,400/);
+});
+
 test("a missing stat is a problem, not a pass", () => {
   assert.equal(checkBinaryClaim("<p>nothing</p>", record).length, 1);
 });
@@ -41,7 +59,7 @@ test("a release binary far from the claim marks the page stale, one near it does
 });
 
 test("a release binary over the promised limit is reported", () => {
-  assert.match(checkBinaryClaim(page, record, DEFAULTS.budget + 1).join("\n"), /over the 26,214,400-byte limit/);
+  assert.match(checkBinaryClaim(stat("26,000,000", "26,214,400"), rec(26000000), DEFAULTS.budget + 1).join("\n"), /over the 26,214,400-byte limit/);
 });
 
 test("the newest dated record is the one the page is checked against", () => {

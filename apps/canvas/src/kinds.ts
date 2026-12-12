@@ -1,0 +1,56 @@
+// The kind registry: what the app knows about each kind of box, in one table. The lists and lookups the rest of the
+// app uses (names, a new shape's colours and size, the tool that draws it) are read from it, so adding a kind is
+// one entry here. A board can hold a kind this build does not know; the lookups below answer for those too.
+import type { Fill } from "./model";
+
+export interface KindDef {
+  /** What the kind is called, wherever the app names one. */
+  name: string;
+  /** A new shape's colours. */
+  fill: Fill;
+  stroke: Fill;
+  /** The size a click (not a drag) of the tool gives. */
+  size: { w: number; h: number };
+  /** The tool that draws it: its label and its one-key shortcut. */
+  tool: { label: string; key: string };
+}
+
+/** Kinds that are a box: placed at x, y with a size and a turn. Their order here is the order the app lists them. */
+export const KINDS = {
+  rect: { name: "Rectangle", fill: "accent", stroke: "accent", size: { w: 120, h: 90 }, tool: { label: "Rectangle", key: "r" } },
+  ellipse: { name: "Ellipse", fill: "ok", stroke: "ok", size: { w: 100, h: 100 }, tool: { label: "Ellipse", key: "o" } },
+  text: { name: "Text", fill: "none", stroke: "none", size: { w: 200, h: 40 }, tool: { label: "Text", key: "t" } },
+  frame: { name: "Frame", fill: "neutral", stroke: "neutral", size: { w: 400, h: 300 }, tool: { label: "Frame", key: "f" } },
+  diamond: { name: "Diamond", fill: "progress", stroke: "progress", size: { w: 120, h: 100 }, tool: { label: "Diamond", key: "d" } },
+  pill: { name: "Pill", fill: "accent", stroke: "accent", size: { w: 140, h: 56 }, tool: { label: "Pill", key: "p" } },
+  hexagon: { name: "Hexagon", fill: "private", stroke: "private", size: { w: 140, h: 100 }, tool: { label: "Hexagon", key: "h" } },
+  cylinder: { name: "Cylinder", fill: "neutral", stroke: "neutral", size: { w: 100, h: 120 }, tool: { label: "Cylinder", key: "y" } },
+  sticky: { name: "Sticky note", fill: "progress", stroke: "none", size: { w: 160, h: 160 }, tool: { label: "Sticky note", key: "s" } },
+} satisfies Record<string, KindDef>;
+
+export type BoxKind = keyof typeof KINDS;
+export const BOX_KINDS = Object.keys(KINDS) as readonly BoxKind[];
+
+const perKind = <T>(of: (def: KindDef) => T) => Object.fromEntries(BOX_KINDS.map((k) => [k, of(KINDS[k])])) as Record<BoxKind, T>;
+
+/** What each kind is called, wherever the app names one. */
+export const KIND_NAME: Record<BoxKind | "connector", string> = { ...perKind((d) => d.name), connector: "Connector" };
+export const DEFAULT_FILL: Record<BoxKind, { fill: Fill; stroke: Fill }> = perKind((d) => ({ fill: d.fill, stroke: d.stroke }));
+export const DEFAULT_SIZE: Record<BoxKind, { w: number; h: number }> = perKind((d) => ({ ...d.size }));
+
+/** Whether this build knows the kind. Own keys only: `constructor` and `__proto__` are not kinds. */
+export const isKnownKind = (kind: string): kind is BoxKind | "connector" => Object.hasOwn(KIND_NAME, kind);
+const isBoxKind = (kind: string): kind is BoxKind => Object.hasOwn(KINDS, kind);
+/** The kind's name, or the stored kind itself for one this build does not know. */
+export const kindName = (kind: string): string => (isKnownKind(kind) ? KIND_NAME[kind] : kind);
+/** A new shape's colours; a kind this build does not know is coloured as a rectangle. */
+export const defaultFillOf = (kind: string): { fill: Fill; stroke: Fill } => DEFAULT_FILL[isBoxKind(kind) ? kind : "rect"];
+
+/** One button of the toolbar: what it selects, what it is called, and its one-key shortcut. */
+export interface ToolEntry { value: "select" | BoxKind | "connector"; label: string; key: string }
+/** The toolbar, in order: select, each kind of box, then the connector. */
+export const TOOL_ENTRIES: ToolEntry[] = [
+  { value: "select", label: "Select", key: "v" },
+  ...BOX_KINDS.map((value) => ({ value, ...KINDS[value].tool })),
+  { value: "connector", label: KIND_NAME.connector, key: "l" },
+];

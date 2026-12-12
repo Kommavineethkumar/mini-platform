@@ -13,7 +13,8 @@ pub use mini_seal as seal;
 
 mod api;
 mod blob;
-pub mod app_update; // Mini's own update check: a notice and a link, never an install
+pub mod app_update; // Mini's own update check: a notice and a link
+pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready (the swap is the desktop's)
 pub mod apps;
 mod assets;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
@@ -82,6 +83,7 @@ pub mod card; // Trust: the approval card the host builds for a request (TRUST-S
 pub mod sidebar;
 pub mod skills;
 pub mod state;
+pub mod terminals_quit; // the quit prompt's host half: keep the running terminals or end them
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
 pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
@@ -509,6 +511,14 @@ impl Host {
         acp_registration::proc_guard::serving(probes);
         if state.detect_agents {
             agent_autoreg::start(state.clone());
+        }
+        // Shells a detached terminal host kept running through the last quit come back with their output.
+        #[cfg(unix)]
+        {
+            let back = mini_caps::pty::PtyManager::global().restore_detached(env::host_env(&state));
+            if back > 0 {
+                tracing::info!(count = back, "terminals taken back from the terminal host");
+            }
         }
 
         let cors = CorsLayer::new()

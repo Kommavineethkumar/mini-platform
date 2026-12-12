@@ -18,7 +18,9 @@
 // "7 blocked on this page"; core/xrayStopped.ts), from the same counts; the address field's mark says the same.
 // "Scripts by layer" (ui/XrayLayers.tsx, core/xrayLayers.ts) folds the script files the page loaded into this site, the
 // purposes Mini knows and the rest, with counts and sizes ("scripts become layers"); each other sites' layer has Cut,
-// which cuts that layer's sites on this site on a press, with Reload and Undo, while cuts can be made here.
+// which cuts that layer's sites on this site on a press, with Reload and Undo, while cuts can be made here. After a
+// layer's or a thread's Cut, Cut everywhere widens the same sites to every site on a second press, and Undo narrows them
+// back to this site only (ui/XrayCutDone.tsx, xrayCuts.ts `setEverywhereFromHere`).
 // "Threads" (ui/XrayThreads.tsx, core/xrayThreads.ts) draws the same rows as threads from this page to each company,
 // thicker the busier, marked for known trackers and broken when cut, each with its own Cut ("cut a thread"); the choice
 // between the list and the threads lasts while the Browser is open and is never stored.
@@ -42,7 +44,7 @@ import { keepXray, xrayKept } from "../xrayKeepState";
 import { stoppedLine, stoppedOf, stoppedTitle, type Stopped } from "../core/xrayStopped";
 import { ownerDetail, ownerNote, ownerOf, ownersLine, ownersOf, type OwnerRow } from "../core/xrayOwners";
 import { TRACKERS_EVERYWHERE, trackersButton, trackersDone, trackersDoneEverywhere, trackersEverywhereTitle, trackersLine, trackersNote, trackersOf, trackersTitle } from "../core/xrayTrackers";
-import { blockedHostsFor, cuts, cutsForPage, cutUnsupported, noteStopped, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setEverywhere, setEverywhereSites, setLetThrough, setPaused } from "../xrayCuts";
+import { blockedHostsFor, cuts, cutsForPage, cutUnsupported, noteStopped, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setEverywhere, setEverywhereFromHere, setEverywhereSites, setLetThrough, setPaused } from "../xrayCuts";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -102,6 +104,8 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const { page, isPrivate, sites: here, paused: isPaused, pausedOutside, everywhere: cutAll, everywhereOutside, spared, letThrough: allowed, letThroughOutside } = pageCuts;
   const stops = stoppedOf(raw, blockedHostsFor(pageCuts));
   const cut = [...here, ...cutAll];
+  // A thread's or a layer's cut here can be widened to every site, and that undone, from this tab (ui/XrayCutDone.tsx).
+  const widen = { everywhere: cutAll.filter((s) => !everywhereOutside.includes(s)), isPrivate, onEverywhere: (sites: string[], on: boolean) => setEverywhereFromHere(wvId, sites, on) };
   const owners = x ? ownersOf(x, page) : [];
   const shown = all ? owners : owners.slice(0, XRAY_FIRST);
   const grouped = ownersLine(owners);
@@ -119,7 +123,7 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
       {grouped && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{grouped}</div>}
       {x && page && !isPaused && !cannotCut && <TrackersPart x={x} page={page} here={here} cut={cut} everywhere={cutAll} isPrivate={isPrivate} letThrough={allowed} onCut={(sites, on) => setCuts(wvId, sites, on)} onEverywhere={(sites, on) => setEverywhereSites(wvId, sites, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {owners.length > 0 && <Button size="sm" kind="ghost" pressed={xrayThreadsOn.value} title="Draw the sites this page reached as threads from it, each with its own Cut" onClick={() => { xrayThreadsOn.value = !xrayThreadsOn.value; }}>Threads</Button>}
-      {xrayThreadsOn.value && owners.length > 0 && <XrayThreads rows={owners} page={page} cut={cut} paused={isPaused} cutting={page && !isPaused && !cannotCut ? { here, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); } } : undefined} />}
+      {xrayThreadsOn.value && owners.length > 0 && <XrayThreads rows={owners} page={page} cut={cut} paused={isPaused} cutting={page && !isPaused && !cannotCut ? { here, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); }, widen } : undefined} />}
       {!xrayThreadsOn.value && shown.length > 0 && (
         <ul class="xray-list" aria-label="Other sites" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {shown.map((r) => r.known
@@ -131,7 +135,7 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
       {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={shownOnPage} onClick={toggleOnPage}>Show on the page</Button>}
       {x && x.sites.length > 0 && canKeep && <div class="xray-keep" style={{ padding: "var(--sp-05) 0 var(--sp-05) var(--sp-1)" }}><Checkbox checked={kept} onChange={toggleKeep} label={KEEP_LABEL} sub={KEEP_SUB} /></div>}
       {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
-      {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} onRead={setLayers} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); } } : undefined} />}
+      {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} onRead={setLayers} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); }, widen } : undefined} />}
       {(cut.length > 0 || spared.length > 0 || allowed.length > 0) && <CutPart page={page} isPrivate={isPrivate} stops={stops} cut={here} everywhere={cutAll} everywhereOutside={everywhereOutside} spared={spared} letThrough={allowed} letThroughOutside={letThroughOutside} paused={isPaused} pausedOutside={pausedOutside} onUncut={(site) => setCut(wvId, site, false)} onEverywhere={(site, on) => setEverywhere(wvId, site, on)} onLetThrough={(site, on) => setLetThrough(wvId, site, on)} onPause={(on) => setPaused(wvId, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {cannotCut && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This computer's engine can't cut sites yet.</div>}
       <StoredPart stored={stored} />

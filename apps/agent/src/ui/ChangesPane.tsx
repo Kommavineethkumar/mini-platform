@@ -6,7 +6,7 @@ import type { GitDiff, GitStatus } from "@mini/types";
 import type { WorktreeInfo } from "../core/types";
 import { shortPath } from "../core/worktree";
 import { seedNote } from "../core/worktree-config";
-import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope } from "./changes";
+import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope, LIVE_RELOAD_MS, settledToolCalls } from "./changes";
 import { openInEditor } from "./common";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
@@ -114,16 +114,23 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     paintRemoving(review);
   };
   const [note, setNote] = useState("");
+  const [applyCleanup, setApplyCleanup] = useState(false);
   const running = !!(conv && s.sessions[conv.id]?.running);
   const lastStatus = conv?.lastRunId ? s.runs[conv.lastRunId]?.status : undefined;
+  const liveRunId = conv ? s.sessions[conv.id]?.runId : undefined;
+  const settled = settledToolCalls(running, liveRunId ? s.runs[liveRunId] : undefined);
 
   const target = { ...c.gitRepo(conv), base: wt?.baseCommit ?? wt?.base };
   const generation = useRef(0);
+  // A tool call finished in the run going since the last read of git.
+  const stale = useRef(false);
+  const seenCalls = useRef(settled);
   const mounted = useRef(true);
   useLayoutEffect(() => () => { mounted.current = false; activeDiscard.current = null; activeRemoval.current = null; generation.current++; }, []);
   const load = async () => {
     const request = ++generation.current;
     patches.current.clear();
+    stale.current = false;
     setBusy(true);
     try {
       const result = await c.gitChanges(scope, target);
@@ -142,6 +149,17 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   };
   // Again when the scope or the chat changes, and when a run in it ends (it may have changed files).
   useEffect(() => { setData(null); setDiscard(null); setRemoving(null); void load(); return () => { generation.current++; }; }, [scope, conv?.id, wt?.path, running, lastStatus]);
+  // While a run goes, again soon after each tool call finishes, so the list follows the run's edits; a burst of calls is
+  // one read. No review (discard, removal) or action can be open then: the run's start closes them and the buttons
+  // wait until it ends, so nothing here has to hold back for them.
+  useEffect(() => {
+    if (settled !== seenCalls.current) { seenCalls.current = settled; if (running) stale.current = true; }
+  }, [settled, running]);
+  useEffect(() => {
+    if (!running || !stale.current) return;
+    const timer = setTimeout(() => { if (stale.current && mounted.current) void load(); }, LIVE_RELOAD_MS);
+    return () => clearTimeout(timer);
+  }, [settled, running]);
   useEffect(() => { setScope("unstaged"); setOpen(new Set()); updateMessage(""); setNote(""); }, [conv?.id]);
 
   const files = useMemo(() => (data ? changeFiles(scope, data.status, data.diff) : []), [data, scope]);
@@ -333,6 +351,20 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
           <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
           {seedNote(wt.seeded) && <div class="muted" role="status" style={{ overflowWrap: "anywhere" }}>{seedNote(wt.seeded)}</div>}
           {wt.setup && conv && <WorktreeSetup c={c} convId={conv.id} setup={wt.setup} />}
+          {wt.base && conv && (
+            <div>
+              <Button size="sm" disabled={running || busy || !!removing} title={`Commit what is not committed here, then merge ${wt.branch} into ${wt.base} in the main checkout`} onClick={() => {
+                const id = conv.id;
+                const cleanup = applyCleanup;
+                void act(async () => {
+                  const r = await c.applyWorktree(id, { cleanup });
+                  const text = `Applied ${r.merged.merged} to ${r.merged.into} (${r.merged.sha.slice(0, 7)}).`;
+                  if (mounted.current) setNote(cleanup && !r.removed ? `${text} The worktree was kept.` : text);
+                });
+              }}>{`Apply to ${wt.base}`}</Button>
+              <Checkbox checked={applyCleanup} onChange={setApplyCleanup} label="Remove the worktree and branch afterwards" />
+            </div>
+          )}
           {!removing ? (
             <Button size="sm" kind="ghost" disabled={running} onClick={() => {
               if (mounted.current && conv && !running && !activeRemoval.current) {

@@ -36,7 +36,7 @@ import { connectLayoutEditLazy } from "./layoutEditLazy";
 import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
-import { installSelection } from "./selection";
+import { installSelection, selectionPlace } from "./selection";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
@@ -820,7 +820,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         try { layoutEdit = connectLayoutEditLazy(bridge, { doc: e.document, owner: () => state?.app.id ?? "app" }); } catch (err) { console.error("[mini] layout editor unavailable", err); }
       }
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
-      if (!opts.standalone && e.document?.defaultView && !stopSelection) stopSelection = installSelection(bridge, e.document);
+      if (!opts.standalone && e.document?.defaultView && !stopSelection) {
+        stopSelection = installSelection(bridge, e.document);
+        // Living seams: selected text says where it was made (the app's `mini.seam.place`, ids only), so a quote of it leads back there.
+        selectionPlace(bridge, () => seam.placeNow());
+      }
       // Living seams: the shell needs to know when this frame copies or starts a drag, to tell a paste from another pane from one from outside Mini.
       if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow(), (how) => seam.sourceNow(how));
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
@@ -889,7 +893,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       yield (await readJson(r)) as T;
       return;
     }
-    for await (const ev of sseEvents(r.body)) {
+    for await (const ev of sseEvents(r.body, options.signal)) {
       if (ev.data === "[DONE]") return;
       let v: any;
       try { v = JSON.parse(ev.data); } catch { v = ev.data; }

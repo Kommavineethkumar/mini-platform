@@ -218,6 +218,8 @@ describe("webview events", () => {
     const next = P.waitNextLoad("a", 60);
     const action = op === "navigate" ? P.navigate("a", "https://a.example/next") : P.control("a", op);
     await expect(action).rejects.toThrow("host failed");
+    if (op === "navigate") expect(P.pages.value.a?.failed).toBe("host failed");
+    else expect(P.pages.value.a?.failed).toBeUndefined();
     expect(await P.waitLoaded("a", 100)).toBe(true);
     expect(await next).toBe(false);
   });
@@ -739,6 +741,25 @@ describe("pop-ups, downloads, prompts", () => {
       delete withAnchor.anchor;
       S.settings.value = { ...S.settings.value, labsAskWhere: false };
     }
+  });
+
+  it("downloads of a page fail when the host reports it closed, and when the tab closes it", async () => {
+    const live = await L();
+    const row = (wvId: string) => [{ id: "d1", wvId, state: "started" as const, name: "f.bin", url: "https://a.example/f.bin", startedAt: 1 }];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(handler).toBeTruthy());
+    const firstDownload = () => { const d = live.downloads.value[0]; if (!d) throw new Error("no download row"); return d; };
+    live.downloads.value = row("wv1");
+    emit({ type: "webview.event", id: "wv1", event: "closed" });
+    expect(firstDownload().state).toBe("failed");
+
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBeTruthy());
+    const bWvId = P.pages.value.b?.wvId;
+    if (!bWvId) throw new Error("page b has no webview");
+    live.downloads.value = row(bWvId);
+    await P.closePage("b");
+    expect(firstDownload().state).toBe("failed");
   });
 
   it("download events fill the downloads list; private downloads are not stored", async () => {

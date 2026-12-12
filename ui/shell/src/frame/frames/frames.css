@@ -86,7 +86,7 @@
 }
 
 /* ───────────── the seam between two panes ───────────── */
-:root[data-frame]:not([data-frame="classic"]) .grip::before { background: var(--frame-seam, var(--line)); border-radius: 0; transition: background .2s; }
+:root[data-frame]:not([data-frame="classic"]) .grip::before { background: var(--frame-seam, var(--line)); border-radius: 0; transition: background var(--t-swap, 0ms); }
 :root[data-frame]:not([data-frame="classic"]) .grip.v::before { top: var(--frame-seam-inset, 0px); bottom: var(--frame-seam-inset, 0px); left: calc(5px - (var(--frame-seam-width, 1px) - 1px) / 2); width: var(--frame-seam-width, 1px); }
 :root[data-frame]:not([data-frame="classic"]) .grip.h::before { left: var(--frame-seam-inset, 0px); right: var(--frame-seam-inset, 0px); top: calc(5px - (var(--frame-seam-width, 1px) - 1px) / 2); height: var(--frame-seam-width, 1px); }
 :root[data-frame]:not([data-frame="classic"]) .grip:is(:hover, :focus-visible, .on)::before { background: var(--frame-seam-held, var(--frame-seam, var(--line))); transform: none; }

@@ -3,10 +3,12 @@
 // went on exactly as before; this looks at what was just pressed on the page (askEarly.ts `identifyEarly`, never drawing anything)
 // and then shows the quiet note. It decides nothing about the download: it only words the note and keeps a label for site
 // information.
-import { askWhereOn, noteDownloadFrom } from "./askWhere";
+import { effect, untracked } from "@preact/signals";
+import { askWhereOn, endDownloadRows, noteDownloadFrom } from "./askWhere";
 import { identifyEarly, pageOriginOf, type EarlyHow } from "./askEarly";
 import { DOWNLOAD_LOOK_MS, downloadLookFrom, downloadNote } from "./core/askDownload";
 import type { AskAnchor } from "./core/askAnchor";
+import { downloads } from "./live";
 
 export interface DownloadStart {
   /** The tab the download started on. */
@@ -44,3 +46,10 @@ export async function noteDownloadStart(e: DownloadStart, how: DownloadHow, look
   if (e.say) how.toast(downloadNote({ name: e.name, page: hostOf(e.tab.url), anchor, agent: !!e.tab.agent }));
   noteDownloadFrom({ rowId: e.rowId, tabId: e.tab.id, name: e.name, pageUrl: e.tab.url, anchor, agent: !!e.tab.agent, private: !!e.tab.private });
 }
+
+// Round sixty: a Downloads list row says where it came from (askWhere.ts `downloadOrigins`) for as long as it is in the list. When
+// a row is removed, cleared or pushed out, what was kept for it goes too.
+effect(() => {
+  const ids = downloads.value.map((d) => d.id);
+  untracked(() => endDownloadRows(ids));
+});

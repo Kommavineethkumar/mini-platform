@@ -13,6 +13,7 @@
 // says why). Only that press opens the app at its start in a new pane beside the focused one; the toast stays with its
 // own action, which is never run, and now belongs to the new pane, so if it is missed the tray's Open goes there.
 import { labTide } from "../state/labSignals";
+import { recordLabUse } from "../state/labUse";
 import { findItem, type ShellLayout } from "../state/layout";
 import { openOnStage } from "../state/stageMode";
 import { activeWorkspaceId, appById, focusView, focusedId, layout, maxPanes, openView, toasts, type NoticeSource, type ToastItem } from "../state/store";
@@ -61,6 +62,7 @@ export function goToPress(t: ToastItem): boolean {
   if (!mark) return false;
   const p = goToPane(t, layout.peek(), activeWorkspaceId.peek(), focusedId.peek(), mark.name);
   if (!p) return false;
+  recordLabUse("tide");
   openOnStage(() => focusView(p.item));
   focusFrontView();
   return true;

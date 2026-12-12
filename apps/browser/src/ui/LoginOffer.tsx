@@ -6,6 +6,7 @@ import { Button, Chip, MenuItem } from "@mini/kit";
 import type { MiniApiError } from "@mini/sdk";
 import { LOGIN_FILLED, LOGIN_OFFER_LABEL, loginOfferTitle, type LoginOffer } from "../core/loginOffer";
 import { dismissLoginOffer, holdLoginOffer } from "../loginOffer";
+import { signedInThrough } from "../signIns";
 import { mini } from "../mini";
 import { pages } from "../pages";
 import { Popup } from "./common";
@@ -38,7 +39,7 @@ export function LoginOfferPanel({ offer, x, y, onClose }: { offer: LoginOffer; x
   const fill = async (id: string) => {
     const wv = pages.peek()[offer.tabId]?.wvId;
     if (!wv) { setMsg("This page closed before it could be filled."); return; }
-    try { await mini.vault.fill({ webviewId: wv, itemId: id }); mini.ui.toast(LOGIN_FILLED); onClose(); }
+    try { await mini.vault.fill({ webviewId: wv, itemId: id }); signedInThrough(offer.tabId, offer.host); mini.ui.toast(LOGIN_FILLED); onClose(); }
     catch (e) { setMsg((e as Error).message); }
   };
   const notNow = () => { onClose(); dismissLoginOffer(); };

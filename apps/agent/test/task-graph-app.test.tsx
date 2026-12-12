@@ -13,8 +13,52 @@ import { describe, expect, it, vi } from "vitest";
 import type { CompleteRequest, ModelChunk, Run } from "../src/core/types";
 import { claimGraph, editIdleGraph, GRAPH_STALE_MS, K_GRAPH, observeGraphProgress, parseGraph, parkGraphForHandoff, retryNode, returnGraphToReview, type TaskGraph } from "../src/core/task-graph";
 import { Inspector } from "../src/ui/Inspector";
+import { GraphProgressSenderReview } from "../src/ui/GraphProgressSenderReview";
 import { Controller } from "../src/ui/controller";
 import { TaskGraphCard } from "../src/ui/TaskGraphCard";
+
+it("does not fall back to copying progress checkpoint instructions after the workspace changes", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  let onContext!: () => void;
+  let reject!: (error: Error) => void;
+  const writeText = vi.fn().mockImplementationOnce(() => new Promise((_resolve, no) => { reject = no; })).mockResolvedValue(undefined);
+  const fallback = vi.fn(() => true);
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const oldExec = Object.getOwnPropertyDescriptor(document, "execCommand");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  Object.defineProperty(document, "execCommand", { configurable: true, value: fallback });
+  const checkAgentProgressSend = vi.fn().mockResolvedValueOnce("agp_first").mockResolvedValueOnce("agp_second");
+  const c = {
+    mini: { on: (_event: string, fn: () => void) => { onContext = fn; return () => {}; } },
+    canPreviewTaskGraphProgress: () => true,
+    hasPendingAgentProgressSend: async () => true,
+    checkAgentProgressSend,
+  } as unknown as Controller;
+  const press = async (label: string) => {
+    const control = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    await vi.waitFor(() => expect(control()?.disabled).toBe(false));
+    await act(async () => { control()?.click(); });
+  };
+  try {
+    await act(() => render(<GraphProgressSenderReview c={c} />, root));
+    await press("Check sent progress");
+    await press("Copy checkpoint instructions");
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining("agp_first"));
+    await act(async () => { onContext(); reject(new Error("Clipboard refused the old attempt")); });
+    expect(fallback).not.toHaveBeenCalled();
+    expect(root.textContent).not.toContain("Checkpoint instructions copied");
+    await press("Check sent progress");
+    expect(root.textContent).not.toContain("Checkpoint instructions copied");
+    await press("Copy checkpoint instructions");
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("agp_second"));
+    expect(root.textContent).toContain("Checkpoint instructions copied");
+  } finally {
+    render(null, root); root.remove();
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard); else Reflect.deleteProperty(navigator, "clipboard");
+    if (oldExec) Object.defineProperty(document, "execCommand", oldExec); else Reflect.deleteProperty(document, "execCommand");
+  }
+});
 
 type ProgressCapArgs = { expectedContext?: unknown; share: { requestKey: string; toUserId: string; observedAt: number; status: string }; requestKey?: string };
 

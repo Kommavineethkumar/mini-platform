@@ -8,7 +8,7 @@ import { BoardBotsBar } from "../src/BoardBotsBar";
 import { FeedbackPanel, type FeedbackProps, type FeedbackRoom } from "../src/FeedbackPanel";
 import { newReply, newThread, resolution, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
 import type { BoardBot, TagStatus } from "../src/boardBots";
-import type { BoardBotsView } from "../src/useBoardBots";
+import { useBoardBots, type BoardBotsView } from "../src/useBoardBots";
 
 const need = <T,>(v: T | null | undefined, what: string): T => {
   if (v == null) throw new Error(`Missing ${what}`);
@@ -61,6 +61,29 @@ async function type(area: HTMLTextAreaElement, value: string) {
     area.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("keeps a late personal bot list off the next Canvas board", async () => {
+  let reply!: (value: unknown) => void;
+  const pending = new Promise<unknown>(resolve => { reply = resolve; });
+  const mini = { on: () => () => {}, call: vi.fn().mockReturnValueOnce(pending)
+    .mockResolvedValueOnce({ bots: [{ id: "fresh", title: "Current bot" }] }) };
+  const first = fakeRoom([]), second = fakeRoom([]);
+  function Probe({ room, account }: { room: FeedbackRoom; account: string }) {
+    const v = useBoardBots({ on: true, mini, room, me: { id: account, name: account }, entries: [],
+      kv: undefined, frameName: () => "fixture" });
+    return <><button onClick={v.listMine}>List</button><output>{v.mine?.map(bot => bot.title).join(",") ?? "Not listed"}</output></>;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  await act(() => render(<Probe room={first} account="account-one" />, el));
+  await act(() => must(el.querySelector("button")).click());
+  await act(() => render(<Probe room={second} account="account-two" />, el));
+  await act(async () => { must(el.querySelector("button")).click(); });
+  expect(el.querySelector("output")?.textContent).toBe("Current bot");
+  await act(async () => { reply({ bots: [{ id: "old", title: "Previous account bot" }] }); await pending; });
+  expect(el.querySelector("output")?.textContent).toBe("Current bot");
+});
 
 describe("Tag a bot on the board, in Comments", () => {
   it("shows pending confirmation and submits only one Canvas thread resolution", async () => {
@@ -204,6 +227,71 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.textContent).not.toContain("This thread is no longer open for replies.");
   });
 
+  it.each(["board", "account"])("reopens a blank bot attachment form after switching %s", async changed => {
+    const first = fakeRoom([]);
+    const destination = changed === "board" ? { ...first, scope: { ...first.scope, key: "next-board" } } : first;
+    const owner = changed === "account" ? { id: "usr_next", name: "Next" } : ME;
+    const critic = { id: "critic", title: "Critic" };
+    const add = vi.fn(async () => null);
+    const v = view({ mine: [critic], add });
+    const el = document.createElement("div");
+    host = el;
+    document.body.append(el);
+    function show(room: FeedbackRoom, me: typeof ME) {
+      render(<FeedbackPanel room={room} state={{ entries: [], arrangement: {}, peers: [], readOnly: false, status: "live" } as unknown as FeedbackProps["state"]}
+        error={null} views={[]} focus={FRAME} frameName={() => "Frame 1"} frameExists={() => true} framesReady me={me} composeRequest={0}
+        onShow={() => {}} onClose={() => {}} tagBots={v} />, el);
+    }
+    const button = (label: string) => must([...el.querySelectorAll("button")].find(b => b.textContent === label));
+    const form = () => el.querySelector<HTMLFormElement>("form.fb-bots-add");
+    const submit = (node: HTMLFormElement) => node.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const purpose = (node: HTMLFormElement) => must(node.querySelector("input"));
+    const enter = (node: HTMLFormElement, text: string) => {
+      const input = purpose(node); input.value = text; input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => show(first, ME));
+    await act(() => button("Add a bot").click());
+    const old = must(form());
+    await act(() => enter(old, "Draft for the previous context"));
+    await act(() => show(destination as FeedbackRoom, owner));
+    expect(form()).toBeNull();
+    await act(() => { submit(old); });
+    expect(add).not.toHaveBeenCalled();
+    await act(() => button("Add a bot").click());
+    const fresh = must(form());
+    expect(purpose(fresh).value).toBe("");
+    await act(async () => { enter(fresh, "Only for this context"); submit(fresh); });
+    expect(add).toHaveBeenCalledExactlyOnceWith(critic, "Only for this context");
+  });
+
+  it("blocks old bot add and remove controls after closing Comments", async () => {
+    const crit = { id: "bot_crit", title: "Critic" };
+    const add = vi.fn(async () => null);
+    const remove = vi.fn(async () => {});
+    const v = view({ mine: [crit], add, remove });
+    const el = mount(v);
+    const button = (parent: HTMLElement, label: string) => must([...parent.querySelectorAll("button")].find(b => b.textContent === label));
+    const submit = (parent: HTMLElement) => must(parent.querySelector("form.fb-bots-add"))
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const removeButton = (parent: HTMLElement) => must(parent.querySelector<HTMLButtonElement>('[aria-label="Remove Reviewer from this board"]'));
+    await act(() => button(el, "Add a bot").click());
+    await act(() => {
+      must(el.querySelector<HTMLButtonElement>('[aria-label="Close comments"]')).click();
+    });
+    await act(async () => removeButton(el).click());
+    await act(async () => { submit(el); });
+    expect(add).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    await act(() => render(null, el));
+    el.remove();
+    const fresh = mount(v);
+    await act(() => button(fresh, "Add a bot").click());
+    await act(async () => { submit(fresh); });
+    expect(add).toHaveBeenCalledExactlyOnceWith(crit, "");
+    await act(async () => removeButton(fresh).click());
+    expect(remove).toHaveBeenCalledExactlyOnceWith("k1");
+  });
+
   it("asks for my bots when adding one, and removes one", async () => {
     const v = view();
     const el = mount(v);
@@ -241,6 +329,27 @@ describe("Tag a bot on the board, in Comments", () => {
     await act(async () => { removeButton.click(); });
     expect(remove).toHaveBeenCalledTimes(2);
     expect(el.textContent).not.toContain("Fixture refused removal.");
+  });
+
+  it("waits for a composed bot purpose before adding it to the board", async () => {
+    const crit = { id: "bot_crit", title: "Critic" };
+    const add = vi.fn(async () => null);
+    const el = mount(view({ mine: [crit], add }));
+    const button = (label: string) => must([...el.querySelectorAll("button")].find(b => b.textContent === label));
+    await act(() => button("Add a bot").click());
+    const form = must(el.querySelector<HTMLFormElement>(".fb-bots-add"));
+    const purpose = must(form.querySelector("input"));
+    const fire = (name: string) => purpose.dispatchEvent(new Event(name, { bubbles: true }));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      fire("compositionstart"); purpose.value = "デザ"; fire("input"); submit();
+    });
+    expect(add).not.toHaveBeenCalled();
+    expect(button("Add").disabled).toBe(true);
+    await act(() => {
+      purpose.value = "デザインレビュー"; fire("compositionend"); submit(); submit();
+    });
+    expect(add).toHaveBeenCalledExactlyOnceWith(crit, "デザインレビュー");
   });
 
   it("adds the current bot and purpose once, preserving them when the board refuses", async () => {

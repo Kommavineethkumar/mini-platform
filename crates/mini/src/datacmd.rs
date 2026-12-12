@@ -258,16 +258,12 @@ mod tests {
 
     #[test]
     fn at_most_one_secret_flag() {
-        let mut sf = SecretFlags::default();
-        sf.pass_stdin = true;
-        sf.key_stdin = true;
+        let sf = SecretFlags { pass_stdin: true, key_stdin: true, ..Default::default() };
         assert!(sf.resolve(None, false).unwrap_err().to_string().contains("one of"));
         // a passphrase flag against a recovery-sealed backup, and the other way round, say so
-        let mut sf = SecretFlags::default();
-        sf.pass_file = Some("/nonexistent".into());
+        let sf = SecretFlags { pass_file: Some("/nonexistent".into()), ..Default::default() };
         assert!(sf.resolve(Some("recovery"), false).unwrap_err().to_string().contains("recovery key"));
-        let mut sf = SecretFlags::default();
-        sf.key_stdin = true;
+        let sf = SecretFlags { key_stdin: true, ..Default::default() };
         assert!(sf.resolve(Some("passphrase"), false).unwrap_err().to_string().contains("passphrase"));
     }
 

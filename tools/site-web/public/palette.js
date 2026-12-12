@@ -4,6 +4,10 @@
 /** The page tokens a palette replaces. Everything else on the page derives from these. */
 export const PALETTE_VARS = ["--ink", "--ink-deep", "--surface", "--cell", "--raised", "--hair", "--dim", "--silver", "--bright", "--dot"];
 
+/** Tokens used as backgrounds, and tokens used as text colour. Every text token must read on every background. */
+export const SURFACE_VARS = ["--ink", "--ink-deep", "--surface", "--cell", "--raised"];
+export const TEXT_VARS = ["--silver", "--bright", "--dot"];
+
 /** WCAG 2.x minimum contrast for body text. */
 export const MIN_CONTRAST = 4.5;
 
@@ -67,4 +71,19 @@ export function randomPalette(rand = Math.random) {
     "--bright": hslToHex(hue, 15, 95),
     "--dot": lightenToContrast(accentHue, 80 + rand() * 20, 58, surfaces),
   };
+}
+
+/**
+ * Read back a stored palette. Anything that is not JSON with a "#rrggbb" for every palette token, or whose
+ * text colours miss `MIN_CONTRAST` on the surfaces, is ignored, so a stale or edited entry never makes the page unreadable.
+ */
+export function parsePalette(text) {
+  let value;
+  try { value = JSON.parse(text ?? ""); } catch { return null; }
+  if (!value || typeof value !== "object") return null;
+  if (!PALETTE_VARS.every((name) => typeof value[name] === "string" && /^#[0-9a-f]{6}$/.test(value[name]))) return null;
+  const surfaces = SURFACE_VARS.map((name) => value[name]);
+  const readable = TEXT_VARS.every((name) => surfaces.every((bg) => contrast(value[name], bg) >= MIN_CONTRAST));
+  if (!readable) return null;
+  return Object.fromEntries(PALETTE_VARS.map((name) => [name, value[name]]));
 }

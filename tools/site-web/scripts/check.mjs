@@ -40,7 +40,7 @@ for (const [, ref] of html.matchAll(/(?:src|href)="(\/[^"#]*)(?:#[^"]*)?"/g)) if
 const sprite = readFileSync(join(pub, "vendor/icons.svg"), "utf8");
 for (const [, name] of html.matchAll(/icons\.svg#([a-z0-9-]+)"/g)) if (!sprite.includes(`id="${name}"`)) problems.push(`icon ${name} is not in the sprite`);
 
-problems.push(...checkHero(html, readFileSync(join(pub, "site.css"), "utf8")));
+problems.push(...checkHero(html));
 
 if (/\sstyle=/.test(html) || /<style[\s>]/.test(html)) problems.push("inline style (blocked by the CSP)");
 if (/<script(?![^>]*\ssrc=)[^>]*>/.test(html)) problems.push("inline script (blocked by the CSP)");

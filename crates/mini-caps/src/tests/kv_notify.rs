@@ -393,6 +393,23 @@ async fn notify_toast_carries_undo_and_view_and_rejects_foreign_views() {
     assert_eq!(toast(json!({"text": "x", "undo": {}})).await.unwrap_err().code, ErrorCode::InvalidInput);
 }
 
+#[tokio::test]
+async fn notify_toast_carries_deliver_and_the_error_tone() {
+    let env = FakeEnv::temp();
+    let toast = |args: serde_json::Value| {
+        let env = env.clone();
+        async move { call_cap(&env, &NotifyCap, Some("dev.t"), "w", "toast", args, json!({})).await }
+    };
+    toast(json!({"text": "plain"})).await.unwrap();
+    toast(json!({"text": "failed", "tone": "error", "deliver": true})).await.unwrap();
+    let evs = env.events_of("toast");
+    assert!(evs[0].payload.get("tone").is_none() && evs[0].payload.get("deliver").is_none());
+    assert_eq!(evs[1].payload["tone"], "error");
+    assert_eq!(evs[1].payload["deliver"], true);
+    assert_eq!(toast(json!({"text": "x", "tone": "loud"})).await.unwrap_err().code, ErrorCode::InvalidInput);
+    assert_eq!(toast(json!({"text": "x", "tone": 3})).await.unwrap_err().code, ErrorCode::InvalidInput);
+}
+
 /// Security: the click on a toast runs `undo.action` as the person, so an app may only name its own actions.
 #[tokio::test]
 async fn notify_toast_undo_refuses_actions_of_other_apps() {

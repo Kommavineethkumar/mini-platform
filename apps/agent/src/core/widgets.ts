@@ -2,6 +2,7 @@
 // in Requests) and "Bot fleet" (bot health and dead letters). Pure: the worker reads the stores and hands the data here.
 import { BOT_HUES, BOT_IDENTITY_LIMITS, type WidgetAvatar } from "@mini/types";
 import type { BotRuntimeState } from "./bot-engine";
+import { botStateLine, failedRunsWait, failuresInARow } from "./bot-standing-words";
 import type { Mode, Run, RunStatus, RunSummary } from "./types";
 
 export const APP_ID = "dev.mini.agent";
@@ -108,9 +109,9 @@ function fleetRank(b: FleetBot): 0 | 1 | 2 | 3 {
 const needsAttention = (b: FleetBot) => fleetRank(b) <= 1;
 
 function fleetLook(b: FleetBot): { badge: string; tint: Tint } {
-  if (b.circuitState === "open") return { badge: "Circuit open", tint: "danger" };
-  if (b.deadLetterCount > 0) return { badge: plural(b.deadLetterCount, "dead letter"), tint: "warn" };
-  if (b.circuitState === "half_open") return { badge: `${plural(b.consecutiveFailures, "failure")} in a row`, tint: "warn" };
+  if (b.circuitState === "open") return { badge: botStateLine({ why: "circuit" }), tint: "danger" };
+  if (b.deadLetterCount > 0) return { badge: failedRunsWait(b.deadLetterCount), tint: "warn" };
+  if (b.circuitState === "half_open") return { badge: failuresInARow(b.consecutiveFailures), tint: "warn" };
   if (!b.enabled) return { badge: "Archived", tint: "accent" };
   if (b.paused) return { badge: "Paused", tint: "accent" };
   if (b.lastStatus === "running" || b.lastStatus === "waiting") return { badge: STATUS[b.lastStatus].label, tint: "agent" };

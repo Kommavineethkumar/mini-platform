@@ -31,7 +31,7 @@ it("closes the old schedule editor before the replacement workspace is ready", a
   const firstUpdate = vi.fn(() => new Promise<void>(resolve => { acknowledge = resolve; }));
   const secondUpdate = vi.fn(async () => {});
   const makeRoom = (key:string, workspace:string, update:typeof secondUpdate | typeof firstUpdate) => ({
-    scope:{ key, label:{ workspace }, kind:"workspace" }, status:"connected", close:vi.fn(), update,
+    scope:{ key, label:{ workspace }, kind:"workspace" }, status:"connected", close:vi.fn(), get:() => undefined, update,
   });
   const old = makeRoom("one", "First team", firstUpdate);
   const next = makeRoom("two", "Second team", secondUpdate);
@@ -51,7 +51,7 @@ it("closes the old schedule editor before the replacement workspace is ready", a
     await act(() => button("New event").click());
     await fill("Reviewed in first team");
     await act(() => button("Create event").click());
-    expect(firstUpdate).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ title:"Reviewed in first team" }));
+    expect(firstUpdate).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({ title:"Reviewed in first team" }), { ifSeq:0 });
     switched = true;
     await act(() => mock.change?.({ key:"two", kind:"workspace" }));
     expect(root.querySelector(".event-form")).toBeNull();

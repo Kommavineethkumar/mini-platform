@@ -63,21 +63,29 @@ export class SSEParser {
   }
 }
 
-/** Iterate the events of a fetch response body. Releases the reader when the consumer stops early. */
-export async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<SSEEvent> {
+/** Iterate the events of a fetch response body. Releases the reader when the consumer stops early.
+ *  With a `signal`, an abort cancels the reader at once, so a read parked on a body that ignores the abort ends instead of
+ *  holding the connection; the iterator then throws the abort reason, as a fetch that was aborted does. Cancelling is never
+ *  awaited: a source whose cancel never settles must not hold the consumer. */
+export async function* sseEvents(body: ReadableStream<Uint8Array>, signal?: AbortSignal): AsyncGenerator<SSEEvent> {
   const reader = body.getReader();
   const dec = new TextDecoder("utf-8");
   const parser = new SSEParser();
+  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       for (const ev of parser.feed(dec.decode(value, { stream: true }))) yield ev;
     }
+    if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
     const tail = dec.decode();
     if (tail) for (const ev of parser.feed(tail)) yield ev;
   } finally {
-    try { await reader.cancel(); } catch { /* already closed */ }
+    signal?.removeEventListener("abort", cancel);
+    cancel();
     try { reader.releaseLock(); } catch { /* ignore */ }
   }
 }

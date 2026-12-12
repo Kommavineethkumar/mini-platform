@@ -10,7 +10,7 @@ import type { AskFrom } from "./core/askAnchor";
 import type { AnsweredAsBefore, Decision } from "./core/askBefore";
 import { dropAgentNoesFor, endAgentNoes, noteAgentNoIn, type AgentNoes } from "./core/agentNo";
 import { endPopupFroms, notePopupIn, type PopupFrom, type PopupFroms } from "./core/askPopup";
-import { endDownloadFroms, noteDownloadIn, type DownloadFroms } from "./core/askDownload";
+import { endDownloadFroms, endDownloadOrigins, noteDownloadIn, noteDownloadOriginIn, type DownloadFroms, type DownloadOrigin, type DownloadOrigins } from "./core/askDownload";
 import { settings } from "./state";
 
 /** The Browser app's own Labs switch (manifest setting `labsAskWhere`, off by default). */
@@ -139,6 +139,25 @@ export function noteDownloadFrom(e: Parameters<typeof noteDownloadIn>[1], now = 
   if (!askWhereOn.peek()) return;
   const next = noteDownloadIn(downloadFroms.peek(), e, now);
   if (next !== downloadFroms.peek()) downloadFroms.value = next;
+  // Round sixty: the same, kept by the Downloads list's row so the row can say it after the tab moves on.
+  const origins = noteDownloadOriginIn(downloadOrigins.peek(), e, now);
+  if (origins !== downloadOrigins.peek()) downloadOrigins.value = origins;
+}
+
+/**
+ * Round sixty (core/askDownload.ts): where each row in the Downloads list came from, so the row can say it for as long as it is in
+ * the list. Shown only. In this view's memory only, never for a private tab, and gone when the row leaves the list or the switch goes off.
+ */
+export const downloadOrigins = signal<DownloadOrigins>([]);
+
+/** Where this Downloads list row came from, with the switch on. */
+export const downloadOriginOf = (rowId: string): DownloadOrigin | undefined =>
+  askWhereOn.value ? downloadOrigins.value.find((x) => x.rowId === rowId) : undefined;
+
+/** The Downloads list changed (askDownload.ts watches it): forget the rows that left it. */
+export function endDownloadRows(rowIds: readonly string[]): void {
+  const next = endDownloadOrigins(downloadOrigins.peek(), rowIds);
+  if (next !== downloadOrigins.peek()) downloadOrigins.value = next;
 }
 
 // The switch going off while the Browser is open: what was remembered stops applying, and does not come back if it is turned on again.
@@ -152,6 +171,7 @@ effect(() => {
     if (agentNoes.peek().length) agentNoes.value = [];
     if (popupFroms.peek().length) popupFroms.value = [];
     if (downloadFroms.peek().length) downloadFroms.value = [];
+    if (downloadOrigins.peek().length) downloadOrigins.value = [];
   }
   wasOn = on;
 });

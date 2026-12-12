@@ -126,6 +126,12 @@ impl BootstrapDir {
     pub fn path(&self) -> &Path {
         &self.0
     }
+
+    /// Hand the folder over to whoever removes it later (the detached terminal host): it is no longer removed on drop.
+    pub fn into_path(self) -> PathBuf {
+        let this = std::mem::ManuallyDrop::new(self);
+        this.0.clone()
+    }
 }
 
 impl Drop for BootstrapDir {

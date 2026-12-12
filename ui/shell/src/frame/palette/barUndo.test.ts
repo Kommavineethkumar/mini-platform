@@ -32,6 +32,14 @@ describe("an action's undo hint", () => {
     expect(undoAction(u, CATALOG, "ws", 2_000)).toBeNull(); // an Editor that no longer lists it offers nothing
   });
 
+  it("reads Recipes' hint for a pause, the routine's id and how the pause left it, and offers it under Recipes", () => {
+    const hint = { action: "recipes.routine.resume.v1", input: { id: "rt_1", expectedRoutine: { updatedAt: 1_733_780_000_000, enabled: false } }, title: "Turn “Morning sweep” back on" };
+    expect(undoOf({ routine: { id: "rt_1", enabled: false }, undo: hint })).toEqual({ action: hint.action, input: hint.input, line: hint.title });
+    const resume = act("recipes.routine.resume.v1", "local", "dev.mini.recipes");
+    const u = must(keepUndo(null, { id: "recipes.routine.pause.v1", appId: "dev.mini.recipes", appName: "Recipes", title: "Pause a routine" }, { undo: hint }, { workspace: "ws", now: 1_000, id: "u1" }));
+    expect(undoAction(u, [...CATALOG, resume], "ws", 2_000)).toBe(resume);
+  });
+
   it("makes the line one plain line of at most 80 characters", () => {
     expect(undoOf({ undo: { action: "a.b", title: "Put\nback‮ it" } })?.line).toBe("Put back it");
     expect([...(undoOf({ undo: { action: "a.b", title: "x".repeat(200) } })?.line ?? "")]).toHaveLength(80);

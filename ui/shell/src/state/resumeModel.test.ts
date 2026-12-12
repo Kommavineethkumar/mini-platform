@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appliedSummary, countsAsInteraction, firstRunChoices, isTrueFirstRun, listPaneNames, resumeSummary, resumeVisible } from "./resumeModel";
+import { appliedSummary, countsAsInteraction, emptyPaneRecents, firstRunChoices, firstRunForced, isTrueFirstRun, listPaneNames, recentViewName, resumeSummary, resumeVisible } from "./resumeModel";
 
 describe("resumeSummary", () => {
   it("says what came back", () => {
@@ -62,5 +62,45 @@ describe("appliedSummary", () => {
   it("names the layout and its panes", () => {
     expect(appliedSummary("Work", ["Browser", "Editor"])).toBe("Applied layout “Work”: Browser, Editor.");
     expect(appliedSummary("Empty", [])).toBe("Applied layout “Empty”.");
+  });
+});
+
+describe("firstRunForced", () => {
+  it("is on only for ?firstrun=1", () => {
+    expect(firstRunForced("?firstrun=1")).toBe(true);
+    expect(firstRunForced("?a=b&firstrun=1")).toBe(true);
+    expect(firstRunForced("?firstrun=0")).toBe(false);
+    expect(firstRunForced("")).toBe(false);
+  });
+});
+
+describe("emptyPaneRecents", () => {
+  const names: Record<string, string> = { "dev.mini.notes": "Notes", "dev.mini.files": "Files" };
+  const nameOf = (appId: string) => names[appId] ?? null;
+  const r = (appId: string, viewId = "main") => ({ appId, viewId });
+  it("keeps newest first and skips apps that are gone", () => {
+    expect(emptyPaneRecents([r("dev.mini.gone"), r("dev.mini.notes"), r("dev.mini.files")], [], nameOf).map((x) => x.name)).toEqual(["Notes", "Files"]);
+  });
+  it("skips views that are already open", () => {
+    expect(emptyPaneRecents([r("dev.mini.notes"), r("dev.mini.files")], [r("dev.mini.notes")], nameOf).map((x) => x.name)).toEqual(["Files"]);
+  });
+  it("stops at the limit and carries params through", () => {
+    const list = [{ ...r("dev.mini.notes"), params: { id: 1 } }, r("dev.mini.files"), r("dev.mini.notes", "other")];
+    const out = emptyPaneRecents(list, [], nameOf, 2);
+    expect(out).toHaveLength(2);
+    expect(out[0]?.params).toEqual({ id: 1 });
+  });
+});
+
+describe("recentViewName", () => {
+  const app = { name: "Notes", views: [{ id: "main", title: "Notes" }, { id: "archive", title: "Archive" }, { id: "bare" }] };
+  it("names a view by the app and its own title, and a plain view by the app", () => {
+    expect(recentViewName(app, "archive")).toBe("Notes · Archive");
+    expect(recentViewName(app, "main")).toBe("Notes");
+    expect(recentViewName(app, "bare")).toBe("Notes");
+  });
+  it("is null when the app or the view is gone", () => {
+    expect(recentViewName(undefined, "main")).toBeNull();
+    expect(recentViewName(app, "gone")).toBeNull();
   });
 });

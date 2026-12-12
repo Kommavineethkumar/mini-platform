@@ -52,6 +52,25 @@ describe("saved-login offer (BRW-31)", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("says a fill went through as a sign-in for this tab and site (Look again keeps the site no more), and a failed one does not", async () => {
+    const { onSignedIn } = await import("../signIns");
+    const heard: [string, string][] = [];
+    const stop = onSignedIn((tabId, host) => heard.push([tabId, host]));
+    try {
+      list.mockResolvedValue([{ id: "v1", title: "Northwind" }]);
+      fill.mockRejectedValueOnce(new Error("The Vault is locked."));
+      await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose: vi.fn() }), root); });
+      await settle();
+      await act(async () => { button("Northwind")?.click(); });
+      await settle();
+      expect(heard).toEqual([]);
+      fill.mockResolvedValue(undefined);
+      await act(async () => { button("Northwind")?.click(); });
+      await settle();
+      expect(heard).toEqual([[offer.tabId, "northwind.example"]]);
+    } finally { stop(); }
+  });
+
   it("says when there is no saved login, or when the Vault refused", async () => {
     list.mockResolvedValueOnce([]);
     await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose: vi.fn() }), root); });

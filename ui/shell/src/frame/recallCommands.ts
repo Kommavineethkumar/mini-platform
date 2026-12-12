@@ -28,6 +28,9 @@
 // Nothing fits what was typed as sure ("definitely Terminal, definitely today"): one row names the clue the clue form will
 // offer to loosen and how many layouts come back (state/recallTypedLoosen.ts); it only opens the form, where the press
 // loosens it with Put it back.
+// Not it (frame/recallPaletteNotIt.tsx): a "Bring back this layout" row's detail has Not it (also Delete with the caret at
+// the end of the field), which hides it for this search and ranks it lower next time; a line then names the clue the
+// clue form will offer to loosen, and only opens the form.
 // Forget (frame/recallPaletteForget.tsx): each "Bring back this layout" row, and each "Open again" row whose pane kept a
 // file, site, note or title, carries what Forget takes off this device (`recallRowForget`); the palette's detail has
 // Forget and Shift+Delete does the same, only on the person's press, with Undo while the palette stays open.
@@ -78,13 +81,20 @@ export function recallRowForget(it: { id: string; data?: unknown } | undefined):
   return f && (f.kind === "layout" || f.kind === "thing") ? f : null;
 }
 
-/** The palette's "Layouts I had" rows for `query` (none for an empty query or with the lab off). */
-export function recallPaletteItems(query: string, now = Date.now()): PaletteItem[] {
+/**
+ * The palette's "Layouts I had" rows for `query` (none for an empty query or with the lab off). `hidden`: layouts said
+ * Not it on a typed row in this palette (frame/recallPaletteNotIt.tsx), left out for the rest of this search.
+ */
+export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?: ReadonlySet<string> } = {}): PaletteItem[] {
   if (!labRecall.value || !query.trim()) return [];
   const record = recallRecord(now);
   if (!record.entries.length) return [];
   const notIt = notItMarks(now);
-  const hits = fuzzyRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName, notIt });
+  const hide = o.hidden ?? new Set<string>();
+  const found = fuzzyRecall(record, query, now, { limit: RECALL_ROWS + hide.size, appName: recallAppName, notIt });
+  const hits = found.filter((x) => !hide.has(x.entry.sig)).slice(0, RECALL_ROWS);
+  // Every row said Not it: the palette's Not it line names what to loosen (state/recallTypedNotIt.ts), not this list.
+  if (!hits.length && found.length) return [];
   // The typed words ride along as keywords: the fuzzy match decided the row fits, so the palette's own ranking keeps it
   // even for a misspelled word ("nots" is in no title).
   const typed = clueWords(query);

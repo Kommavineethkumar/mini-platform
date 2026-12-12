@@ -124,8 +124,12 @@ export interface CollabRoom<T, A> {
 
   /** Writes the portal refused when they were re-sent after a restore, kept on this device (see the `unsent` event). */
   unsent(): CollabUnsentWrite[];
-  /** Let kept unsent writes go: those ids, or all of them. Nothing is sent. */
-  discardUnsent(ids?: string[]): Promise<void>;
+  /**
+   * Let kept unsent writes go: those, or all of them. Nothing is sent. A string is an entry id (a set or delete of that
+   * entry); to let an arrangement write go, pass the write itself (from `unsent()`) or `{ op: "arr", id }`: an entry and an
+   * arrangement key may share an id.
+   */
+  discardUnsent(writes?: (string | Pick<CollabUnsentWrite, "op" | "id">)[]): Promise<void>;
 
   presence(): CollabPeer[];
   /** `live` is ephemeral (an in-flight drag): it rides the heartbeat, is never stored, and `null` clears it. */
@@ -1367,7 +1371,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   let unsentList: CollabUnsentWrite[] = [];
   const validUnsent = (w: unknown): w is CollabUnsentWrite =>
     isRecord(w) && typeof w.id === "string" && (w.op === "set" || w.op === "del" || w.op === "arr") && typeof w.code === "string" && num(w.at);
-  const unsentId = (w: CollabUnsentWrite) => `${w.op === "arr" ? "a" : "e"}:${w.id}`;
+  /** The key of a kept write: an entry and an arrangement key with the same id are different writes. */
+  const unsentId = (w: Pick<CollabUnsentWrite, "op" | "id">) => `${w.op === "arr" ? "a" : "e"}:${w.id}`;
   /**
    * The saved list, read once and merged under the one in memory (a write refused since wins over its saved copy by
    * entry id or arrangement key). Every save waits for it: a refusal that lands while the room is still loading must
@@ -1996,9 +2001,10 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       return fork;
     },
     unsent() { return unsentList.map((w) => ({ ...w })); },
-    async discardUnsent(ids) {
-      const drop = ids ? new Set(ids) : null;
-      const next = drop ? unsentList.filter((w) => !drop.has(w.id)) : [];
+    async discardUnsent(writes) {
+      // Matched on the unsent key, not the bare id (final review B-2); a plain string is an entry id.
+      const drop = writes ? new Set(writes.map((w) => unsentId(typeof w === "string" ? { op: "set", id: w } : w))) : null;
+      const next = drop ? unsentList.filter((w) => !drop.has(unsentId(w))) : [];
       if (next.length === unsentList.length) return;
       unsentList = next;
       emitUnsent(await saveUnsent());

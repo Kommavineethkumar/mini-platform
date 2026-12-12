@@ -17,7 +17,8 @@ const HOLDER = "topbar";
 
 export function TopbarWidgets({ visible }: { visible: boolean }) {
   useEffect(() => { wireWidgets(); }, []);
-  const list = topbarWidgets.value;
+  // One list for the whole device: a widget of an app that is not installed in this workspace is not asked for (S-06).
+  const list = topbarWidgets.value.filter((w) => appById.value.has(w.app));
   const locked = lockedNow.value;
   const sig = locked || !visible ? "" : list.map((w) => instanceKey(w.app, w.widget, w.input)).join("|");
   // Tell the host which widgets are on screen: nothing refreshes for a hidden or locked top bar.

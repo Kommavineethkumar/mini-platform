@@ -11,6 +11,7 @@ import { PREVIEW } from "./state/packPreview";
 import { loadWindowModule, windowModule, windowModuleError } from "./windowModule";
 import { effect } from "@preact/signals";
 import { labPremended, labsKnown } from "./state/labSignals";
+import { watchLabUse } from "./state/labUse";
 import { HostLost } from "./frame/HostLost";
 import { keepBootSwitch, readBootSwitch } from "./frame/hostLostModel";
 
@@ -62,6 +63,7 @@ export function App() {
     if (!isAuxiliaryWindow) { preloadWindow(); keepPremendedSwitch(); }
     void init();
   }, []);
+  useEffect(() => (isAuxiliaryWindow ? undefined : watchLabUse()), []);
   const b = boot.value;
   useEffect(() => {
     if (isAuxiliaryWindow) postDesktop({ type: "window", op: "appearance", value: desktopAppearance.value });

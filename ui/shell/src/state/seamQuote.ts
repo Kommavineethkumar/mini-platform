@@ -14,7 +14,7 @@
 // Panes.tsx publishes what is on screen (`publishSeamLayout`): the columns as drawn, the dock and the panes above it. A
 // layout with one pane at a time (narrow, phone) has no seams, so nothing is offered.
 import { signal } from "@preact/signals";
-import { parseSeamLanding, parseSeamQuote, SEAM_QUOTE } from "@mini/types/seam";
+import { parseSeamLanding, parseSeamPlace, parseSeamQuote, SEAM_QUOTE, type SeamPlace } from "@mini/types/seam";
 import { callFrame, frameById } from "../frame/bridge";
 import type { FrameCommandReply } from "./bridgeMsg";
 import { labSeams } from "./labs";
@@ -95,6 +95,22 @@ export function quoteLabel(t: QuoteTarget, name: string, all: readonly QuoteTarg
   return twin && t.column !== undefined ? `Quote into ${name} above, column ${t.column + 1}` : `Quote into ${name} above`;
 }
 
+// ---------------------------------------------------------------- where the selection was made (round sixty)
+//
+// The hub's quote is "quoted with its source", and the ledger's row for it had "Go to where it came from", but that press
+// only focused the pane: the quote named no place, so a passage quoted out of a PDF, a note, a file or a tab could not be
+// found again from the seam, though a copy of the same passage could (rounds fifteen, sixteen and fifty-two). Now the
+// app's report of the selection carries its seam place (`mini.seam.place`, read by the SDK when the selection is reported,
+// ids only), the Lasso keeps it with the selection while the lab is on, and the quote's crossing records it, so the press
+// opens that place in the pane it came from: the PDF at that page and paragraph, the note, the file at that line, the tab.
+// Nothing is handed to any pane without that press, and nothing but ids reaches the log.
+
+/** A selection report's place as the Lasso keeps it: ids only (`parseSeamPlace`), and nothing with the lab off. */
+export function selectionSeamPlace(raw: unknown): SeamPlace | undefined {
+  if (!labSeams.peek()) return undefined;
+  return parseSeamPlace(raw) ?? undefined;
+}
+
 // ---------------------------------------------------------------- the press
 
 export interface SeamQuoteDeps {
@@ -140,7 +156,9 @@ export async function quoteAcross(sel: LassoSelection, t: QuoteTarget, toName: s
     const o = got.output;
     if (!isRecord(o) || o.ok !== true) return { ok: false, note: reasonOf(o) || `${toName} could not take the quote.` };
     const landing = parseSeamLanding(o.landing);
-    recordSeam({ from: { app: sel.app, item: sel.item }, to: { app: t.app, item: t.item }, kind: "quote", content: "text", ...(landing ? { landing } : {}) });
+    // Where the selection was made, when its app said (ids only): the row's "Go to where it came from" leads back there.
+    const place = selectionSeamPlace(sel.place);
+    recordSeam({ from: { app: sel.app, item: sel.item }, to: { app: t.app, item: t.item }, kind: "quote", content: "text", ...(place ? { place } : {}), ...(landing ? { landing } : {}) });
     return { ok: true };
   } finally {
     pending.delete(t.item);

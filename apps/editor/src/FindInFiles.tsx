@@ -27,6 +27,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   const { q, caseSensitive } = criteria;
   const [composition, setComposition] = useState<string | null>(null);
   const composing = useRef(false);
+  const deferredSearch = useRef(false);
   const [answer, setAnswer] = useState<{ seq: number; result: SearchResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -76,6 +77,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
     setBusy(true);
     const id = setTimeout(() => {
       if (retired.current || seq.current !== mine) return;
+      if (composing.current) { deferredSearch.current = true; return; }
       run(query, { caseSensitive }, () => seq.current !== mine)
         .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, result: r }); setI(0); setErr(null); setBusy(false); })
         .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
@@ -103,8 +105,8 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
     : err ? err
     : busy && !res ? "Searching…"
     : !res ? ""
-    : !res.groups.length ? `No results for “${q.trim()}”.`
-    : `${plural(res.total, "matching line", "matching lines")} in ${plural(res.groups.length, "file", "files")}${res.truncated ? " (not everything was searched: narrow the search to see more)" : ""}`;
+    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for “${q.trim()}”.`)
+    : `${plural(res.total, "matching line", "matching lines")} in ${plural(res.groups.length, "file", "files")}${res.truncated ? " (some files or matches couldn’t be included)" : ""}`;
 
   let row = 0;
   return (
@@ -115,9 +117,15 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
           {busy ? <Spinner /> : <Icon name="search" size={14} />}
           <input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Find in files" placeholder="Find text in the workspace folder" value={composition ?? q} spellcheck={false} autocomplete="off"
             onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
-            onCompositionEnd={(e) => { composing.current = false; setComposition(null); changeQuery(e.currentTarget.value); }}
+            onCompositionEnd={(e) => {
+              const next = e.currentTarget.value;
+              const deferred = deferredSearch.current;
+              composing.current = false; deferredSearch.current = false; setComposition(null);
+              if (next !== currentCriteria.current.q) changeQuery(next);
+              else if (deferred) changeCriteria({});
+            }}
             onInput={(e) => { const next = e.currentTarget.value; if (composing.current) setComposition(next); else changeQuery(next); }} />
-          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" onClick={() => changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive })}>Aa</Button>
+          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" disabled={composition !== null} onClick={() => { if (!composing.current) changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive }); }}>Aa</Button>
         </div>
         <div class={`fif-status${err && !short ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
         {err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}

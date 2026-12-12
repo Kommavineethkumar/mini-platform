@@ -123,6 +123,10 @@ export interface GitWorktreeAdded {
   seeded?: GitWorktreeSeeded[];
 }
 
+export interface GitMergeOptions { repo?: string; branch: string; message?: string }
+/** The branch merged, the branch it went into (the one checked out in `repo`) and the commit that branch is now at. */
+export interface GitMerged { merged: string; into: string; sha: string }
+
 export interface GitWorktreeRemoveOptions { repo?: string; path: string; force?: boolean; deleteBranch?: boolean }
 
 /** The folder `worktreeAdd` uses by default, relative to the repository's top level. */

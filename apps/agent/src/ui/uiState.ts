@@ -8,6 +8,10 @@ import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memo
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
+import type { IssueView } from "../core/run-health-view";
+import type { DigestDropped } from "../core/background-digest";
+import type { NoModelReason } from "../core/background-model";
+import type { BackgroundModelView } from "./backgroundWords";
 import type { SkillDraft } from "../core/skillDraft";
 import type { BotRoutine, BotStatus } from "./bot";
 
@@ -25,6 +29,31 @@ export interface MailViewState { loading: boolean; bots: MailBotView[] }
 export interface WorkBotView { id: string; title: string; address?: string; /** AGT-50 · its owner's tag for board tasks. */ tag?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
 /** The Work page, once opened. `team`: in a team workspace (a personal one has no portal queue). */
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
+/** Run health's Issues as last read. `unread` is set only when the first read of the book failed: the tab then shows no list text. */
+export interface HealthViewState { loading: boolean; on: boolean; issues: IssueView[]; unread?: true }
+
+/** What the Issues tab shows of the digest a background read would send. */
+export type BackgroundPreview =
+  | { state: "ready"; text: string; approxTokens: number; dropped: DigestDropped }
+  | { state: "none"; reason: "no_run" | "not_shareable" | "not_finished" | "not_eligible" }
+  | { state: "failed" };
+/** The Issues tab's Background AI block as last read. */
+export interface BackgroundViewState {
+  loading: boolean;
+  /** The switch is saved on, run health is on, and the person has confirmed the saved model with its price (a model typed in Settings reads as off until then). */
+  on: boolean;
+  /** USD a day; 0 is off. */
+  capUsd: number;
+  /** USD settled plus held today; absent when the ledger could not be read. */
+  usedUsd?: number;
+  chosen?: BackgroundModelView;
+  /** The saved model cannot be used, and why. */
+  chosenProblem?: NoModelReason;
+  /** What Mini would suggest, cheapest first. */
+  options: BackgroundModelView[];
+  preview?: BackgroundPreview;
+  failed?: "save";
+}
 
 /**
  * The card above the composer that offers to save a task typed again and again as a skill (`Controller.acceptSkillOffer`).
@@ -218,7 +247,7 @@ export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
 export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
 /** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
-export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "bot";
+export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "issues" | "bot";
 /** Bot Studio's tabs. */
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
@@ -352,6 +381,12 @@ export interface UiState {
    */
   customsCrossing?: CustomsCrossing;
   /**
+   * Customs (labs), round fifty-nine: the new chat on screen came across the wall from another Room (core/customs-arrival.ts):
+   * where from, and how many characters crossed (none for a fresh start). Shown over the message box until the chat starts
+   * or the person leaves it; never the words, which are in the box for them to read.
+   */
+  customsArrival?: import("../core/customs-arrival").Arrival;
+  /**
    * Customs (labs), round nineteen: the customs note the person opened from a stop's "Bring it into this room", one at a
    * time. It holds the other Room's note for the person to read and edit; only what it holds when they press crosses.
    */
@@ -399,6 +434,9 @@ export interface UiState {
   stainCopiesAll?: Record<string, true>;
   /** Customs (labs): whether the shell tells this window a Room (or the hallway), which it does only while the lab is on. The run page's "It carries" panel shows only then. */
   customsLab?: boolean;
+  /** Live board (labs): what the person chose for the next message's run (the composer's "Draw this on a board" and the
+   *  board picker). Cleared once that message is sent. */
+  boardChoice?: import("./boardModel").BoardChoice;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
@@ -452,6 +490,10 @@ export interface UiState {
   mail?: MailViewState;
   /** The Work page, once opened: each bot's tasks and where their work is. */
   work?: WorkViewState;
+  /** Run health's Issues, as last read. Absent until the Issues tab (or the inspector) first asks. */
+  health?: HealthViewState;
+  /** The Background AI block of the Issues tab, as last read. Absent until the tab first asks. */
+  background?: BackgroundViewState;
   /**
    * Dead letters an older version kept and not yet imported, over the whole workspace (every bot), counted on their own:
    * `deadLetters` is capped and may be one bot's, so it cannot say whether there is anything to import.
@@ -532,7 +574,9 @@ export interface CustomsCrossing {
   roomName?: string;
   text: string;
   /** `asking`: Mini's card is up; `asked`: Mini took it to that Room, as an unsent draft; `copied`: copied for the person to paste. */
-  state: "editing" | "asking" | "asked" | "copied" | "failed";
+  state: "editing" | "asking" | "asked" | "copied" | "failed" | "started";
+  /** Round fifty-nine: the ask on Mini's card is to start fresh there, with nothing (`started` once it did). */
+  fresh?: boolean;
   error?: string;
   /** Mini cannot take it across (lab off, an older shell, or it refused or failed): the note offers copying only. */
   noAsk?: boolean;

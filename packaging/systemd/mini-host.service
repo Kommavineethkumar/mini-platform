@@ -1,0 +1,59 @@
+# Mini host (`mini serve`) as a system service: the whole Mini without a window, for a server.
+#
+#   sudo useradd --system --home-dir /var/lib/mini-host --shell /usr/sbin/nologin mini
+#   sudo install -m 755 mini /usr/local/bin/mini                      (a headless build: scripts/build.sh --headless)
+#   sudo install -m 644 mini-host.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now mini-host
+#
+# Then, as that user and with the same data folder, connect it and start Relay (docs/DISTRIBUTION.md, "Run Mini on a server"):
+#
+#   sudo -u mini env MINI_HOME=/var/lib/mini-host mini relay start --direct https://mini.example.com --auto
+#
+# Data lives in /var/lib/mini-host (the profile: databases, vault, settings): back that folder up.
+# The host listens on 127.0.0.1:7410 and Relay's gateway on 127.0.0.1:17411. Neither is exposed: your own HTTPS
+# reverse proxy publishes the gateway.
+[Unit]
+Description=Mini host
+Documentation=https://mini.invalid/docs/distribution
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=mini
+Group=mini
+Environment=MINI_HOME=/var/lib/mini-host
+# A server has no OS keystore, so this file is required: without it Mini starts locked ("needs setup"), has nobody to
+# type a passphrase, and cannot sign anyone in from the browser. The file holds the passphrase (one line) and must exist
+# before the first start. Make it readable by the service only, for example (the user and group come first):
+#   sudo useradd --system --home-dir /var/lib/mini-host --shell /usr/sbin/nologin mini
+#   sudo install -d -m 750 -o root -g mini /etc/mini
+#   sudo install -m 640 -o root -g mini /dev/stdin /etc/mini/passphrase      (type the passphrase, then Ctrl-D)
+Environment=MINI_PASSPHRASE_FILE=/etc/mini/passphrase
+ExecStart=/usr/local/bin/mini serve
+Restart=on-failure
+RestartSec=3
+
+# An unprivileged user, a private state directory, no access to anything else.
+StateDirectory=mini-host
+StateDirectoryMode=0700
+# RestrictNamespaces and NoNewPrivileges block the Chromium engine's own sandbox and agent tools that sandbox with
+# bubblewrap. A server that needs the engine sets MINI_ENGINE_NO_SANDBOX=1 in this unit.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+# Workspaces, agents and terminals run as this user and see only what this unit allows. To let them write to a project
+# folder outside the data directory, add it here (for example ReadWritePaths=/srv/projects).
+#ReadWritePaths=
+
+[Install]
+WantedBy=multi-user.target

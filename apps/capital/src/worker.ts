@@ -1,9 +1,10 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
+import { CHANGED_SINCE, restorable, undoChanged, undoDeleted, undoMade } from "./undo";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.promote.teamboard.v1", Action>;
+type Actions = Record<"capital.hour.plan.v1" | "capital.hour.close.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.promote.teamboard.v1", Action>;
 type Collection = "hours" | "backlog" | "tasks";
 const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
 function guard(input: Input, ctx: WorkerCtx) {
@@ -54,47 +55,93 @@ async function all(ctx: WorkerCtx, c: Collection): Promise<Row[]> {
 }
 function newId(): string { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
 function now() { return new Date().toISOString(); }
+/** A new `updatedAt`, never the one it replaces, so a way back that names the record as a change left it is exact. */
+function stamp(prev?: unknown): string {
+  const t = now();
+  return t !== prev ? t : new Date(Date.parse(t) + 1).toISOString();
+}
+/** The workspace a way back is bound to: the one the change was made in. */
+const here = (input: Input, ctx: WorkerCtx) => input.expectedWorkspace ?? ctx.context.workspace;
 async function insert(ctx: WorkerCtx, c: Collection, input: Input, values: Input) {
   guard(input, ctx);
   const row = { ...values, id: newId(), createdAt: now(), updatedAt: now() };
   await set(ctx, c, row, input.expectedWorkspace);
   return row;
 }
-async function update(ctx: WorkerCtx, c: Collection, input: Input, patch: Input) {
+async function change(ctx: WorkerCtx, c: Collection, input: Input, patch: Input) {
   guard(input, ctx);
   const id = required(input, "id");
   const row = await get(ctx, c, id, input.expectedWorkspace);
   if (!row) throw new Error("Record not found");
-  const next = { ...row, ...patch, id, updatedAt: now() };
+  const next = { ...row, ...patch, id, updatedAt: stamp(row.updatedAt) };
   await set(ctx, c, next, input.expectedWorkspace);
-  return next;
+  return { before: row, next };
 }
+async function update(ctx: WorkerCtx, c: Collection, input: Input, patch: Input) {
+  return (await change(ctx, c, input, patch)).next;
+}
+/** Is `expectedUpdatedAt`, when given, the record's own? A way back names the record as the change left it. */
+const asLeft = (input: Input, row: Row) => input.expectedUpdatedAt === undefined || input.expectedUpdatedAt === row.updatedAt;
 async function remove(ctx: WorkerCtx, collection: Collection, input: Input) {
   guard(input, ctx);
   const id = required(input, "id");
-  if (!await get(ctx, collection, id, input.expectedWorkspace)) throw new Error("Record not found");
+  const row = await get(ctx, collection, id, input.expectedWorkspace);
+  if (!row) {
+    // A way back that finds the record already gone changed nothing, and says so.
+    if (input.expectedUpdatedAt !== undefined) return { deleted: false };
+    throw new Error("Record not found");
+  }
+  if (!asLeft(input, row)) throw new Error(CHANGED_SINCE);
   await kv(ctx, "delete", {key: key(collection, id)}, input.expectedWorkspace);
-  return { deleted: true };
+  const undo = undoDeleted(collection === "hours" ? "hour" : "item", row, here(input, ctx));
+  return undo ? { deleted: true, undo } : { deleted: true };
 }
+/**
+ * Put a record back (the way back from a change or a delete). With `expectedUpdatedAt` the record must still be as the
+ * change left it and is replaced by the one given; without, nothing may have its place, and one already there is left
+ * as it is (`restored: false`).
+ */
+async function restore(ctx: WorkerCtx, collection: "hours" | "backlog", input: Input) {
+  guard(input, ctx);
+  const kind = collection === "hours" ? "hour" : "item";
+  const given = restorable(kind, input[kind], {categories, modes, energies});
+  const cur = await get(ctx, collection, given.id, input.expectedWorkspace);
+  if (input.expectedUpdatedAt === undefined) {
+    if (cur) return { [kind]: cur, restored: false };
+  } else {
+    if (!cur) throw new Error("That is gone now, so nothing was put back.");
+    if (!asLeft(input, cur)) throw new Error(CHANGED_SINCE);
+  }
+  const next = { ...given, updatedAt: stamp(cur?.updatedAt ?? given.updatedAt) };
+  await set(ctx, collection, next, input.expectedWorkspace);
+  const undo = cur ? undoChanged(kind, cur, next, here(input, ctx)) : undoMade(kind, next, here(input, ctx));
+  return undo ? { [kind]: next, restored: true, undo } : { [kind]: next, restored: true };
+}
+/** An answer with its way back, when there is one. */
+const withUndo = <T extends Input>(answer: T, undo: ReturnType<typeof undoMade>) => (undo ? { ...answer, undo } : answer);
 function day(input: Input): string { return typeof input.date === "string" ? input.date : now().slice(0, 10); }
 async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(await all(ctx, "hours"), day(input)); }
 export default defineWorker<Actions>({
   async "capital.hour.plan.v1"(i, c) {
     const date = required(i, "date"), startTime = required(i, "startTime");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw new Error("Invalid date or time");
-    return {hour: await insert(c, "hours", i, {date, startTime, intention: required(i, "intention"), category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned"})};
+    const hour = await insert(c, "hours", i, {date, startTime, intention: required(i, "intention"), category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned"});
+    return withUndo({hour}, undoMade("hour", hour, here(i, c)));
   },
   async "capital.hour.close.v1"(i, c) {
     for (const field of ["score", "focus"]) if (!Number.isInteger(i[field]) || Number(i[field]) < 1 || Number(i[field]) > 5) throw new Error(`Invalid ${field}`);
     if (!Number.isInteger(i.interruptions) || Number(i.interruptions) < 0) throw new Error("Invalid interruptions");
-    return {hour: await update(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", status: "completed"})};
+    const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", status: "completed"});
+    return withUndo({hour: next}, undoChanged("hour", before, next, here(i, c)));
   },
   async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(1000, i.limit)) : 200)}; },
   async "capital.hour.delete.v1"(i,c) { return remove(c,"hours",i); },
-  async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw new Error("Invalid minutes"); return {item: await insert(c,"backlog",i,{title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open"})}; },
+  async "capital.hour.restore.v1"(i,c) { return restore(c,"hours",i); },
+  async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw new Error("Invalid minutes"); const item = await insert(c,"backlog",i,{title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open"}); return withUndo({item}, undoMade("item", item, here(i,c))); },
   async "capital.backlog.list.v1"(_i,c) { return {backlog: await all(c,"backlog")}; },
-  async "capital.backlog.complete.v1"(i,c) { return {item: await update(c,"backlog",i,{status:"completed"})}; },
+  async "capital.backlog.complete.v1"(i,c) { const {before, next} = await change(c,"backlog",i,{status:"completed"}); return withUndo({item: next}, undoChanged("item", before, next, here(i,c))); },
   async "capital.backlog.delete.v1"(i,c) { return remove(c,"backlog",i); },
+  async "capital.backlog.restore.v1"(i,c) { return restore(c,"backlog",i); },
   async "capital.backlog.update.v1"(i,c) {
     const patch: Input = {};
     if (i.title !== undefined) patch.title = required(i,"title");
@@ -103,7 +150,8 @@ export default defineWorker<Actions>({
     if (i.status !== undefined) patch.status = oneOf(i,"status",["open","completed"]);
     if (i.expectedOutput !== undefined) { if (typeof i.expectedOutput !== "string") throw new Error("Invalid expectedOutput"); patch.expectedOutput = i.expectedOutput; }
     if (i.minutes !== undefined) { if (!Number.isInteger(i.minutes) || Number(i.minutes) < 1) throw new Error("Invalid minutes"); patch.minutes = i.minutes; }
-    return {item: await update(c,"backlog",i,patch)};
+    const {before, next} = await change(c,"backlog",i,patch);
+    return withUndo({item: next}, undoChanged("item", before, next, here(i,c)));
   },
   async "capital.task.queue.v1"(i,c) { return {task: await insert(c,"tasks",i,{title: required(i,"title"), instructions: typeof i.instructions === "string" ? i.instructions : "", status:"inbox"})}; },
   async "capital.task.list.v1"(_i,c) { return {tasks: await all(c,"tasks")}; },

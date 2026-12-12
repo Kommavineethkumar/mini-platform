@@ -56,6 +56,8 @@ export function FeedbackPanel(p: FeedbackProps) {
   liveRoom.current = room;
   const liveFocus = useRef(focus);
   liveFocus.current = focus;
+  const liveAuthor = useRef(me.id);
+  liveAuthor.current = me.id;
   const [drafts, setDrafts] = useState<{ room: FeedbackRoom; frames: Map<ShapeId, string> } | null>(null);
   const draft = room && drafts?.room === room && focus ? drafts.frames.get(focus) ?? "" : "";
   const setDraft = (text: string, sentDraft?: string) => {
@@ -89,7 +91,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const reviewedDrafts = draftAction.current;
   const closed = useRef(false);
   useLayoutEffect(() => () => { closed.current = true; }, []);
-  const canSend = () => !closed.current && liveRoom.current === room && liveFocus.current === focus;
+  const canSend = () => !closed.current && liveRoom.current === room && liveFocus.current === focus && liveAuthor.current === me.id;
   const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; offset: number; page?: RemovedFrameDrafts; failedOffset?: number }>();
   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
   useEffect(() => () => { request.current++; }, [scope, room]);
@@ -190,7 +192,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         </span>
       </header>
       <ErrorNote error={p.error ?? problem} />
-      {room && p.tagBots?.on && <BoardBotsBar view={p.tagBots} readOnly={readOnly} />}
+      {room && p.tagBots?.on && <BoardBotsBar key={JSON.stringify([room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
       {!room && !p.error && <p class="chat-note"><Spinner /> Opening comments</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {room && state.status !== "loading" && (

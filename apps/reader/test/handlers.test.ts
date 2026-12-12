@@ -100,6 +100,21 @@ describe("agent actions on a real PDF", async () => {
     await expect(h["reader.goto.v1"]({ blockId: "nope" })).rejects.toThrow(/not in this PDF/);
   });
 
+  it("refuses a page the PDF does not have, saying how many it has, instead of moving to another page", async () => {
+    const { h, calls } = fake(structured);
+    const n = structured.pages.length;
+    await expect(h["reader.goto.v1"]({ page: n + 1 })).rejects.toThrow(new RegExp(`has ${n} page.*page ${n + 1} is not one of them`));
+    await expect(h["reader.goto.v1"]({ page: 0 })).rejects.toThrow(/page 0 is not one of them/);
+    await expect(h["reader.cite.v1"]({ page: n + 5 })).rejects.toThrow(/is not one of them/);
+    await expect(h["reader.open.v1"]({ path: "other/y.pdf", page: n + 1 })).rejects.toThrow(/is not one of them/);
+    expect(calls).toContainEqual(["open", "other/y.pdf", 1]);
+    await expect(h["reader.text.v1"]({ fromPage: n + 1 })).rejects.toThrow(/is not one of them/);
+    await expect(h["reader.text.v1"]({ toPage: n + 1 })).rejects.toThrow(/is not one of them/);
+    expect(calls.filter((c) => (c as unknown[])[0] === "goto")).toEqual([]);
+    const three = { ...structured, pages: [...structured.pages, ...structured.pages, ...structured.pages] };
+    await expect(fake(three).h["reader.text.v1"]({ fromPage: 3, toPage: 2 })).rejects.toThrow(/`toPage` \(2\) comes before `fromPage` \(3\)/);
+  });
+
   it("the topbar actions drive the view", async () => {
     const { h, ui } = fake(structured);
     await h["reader.open.picker.v1"](); await h["reader.find.open.v1"](); await h["reader.reflow.toggle.v1"]();

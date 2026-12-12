@@ -24,8 +24,8 @@ export function boardPrefixes(keys: string[]): { prefix: string; kind: BoardKind
   const seen = new Map<string, BoardKind>();
   for (const k of keys) {
     const m = /^(collab\/v1\/(?:p|t\/[^\n]+?))\/canvas\/(?:meta|e\/[^/]+|a\/[^/]+)$/.exec(k);
-    if (!m) continue;
-    const prefix = m[1]!;
+    const prefix = m?.[1];
+    if (!prefix) continue;
     seen.set(prefix, prefix === "collab/v1/p" ? "personal" : prefix.startsWith("collab/v1/t/j:") ? "project" : "workspace");
   }
   return [...seen].map(([prefix, kind]) => ({ prefix, kind })).sort((a, b) => a.prefix.localeCompare(b.prefix));

@@ -5,14 +5,35 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { agentGroups, finishedSince, remember, type AgentGroup, type FinishedRun } from "./agentAttentionLogic";
 import type { IslandKind } from "./island";
-import { decideShown } from "../api/client";
-import { appById, failToast, islands, openView, pendingRequests, refreshRequests, toast } from "./store";
+import type { MiniEvent } from "@mini/types";
+import { api, decideShown } from "../api/client";
+import { playChime } from "./agentChime";
+import { inboxOpen } from "./inbox";
+import { appById, eventTaps, failToast, islands, openView, pendingRequests, readSetting, refreshRequests, toast } from "./store";
 import { decideRefusal } from "./trustModel";
 import { stainLabOn } from "./stainLab";
 
 // The same test as `agentApp` in the store, but over every installed app, not only the launchable ones.
 const isAgent = (appId: string) => appById.value.get(appId)?.manifest.category === "agent" || appId.split(".").pop() === "agent";
 const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
+
+/** The core setting behind Settings > Notifications > "Play a sound when an agent finishes". Off until the person turns it on. */
+export const FINISHED_SOUND_KEY = "agents.finishedSound";
+export const finishedSound = signal(false);
+
+/** The inbox tab a caller wants shown (the palette's "Agents"); the panel takes it up once and clears it. */
+export const requestedInboxTab = signal<"agents" | null>(null);
+
+/** Open the inbox on its Agents tab, whether the inbox is closed or already open on Team. */
+export function openAgentsInbox(): void {
+  requestedInboxTab.value = "agents";
+  inboxOpen.value = true;
+}
+
+/** Read the sound choice from the core settings. A host that cannot be read leaves what is there. */
+async function loadSound(): Promise<void> {
+  try { finishedSound.value = readSetting<unknown>(await api.coreSettings() as Record<string, unknown>, FINISHED_SOUND_KEY, false) === true; } catch { /* offline: keep it */ }
+}
 
 /** Agent runs that have ended, newest first, kept until they are opened or dismissed. */
 export const finishedRuns = signal<FinishedRun[]>([]);
@@ -69,6 +90,12 @@ let wired = false;
 export function wireAgentAttention(): void {
   if (wired) return;
   wired = true;
+  void loadSound();
+  eventTaps.add((ev: MiniEvent) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.includes(FINISHED_SOUND_KEY)) void loadSound();
+  });
   // Every island's kind is tracked, agent or not: whether an app is an agent depends on the catalog, which may load after the
   // first islands do, and a done run that was already there must not look new when it does.
   let kinds = new Map<string, IslandKind>();
@@ -83,6 +110,7 @@ export function wireAgentAttention(): void {
     // Raising a toast reads the toast stack: that must not make this effect follow it.
     untracked(() => {
       finishedRuns.value = remember(finishedRuns.peek(), seen.runs);
+      if (finishedSound.peek()) playChime();
       for (const r of seen.runs) {
         toast(`${nameOf(r.appId)} finished${r.text ? `: ${r.text}` : ""}`, { icon: "check", action: "Open", onAction: () => openAgent(r.appId) });
       }

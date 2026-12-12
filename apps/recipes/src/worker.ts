@@ -2,6 +2,7 @@
 // scheduler all go through these. Storage is `storage.kv` (per app × workspace); steps call other apps' actions
 // through the dispatcher as this app, so the person's rules apply.
 import { defineWorker } from "@mini/sdk/worker";
+import { expectedProblem, undoPause, undoResume } from "./undo";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import {
   BOT_TRIGGER,
@@ -568,6 +569,12 @@ const senderOf = (ctx: WorkerCtx): string => (ctx.actor.kind === "app" ? `app:${
 
 const createdBy = callerOf;
 
+/** An undo's check (undo.ts): the routine must still be as the change left it, else nothing changes. */
+function unchangedSince(expected: unknown, r: Routine) {
+  const problem = expectedProblem(expected, r);
+  if (problem) throw Object.assign(new Error(problem), { code: "conflict", detail: { routine: r.id } });
+}
+
 async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
   const key = String(id ?? "");
   if (!key) throw new Error('"id" is required');
@@ -960,11 +967,14 @@ export default defineWorker<RecipesActions>({
 
   async "recipes.routine.pause.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
+    unchangedSince(input?.expectedRoutine, r);
     const next: Routine = { ...r, enabled: false, updatedAt: Date.now() };
     delete next.pausedReason;
     await saveRoutine(ctx, next);
     await hostSet(ctx, next).catch((e) => { if (errCode(e) !== "not_found") throw e; });
-    return { routine: next };
+    // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.
+    const undo = undoPause(next, r.enabled);
+    return { routine: next, ...(undo ? { undo } : {}) };
   },
 
   /**
@@ -977,11 +987,13 @@ export default defineWorker<RecipesActions>({
     if (by !== "you" && r.createdBy !== by) {
       throw Object.assign(new Error("Only the person can resume this routine (Recipes, or Bot Studio in Agent)."), { code: "forbidden", detail: { routine: r.id } });
     }
+    unchangedSince(input?.expectedRoutine, r);
     const next: Routine = { ...r, enabled: true, updatedAt: Date.now() };
     delete next.pausedReason;
     await saveRoutine(ctx, next);
     await hostSet(ctx, next);
-    return { routine: next };
+    const undo = undoResume(next, !r.enabled);
+    return { routine: next, ...(undo ? { undo } : {}) };
   },
 
   /** Run now. The host's scheduler does it, so a run that is still going is skipped and failures are counted like scheduled ones. */

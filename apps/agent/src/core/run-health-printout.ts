@@ -1,5 +1,6 @@
 // Run-health printout: which rules fired on the newest runs, so the owner can judge false alarms before any UI exists.
 // Ids, run ids, tool names, error classes and counts only; the type has no text field and stored values are re-checked.
+import { SIGNAL_IDS } from "./run-health";
 import type { SignalId, SignalLevel } from "./run-health";
 import { backfillStamps, readIssues, runStampKey } from "./run-health-store";
 import type { IssueState } from "./run-health-issues";
@@ -22,12 +23,6 @@ const LIMIT_MAX = 200;
 const KEY_MAX = 64;
 
 /** Declaration order of `SignalId`; `Record` makes the compiler flag a missing id. */
-const SIGNAL_IDS: Record<SignalId, true> = {
-  run_failed: true, stopped_by_limit: true, empty_answer: true, repeated_tool_error: true, retry_storm: true,
-  high_tool_error_rate: true, no_progress_loop: true, circuit_opened: true, undelivered_handoff: true,
-  unknown_outcome: true, cost_spike: true, slow_run: true, broken_tool_across_runs: true,
-  used_fallback_model: true, escalated: true, guard_tripped: true, finished_clean: true,
-};
 const ORDER = Object.keys(SIGNAL_IDS) as SignalId[];
 
 interface Seen { runId: string; subject: string; done: boolean; hits: Array<{ id: SignalId; level: SignalLevel | null; key?: string }> }
@@ -46,11 +41,12 @@ function seenOf(stamp: unknown): Seen | undefined {
   return { runId: stamp.runId, subject: typeof stamp.subject === "string" ? stamp.subject : "", done: stamp.status === "done", hits };
 }
 
-export async function buildPrintout(store: AgentStore, kv: KvStore, opts: { limit?: number; now?: () => number } = {}): Promise<Printout> {
+export async function buildPrintout(store: AgentStore, kv: KvStore, opts: { limit?: number; now?: () => number; off?: boolean } = {}): Promise<Printout> {
   const now = opts.now ?? Date.now;
   const n = typeof opts.limit === "number" && Number.isFinite(opts.limit) ? Math.floor(opts.limit) : LIMIT_MAX;
   const limit = Math.max(1, Math.min(LIMIT_MAX, n));
   const out: Printout = { generatedAt: now(), considered: 0, cleanLooking: 0, rules: [], openIssues: [], flagged: [] };
+  if (opts.off) return out; // the switch is off: nothing is stamped, read or written
 
   const seen: Seen[] = [];
   try {

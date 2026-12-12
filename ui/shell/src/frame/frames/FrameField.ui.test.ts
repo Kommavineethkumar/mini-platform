@@ -103,6 +103,22 @@ it("with `items`, draws the page items (and `itemsEnd`) in a box of their own ri
   expect(root.querySelector("[data-testid=frame-items]")).toBeNull();
 });
 
+it("with `keepItems`, shows the page items the field's box has room for at a narrow window, where the band folds them into More (BRW-04)", () => {
+  // happy-dom lays nothing out: give the field's box a width so there is room to fit against.
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 600, height: 44, left: 0, top: 0, right: 600, bottom: 44, x: 0, y: 0, toJSON: () => ({}) });
+  try {
+    for (const tier of ["tight", "compact"] as const) {
+      bands.value = new Map([["b1", view({ tier })]]);
+      act(() => render(h(FrameField, { item, class: "x-field", nav: "x-nav", tabChip: false }), root));
+      expect(labels(root.querySelector("[data-testid=band-items]")), `${tier}: the band's own fit`).toEqual(["More"]);
+      act(() => render(null, root));
+      act(() => render(h(FrameField, { item, class: "x-field", nav: "x-nav", tabChip: false, keepItems: true }), root));
+      expect(labels(root.querySelector("[data-testid=band-items]")), `${tier}: keepItems`).toEqual(["Bookmark this page", "More"]);
+      act(() => render(null, root));
+    }
+  } finally { rect.mockRestore(); }
+});
+
 it("wires the toolbar's messages itself: a window that starts in a theme frame never mounts Classic's TopBand", () => {
   wire.mockClear();
   act(() => render(h(FrameField, { item, fallback: h("span", { class: "fb" }) }), root));

@@ -39,7 +39,7 @@ vi.mock("./webview", () => ({
   },
 }));
 
-const { startXrayCuts, setCut, setCuts, setPaused, setEverywhere, setEverywhereSites, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests, stopped, noteStopped } = await import("./xrayCuts");
+const { startXrayCuts, setCut, setCuts, setPaused, setEverywhere, setEverywhereSites, setEverywhereFromHere, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests, stopped, noteStopped } = await import("./xrayCuts");
 const { settings } = (await import("./state")) as unknown as { settings: ReturnType<typeof signal<{ labsXray: boolean }>> };
 const emit = (e: unknown) => { for (const f of new Set(h.listeners)) f(e); };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -264,6 +264,43 @@ describe("X-ray cuts", () => {
     expect(h.blocked, "nothing to cut, nothing sent").toEqual([]);
     settings.value = { labsXray: false };
   });
+  it("widens a press's cut on this site to every site on a second press, and that Undo puts it back to this site only, with no new call for its pages", async () => {
+    resetXrayCutsForTests();
+    h.blocked.length = 0; h.saved.length = 0; h.savedEverywhere.length = 0; h.savedLet.length = 0; h.refuse.clear();
+    h.storedPaused = []; h.storedEverywhere = []; h.storedLet = {};
+    settings.value = { labsXray: true };
+    startXrayCuts();
+    await settle();
+    setCuts("w1", ["doubleclick.net", "hotjar.com"], true);
+    h.blocked.length = 0; h.saved.length = 0;
+
+    setEverywhereFromHere("w1", ["doubleclick.net", "hotjar.com"], true);
+    expect(h.savedEverywhere.at(-1)).toEqual(["doubleclick.net", "hotjar.com"]);
+    expect(h.saved.at(-1), "news.test's own list gives them up").toEqual({ "news.test": ["ads.test"] });
+    expect(cutsForPage("w1").sites).toEqual(["ads.test"]);
+    expect(cutsForPage("w1").everywhere).toEqual(["doubleclick.net", "hotjar.com"]);
+    expect(h.blocked, "news.test's pages block the same hosts, so only shop.test's page is told").toEqual([["w3", ["doubleclick.net", "hotjar.com"]]]);
+
+    h.blocked.length = 0;
+    setEverywhereFromHere("w1", ["doubleclick.net", "hotjar.com"], false);
+    expect(h.savedEverywhere.at(-1)).toEqual([]);
+    expect(h.saved.at(-1), "cut on news.test again").toEqual({ "news.test": ["ads.test", "doubleclick.net", "hotjar.com"] });
+    expect(cutsForPage("w1").everywhere).toEqual([]);
+    expect(h.blocked, "one change: news.test's pages are told nothing new").toEqual([["w3", []]]);
+
+    h.blocked.length = 0;
+    const saves = [h.saved.length, h.savedEverywhere.length];
+    setCuts("w2", ["criteo.com"], true);
+    setEverywhereFromHere("w2", ["criteo.com"], true);
+    expect(cutsForPage("w2").everywhere).toEqual(["criteo.com"]);
+    expect(cutsForPage("w3").everywhere, "a private widen holds in private tabs only").toEqual([]);
+    setEverywhereFromHere("w2", ["criteo.com"], false);
+    expect(cutsForPage("w2").sites).toContain("criteo.com");
+    expect(cutsForPage("w2").everywhere).toEqual([]);
+    expect([h.saved.length, h.savedEverywhere.length], "nothing from a private tab is saved").toEqual(saves);
+    settings.value = { labsXray: false };
+  });
+
   it("reads, once a page with cuts has loaded, how many of its requests to the cut hosts didn't go through, for the mark only", async () => {
     resetXrayCutsForTests();
     h.blocked.length = 0; h.refuse.clear(); h.originsCalls.length = 0; h.originsFail = false;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { botStateLine } from "../src/core/bot-standing-words";
 import { chatEntries, publishSidebar } from "../src/ui/sidebar";
 
 /** The value, or a clear failure when the test setup did not produce it. */
@@ -27,6 +28,18 @@ describe("sidebar entries", () => {
       { id: "c6", title: "Odd", updatedAt: 2, forkOf: { conversationId: "c6", title: "Odd" } },
     ] as never);
     expect(e.filter((x) => x.from).map((x) => [x.id, x.from])).toEqual([["c2", [{ rel: "forked", id: "c1" }]]]);
+  });
+  it("says the shared circuit words under a stopped bot's row, with no new dot", () => {
+    const e = chatEntries([
+      { id: "stopped", title: "Stopped", updatedAt: 50, bot: true, botHealth: { circuitOpen: true, consecutiveFailures: 5 }, lastStatus: "failed" },
+      { id: "fine", title: "Fine", updatedAt: 40, bot: true },
+      { id: "closed", title: "Closed", updatedAt: 30, bot: true, botHealth: { circuitOpen: false, consecutiveFailures: 1 } },
+      { id: "plain", title: "Plain chat", updatedAt: 20, botHealth: { circuitOpen: true, consecutiveFailures: 5 } },
+    ] as never);
+    const row = (id: string) => must(e.find((x) => x.id === id), id);
+    expect(row("stopped").subtitle).toBe(botStateLine({ why: "circuit" }));
+    expect(row("stopped").state?.unread).toBe(false);
+    for (const id of ["fine", "closed", "plain"]) expect("subtitle" in row(id)).toBe(false);
   });
   it("publishes chats newest first and nests a live run under its chat", () => {
     const e = chatEntries([

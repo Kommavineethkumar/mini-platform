@@ -13,7 +13,7 @@ import { isChromeAct, isDismissBy, isGlideAct, isHyperCode, isShellKey, type Chr
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
-import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
+import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, parseSeamPlace, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointFocusedMessage, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
@@ -111,7 +111,7 @@ export type AppMessage =
   | HandTargetMessage
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
   | HandDoneMessage
-  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean; place?: SeamPlace }
   /** Flow BRW-21: the Browser's right-click menu ran one of the Lasso card's text shortcuts (the shell acts on it only from the Browser's frame). */
   | { type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
@@ -131,7 +131,8 @@ export type AppMessage =
   | { type: "developerMode.ask"; id: string }
   // Customs (labs), the crossing: the Agent asks to take the person's question to another Room (state/roomAsk.ts checks the
   // sender, the lab and the Room; only the person's press on the shell's own card switches). Answered with `room.ask.result {re}`.
-  | { type: "room.ask"; id: string; room: string; text: string }
+  // `fresh` (round fifty-nine): start a new chat in that Room with nothing at all, the hub's "Start fresh, no note".
+  | { type: "room.ask"; id: string; room: string; text: string; fresh?: true }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -381,6 +382,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const rect = x !== undefined && y !== undefined && w !== undefined && h !== undefined && w >= 0 && h >= 0 ? { x, y, w, h } : undefined;
       let url: string | undefined;
       if (typeof d.url === "string" && d.url.length <= 2048) { try { if (/^https?:$/.test(new URL(d.url).protocol)) url = d.url; } catch { /* not a URL: dropped */ } }
+      const place = isPrivate || !d.text ? null : parseSeamPlace(d.place);
       return {
         type: "selection",
         text: isPrivate ? "" : d.text.slice(0, 4000),
@@ -389,6 +391,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ...(url ? { url } : {}),
         ...(typeof d.title === "string" ? { title: d.title.slice(0, 300) } : {}),
         ...(isPrivate ? { private: true } : {}),
+        // Living seams: where in the app the text was selected (`mini.seam.place`, ids only), never with a private selection.
+        ...(place ? { place } : {}),
       };
     }
     case "lasso.run": { // flow BRW-21: a Lasso shortcut from the Browser's right-click menu, on the text it names
@@ -473,7 +477,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id ? { type: "developerMode.ask", id } : null;
     case "room.ask": { // Customs (labs): needs an id (the answer is `room.ask.result {re}`); a Room id and a question, both bounded
       const room = str(d.room, ROOM_ASK_ID_MAX), text = str(d.text, ROOM_ASK_TEXT_MAX);
-      return id && room && text !== undefined ? { type: "room.ask", id, room, text } : null;
+      if (d.fresh !== undefined && d.fresh !== true) return null;
+      return id && room && text !== undefined ? { type: "room.ask", id, room, text, ...(d.fresh === true ? { fresh: true as const } : {}) } : null;
     }
     case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
       const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);

@@ -16,6 +16,8 @@ export const LENS_ITEM = "engine";
 export const EXT_HOLE_ITEM = "exthole";
 /** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
 export const LOGIN_OFFER_ITEM = "vaultLogin";
+/** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
+export const PLACE_ITEM = "pinPlace";
 
 export interface ToolbarInput {
   tabId?: string | null;
@@ -69,6 +71,9 @@ export interface ToolbarInput {
   loginOffer?: { host: string };
   /** The tab's identity (core/identity.ts `labelOf`): shown in the band before the person navigates. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
+  /** Gravity (Labs) is on and this tab offers a place step (core/pagePlace.ts `toolbarPlaceStep`): the pin button's words, and
+   *  whether the tab is pinned at its place (drawn pressed). Absent: no pin button. */
+  place?: { label: string; active: boolean };
 }
 
 /** Flags that are false or missing are left out, as the shell's validation would leave them out: what we send is what it keeps. */
@@ -86,6 +91,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   const list: ToolbarItem[] = [
     ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
+    ...(i.place && i.web && i.place.label.trim() ? [{ id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: "band", active: i.place.active } as ToolbarItem] : []),
     { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
     { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "band", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Shift+R" },
     { id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" },

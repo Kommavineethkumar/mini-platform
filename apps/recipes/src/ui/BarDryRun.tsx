@@ -6,7 +6,7 @@
 // drawing goes when the shell says so (the row moved, the bar closed, or the action is about to run).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { dryCaption, dryDetail, dryTarget, recipesDryRun, type DryAsk, type DryStep, type RecipesDryContext, type RecipesDryRun } from "../barPreview";
+import { dryCaption, dryDetail, dryTarget, dryUndo, recipesDryRun, type DryAsk, type DryStep, type RecipesDryContext, type RecipesDryRun } from "../barPreview";
 
 /** The part of `mini.bar` Recipes uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
 export interface BarLike { onPreview?: (h: (req: DryAsk) => { label?: string; end: () => void } | null) => () => void }
@@ -53,6 +53,7 @@ export function BarDryRunView({ run }: { run: RecipesDryRun }) {
         </ol>
       )}
       {dryDetail(run).map((line, i) => <div class="bar-dry-sub" key={i}>{line}</div>)}
+      {dryUndo(run) && <div class="bar-dry-sub bar-dry-undo">{dryUndo(run)}</div>}
     </div>
   );
 }

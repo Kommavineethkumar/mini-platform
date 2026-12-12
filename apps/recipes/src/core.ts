@@ -4,6 +4,7 @@
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
 import { type BotLookInfo, botLookOf } from "@mini/types";
+import type { ExpectedRoutine, RecipesUndo } from "./undo";
 
 export type InputType = "text" | "url" | "choice" | "path";
 export type Mode = "ask" | "full" | "read";
@@ -993,8 +994,8 @@ export type RecipesActions = {
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string } };
-  "recipes.routine.pause.v1": { input: { id: string }; output: { routine: Routine } };
-  "recipes.routine.resume.v1": { input: { id: string }; output: { routine: Routine } };
+  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
+  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string }; output: { deleted: boolean } };
   "recipes.activity.v1": { input: { day?: "today" | "yesterday"; tzOffsetMinutes?: number }; output: { text: string; count: number; apps: string[] } };
@@ -1108,7 +1109,7 @@ export interface BotInfo { id: string; title: string; role: string; mode: string
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
   if (!b.enabled) return "Disabled";
   if (b.paused) return "Paused";
-  if (/open|trip/i.test(b.circuitState)) return "Circuit open";
+  if (/open|trip/i.test(b.circuitState)) return "Stopped after repeated failures"; // the shared words: apps/agent/src/core/bot-standing-words.ts
   return null;
 }
 

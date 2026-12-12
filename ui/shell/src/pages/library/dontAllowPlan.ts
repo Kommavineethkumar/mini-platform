@@ -131,3 +131,14 @@ export function dontAllowRestoredText(
   return [head, reach, asks, refusal ?? ""].filter(Boolean).join(" ");
 }
 
+
+/**
+ * What the line after a press says about its undo (portal.html#touch, Installed: "Undo for 10 minutes: tick an area
+ * again"). With areas that can come back on their own from the map, it says a press on one puts back just that one.
+ */
+export function dontAllowUndoText(tickable: boolean, areas: number): string {
+  if (!tickable || !areas) return "You can undo this for 10 minutes.";
+  return areas === 1
+    ? "You can undo this for 10 minutes, or press the area on the map again to put it back."
+    : "You can undo this for 10 minutes, or press an area on the map again to put just that one back.";
+}

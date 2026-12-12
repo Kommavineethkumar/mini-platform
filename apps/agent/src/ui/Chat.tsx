@@ -1,13 +1,13 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { AgentBarDryRun } from "./BarDryRun";
-import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
+import { Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import type { Conversation, ConversationSummary, ConvItem, Run, RunCheckpoint } from "../core/types";
+import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
-import { runReceipt } from "../core/rewind-files";
-import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
+import { UNSAVED_MOVE_NOTE } from "../core/worktree";
+import type { ChatFilter, Controller, UiState } from "./controller";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
@@ -15,7 +15,7 @@ import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
-import { CustomsCarryingLine } from "./CustomsCarrying";
+import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { MessageMenu } from "./MessageMenu";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
@@ -32,6 +32,7 @@ import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { replayLocked } from "./replayModel";
 import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
 import { RunSummaryCard } from "./RunSummaryCard";
+import { Rewind } from "./RunReceipt";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
@@ -68,143 +69,6 @@ function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: bo
       <span class="num">{v.index + 1}/{v.members.length}</span>
       <button type="button" aria-label="Next version" title={why ?? v.members[v.index + 1]?.label ?? "Next version"} disabled={busy || v.index >= v.members.length - 1} onClick={() => go(1)}><Icon name="right" size={11} /></button>
     </span>
-  );
-}
-
-const REWIND_OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Restore", "agent"], delete: ["Remove", "warn"], skip: ["Skip", "neutral"] };
-
-/** What rewinding a run's files would do, checked without changing anything, and the button that does it. */
-function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
-  const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
-  const [force, setForce] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  useEffect(() => {
-    let live = true;
-    void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); });
-    return () => { live = false; };
-  }, [cp.id]);
-  const steps = plan?.steps ?? [];
-  const changed = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run");
-  const other = (plan?.conflicts ?? []).length - changed.length;
-  const doable = steps.filter((x) => x.op !== "skip").length + (force ? changed.length : 0);
-  const run = async () => {
-    setBusy(true);
-    try {
-      const r = await c.restoreCheckpointFiles(cp.id, force ? { force: true } : {});
-      setNote(r.errors.length ? `Put back ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.");
-    } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e));
-    }
-    setBusy(false);
-  };
-  return (
-    <div class="ag-rewind">
-      <div><b>Rewind files</b> <span class="muted">to before “{cp.label}”</span></div>
-      {!plan ? <div class="muted" role="status">Checking the files…</div> : plan.errors.length > 0 && !steps.length ? <div role="alert" style={{ color: "var(--danger-ink)" }}>{plan.errors.join(" ")}</div> : (
-        <>
-          <ul aria-label="What rewinding would do">
-            {steps.map((st) => {
-              const [label, kind] = REWIND_OP[st.op] ?? [st.op, "neutral"];
-              return <li key={st.path} title={st.reason}><Pill kind={kind}>{label}</Pill><span class="p">{st.path}</span>{st.reason && <span class="muted">{st.reason}</span>}</li>;
-            })}
-          </ul>
-          {changed.length > 0 && (
-            <div class="ag-rewind-conflict" role="alert">
-              <Icon name="warn" size={13} />
-              <span>{changed.length} file{changed.length === 1 ? " was" : "s were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
-            </div>
-          )}
-          {changed.length > 0 && <Checkbox checked={force} onChange={(on) => setForce(on)} label="Overwrite the files changed since" />}
-          {other > 0 && <div class="muted">{other} file{other === 1 ? "" : "s"} cannot be put back here.</div>}
-        </>
-      )}
-      {note && <div role="status">{note}</div>}
-      <div style={{ display: "flex", gap: "var(--sp-15)", justifyContent: "flex-end" }}>
-        <Button size="sm" kind="primary" disabled={!plan || busy || locked || doable === 0} onClick={() => void run()}>{busy ? "Restoring…" : "Restore files"}</Button>
-      </div>
-      {locked && <div class="muted">Wait for the run to finish first.</div>}
-    </div>
-  );
-}
-
-/** The one-line outcome of an undo: what was put back and what was left alone because it changed since. */
-const undoNote = (r: RestoreFilesResult): string => {
-  const left = (r.conflicts ?? []).length;
-  const put = r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.";
-  const kept = left ? ` ${left} changed since and ${left === 1 ? "was" : "were"} left alone.` : "";
-  return r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept;
-};
-
-/**
- * Under a run that changed files: a receipt of what it did ("3 files +12 −4") with Undo, which asks once, naming how
- * many files it will put back, and Review, which shows the file-by-file plan first. Files edited since are left alone.
- */
-function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
-  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const [armed, setArmed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  const [undone, setUndone] = useState(false);
-  // What undoing would do, checked without changing anything when the confirm opens: how many files go back, how many were edited since.
-  const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
-  const confirm = useRef<HTMLSpanElement>(null);
-  const row = useRef<HTMLDivElement>(null);
-  const receipt = useMemo(() => runReceipt(cp.files), [cp.files]);
-  const n = receipt.files;
-  useEffect(() => {
-    if (!armed) return;
-    // The button that was pressed is gone: put the keyboard on the question's answer.
-    confirm.current?.querySelector("button")?.focus();
-    let live = true;
-    setPlan(undefined);
-    void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); }, () => {});
-    return () => { live = false; };
-  }, [armed, cp.id]);
-  const disarm = () => {
-    setArmed(false);
-    // Back to where the question was asked from.
-    queueMicrotask(() => row.current?.querySelector<HTMLElement>("button")?.focus());
-  };
-  const undo = async () => {
-    setBusy(true);
-    try {
-      const r = await c.restoreCheckpointFiles(cp.id);
-      setNote(undoNote(r));
-      if (r.restored && !r.errors.length) setUndone(true);
-    } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
-    setBusy(false);
-    setArmed(false);
-  };
-  const doable = (plan?.steps ?? []).filter((x) => x.op !== "skip").length;
-  const edited = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run").length;
-  const question = !plan || plan.errors.length > 0
-    ? `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn? Files edited since are left alone.`
-    : edited
-      ? `Put back ${doable} of ${n} file${n === 1 ? "" : "s"}? ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.`
-      : `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn?`;
-  return (
-    <div class="ag-rewind-row" ref={row}>
-      <span class="ag-receipt">
-        {n} file{n === 1 ? "" : "s"}
-        {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
-      </span>
-      {undone ? null : armed ? (
-        <span class="ag-receipt-confirm" ref={confirm}>
-          <span>{question}</span>
-          <Button size="sm" kind="primary" disabled={busy || locked} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
-          <Button size="sm" kind="ghost" disabled={busy} onClick={disarm}>Keep changes</Button>
-        </span>
-      ) : (
-        <>
-          <Button size="sm" kind="ghost" icon="history" disabled={locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => { setNote(""); setAt(null); setArmed(true); }}>Undo</Button>
-          <Button size="sm" kind="ghost" haspopup="dialog" label={`Review what undoing would do: ${cp.label}`}
-            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Review</Button>
-        </>
-      )}
-      {note && <span class="muted" role="status">{note}</span>}
-      {at && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
-    </div>
   );
 }
 
@@ -330,20 +194,32 @@ function useWide(min: number) {
 
 /** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. */
 function useStickToBottom(dep: unknown) {
-  const ref = useRef<HTMLDivElement>(null);
+  const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const on = () => (pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
-    el.addEventListener("scroll", on, { passive: true });
-    return () => el.removeEventListener("scroll", on);
+  const detach = useRef<(() => void) | undefined>(undefined);
+  // A callback ref, not a mount effect: the thread element unmounts whenever the person visits Tasks, Mail or a branch compare and
+  // returns as a new node, so the listener and observer must follow whichever element is live.
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    detach.current?.();
+    detach.current = undefined;
+    el.current = node;
+    if (!node) return;
+    pinned.current = true;
+    const on = () => (pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80);
+    node.addEventListener("scroll", on, { passive: true });
+    // The streaming reply grows frame by frame between `dep` changes (see `useFlowedText`), so follow the thread's own growth too.
+    const follow = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { if (pinned.current) node.scrollTop = node.scrollHeight; });
+    follow?.observe(node, { childList: true, subtree: true, characterData: true });
+    detach.current = () => {
+      node.removeEventListener("scroll", on);
+      follow?.disconnect();
+    };
   }, []);
   useEffect(() => {
-    const el = ref.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+    const node = el.current;
+    if (node && pinned.current) node.scrollTop = node.scrollHeight;
   }, [dep]);
-  return ref;
+  return { attach, el };
 }
 
 const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", ""] };
@@ -651,20 +527,24 @@ function heroTagline(s: UiState): string {
   return apps ? `works through ${apps} ${apps === 1 ? "app" : "apps"}` : "works through your apps";
 }
 
-/** The chat's branches (when it has more than one) and where it was forked from. */
 /** Another chat is running in the folder this one works in: say so, and offer a worktree thread, which has a folder of its own. */
-export function FolderCollisionNote({ conv, s, onWorktree }: { conv: Conversation; s: UiState; onWorktree(): void }) {
+export function FolderCollisionNote({ conv, s, onWorktree, onMove }: { conv: Conversation; s: UiState; onWorktree(): void; /** Take this chat itself into a worktree of its own; absent: not offered. */ onMove?(): void }) {
   const rivals = folderRivals(conv, s.convs, (id) => !!s.sessions[id]?.running);
   if (!rivals.length) return null;
+  // A chat never saved cannot hold a worktree yet; say so beside the button rather than after a click.
+  const saved = s.convs.some((x) => x.id === conv.id);
   const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
   return (
     <div class="ag-folder-note" role="status" data-folder-collision="">
       <span>{who} working in this folder, so edits may collide. A worktree thread is a separate chat on its own branch and folder; this chat and its draft stay here.</span>
       <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
+      {onMove && <Button size="sm" kind="ghost" disabled={!saved || !!s.sessions[conv.id]?.running} onClick={onMove}>Move to a worktree</Button>}
+      {onMove && !saved && <span class="muted" data-folder-unsaved="">{UNSAVED_MOVE_NOTE}</span>}
     </div>
   );
 }
 
+/** The chat's branches (when it has more than one) and where it was forked from. */
 export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState; conv: Conversation; /** Open Compare branches; absent: not offered. */ onCompare?: () => void }) {
   const branches = conv.branches ?? [];
   if (branches.length < 2 && !conv.forkOf) return null;
@@ -759,7 +639,7 @@ export function Chat({ c }: { c: Controller }) {
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const carryingRun = liveRun ?? currentRun;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
-  const scroll = useStickToBottom(tick);
+  const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
   useScrollEdges(scroll, tick);
   // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
   const [paneRoom, setPaneRoom] = useState(true);
@@ -908,7 +788,7 @@ export function Chat({ c }: { c: Controller }) {
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
         {conv && page === "chat" && railRoom && paneRoom && <TurnRail key={conv.id} items={conv.items} />}
-        <div class="ag-scroll mini-scroll-fade-top" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
+        <div class="ag-scroll mini-scroll-fade-top" ref={attachScroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>
           ) : noModels && !conv ? (
@@ -957,7 +837,8 @@ export function Chat({ c }: { c: Controller }) {
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
-        {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} />}
+        {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
+        {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}

@@ -1,5 +1,7 @@
 import { BG_NAMES, BG_SPECS } from "./bg-tasks";
 import { MAX_GRAPH_NODES } from "./task-graph";
+import { THRESHOLDS } from "./run-health";
+import { REPORT_KINDS } from "./run-health-reports";
 import { surfaceToolSpec } from "./surface";
 // The loop's own tools: a checklist the model keeps (H19), questions to the person (H32), sub-agents (H19), the plan and
 // review artifacts of plan and review mode, and hand-offs to bots. They are not Mini actions: the loop handles them.
@@ -7,14 +9,15 @@ import { surfaceToolSpec } from "./surface";
 import { deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "./bot-state";
 import type { AskQuestion, AskQuestionPart, BotMemoryEntry, KvStore, PlanArtifact, PlanStep, ReviewFinding, ReviewReport, SubagentRoleId, Thinking, TodoItem, TodoStatus, ToolSpec, WaitFor } from "./types";
 
-import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, SHOW_UI_TOOL } from "./virtual-names";
+import { TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, BOT_STATE_SET, BOT_STATE_GET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN, BOT_MEMORY_TOOLS, READ_ONLY_VIRTUAL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL, WAKE_TOOLS, SHOW_UI_TOOL, REPORT_ISSUE, BOARD_TOOLS } from "./virtual-names";
 export * from "./virtual-names";
 export const VIRTUAL_TOOLS = new Set([
   ...BG_NAMES,
   "agent_status", "agent_cancel", "agent_send", "agent_wait",
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, GOAL_COMPLETE, ASK_TOOL, DELEGATE_TOOL, DELEGATE_PARALLEL_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE,
   ...BOT_MEMORY_TOOLS, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, MAIL_SEND_TOOL, TASK_ASSIGN_TOOL,
   ...WAKE_TOOLS, SHOW_UI_TOOL,
+  ...BOARD_TOOLS,
 ]);
 /**
  * The loop's own tools a run that mail started may use without its owner: reads, its own checklist, questions to the owner,
@@ -23,7 +26,8 @@ export const VIRTUAL_TOOLS = new Set([
  */
 export const MAIL_RUN_FREE_TOOLS = new Set([
   ...READ_ONLY_VIRTUAL, "task_output", "task_wait", "agent_status", "agent_wait",
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, MAIL_SEND_TOOL, REPORT_ISSUE,
+  ...BOARD_TOOLS,
 ]);
 /** How many bot-to-bot hand-offs one task may chain. */
 export const MAX_HANDOFF_DEPTH = 3;
@@ -49,6 +53,8 @@ export interface VirtualSpecOptions {
   background?: boolean;
   activate?: boolean;
   escalate?: boolean;
+  /** Offer `report_issue` (the run-health self-report). */
+  report?: boolean;
   bot?: boolean;
   executingPlan?: boolean;
   /** Plan mode: offer `submit_plan`. */
@@ -396,6 +402,20 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   }
   if (o.escalate) {
     specs.push({ name: ESCALATE_MODEL, description: "Switch subsequent model steps from the triage model to the primary model when the task needs more capability.", inputSchema: { type: "object", properties: { reason: { type: "string", minLength: 1, maxLength: 500 } }, required: ["reason"] } });
+  }
+  if (o.report) {
+    specs.push({
+      name: REPORT_ISSUE,
+      description: "Tell the person, once, that something about this run is wrong with the setup, not with the task: a tool is broken, you lack context you need, the instructions are unclear, or you are blocked. Not for errors you can work around. At most 3 per run; it never stops the run.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: [...REPORT_KINDS] },
+          note: { type: "string", minLength: 1, maxLength: THRESHOLDS.reportNoteChars, description: "One or two plain sentences. No secrets." },
+        },
+        required: ["kind", "note"],
+      },
+    });
   }
   if (o.bot) {
     const kinds = ["cursor", "seen", "summary", "note"];

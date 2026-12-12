@@ -9,6 +9,7 @@ import { MiniApiError } from "@mini/sdk";
 import { mini } from "./mini";
 import { surfaceOf } from "./engines/offscreen";
 import { wv } from "./webview";
+import { fitScreenshot, type Shot } from "./screenshotFit";
 import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
 import { activeTab, dispatch, tabs, uid } from "./state";
 import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./automation";
@@ -140,6 +141,13 @@ async function typeAction(input: { selector?: string; text?: string; submit?: bo
   return { ok: true, tabId: t.id, submitted: !!r.submitted };
 }
 
+/** A screenshot is for the agent to read, so it asks the host for a JPEG at this quality rather than a lossless PNG. */
+const SCREENSHOT_QUALITY = 80;
+
+function shotResult(s: Shot) {
+  return { ok: true, mime: s.mime, data: s.data };
+}
+
 async function screenshotAction(input: { tabId?: string; runId?: string }) {
   await assertNotStopped();
   const t = await pickTab(input);
@@ -149,17 +157,18 @@ async function screenshotAction(input: { tabId?: string; runId?: string }) {
   const wvId = webviewIdOf(t.id);
   if (wvId) {
     try {
-      const r = await wv.capture(wvId);
+      const r = await wv.capture(wvId, { format: "jpeg", quality: SCREENSHOT_QUALITY });
       const png = r.png ?? r.dataUrl?.replace(/^data:image\/png;base64,/, "");
-      if (png) return { ok: true, mime: "image/png", data: png };
+      if (r.data) return shotResult(await fitScreenshot({ mime: r.mime ?? "image/jpeg", data: r.data, width: r.width, height: r.height }, SCREENSHOT_QUALITY));
+      if (png) return shotResult(await fitScreenshot({ mime: "image/png", data: png, width: r.width, height: r.height }, SCREENSHOT_QUALITY));
     } catch (e) {
       const code = (e as { code?: string }).code;
       if (code !== "unsupported" && code !== "unsupported_role" && code !== "not_found") throw e;
       const dataUrl = surfaceOf(wvId)?.canvas?.toDataURL("image/png");
-      if (dataUrl?.startsWith("data:image/png;base64,")) return { ok: true, mime: "image/png", data: dataUrl.slice("data:image/png;base64,".length) };
+      if (dataUrl?.startsWith("data:image/png;base64,")) return shotResult(await fitScreenshot({ mime: "image/png", data: dataUrl.slice("data:image/png;base64,".length) }, SCREENSHOT_QUALITY));
     }
   }
-  throw new MiniApiError("unsupported_role", "Screenshots aren't available yet: the desktop app doesn't expose page capture. Use browser.read.v1 to get the page text.");
+  throw new MiniApiError("unsupported_role", "Screenshots aren't available for this page: the browser engine can't capture it. Use browser.read.v1 to get the page text.");
 }
 
 /** An address on this computer: where an app being built is served, and the only place `browser.check_url.v1` goes. */

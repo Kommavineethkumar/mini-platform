@@ -206,6 +206,7 @@ Triage 2026-11-07 (PL-47): a row is `open` only when its evidence was looked for
 | P32-1 | reader + portal (Prompt 32, document review) | **Install review and catalog: Reader now declares `portal.api`** (optional: without it Reader reads PDFs as before) and a new intent `open.review` (`{review: {reviewId, revision, page, quote?}}`). An integrator should confirm `portal.api` is granted to first-party Reader the way it is to Browser, repack Reader and the Portal app, and update `packages/catalog.json` (not touched on this branch). Portal side: new snapshot kind `document`, migration `p32_document_reviews` (appended last), routes in `docs/PORTAL_API.md` § Document reviews. | open |
 | RV9-1 | reader (viewer core, Task 9) | **kit (`ui/kit/src/icons.ts`): add `rotate-left` and `rotate-right` icons**, and optionally a `zoom` (magnifier with a plus) icon. Reader's View popover offers "Rotate left" and "Rotate right" and its bar has a zoom percent control; the kit has no rotate icons, so the menu items and the View tool are text only for now. Once the icons exist Reader will put them beside the labels (the labels stay). | open |
 | RV10c-1 | reader (viewer core, Task 10c) | **kit (`ui/kit/src/components.tsx`, `useFocusScope` menu mode): match `[role^="menuitem"]`, not `[role="menuitem"]`**, so Arrow Up/Down, Home, End and the focus on open also stop on `menuitemradio` and `menuitemcheckbox` items, and skip `aria-disabled="true"` items for the arrows as typeahead already does. Reader's zoom and View menus are mostly radios and a checkbox, so the kit's menu mode skips them; Reader moves through its three bar menus with a small handler of its own in `Menu` (`apps/reader/src/Chrome.tsx`), which also stops the handled keys from reaching its window key handler (End would jump to the last page). Once the kit matches all three roles Reader can drop its handler. | open |
+| CA1 | canvas-app (Foundation close-out) | `docs/AGENTS.md`: add a `canvas-app` lane row owning `apps/canvas/` (and later the shared canvas package); the file has no Canvas row today. | open |
 
 ## p50-portfolio-plan — Prompt 50 slice 1 (portfolio data model + read path)
 - Touches `crates/mini-portal/src/{store/mod.rs,store/sqlite.rs,http.rs,service/mod.rs}` (new `portfolio` module, migration `portfolios`, five routes `/orgs/{org}/portfolios`, `/portfolios/{id}[/shares[/{share}]|/dependencies]`) and adds `service/portfolio.rs`, `tests/portfolio.rs`. Needs an integrator to confirm the migration order against other branches (it is appended last here).
@@ -266,4 +267,22 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 
 - **From:** agent-app (run health).
 - **Needs:** Host routing: a `task` field for background model calls (`ROUTING_TASKS` / `CompleteRequest`) so the cheap judged-signal model can be chosen. Needed from stage 5; not stage 1.
+- **Status:** open
+
+## run-health-RH4 — host: declared top-bar activity with its own event data, or read do-not-disturb
+
+- **From:** agent-app (run health).
+- **Needs:** Host: let a worker fire a declared top-bar activity with its own event data (so an alert can name the bot and carry a count), and/or let a worker read `dnd.enabled`/`dnd.until`. Today an alert is a fired disabled schedule entry whose event carries only `{ id, status, at }`, and `notify/activity` is not gated by do-not-disturb.
+- **Status:** open
+
+## run-health-RH5 — shell: bot-health flag for sidebar rows
+
+- **From:** agent-app (run health).
+- **Needs:** Shell: a bot-health flag for sidebar rows (spec call 10), separate from `unread`. Today the agent only sets the shared words as the row's subtitle.
+- **Status:** open
+
+## run-health-RH6 — Dream and compaction on the background-model resolver
+
+- **From:** agent-app (run health).
+- **Needs:** The owner's answer to the spec's open question 1: "Should Dream and compaction move onto the background-model resolver later?" Until answered, they stay as they are and this change request stays open.
 - **Status:** open

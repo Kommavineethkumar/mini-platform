@@ -13,6 +13,8 @@ export const KEYWORD_LEN = 32;
 export const ALT_MAX = 200;
 export const SURFACE_MAX = 40;
 export const WHATS_NEW_MAX = 600;
+export const NEEDS_MAX = 8;
+export const NEED_LEN = 64;
 export const URL_MAX = 200;
 export const HEAD_BYTES = 32;
 
@@ -41,7 +43,7 @@ function textField(v, key, max, what) {
 /**
  * Check the files a package holds under `listing/`.
  * @param {{path: string, size: number, head: Uint8Array|number[], body?: Uint8Array}[]} all  every file of the package (others are ignored)
- * @returns {null | {summary: string, keywords: string[], homepage?: string, support?: string, license?: string, screenshots: {file: string, alt: string, surface?: string}[], whatsNew?: string}}
+ * @returns {null | {summary: string, keywords: string[], homepage?: string, support?: string, license?: string, screenshots: {file: string, alt: string, surface?: string}[], whatsNew?: string, needs?: string[]}}
  *   null when there is no listing. Throws Error with one plain sentence otherwise.
  */
 export function checkListing(all) {
@@ -88,6 +90,17 @@ export function checkListing(all) {
   for (const k of ["homepage", "support"]) { const x = textField(v, k, URL_MAX, k); if (x !== undefined) out[k] = x; }
   const lic = textField(v, "license", 64, "license"); if (lic !== undefined) out.license = lic;
   const wn = textField(v, "whatsNew", WHATS_NEW_MAX, "whatsNew"); if (wn !== undefined) out.whatsNew = wn;
+  if (v.needs !== undefined && v.needs !== null) {
+    if (!Array.isArray(v.needs)) throw new Error("listing.json: needs must be a list.");
+    if (v.needs.length > NEEDS_MAX) throw new Error(`listing.json: ${v.needs.length} needs; the most is ${NEEDS_MAX}.`);
+    out.needs = [];
+    for (const n of v.needs) {
+      if (typeof n !== "string") throw new Error("listing.json: each need must be text.");
+      if (n.length > NEED_LEN || !/^[a-z0-9][a-z0-9._+-]*$/.test(n)) throw new Error(`listing.json: a need must be a program name in lower case (such as python3), not ${JSON.stringify(n)}.`);
+      if (out.needs.includes(n)) throw new Error(`listing.json: ${n} is listed twice in needs.`);
+      out.needs.push(n);
+    }
+  }
   if (v.keywords !== undefined && v.keywords !== null) {
     if (!Array.isArray(v.keywords)) throw new Error("listing.json: keywords must be a list.");
     if (v.keywords.length > KEYWORDS_MAX) throw new Error(`listing.json: ${v.keywords.length} keywords; the most is ${KEYWORDS_MAX}.`);

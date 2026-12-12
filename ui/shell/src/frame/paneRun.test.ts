@@ -7,6 +7,7 @@ import type { PaletteItem } from "../state/rank";
 import { schemaToFields, initialValues } from "../state/schema";
 import { reviewRequestId, toasts } from "../state/store";
 import { labBar } from "../state/labs";
+import { clearLabUse, quietDays } from "../state/labUse";
 import { BAR_OWN_CAP } from "./palette/bar";
 import { confirmWhy, fullAction, ownCommands, paneActions, planRun, runAction, runsAsLine } from "./paneRun";
 
@@ -34,7 +35,7 @@ const row = (a: ActionInfo): PaletteItem => ({ id: `action:${a.id}`, kind: "acti
 const NEEDS_TEXT = { type: "object", properties: { text: { type: "string" } }, required: ["text"] };
 const lastToast = () => toasts.value[toasts.value.length - 1];
 
-beforeEach(() => { answer.invokes = []; answer.next = { status: "ok", invocation: "i", output: {} }; answer.list = []; toasts.value = []; labBar.value = false; });
+beforeEach(() => { answer.invokes = []; answer.next = { status: "ok", invocation: "i", output: {} }; answer.list = []; toasts.value = []; labBar.value = false; clearLabUse(); });
 afterEach(() => { toasts.value = []; reviewRequestId.value = null; vi.clearAllMocks(); });
 
 describe("planRun: what a press does", () => {
@@ -144,5 +145,29 @@ describe("runAction: the host decides, and the toast says what it decided", () =
     expect(await runAction(act("x", "notes"), {}, { undoId: "nope" })).toBeUndefined();
     expect(answer.invokes).toEqual([]);
     expect(lastToast()?.text).toBe("That can no longer be undone from here.");
+  });
+});
+
+describe("runAction: use of the bar (labUse)", () => {
+  const used = () => quietDays("bar", true, Date.now() + 60 * 86_400_000) === 60;
+  it("counts a run from the bar once the host accepted it", async () => {
+    labBar.value = true;
+    await runAction(act("x", "notes"), {}, { viaBar: true });
+    expect(used()).toBe(true);
+  });
+  it("does not count a run from elsewhere (phone shell and the like), or the bar's undo", async () => {
+    labBar.value = true;
+    await runAction(act("x", "notes"), {});
+    expect(used()).toBe(false);
+    await runAction(act("x", "notes"), {}, { undoId: "nope", viaBar: true });
+    expect(used()).toBe(false);
+  });
+  it("does not count a run that was refused or failed", async () => {
+    labBar.value = true;
+    answer.next = { status: "denied" };
+    await runAction(act("x", "notes"), {}, { viaBar: true });
+    answer.next = new Error("offline");
+    await runAction(act("x", "notes"), {}, { viaBar: true });
+    expect(used()).toBe(false);
   });
 });

@@ -100,6 +100,8 @@ Publish a higher `version`; the Library marks installed apps that have a newer a
 * **Category**: one of the catalog categories (`productivity`, `developer`, ...). Pick the nearest.
 * **Icon**: `icon.svg` on a 16-pixel grid, strokes only, `stroke="currentColor"` so it follows the theme. Test it on dark and light backgrounds.
 * **Reasons** for each capability, as above.
+* **`listing/listing.json`** (optional) carries what the Library shows before anyone installs: `summary`, `keywords`, `homepage`, `support`, `license`, `whatsNew` and `screenshots`. The packer and the host check it the same way.
+* **`needs`**: the programs on the person's computer your app runs, such as `"needs": ["python3", "npx"]`. List what you start through the `host.process` capability, so people find out before the install, not after the first failure. A name is lower case with no path (`python3`, not `/usr/bin/python3`), at most 8, none twice; a bad one fails the pack. The Library checks the person's computer when they go to install and says which are missing. It is information only: it never blocks the install, and the list changes nothing about what your app may do, so it still needs the capability.
 
 ## Checklist before you publish
 

@@ -7,13 +7,14 @@ import { isCollabPermissionError } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type ThreadView } from "./feedback";
-import { FILLS, isBox, isConnector, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
+import { kindName } from "./kinds";
+import { FILLS, isBox, isConnector, isKnown, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
 import type { Change, Compare, Piece } from "./nextVersion";
 import { FILL_TOKENS } from "./render";
 import type { Draft } from "./useVersions";
 import {
-  FILL_LABEL, KIND_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
+  FILL_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
   type NumberField, type ShapePatch,
 } from "./review";
 
@@ -46,8 +47,13 @@ type CommentDraft = { text: string; pending: boolean; problem?: string };
 const emptyComment: CommentDraft = { text: "", pending: false };
 
 export function ReviewPanel(p: ReviewPanelProps) {
-  const shapes = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
-  const one = shapes.length === 1 ? shapes[0] : undefined;
+  const all = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
+  // A shape of a kind this build does not know is named and can carry comments, and is never edited from here.
+  const shapes = all.filter(isKnown);
+  const unknown = all.length - shapes.length;
+  const editable = p.selection.filter((id) => isKnown(p.doc.get(id)));
+  const one = all.length === 1 ? all[0] : undefined;
+  const known = one && isKnown(one) ? one : undefined;
   const lines = shapes.filter(isConnector);
   const oneId = one ? p.selection.find((id) => p.doc.has(id)) : undefined;
   const [problem, setProblem] = useState<string | null>(null);
@@ -65,9 +71,9 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const canCommit = () => open.current && !p.readOnly;
   useEffect(() => setProblem(null), [p.selection.join(",")]);
   const boxes = shapes.filter(isBox);
-  const write = (patch: ShapePatch) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
+  const write = (patch: ShapePatch) => { if (!canCommit()) return; setProblem(null); p.onWrite(patchOps(p.doc, editable, patch)); };
   const clips = clipChoice(p.doc, p.selection);
-  const title = one ? shapeName(one) : shapes.length ? `${shapes.length} shapes` : "Inspect";
+  const title = one ? shapeName(one) : all.length ? `${all.length} shapes` : "Inspect";
 
   return (
     <aside class="chat review" aria-label="Inspect" data-mini-region="inspect" data-mini-region-label="Inspect">
@@ -77,30 +83,37 @@ export function ReviewPanel(p: ReviewPanelProps) {
       </header>
       <ErrorNote error={problem} />
       <div class="chat-log review-body">
-        {!shapes.length && <p class="chat-note">Select a shape to edit it here and see the comments pinned to it.</p>}
-        {p.readOnly && shapes.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this canvas is view only.</p>}
-        {one && one.kind !== "frame" && (
-          <Section title={one.kind === "text" ? "Text" : "Label"}>
-            <TextEdit key={`${oneId}:${one.text ?? ""}`} value={one.text ?? ""} disabled={p.readOnly}
+        {!all.length && <p class="chat-note">Select a shape to edit it here and see the comments pinned to it.</p>}
+        {p.readOnly && all.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this canvas is view only.</p>}
+        {unknown > 0 && (
+          <p class="chat-note" role="note" data-note="unknown-kind">
+            {one ? "Mini does not recognise this shape, so it cannot be edited here. It stays on the board unchanged."
+              : unknown === 1 ? "1 selected shape is not recognised by Mini and is left unchanged."
+              : `${unknown} selected shapes are not recognised by Mini and are left unchanged.`}
+          </p>
+        )}
+        {known && known.kind !== "frame" && (
+          <Section title={known.kind === "text" ? "Text" : "Label"}>
+            <TextEdit key={`${oneId}:${known.text ?? ""}`} value={known.text ?? ""} disabled={p.readOnly}
               onCommit={(t) => { if (!canCommit()) return; const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
           </Section>
         )}
         {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
-        {one && oneId && isBox(one) && (
+        {known && oneId && isBox(known) && (
           <Section title="Position and size">
             <div class="review-grid">
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
-                <NumberEdit key={`${oneId}:${field}:${fieldValue(one, field)}`} field={field} label={label} unit={unit} value={fieldValue(one, field)} disabled={p.readOnly}
+                <NumberEdit key={`${oneId}:${field}:${fieldValue(known, field)}`} field={field} label={label} unit={unit} value={fieldValue(known, field)} disabled={p.readOnly}
                   onCommit={(raw) => { if (!canCommit()) return false; const r = numberPatch(field, raw); if ("problem" in r) { setProblem(`${label}: ${r.problem}`); return false; } write(r.patch); return true; }} />
               ))}
             </div>
-            {one.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
+            {known.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
           </Section>
         )}
         {clips !== undefined && !p.readOnly && (
           <Section title="Frame">
             <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
-              onChange={(choice) => { if (choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
+              onChange={(choice) => { if (canCommit() && choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
             <p class="review-hint">Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.</p>
           </Section>
         )}
@@ -110,7 +123,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             <FillPick label="Outline" value={shared(shapes, "stroke")} disabled={p.readOnly} onPick={(stroke) => write({ stroke })} />
           </Section>
         )}
-        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={KIND_LABEL[one.kind]} drafts={drafts} draftKey={draftKey} isOpen={() => open.current} onDraft={() => redrawDrafts(n => n + 1)} />}
+        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={kindName(one.kind)} drafts={drafts} draftKey={draftKey} isOpen={() => open.current} onDraft={() => redrawDrafts(n => n + 1)} />}
         {p.children}
       </div>
     </aside>

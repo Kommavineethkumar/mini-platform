@@ -15,6 +15,7 @@ vi.mock("@mini/kit", async (importOriginal) => {
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 
 import { labTide, labTideLine } from "../state/labSignals";
+import { clearLabUse, quietDays } from "../state/labUse";
 import { apps, contexts, focusedId, layout, toast, toasts } from "../state/store";
 import { emptyLayout, type ShellLayout } from "../state/layout";
 import { Toasts } from "./Overlays";
@@ -153,5 +154,19 @@ describe("the toast", () => {
     const id = toast("Done", { from: "Mini", source: { app: "com.example.mini", item: "p3" } });
     draw();
     expect(labels(id)).toEqual(["Go to com.example.mini"]);
+  });
+
+  it("a press that moved counts as use of Tide; one that did not move does not", () => {
+    clearLabUse();
+    const used = () => quietDays("tide", true, Date.now() + 60 * 86_400_000) === 60;
+    const id = toast("Saved", { from: "Notes", source: { app: NOTES, item: "p1" } });
+    const t = must(toasts.value.find((x) => x.id === id));
+    labTide.value = false;
+    goToPress(t);
+    labTide.value = true;
+    expect(used()).toBe(false);
+    expect(goToPress(t)).toBe(true);
+    expect(used()).toBe(true);
+    clearLabUse();
   });
 });

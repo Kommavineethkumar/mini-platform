@@ -168,7 +168,8 @@ describe("the customs note with the crossing", () => {
   it("offers Ask in Client Birch first, with Copy and Cancel beside it", async () => {
     const c = fakeCtl({ ...base, state: "editing" });
     await act(() => render(<StepRow step={stopStep()} c={c as never} />, root));
-    expect(buttons().map((b) => b.textContent)).toEqual([crossingAskLabel({ roomName: "Client Birch" }), "Copy", "Cancel"]);
+    // Round fifty-nine: "Start fresh in Client Birch" sits beside them (test/customs-arrival.test.tsx).
+    expect(buttons().map((b) => b.textContent)).toEqual([crossingAskLabel({ roomName: "Client Birch" }), "Copy", "Start fresh in Client Birch", "Cancel"]);
     expect(root.querySelector(".customs-note")!.textContent).toContain("Mini asks you before it opens Client Birch.");
     await act(() => buttons()[0]!.click());
     expect(c.crossOver).toHaveBeenCalledTimes(1);

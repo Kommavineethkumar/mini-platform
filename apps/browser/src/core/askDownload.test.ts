@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASK_ANCHOR_FRESH_MS } from "./askAnchor";
-import { DOWNLOAD_FROMS_PER_PAGE, DOWNLOAD_PRESS_MS, MAX_DOWNLOAD_FROMS, downloadFromLine, downloadLookFrom, downloadNote, downloadsStartedFrom, endDownloadFroms, noteDownloadIn } from "./askDownload";
+import { DOWNLOAD_FROMS_PER_PAGE, DOWNLOAD_PRESS_MS, MAX_DOWNLOAD_FROMS, downloadFromLine, downloadLookFrom, downloadNote, downloadsStartedFrom, endDownloadFroms, noteDownloadIn, MAX_DOWNLOAD_ORIGINS, downloadOriginLine, endDownloadOrigins, noteDownloadOriginIn } from "./askDownload";
 
 const used = (name: string) => ({ kind: "element" as const, name });
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
@@ -76,5 +76,47 @@ describe("where a download came from", () => {
     expect(endDownloadFroms(a, [{ id: "t1", url: "https://files.example/other" }])).toEqual([]);
     expect(endDownloadFroms(a, [])).toEqual([]);
     expect(endDownloadFroms([], [])).toEqual([]);
+  });
+});
+
+describe("round sixty: the from line in the Downloads list", () => {
+  const o = (over: Partial<Parameters<typeof noteDownloadOriginIn>[1]> = {}) => ({ rowId: "d1", pageUrl: "https://www.files.example/q3?k=1", anchor: used("Download"), agent: false, private: false, ...over });
+
+  it("keeps the page's host and what was used, by the list's row", () => {
+    expect(noteDownloadOriginIn([], o(), 5)).toEqual([{ rowId: "d1", page: "files.example", at: 5, from: { kind: "control", name: "Download" } }]);
+    expect(noteDownloadOriginIn([], o({ anchor: null }), 5)).toEqual([{ rowId: "d1", page: "files.example", at: 5 }]);
+    expect(noteDownloadOriginIn([], o({ agent: true, anchor: used("Export") }), 5)[0]?.from).toEqual({ kind: "control", name: "Export", agent: true });
+  });
+
+  it("keeps nothing for a private tab, without a row or without a web page", () => {
+    const none: ReturnType<typeof noteDownloadOriginIn> = [];
+    expect(noteDownloadOriginIn(none, o({ private: true }), 1)).toBe(none);
+    expect(noteDownloadOriginIn(none, o({ rowId: "" }), 1)).toBe(none);
+    expect(noteDownloadOriginIn(none, o({ pageUrl: "mini://newtab" }), 1)).toBe(none);
+    expect(noteDownloadOriginIn(none, o({ pageUrl: "file:///tmp/a.html" }), 1)).toBe(none);
+  });
+
+  it("replaces an entry for the same row and keeps at most the list's length", () => {
+    const a = noteDownloadOriginIn(noteDownloadOriginIn([], o(), 1), o({ anchor: null }), 2);
+    expect(a).toHaveLength(1);
+    expect(a[0]?.from).toBeUndefined();
+    let many: ReturnType<typeof noteDownloadOriginIn> = [];
+    for (let i = 0; i < MAX_DOWNLOAD_ORIGINS + 5; i++) many = noteDownloadOriginIn(many, o({ rowId: `d${i}` }), i);
+    expect(many).toHaveLength(MAX_DOWNLOAD_ORIGINS);
+    expect(many[0]?.rowId).toBe("d5");
+  });
+
+  it("forgets rows that left the list and keeps the same array when none did", () => {
+    const a = noteDownloadOriginIn(noteDownloadOriginIn([], o(), 1), o({ rowId: "d2" }), 2);
+    expect(endDownloadOrigins(a, ["d1", "d2", "d3"])).toBe(a);
+    expect(endDownloadOrigins(a, ["d2"]).map((x) => x.rowId)).toEqual(["d2"]);
+    expect(endDownloadOrigins(a, [])).toEqual([]);
+  });
+
+  it("words the line for the person, the agent, and when Mini couldn't tell", () => {
+    expect(downloadOriginLine({ page: "files.example", from: { kind: "control", name: "Download" } })).toBe("From “Download” on files.example");
+    expect(downloadOriginLine({ page: "files.example", from: { kind: "control", name: "Export", agent: true } })).toBe("From files.example, when the agent used “Export”");
+    expect(downloadOriginLine({ page: "files.example" })).toBe("From files.example. Mini couldn't tell what started it.");
+    expect(downloadOriginLine({ page: "files.example", from: { kind: "control", name: "" } })).toBe("From a control on files.example");
   });
 });

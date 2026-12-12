@@ -2,6 +2,8 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { reportScopeOf } from "../core/run-health-reports";
+import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
 import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText, swappedInputOf } from "./common";
@@ -24,7 +26,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
       })]);
     } finally { clearTimeout(timer); }
   }
-  return {
+  const platform: AgentPlatform = {
     asyncChildren: true,
     deadlineAt,
     async createWorktree(input) {
@@ -41,6 +43,8 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     hookSettings: async () => ctx.settings?.hooks,
     fileAgentSettings: async () => ctx.settings?.agents,
     fileCommandSettings: async () => ctx.settings?.commands,
+    runHealthSetting: () => runHealthSettingOf(ctx.settings?.runHealth, platform.store, Date.now),
+    selfReportScope: async () => reportScopeOf({ runHealth: ctx.settings?.runHealth !== false, reportIssueChats: ctx.settings?.reportIssueChats === true }),
     runHookCommand: async (input, scope) => bounded(ctx.cap("host.process", "run", { ...input, context: scope })),
     bgStart: (input, scope) => ctx.cap("host.process", "start", { ...input, context: scope }),
     bgStatus: (taskId) => ctx.cap("host.process", "status", { taskId }),
@@ -54,7 +58,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         signal?.addEventListener("abort", abort, { once: true });
       });
       let out: unknown;
-      try { out = await Promise.race([ctx.cap<unknown>("model", "complete", req), stopped]); }
+      try { out = await Promise.race([bounded(ctx.cap<unknown>("model", "complete", req)), stopped]); }
       finally { if (abort) signal?.removeEventListener("abort", abort); }
       if (signal?.aborted) return;
       const chunks = Array.isArray(out) ? out : out && typeof out === "object" && Array.isArray((out as { chunks?: unknown }).chunks) ? (out as { chunks: unknown[] }).chunks : [out];
@@ -158,4 +162,5 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
       await ctx.cap("actions.invoke", "stainChat", { task, chat });
     },
   };
+  return platform;
 }

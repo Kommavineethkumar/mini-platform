@@ -6,15 +6,83 @@
 // it. All of it is on with the Replay lab off, and it never invokes anything but the files' own read and write.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, FileSnapshot, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
+import { Rewind } from "../src/ui/RunReceipt";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
 
+it("does not undo receipt files after Keep changes, and confirms a fresh review only once", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => {
+    if (opts?.dryRun) return { restored: 0, errors: [] };
+    await held;
+    return { restored: 1, errors: [] };
+  });
+  const controller = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const checkpoint = { id: "receipt-a", runId: "fixture", label: "One fixture", itemCount: 0, historyLength: 0, createdAt: 0,
+    files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
+  const button = (name: string) => {
+    const found = [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+    if (!found) throw new Error("Missing " + name);
+    return found;
+  };
+  const writes = () => restore.mock.calls.filter(([, opts]) => !opts?.dryRun);
+  try {
+    await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
+    await act(() => button("Undo").click());
+    const undo = button("Yes, undo");
+    await act(() => { button("Keep changes").click(); undo.click(); });
+    expect(writes()).toEqual([]);
+    await act(() => button("Undo").click());
+    const fresh = button("Yes, undo");
+    await act(() => { fresh.click(); fresh.click(); });
+    expect(writes()).toEqual([["receipt-a"]]);
+    await act(async () => { finish(); await held; });
+    expect(el.textContent).toContain("Put back 1 file");
+  } finally {
+    finish();
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
+it("does not restore files from a dismissed Agent receipt review", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => opts?.dryRun ?
+    { restored: 0, errors: [], steps: [{ op: "restore", path: "fixture.txt" }] } : { restored: 1, errors: [] });
+  const controller = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const checkpoint = { id: "receipt-review", runId: "fixture", label: "Fixture review", itemCount: 0, historyLength: 0, createdAt: 0,
+    files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
+  const review = () => must(el.querySelector<HTMLButtonElement>('button[aria-label^="Review what undoing"]'), "review undo");
+  const button = () => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Restore files");
+  const writes = () => restore.mock.calls.filter(([, opts]) => !opts?.dryRun);
+  try {
+    await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
+    await act(async () => { review().click(); });
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    const old = must(button(), "old restore button");
+    await act(() => { review().click(); old.click(); });
+    expect(writes()).toEqual([]);
+    await act(async () => { review().click(); });
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    const fresh = must(button(), "fresh restore button");
+    await act(async () => { fresh.click(); fresh.click(); });
+    expect(writes()).toEqual([["receipt-review", {}]]);
+  } finally {
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
 const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
 
-function stub(settings: Record<string, unknown>) {
+function stub(settings: Record<string, unknown>, beforeWrite?: () => Promise<void>) {
   const files = new Map<string, string>();
   const data = new Map<string, unknown>();
   const invoked: string[] = [];
@@ -22,7 +90,7 @@ function stub(settings: Record<string, unknown>) {
   const invoke = async (action: string, input: { path: string; content?: string }) => {
     invoked.push(action);
     if (action === "editor.read.v1") return files.has(input.path) ? { status: "ok", output: { content: files.get(input.path) } } : { status: "denied", error: { code: "not_found", message: "no such file" } };
-    if (action === "editor.write.v1") { files.set(input.path, input.content ?? ""); return { status: "ok", output: {} }; }
+    if (action === "editor.write.v1") { await beforeWrite?.(); files.set(input.path, input.content ?? ""); return { status: "ok", output: {} }; }
     return { status: "ok", output: {} };
   };
   const mini = {
@@ -90,8 +158,8 @@ const chat = (o: Partial<Conversation> = {}): Conversation => ({
   ...o,
 });
 
-async function setup(opts: { settings?: Record<string, unknown>; conv?: Conversation } = {}) {
-  const s = stub(opts.settings ?? {});
+async function setup(opts: { settings?: Record<string, unknown>; conv?: Conversation; beforeWrite?: () => Promise<void> } = {}) {
+  const s = stub(opts.settings ?? {}, opts.beforeWrite);
   s.files.set("q3.csv", "q2");
   s.files.set("budgets.md", "b2");
   const c = new Controller(s.mini as never, init);
@@ -117,6 +185,25 @@ const openPicker = async () => {
   await click(root.querySelector('button[aria-label="Checkpoints: rewind to a turn, or add a checkpoint"]'));
   expect(picker()).toBeTruthy();
 };
+
+it("records a completed file restore in its original Agent chat after switching threads", async () => {
+  let writing = false;
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const { c, files } = await setup({ beforeWrite: async () => { writing = true; await hold; } });
+  const other = chat({ id: "conv_other", title: "Unrelated fixture", items: [], checkpoints: [], history: [] });
+  await c.store.saveConversation(other, { raw: true });
+  const pending = c.restoreCheckpointFiles("cp_2");
+  try {
+    await vi.waitFor(() => expect(writing).toBe(true));
+    await act(async () => { await c.open(other.id); });
+    await act(async () => { release(); expect(await pending).toMatchObject({ restored: 1, errors: [] }); });
+    expect(files.get("q3.csv")).toBe("q1");
+    expect(c.state.conv?.id).toBe(other.id);
+    expect((await c.store.getConversation(other.id))?.fileNotes).toBeUndefined();
+    expect((await c.store.getConversation("conv_1"))?.fileNotes).toEqual([expect.stringContaining("q3.csv")]);
+  } finally { release(); await pending; }
+});
 
 describe("checkpoints: the turn picker", () => {
   it("is on with the Replay lab off: the header opens it, listing each turn with the files it changed", async () => {

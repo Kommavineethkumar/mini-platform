@@ -70,40 +70,47 @@ describe("constraintsOf", () => {
 });
 
 describe("capabilitySummary", () => {
-  it("says what an app uses and rules out network and programs when nothing reaches them", () => {
+  it("says what an app asks to use and only what it does not ask for", () => {
     expect(capabilitySummary([{ id: "host.fs", reason: "r", mode: "r" }, { id: "notify", reason: "r" }]))
-      .toBe("Uses files (read), notifications. No network, no terminal or programs.");
+      .toBe("Asks to use files (read), notifications. It does not ask for network access, a terminal or programs.");
   });
   it("does not rule out the network for an app that fetches, asks a model or runs a program", () => {
-    expect(capabilitySummary([{ id: "net.fetch", reason: "r", hosts: ["a.com"] }])).toBe("Uses network. No terminal or programs.");
-    expect(capabilitySummary([{ id: "model", reason: "r" }])).not.toMatch(/no network/i);
+    expect(capabilitySummary([{ id: "net.fetch", reason: "r", hosts: ["a.com"] }])).toBe("Asks to use network. It does not ask for a terminal or programs.");
+    expect(capabilitySummary([{ id: "model", reason: "r" }])).not.toMatch(/does not ask for .*network access/i);
     const pty = capabilitySummary([{ id: "host.pty", reason: "r" }]);
-    expect(pty).not.toMatch(/no terminal/i);
-    expect(pty).not.toMatch(/no network/i);
+    expect(pty).not.toMatch(/does not ask for .*a terminal/i);
+    expect(pty).not.toMatch(/does not ask for .*network access/i);
   });
   it("does not say 'no programs' for anything that can lead to one", () => {
     const programs = (r: object) => capabilitySummary([r as { id: string }]);
     for (const id of ["host.pty", "host.process", "host.service", "host.git", "actions.invoke"]) {
-      expect(programs({ id, reason: "r" }), id).not.toMatch(/no terminal/i);
+      expect(programs({ id, reason: "r" }), id).not.toMatch(/does not ask for .*a terminal/i);
     }
-    expect(programs({ id: "host.fs", reason: "r", mode: "rw" })).not.toMatch(/no terminal/i);
-    expect(programs({ id: "host.fs", reason: "r", mode: "r" })).toMatch(/no terminal or programs/i);
-    expect(programs({ id: "storage.kv", reason: "r" })).toMatch(/no terminal or programs/i);
+    expect(programs({ id: "host.fs", reason: "r", mode: "rw" })).not.toMatch(/does not ask for .*a terminal/i);
+    expect(programs({ id: "host.fs", reason: "r", mode: "r" })).toMatch(/does not ask for .*a terminal or programs/i);
+    expect(programs({ id: "storage.kv", reason: "r" })).toMatch(/does not ask for .*a terminal or programs/i);
   });
   it("classifies every id the platform knows, and reads as a sentence", () => {
     expect(Object.keys(CAPABILITY_REACH).sort()).toEqual([...CAPABILITY_IDS].sort());
-    for (const id of CAPABILITY_IDS) expect(capabilitySummary([{ id, reason: "r" }]), id).toMatch(/^Uses [a-zA-Z]/);
-    expect(capabilitySummary([{ id: "model", reason: "r" }])).toMatch(/^Uses AI models\./);
-    expect(capabilitySummary([{ id: "storage.person", reason: "r" }])).toMatch(/^Uses your own data, across workspaces\./);
+    for (const id of CAPABILITY_IDS) expect(capabilitySummary([{ id, reason: "r" }]), id).toMatch(/^Asks to use [a-zA-Z]/);
+    expect(capabilitySummary([{ id: "model", reason: "r" }])).toMatch(/^Asks to use AI models\./);
+    expect(capabilitySummary([{ id: "storage.person", reason: "r" }])).toMatch(/^Asks to use your own data, across workspaces\./);
     // A title is never left capitalised in the middle of the sentence.
-    for (const id of CAPABILITY_IDS) expect(capabilitySummary([{ id, reason: "r" }]), id).not.toMatch(/^Uses (Its|Your|This|Other|Run|Web|Team|Helper|Connected|Messages|Shorten|Speech|Activity|Browser)/);
+    for (const id of CAPABILITY_IDS) expect(capabilitySummary([{ id, reason: "r" }]), id).not.toMatch(/^Asks to use (Its|Your|This|Other|Run|Web|Team|Helper|Connected|Messages|Shorten|Speech|Activity|Browser)/);
   });
   it("makes no claim for an id this version does not know", () => {
     const s = capabilitySummary([{ id: "host.fs", reason: "r" }, { id: "future.thing", reason: "r" }]);
-    expect(s).toBe("Uses files (read), future.thing.");
+    expect(s).toBe("Asks to use files (read), future.thing.");
+  });
+  it("claims only what the app asked for, never an outright 'no network'", () => {
+    for (const r of [[{ id: "storage.kv", reason: "r" }], [{ id: "host.fs", reason: "r", mode: "rw" }], [{ id: "notify", reason: "r" }]]) {
+      const text = capabilitySummary(r);
+      expect(text).not.toMatch(/(^|\. )No (network|terminal)/);
+      expect(text).toMatch(/It does not ask for /);
+    }
   });
   it("says so when it asks for nothing, and names each title once", () => {
     expect(capabilitySummary([])).toBe("It asks for no permissions.");
-    expect(capabilitySummary([{ id: "storage.kv", reason: "a" }, { id: "storage.kv", reason: "b" }])).toBe("Uses its own storage. No network, no terminal or programs.");
+    expect(capabilitySummary([{ id: "storage.kv", reason: "a" }, { id: "storage.kv", reason: "b" }])).toBe("Asks to use its own storage. It does not ask for network access, a terminal or programs.");
   });
 });

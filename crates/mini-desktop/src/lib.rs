@@ -37,6 +37,7 @@ pub mod mackeys;
 pub mod occlusion;
 pub mod ops;
 pub mod picker;
+pub mod quit_prompt;
 pub mod registry;
 pub mod scripts;
 pub mod shortcuts;

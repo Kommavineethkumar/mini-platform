@@ -2,11 +2,13 @@
 // run, or for real) or put on the Test Bench with the payload it was fired with.
 import { Button, Chip, Spinner } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { versionStrip } from "../../core/run-health-strip";
 import type { BotRunEntry, Conversation } from "../../core/types";
 import { stampText } from "../bot";
 import { dur, kTokens, openRun } from "../common";
 import type { Controller, UiState } from "../controller";
 import { StatusPill } from "../parts";
+import { STRIP_NOTE, rowStampText, stripLine } from "../runHealth";
 import { errText, ledgerTestInput, loadBotLedger, replayBotRun, type BotLedger } from "./actions";
 import { LoadFailed } from "./LoadFailed";
 import type { BenchSeed } from "./TestBench";
@@ -67,6 +69,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
   });
   const h = ledger?.health;
   const list = ledger?.entries ?? [];
+  const strip = ledger ? versionStrip([...ledger.stamps.values()], ledger.versions) : [];
   return (
     <section class="bs-card bs-wide" aria-label="Run ledger">
       <div class="bs-card-title">Run ledger<span class="muted">{list.length ? `${list.length} most recent` : ""}</span><Button size="sm" kind="ghost" icon="refresh" label="Refresh run ledger" onClick={refresh}>Refresh</Button></div>
@@ -77,6 +80,12 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
           <div><dt>Avg tokens</dt><dd>{h.avgTokens !== undefined ? kTokens(h.avgTokens) : "—"}</dd></div>
           <div><dt>Escalations</dt><dd>{h.escalationCount ?? 0}</dd></div>
         </dl>
+      )}
+      {strip.length > 0 && (
+        <section aria-label="Runs by version">
+          <ul class="bsx-list">{strip.map((r) => <li key={r.n}>{stripLine(r)}</li>)}</ul>
+          <div class="hint">{STRIP_NOTE}</div>
+        </section>
       )}
       {list.length > 0 && failed === undefined && <div class="hint" id={`${conv.id}-ledger-live`}>{running ? "Replay live is off while a run is in progress. Wait for the current run to finish." : "Replay live makes the bot really act, within its mode and the apps it may use."}</div>}
       {failed !== undefined ? <LoadFailed what="the run ledger" reason={failed} onRetry={refresh} /> : !ledger ? <div class="muted" role="status"><Spinner size={10} /> Loading the ledger…</div> : list.length ? (
@@ -89,7 +98,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
                 {e.dryRun && <Chip>Dry run</Chip>}
                 {e.escalated && <Chip tone="warn">Escalated</Chip>}
                 {e.deadLetterId && <Chip tone="danger">Undelivered</Chip>}
-                <span class="muted">{[stampText(e.at), e.durationMs !== undefined ? dur(e.durationMs) : "", `${e.steps} step${e.steps === 1 ? "" : "s"}`, `${kTokens(e.tokens.inputTokens + e.tokens.outputTokens)} tokens`, e.model ?? ""].filter(Boolean).join(" · ")}</span>
+                <span class="muted">{[stampText(e.at), e.durationMs !== undefined ? dur(e.durationMs) : "", `${e.steps} step${e.steps === 1 ? "" : "s"}`, `${kTokens(e.tokens.inputTokens + e.tokens.outputTokens)} tokens`, e.model ?? "", rowStampText(ledger?.stamps.get(e.runId), ledger?.versions ?? []) ?? ""].filter(Boolean).join(" · ")}</span>
               </div>
               {(e.error || e.summary) && <div class={e.error ? "bs-dlq-err" : "muted"}>{(e.error ?? e.summary)!.slice(0, 240)}</div>}
               {e.payloadPreview && <code class="bsx-preview">{e.payloadPreview}</code>}

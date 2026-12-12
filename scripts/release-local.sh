@@ -137,6 +137,7 @@ init() {
     die "the public key in use differs from the MINISIGN_PUBKEY variable of $SOURCE_REPO; fix one of them before signing"
   fi
   export VITE_MINI_RELEASE_REPO=$DOWNLOAD_REPO MINI_RELEASE_REPO=$DOWNLOAD_REPO
+  export MINI_MINISIGN_PUBKEY=$PUBKEY
 }
 
 pre_release() { [[ $VERSION == *-* ]]; }

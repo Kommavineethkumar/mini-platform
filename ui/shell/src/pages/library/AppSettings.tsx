@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, SettingDef } from "@mini/types";
 import { Button, ErrorNote, Field, Icon, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { capabilityInfo } from "../common/capabilities";
+import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
 import { agentUse, andList, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
@@ -26,9 +26,11 @@ import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
 import { installedCells } from "./reviewCells";
 import { DontAllowAll, useDontAllow } from "./DontAllowAll";
-import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
+import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, sourceText, uninstallSub } from "./logic";
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
-import { appPartCount, appPartDefs, appPartSays, type AppPartFilter } from "./appPartFilter";
+import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
+import { partMarksSay } from "../settings/partMarks";
+import "../settings/partFilter.css";
 
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
@@ -64,7 +66,8 @@ export function AppSettings(props: {
   const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
   // "Don't allow any of it": one press takes back every permission given on a request and every agent yes that reaches only
   // this app, with one Undo for 10 minutes.
-  const dontAllow = useDontAllow({ api, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); }, reloadAgents: () => setAgentsRead((n) => n + 1) });
+  // Each area it took is also that tile's own put-back for 10 minutes ("tick an area again"), keyed as the map's revokes are.
+  const dontAllow = useDontAllow({ api, appId: props.appId, grants: a?.grants ?? [], appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); }, reloadAgents: () => setAgentsRead((n) => n + 1) });
   // "Last used" on lit tiles: the host logs capability calls made by an agent only (kind capability.call), so that is
   // what the line says. A host or app without such rows shows no line.
   // The same rows also give "Used versus allowed": how often agents used each capability in the last 30 days.
@@ -102,9 +105,13 @@ export function AppSettings(props: {
   // Opened from a part (Change it by pointing): only the rows it names show until the person shows all settings. A new open of the
   // page (another part, the same part again, another app) starts from what that open asks for.
   const [partF, setPartF] = useState<AppPartFilter | null>(props.part ?? null);
-  useEffect(() => { setPartF(props.part ?? null); }, [props.appId, props.part?.at, props.focus?.at]);
+  // After Show all settings, the part's rows stay marked on the whole page (a dot, and a line naming them above the rows) until the
+  // person hides the marks, shows only the part again, or the page is opened anew. It only marks.
+  const [marks, setMarks] = useState<AppPartFilter | null>(null);
+  useEffect(() => { setPartF(props.part ?? null); setMarks(null); }, [props.appId, props.part?.at, props.focus?.at]);
   const partDefs = partF && a ? appPartDefs(partF, defs) : [];
   const partOnly = !!partF && partDefs.length > 0;
+  const markDefs = !partF && marks && a ? appPartDefs(marks, defs) : [];
   const partStatus = useRef<HTMLSpanElement>(null);
   // Said once each time a part opens the page, not on every change of a row.
   useEffect(() => {
@@ -114,19 +121,46 @@ export function AppSettings(props: {
     const t = setTimeout(() => { el.textContent = appPartSays(partF.name, partDefs.length, a.manifest.name); }, 50);
     return () => clearTimeout(t);
   }, [partOnly, partF?.at, partF?.name, a?.id]);
-  // Show all settings keeps the person's place: the row the keyboard was on (else the part's first) is lit on the whole page.
+  // Show all settings keeps the person's place: the row the keyboard was on (else the part's first) is lit on the whole page, and
+  // the part's rows stay marked there. Show only these goes back the other way, onto the marked row the keyboard was on.
   const relight = useRef<string | null>(null);
+  const keyboardRow = () => typeof document !== "undefined" ? document.activeElement?.closest<HTMLElement>("[data-app-setting]")?.dataset.appSetting : undefined;
   const showAllSettings = () => {
-    const on = typeof document !== "undefined" ? document.activeElement?.closest<HTMLElement>("[data-app-setting]")?.dataset.appSetting : undefined;
-    relight.current = on ?? partDefs[0]?.key ?? null;
+    relight.current = keyboardRow() ?? partDefs[0]?.key ?? null;
+    setMarks(partF);
     setPartF(null);
   };
+  const showOnlyMarked = () => {
+    if (!marks) return;
+    const on = keyboardRow();
+    relight.current = on && markDefs.some((d) => d.key === on) ? on : markDefs[0]?.key ?? null;
+    setPartF(marks);
+    setMarks(null);
+  };
+  // Hide marks keeps the keyboard on the page: on the first row that was marked, without lighting it.
+  const refocus = useRef<string | null>(null);
+  const hideMarks = () => { refocus.current = markDefs[0]?.key ?? null; setMarks(null); };
   useEffect(() => {
     const row = relight.current;
-    if (partF || !row || typeof document === "undefined") return;
+    if (!row || typeof document === "undefined") return;
     relight.current = null;
     lightAppSetting(document, "settings", row);
   }, [partF]);
+  useEffect(() => {
+    const row = refocus.current;
+    if (marks || !row || typeof document === "undefined") return;
+    refocus.current = null;
+    document.querySelector<HTMLElement>(`[data-app-setting="${row.replace(/["\\]/g, "")}"]`)
+      ?.querySelector<HTMLElement>("select, input, button, [role='switch'], [tabindex]")?.focus({ preventScroll: true });
+  }, [marks]);
+  // Said once when the marks appear, so a screen reader hears which rows are marked as the whole page comes back.
+  useEffect(() => {
+    const el = partStatus.current;
+    if (!el || !marks || partF || !markDefs.length) return;
+    el.textContent = "";
+    const t = setTimeout(() => { el.textContent = appPartMarksStatus(marks.name, markDefs.map((d) => d.title)); }, 50);
+    return () => clearTimeout(t);
+  }, [marks, partF, markDefs.length]);
   // Typed fields (labs.typedfields, flow SET-34): JSON settings as JSON text, numbers held to their range.
   const typed = labTypedFields.value;
   useEffect(() => {
@@ -162,12 +196,22 @@ export function AppSettings(props: {
     if (ok !== undefined) { setSaved(values); props.toast("Settings saved"); void app.reload(); }
   };
 
-  // The app's own settings, every row or only a part's (Save still saves every row, so nothing hidden is lost).
+  // The app's own settings, every row or only a part's (Save still saves every row, so nothing hidden is lost). On the whole page,
+  // the rows of the part it was opened from are marked, with a line naming them.
+  const marked = new Set(markDefs.map((d) => d.key));
+  const markWords = marks ? partMarksSay(marks.name, markDefs.map((d) => d.title)) : "";
   const settingsSection = (shown: SettingDef[]) => (
     <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
       {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
+      {markWords && (
+        <div class="app-part-marks" data-part-note="">
+          <p class="set-part-note"><span class="set-part-dot" aria-hidden="true" />{markWords}</p>
+          <button type="button" class="btn ghost sm" onClick={showOnlyMarked}>Show only these</button>
+          <button type="button" class="btn ghost sm" onClick={hideMarks}>Hide marks</button>
+        </div>
+      )}
       <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
-        {shown.map((d, i) => <div data-app-setting={d.key}><SettingField def={d} first={i === 0} typed={typed} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} /></div>)}
+        {shown.map((d, i) => <div data-app-setting={d.key} data-part-mark={marked.has(d.key) ? "" : undefined}><SettingField def={d} first={i === 0} typed={typed} marked={marked.has(d.key)} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} /></div>)}
       </div>
       <ErrorNote error={save.error} />
     </Section></div>
@@ -252,7 +296,7 @@ export function AppSettings(props: {
               {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
               <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
                 lines: heldLines(m.capabilities, a.grants), grants: a.grants, where: scopeLabel(a.scope, props.tree), scopeKind: a.scope.kind,
-                pending: mapRevoke.recent.filter((r) => r.onUndo && !r.undoing).map((r) => r.id), held: dontAllow.held,
+                pending: mapRevoke.recent.filter((r) => r.onUndo && !r.undoing).map((r) => r.id), held: dontAllow.held, heldAgents: dontAllow.heldAgents,
               })} />
               <DontAllowAll appName={m.name} grants={a.grants} agents={agentYeses} state={dontAllow} busy={revoke.busy || mapRevoke.busy} />
             </div>
@@ -302,13 +346,14 @@ export function AppSettings(props: {
         <div data-app-section="data"><Section title="Data">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="Stored on this Mac" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
-            <SettingRow title="Installed for" sub={`${scopeLabel(a.scope, props.tree)} · ${a.source === "local" ? "built in" : a.source === "dev" ? "linked dev folder" : a.source === "file" ? "from a file" : "from a portal"}`} />
+            <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
+            <SettingRow title="Comes from" sub={sourceText(a.source)} />
             <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
               control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p><Chips items={m.capabilities.map((c) => c.id)} /></div>}
         </>}
       </Body>
 
@@ -330,13 +375,16 @@ export function AppSettings(props: {
 }
 
 /** One generated settings field (L3). */
-export function SettingField({ def, value, error, first, typed, onChange }: { def: SettingDef; value: string | boolean; error?: string; first?: boolean; typed?: boolean; onChange: (v: string | boolean) => void }) {
+export function SettingField({ def, value, error, first, typed, marked, onChange }: { def: SettingDef; value: string | boolean; error?: string; first?: boolean; typed?: boolean;
+  /** One of the rows of the part this page was opened from (Change it by pointing): a small dot before its title. Only a mark. */
+  marked?: boolean; onChange: (v: string | boolean) => void }) {
+  const title = marked ? <><span class="set-part-dot app-part-mark" aria-hidden="true" />{def.title}</> : def.title;
   if (typed && isJsonDef(def)) {
     // The parse error shows as the text changes, so a stray comma is found before Save; Save's own error wins once there is one.
     const shown = error ?? jsonError(String(value));
     return (
       <div>
-        <SettingRow first={first} title={def.title} sub={def.description ?? "JSON"} control={
+        <SettingRow first={first} title={title} sub={def.description ?? "JSON"} control={
           <div style={{ width: 260 }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
         {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
       </div>
@@ -344,7 +392,7 @@ export function SettingField({ def, value, error, first, typed, onChange }: { de
   }
   const range = typed ? rangeHint(def) : undefined;
   if (def.type === "boolean") {
-    return <SettingRow first={first} title={def.title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
+    return <SettingRow first={first} title={title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
   }
   const control = def.type === "enum"
     ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: o }))} />
@@ -352,7 +400,7 @@ export function SettingField({ def, value, error, first, typed, onChange }: { de
         placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />;
   return (
     <div>
-      <SettingRow first={first} title={def.title} sub={range ? [def.description, range].filter(Boolean).join(" · ") : def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
+      <SettingRow first={first} title={title} sub={range ? [def.description, range].filter(Boolean).join(" · ") : def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
       {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
     </div>
   );

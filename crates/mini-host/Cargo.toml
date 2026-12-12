@@ -49,6 +49,8 @@ zip = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 base64 = { workspace = true }
+# minisign signs a large file's BLAKE2b-512 digest (algorithm "ED"); already in the lockfile.
+blake2 = "0.11"
 rand = { workspace = true }
 semver = { workspace = true }
 include_dir = { workspace = true }

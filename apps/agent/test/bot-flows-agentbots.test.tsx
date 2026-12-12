@@ -79,10 +79,10 @@ describe("the fleet page", () => {
     await click(chip("Idle"));
     expect(chip("Idle")?.getAttribute("aria-pressed")).toBe("true");
     expect(rowIds()).toEqual(["ondemand", "paused"]);
-    expect([...document.querySelectorAll(".bsx-fleet-row .mini-chip")].map((x) => x.textContent)).toEqual(["On demand", "Paused"]);
+    expect([...document.querySelectorAll(".bsx-fleet-row .mini-chip")].map((x) => x.textContent)).toEqual(["On demand", "Paused: its triggers are off"]);
     await click(chip("Needs you"));
     expect(rowIds()).toEqual(["broken"]);
-    expect(document.querySelector('[data-bot="broken"]')?.textContent).toContain("Circuit open");
+    expect(document.querySelector('[data-bot="broken"]')?.textContent).toContain("Stopped after repeated failures");
     await click(chip("Needs you"));
     expect(rowIds()).toEqual(["broken", "daily", "ondemand", "paused"]);
   });

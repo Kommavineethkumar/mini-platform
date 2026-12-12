@@ -114,7 +114,8 @@ const lowerFirst = (t: string): string => (/^(AI|Mini)\b/.test(t) ? t : `${t.cha
 /**
  * One plain sentence for a whole request list, shown above the detailed lines in the install review: what it uses, then
  * the two things people most want ruled out. Titles come from `capabilityInfo`, so it cannot disagree with the lines below it.
- * A "no network" or "no terminal" claim is made only when every id is known to be free of it; an unknown id says nothing.
+ * It claims only what the app asked for: "does not ask for network access" is said only when every id is known to be free of it
+ * (an unknown id says nothing), and never as "no network", since a program the app runs is outside the manifest.
  */
 export function capabilitySummary(requests: readonly { id: string; reason?: string; mode?: unknown; [constraint: string]: unknown }[]): string {
   if (!requests.length) return "It asks for no permissions.";
@@ -124,12 +125,14 @@ export function capabilitySummary(requests: readonly { id: string; reason?: stri
     if (!titles.includes(t)) titles.push(t);
   }
   const known = requests.every((r) => reachOf(r.id));
-  const ruledOut: string[] = [];
-  if (requests.every((r) => reachOf(r.id)?.local)) ruledOut.push("no network");
-  if (known && !requests.some(canRunPrograms)) ruledOut.push("no terminal or programs");
-  const out = `Uses ${join(titles.map(lowerFirst), 4)}.`;
-  const ruled = ruledOut.join(", ");
-  return ruled ? `${out} ${ruled.charAt(0).toUpperCase()}${ruled.slice(1)}.` : out;
+  // Only what the app asked for is described. What a program it runs does later is outside the manifest, so the sentence never says "no network" outright.
+  const notAsked: string[] = [];
+  if (requests.every((r) => reachOf(r.id)?.local)) notAsked.push("network access");
+  if (known && !requests.some(canRunPrograms)) notAsked.push("a terminal", "programs");
+  const out = `Asks to use ${join(titles.map(lowerFirst), 4)}.`;
+  if (!notAsked.length) return out;
+  const list = notAsked.length > 1 ? `${notAsked.slice(0, -1).join(", ")} or ${notAsked[notAsked.length - 1]}` : notAsked[0];
+  return `${out} It does not ask for ${list}.`;
 }
 
 /** Strip a capability request down to its constraint fields (everything except id and reason). */

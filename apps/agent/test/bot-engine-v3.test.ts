@@ -229,6 +229,21 @@ describe("runBotSandboxTest", () => {
     return { p, bot: (await store.getConversation("bot"))! };
   };
 
+  it("does not load or execute configured command hooks in a sandbox", async () => {
+    const { p, bot } = await setup([[text("reviewed"), done()]]);
+    const calls: string[] = [];
+    Object.assign(p, {
+      hookSettings: async () => {
+        calls.push("loaded");
+        return { version: 1, events: { UserPromptSubmit: [{ id: "review", handler: { kind: "command", command: "review" } }] } };
+      },
+      runHookCommand: async () => { calls.push("executed"); return { code: 0, stdout: "{}" }; },
+    });
+    const out = await runBotSandboxTest(p, bot, { botId: "bot", testCaseId: "case" }, opts());
+    expect(out.status).toBe("done");
+    expect(calls).toEqual([]);
+  });
+
   it("runs in a sandbox: simulated writes, state diff, handoff preview, assertions, and nothing real changes", async () => {
     const { p, bot } = await setup([
       [tool("t1", "notes__create__v1", { text: "review" }), tool("t2", "bot_state_set", { patch: { cursor: 2, seen: ["pr7"] } }), done("tool_use")],
@@ -601,7 +616,7 @@ describe("agent.delegate.parallel.v1 and delegate recording", () => {
     const out = await worker["agent.delegate.parallel.v1"]({ tasks: [{ task: "look at alpha" }, { task: "look at beta" }, { task: "explode" }], mode: "read", tokenBudget: 9000 }, ctx as never);
     expect(out).toMatchObject({ parallel: true, ok: 2, tokenBudgetPerTask: 3000 });
     expect(out.results.map((r: any) => [r.index, r.status, r.report])).toEqual([[0, "done", "Report for alpha."], [1, "done", "Report for beta."], [2, "error", ""]]);
-    expect(models()).toHaveLength(3);
+    expect(models()).toHaveLength(5);
     const seq = await worker["agent.delegate.parallel.v1"]({ tasks: [{ task: "look at alpha" }, { task: "look at beta", mode: "full" }] }, ctx as never);
     expect(seq.parallel).toBe(false);
     await expect(worker["agent.delegate.parallel.v1"]({ tasks: [{ task: "only one" }] }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });

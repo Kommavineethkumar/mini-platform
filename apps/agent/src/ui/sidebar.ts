@@ -1,6 +1,7 @@
 // Publishes the Agent's chats and live runs to Mini's sidebar (`shell.sidebar`, CONTRACT § 3.4) and answers what the
 // person does there: `sidebar.activate` opens a chat (or a run's chat), `sidebar.action` manages chats or stops a run.
 import type { Mini, SidebarEntry } from "@mini/sdk";
+import { botStateLine } from "../core/bot-standing-words";
 import { runMayShare } from "../core/run-card";
 import { moreOf, morePlaceRows, placeActions, placeStateOf, spotOf, UNDO_PLACE, type ItemRef, type MorePlaceRow, type PlaceState } from "../core/place";
 import type { ConversationSummary, Run } from "../core/types";
@@ -34,6 +35,7 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       id: c.id,
       kind: "chat",
       title: c.title || "New chat",
+      ...(c.bot && c.botHealth?.circuitOpen ? { subtitle: botStateLine({ why: "circuit" }) } : {}),
       lastActiveAt: c.updatedAt,
       state: { active: c.id === openId, agent: going, unread: interrupted || c.lastStatus === "waiting" || (!!c.unread && c.id !== openId) },
       actions: [

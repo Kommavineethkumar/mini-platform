@@ -3,9 +3,13 @@
 import { BOT_LIMITS, clampBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
 import type { BotAvatarState } from "@mini/kit";
 import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
+import type { BotRuntimeState } from "../core/bot-engine";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import { handedGoing } from "./bots/startedWork";
+import { botStateLine, type BotStandingWhy } from "../core/bot-standing-words";
 import type { UiState } from "./uiState";
+
+export { botStateLine, failedRunsWait, failuresInARow, type BotStandingWhy } from "../core/bot-standing-words";
 
 /** What a person sets when making or editing a bot. */
 export interface BotConfig {
@@ -133,20 +137,6 @@ export type BotActivitySource = Pick<ConversationSummary, "id" | "lastStatus" | 
   botTriggers?: readonly Pick<BotTrigger, "enabled">[];
 };
 
-/**
- * Why a bot is in the state its avatar draws: the finer reason its chat puts into words. Needs you: `answer` (it asked
- * a question), `approval` (an action waits for a yes), `budget`, `held` (the person paused it), `needs-you` (it waits
- * somewhere this view cannot see). Going: `thinking`, `step` (on a tool, named in `activity`), `working` (going
- * somewhere else). `elsewhere` (its own turn is over and `count` pieces of work it handed on are going). Trouble: `circuit`, `retry` (`count` failed runs wait), `failed`. Off: `archived`, `triggers-off`.
- * At rest: `ready`, or `new` for a bot that has never run.
- */
-export type BotStandingWhy =
-  | "answer" | "approval" | "budget" | "held" | "needs-you"
-  | "thinking" | "step" | "working" | "elsewhere"
-  | "circuit" | "retry" | "failed"
-  | "archived" | "triggers-off"
-  | "ready" | "new";
-
 /** A bot's state and the reason for it. */
 export interface BotStanding {
   state: BotAvatarState;
@@ -211,35 +201,37 @@ export function botActivity(s: BotActivityView, conv: BotActivitySource): BotAva
   return botStanding(s, conv).state;
 }
 
-const STANDING_WORDS: Record<Exclude<BotStandingWhy, "step" | "retry" | "elsewhere">, string> = {
-  answer: "Needs your answer",
-  approval: "Needs your approval",
-  budget: "Reached its budget",
-  held: "Paused by you",
-  "needs-you": "Needs you",
-  thinking: "Thinking",
-  working: "Working",
-  circuit: "Stopped after repeated failures",
-  failed: "Last run failed",
-  archived: "Archived",
-  "triggers-off": "Paused: its triggers are off",
-  ready: "Ready",
-  new: "No runs yet",
+/** The colour a bot's standing is said in. "" is neutral. */
+export type BotTone = "" | "ok" | "warn" | "danger";
+
+/** Trouble is danger, ready is ok, what has no problem of its own is neutral, and anything that waits, works, or was paused is warn. */
+export const STANDING_TONES: Record<BotStandingWhy, BotTone> = {
+  answer: "warn", approval: "warn", budget: "warn", held: "warn", "needs-you": "warn",
+  thinking: "warn", step: "warn", working: "warn", elsewhere: "warn",
+  circuit: "danger", retry: "danger", failed: "danger",
+  archived: "", "triggers-off": "warn", ready: "ok", new: "",
 };
 
-/** A bot's state in words: the line under its name in its chat, and the text beside its avatar while it works. */
-export function botStateLine(st: BotStanding): string {
-  if (st.why === "step") return st.activity ? `Working: ${st.activity}` : STANDING_WORDS.working;
-  if (st.why === "retry") {
-    const n = st.count ?? 1;
-    return `${n} failed ${n === 1 ? "run waits" : "runs wait"} for a retry`;
-  }
-  if (st.why === "elsewhere") {
-    const n = st.count ?? 1;
-    return `${n} ${n === 1 ? "task" : "tasks"} running`;
-  }
-  return STANDING_WORDS[st.why];
+/** A bot's health as every surface says it: the colour and words of its standing. */
+export function botHealth(st: BotStanding): { tone: BotTone; label: string } {
+  return { tone: STANDING_TONES[st.why], label: botStateLine(st) };
 }
+
+/**
+ * A fleet row's standing, from the bot engine's runtime state: the same order `botStanding` reads a chat in (trouble,
+ * then put away, then paused, then ready). A runtime state has no run in flight, so nothing here waits or works.
+ */
+export function runtimeStanding(b: BotRuntimeState): BotStanding {
+  if (b.circuitState === "open") return { state: "trouble", why: "circuit" };
+  if (b.deadLetterCount > 0) return { state: "trouble", why: "retry", count: b.deadLetterCount };
+  if (b.circuitState === "half_open" || b.lastStatus === "error") return { state: "trouble", why: "failed" };
+  if (!b.enabled) return { state: "paused", why: "archived" };
+  if (b.paused) return { state: "paused", why: "triggers-off" };
+  return { state: "idle", why: "ready" };
+}
+
+/** The fleet's counts, in the words of the standings they count. "On demand" says how a bot starts, not its health. */
+export const TILE_WORDS = { circuit: "Stopped after failures", retry: "Failed runs waiting", "triggers-off": "Paused", onDemand: "On demand" } as const;
 
 /** What a run's starter is named from: the bot's triggers, and the chats this view lists. */
 export interface RunStarterContext {

@@ -4,13 +4,15 @@
 import { diffLines, splitLines } from "./diff";
 import { PATH_WRITERS } from "./files";
 import { contentHash, contentOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore } from "./snapshots";
-import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RunContext } from "./types";
+import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RewindReviewedFile, RunContext } from "./types";
 
 export interface RewindFilesOptions {
   /** Plan and check only: no mutating action is invoked. */
   dryRun?: boolean;
   /** Overwrite files that changed since the run. */
   force?: boolean;
+  /** Only overwrite a reviewed file if it still has the reviewed state. */
+  reviewed?: readonly RewindReviewedFile[];
   /** Only these paths (or note ids / `notes/<id>`). */
   paths?: string[];
   /** The task id the host invocations go under (default `rewind:<checkpointId>`). */
@@ -174,18 +176,27 @@ export async function restoreSnapshots(
       result.skipped++;
       continue;
     }
-    if (!opts.force) {
-      const expected = await expectedAfterHash(p, last);
-      if (current.state === "unknown" || (current.state === "text" && expected === undefined)) {
-        const reason = "Cannot verify whether the file changed since the run.";
-        result.plan.push({ ...step, op: "skip", reason });
+    const expected = opts.force ? undefined : await expectedAfterHash(p, last);
+    if (current.state === "unknown" || (!opts.force && current.state === "text" && expected === undefined)) {
+      const reason = "Cannot verify whether the file changed since the run.";
+      result.plan.push({ ...step, op: "skip", reason });
+      result.errors.push(`${path}: ${reason}`);
+      result.skipped++;
+      continue;
+    }
+    if (!opts.force || opts.reviewed) {
+      const sha256 = current.state === "missing" ? null : await contentHash(current.text);
+      const approved = opts.reviewed?.find(file => file.path === path && file.action === step.action);
+      if (approved && approved.sha256 !== sha256) {
+        const reason = "It changed since review. Review the file again.";
+        conflict(step, "modified_since_run", reason);
         result.errors.push(`${path}: ${reason}`);
-        result.skipped++;
         continue;
       }
-      const modified = current.state === "missing" || (current.state === "text" && (await contentHash(current.text)) !== expected);
-      if (modified) {
-        conflict(step, "modified_since_run", current.state === "missing" ? "It was removed after the run." : "It was changed after the run.");
+      const modified = sha256 === null || sha256 !== expected;
+      if (modified && !approved) {
+        (result.reviewedFiles ??= []).push({ path, action: step.action, sha256 });
+        conflict(step, "modified_since_run", sha256 === null ? "It was removed after the run." : "It was changed after the run.");
         continue;
       }
     }

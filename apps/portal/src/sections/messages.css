@@ -110,4 +110,5 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-outside { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); }
 .msg-route { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }
 .msg-route i { color: var(--muted); font-style: normal; }
+/* A stop is a pill on the raised surface, not a card: it reads no card slot, so a look that restyles cards cannot change its fill and leave its pill radius behind. */
 .msg-route-stop { padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--raised); border: 1px solid var(--hair2); overflow-wrap: anywhere; }

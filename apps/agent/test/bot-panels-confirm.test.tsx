@@ -172,7 +172,7 @@ describe("deleting a test case", () => {
     await vi.waitFor(() => expect((byLabel("Delete test case: Quick check") as HTMLButtonElement | null)?.disabled).toBe(false));
     await click(byLabel("Delete test case: Quick check"));
     await click(byText("Delete test"));
-    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", []);
+    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", [], [edited]);
   });
 
   it("removes the case only after the dangerous button is pressed", async () => {
@@ -180,8 +180,34 @@ describe("deleting a test case", () => {
     await open();
     await click(byText("Delete test"));
     await tick();
-    expect(mocked.saveBotTestCases).toHaveBeenCalledWith(C, "b1", []);
+    expect(mocked.saveBotTestCases).toHaveBeenCalledWith(C, "b1", [], [kase]);
   });
+});
+
+it("refuses a stale Agent Test Bench write after another view changes the stored suite", async () => {
+  const { saveBotTestCases } = await vi.importActual<typeof actions>("../src/ui/bots/actions");
+  const prior: BotTestCase[] = [{ id: "original", label: "Original", event: "old.event" }];
+  const newer = [...prior, { id: "teammate", label: "Newer", event: "other.event" }];
+  let current = conv(prior);
+  let locked = false, changed = true;
+  const getConversation = vi.fn(async () => { expect(locked).toBe(true); return current; });
+  const updateConversation = vi.fn(async (_id: string, patch: Pick<Conversation, "botTestCases">) => {
+    expect(locked).toBe(true);
+    current = { ...current, ...patch };
+    return current;
+  });
+  const c = { state: {}, set() {}, store: { getConversation, updateConversation, listConversations: async () => [],
+    withBotLock: async (_id: string, fn: () => Promise<unknown>) => {
+      if (changed) { current = conv(newer); changed = false; }
+      locked = true;
+      try { return await fn(); } finally { locked = false; }
+    } } } as unknown as Controller;
+  const save = saveBotTestCases;
+  await expect(save(c, "b1", [], prior)).rejects.toThrow("changed");
+  expect(updateConversation).not.toHaveBeenCalled();
+  expect(current.botTestCases).toEqual(newer);
+  await expect(save(c, "b1", [newer[1]], newer)).resolves.toEqual([newer[1]]);
+  expect(updateConversation).toHaveBeenCalledExactlyOnceWith("b1", { botTestCases: [newer[1]] });
 });
 
 describe("saving a test case", () => {
@@ -194,6 +220,74 @@ describe("saving a test case", () => {
     await tick();
     expect(field("Name").value).toBe("Deploy check");
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("The host said no.");
+  });
+
+  it("saves the latest Agent test case name and exact assertions entered before repaint", async () => {
+    mocked.saveBotTestCases.mockResolvedValue([]);
+    const root = mount(<TestBench c={C} s={S} conv={conv([])} />);
+    await type(field("Event topic"), "deploy.finished");
+    await type(field("Name"), "Old name");
+    const writeGuard = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!writeGuard) throw new Error("Missing safety assertion");
+    const change = (label: string, value: string) => {
+      const input = label === "At most this many steps" ? root.querySelector<HTMLInputElement>('input[placeholder="No limit"]') : field(label);
+      if (!input) throw new Error(`Missing ${label}`);
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => {
+      change("Name", "Reviewed deployment check");
+      change("Answer must contain", "rollback");
+      change("Answer must not contain", "all clear");
+      change("At most this many steps", "3");
+      writeGuard.click();
+      buttonText("Save test case").click();
+      buttonText("Save test case").click();
+    });
+    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", [
+      expect.objectContaining({ label: "Reviewed deployment check", event: "deploy.finished",
+        expect: { contains: ["rollback"], notContains: ["all clear"], maxSteps: 3, noMutations: true } }),
+    ], []);
+    expect(mocked.runSandbox).not.toHaveBeenCalled();
+  });
+
+  it("does not silently drop an invalid Agent test step limit", async () => {
+    mocked.saveBotTestCases.mockResolvedValue([]);
+    const root = mount(<TestBench c={C} s={S} conv={conv([])} />);
+    await type(field("Event topic"), "deploy.finished");
+    await type(field("Name"), "Bounded test");
+    const limit = root.querySelector<HTMLInputElement>('input[placeholder="No limit"]');
+    if (!limit) throw new Error("Missing step limit");
+    await act(() => {
+      limit.value = "1.5";
+      limit.dispatchEvent(new Event("input", { bubbles: true }));
+      buttonText("Save test case").click();
+    });
+    expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("whole number");
+    await type(limit, "3");
+    await click(byText("Save test case"));
+    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", [
+      expect.objectContaining({ label: "Bounded test", expect: { maxSteps: 3 } }),
+    ], []);
+  });
+
+  it("keeps a new Agent test case draft when the previous save comes back", async () => {
+    let finish = () => {};
+    const held = new Promise<BotTestCase[]>(resolve => { finish = () => resolve([]); });
+    mocked.saveBotTestCases.mockImplementationOnce(() => held).mockResolvedValue([]);
+    mount(<TestBench c={C} s={S} conv={conv([])} />);
+    await type(field("Event topic"), "deploy.finished");
+    await type(field("Name"), "Original check");
+    await click(byText("Save test case"));
+    await type(field("Name"), "Next check");
+    await type(field("Answer must contain"), "rollback");
+    await act(async () => { finish(); await held; });
+    await tick();
+    expect(field("Name").value).toBe("Next check");
+    expect(field("Answer must contain").value).toBe("rollback");
+    expect(mocked.saveBotTestCases).toHaveBeenCalledOnce();
+    expect(mocked.saveBotTestCases.mock.calls[0]?.[2]?.[0]?.label).toBe("Original check");
   });
 
   it("stops showing a pass or fail once the case it described is changed", async () => {

@@ -175,3 +175,27 @@ it("polls and stops without setInterval, which the worker runtime does not have"
     vi.useRealTimers();
   }
 });
+
+it("keeps one poll chain when bind runs again while a poll is in flight", async () => {
+  vi.useFakeTimers();
+  try {
+    const control = new ChildControl(new FakePlatform().store);
+    let release = () => {};
+    const poll = vi.spyOn(control, "poll")
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }))
+      .mockResolvedValue(undefined);
+    control.bind("child");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(poll).toHaveBeenCalledTimes(1);
+    control.bind("child-again");
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    const seen = poll.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(poll.mock.calls.length - seen).toBe(4);
+    control.cancel();
+  } finally {
+    vi.useRealTimers();
+  }
+});

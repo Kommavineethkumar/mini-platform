@@ -1,5 +1,7 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
+import { reportScopeOf } from "../core/run-health-reports";
+import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
 import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText, swappedInputOf } from "./common";
@@ -39,7 +41,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const workspace = mini.context?.workspace;
   const host = o.hostUrl.replace(/\/+$/, "");
   const runs = new Map<string, Run>();
-  return {
+  const platform: AgentPlatform = {
     asyncChildren: true,
     ...(o.mail ? { mail: o.mail } : {}),
     statPath: (path) => mini.cap("host.fs", "stat", { path }),
@@ -59,6 +61,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     hookSettings: async () => mini.settings?.hooks,
     fileAgentSettings: async () => mini.settings?.agents,
     fileCommandSettings: async () => mini.settings?.commands,
+    runHealthSetting: () => runHealthSettingOf(mini.settings?.runHealth, platform.store, Date.now),
+    selfReportScope: async () => reportScopeOf({ runHealth: mini.settings?.runHealth !== false, reportIssueChats: mini.settings?.reportIssueChats === true }),
     runHookCommand: async (input, scope) => mini.cap("host.process", "run", { ...input, context: scope }),
     bgStart: (input, scope) => mini.cap("host.process", "start", { ...input, context: scope }),
     bgStatus: (taskId) => mini.cap("host.process", "status", { taskId }),
@@ -105,7 +109,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return asActions(await mini.actions.list());
       }
     },
-    async invoke(action, input, task, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+    async invoke(action, input, task, mode?: Mode, context?: RunContext, extra?: InvokeExtra, signal?: AbortSignal): Promise<InvokeResponse> {
       // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
@@ -114,6 +118,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       if (context?.workspace || context?.project) {
         const r = await fetch(`${host}/api/v1/actions/invoke`, {
           method: "POST",
+          signal,
           headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
         });
@@ -222,4 +227,5 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       await mini.cap("actions.invoke", "stainChat", { task, chat });
     },
   };
+  return platform;
 }

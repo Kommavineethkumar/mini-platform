@@ -4,7 +4,7 @@
 // the press, which puts the files back and takes the note back through Notes; Undo puts both back. Unticked, the note stays.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
@@ -185,10 +185,8 @@ describe("Replay: rewind to here through the apps", () => {
     await click(inPanel("Rewind files to here"));
     await settleUntil(() => !!inPanel("Rewind 1 file, take back 1 step"));
     const box = must(panel()?.querySelector<HTMLInputElement>('input[type="checkbox"]'), "box");
-    await act(async () => { box.click(); await Promise.resolve(); });
-    await settleUntil(() => !!inPanel("Rewind 1 file"));
-    expect(inPanel("Rewind 1 file")?.textContent?.trim()).toBe("Rewind 1 file");
-    await click(inPanel("Rewind 1 file"));
+    const rewind = must(inPanel("Rewind 1 file, take back 1 step"), "rewind");
+    await act(() => { box.click(); rewind.click(); });
     await settleUntil(() => !!panel()?.textContent?.includes("Rewound: src/a.ts."));
     expect(notes.get("n_plan")).toBe("live");
     expect(writes.map(([a]) => a)).toEqual(["editor.write.v1"]);
@@ -200,11 +198,53 @@ describe("Replay: rewind to here through the apps", () => {
     await settleUntil(() => !!inPanel("Take back 1 step"));
     expect(panel()?.textContent).toContain("src/a.ts: stays as it is.");
     expect(panel()?.textContent).not.toContain("No file a later step changed can go back.");
+    const appOnly = must(inPanel("Take back 1 step"), "app-only confirmation");
+    const appOnlyBox = must(panel()?.querySelector<HTMLInputElement>('input[type="checkbox"]'), "app-only checkbox");
+    await act(() => { appOnlyBox.click(); appOnly.click(); });
+    await settleUntil(() => !inPanel("Take back 1 step"));
+    expect(notes.get("n_plan")).toBe("live");
+    expect(writes.map(([a]) => a)).toEqual(["editor.write.v1"]);
+    expect(inPanel("Close")).toBeTruthy();
+    await click(appOnlyBox);
+    await settleUntil(() => !!inPanel("Take back 1 step"));
     await click(inPanel("Take back 1 step"));
     await settleUntil(() => !!panel()?.textContent?.includes("taken back through its app"));
     expect(panel()?.textContent).toContain("1 file stayed as it was. 1 step taken back through its app.");
     expect(notes.get("n_plan")).toBe("trash");
     expect(files.get("src/a.ts")).toBe("v3 and a hand edit");
+  });
+
+  it("blocks canceled step rewind and runs its fresh confirmation and Undo once", async () => {
+    const { c, files, writes, notes } = await setup();
+    const rewind = vi.spyOn(c, "replayToStep");
+    const undo = vi.spyOn(c, "replayUndoToStepApps");
+    await show(c);
+    await open();
+    await pickStep(0, "Edit a.ts");
+    await click(inPanel("Rewind files to here"));
+    await settleUntil(() => !!inPanel("Rewind 1 file, take back 1 step"));
+    const old = must(inPanel("Rewind 1 file, take back 1 step"), "old confirmation");
+    const cancel = must(inPanel("Cancel"), "Cancel");
+    await act(() => { cancel.click(); old.click(); });
+    expect(rewind).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    expect(notes.get("n_plan")).toBe("live");
+    expect(files.get("src/a.ts")).toBe("v3");
+    await click(inPanel("Rewind files to here"));
+    await settleUntil(() => !!inPanel("Rewind 1 file, take back 1 step"));
+    const fresh = must(inPanel("Rewind 1 file, take back 1 step"), "fresh confirmation");
+    await act(() => { fresh.click(); fresh.click(); });
+    expect(rewind).toHaveBeenCalledTimes(1);
+    await settleUntil(() => !!inPanel("Undo"));
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(notes.get("n_plan")).toBe("trash");
+    const putBack = must(inPanel("Undo"), "Undo");
+    await act(() => { putBack.click(); putBack.click(); });
+    expect(undo).toHaveBeenCalledTimes(1);
+    await settleUntil(() => !!panel()?.textContent?.includes("put back through its app"));
+    expect(notes.get("n_plan")).toBe("live");
+    expect(files.get("src/a.ts")).toBe("v3");
+    expect(writes.map(([a]) => a)).toEqual(["editor.write.v1", "notes.delete.v1", "notes.restore.v1", "editor.write.v1"]);
   });
 
   it("the controller runs no app step that was not picked, and none while a run is going", async () => {

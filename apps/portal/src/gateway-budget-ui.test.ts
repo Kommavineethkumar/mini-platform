@@ -7,8 +7,9 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setAccount } from "./portal";
 import { Gateway } from "./sections/Gateway";
-import type { GatewayUsage } from "./types";
+import type { GatewayProvider, GatewayUsage } from "./types";
 import { PortalError } from "./host";
+import { ToastHost } from "./kitx";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 
 // Untyped JSON as decoded from the portal wire (JSON.parse's own return type).
@@ -41,6 +42,7 @@ const root = document.createElement("div");
 let revision: number, budget: number, calls: number, supported: boolean, loseConfirmation: boolean;
 const route = "/orgs/org-1/gateway";
 let budgetCapacity: GatewayUsage["budgetCapacity"];
+let providers: GatewayProvider[];
 beforeEach(() => {
   fx.account = "fixture";
   fx.org = "org-1";
@@ -48,7 +50,7 @@ beforeEach(() => {
   setAccount(fx.account);
   fx.role = "admin";
   fx.go.mockReset();
-  revision = 1; budget = 2_000_000; calls = 0; supported = true; loseConfirmation = false; budgetCapacity = undefined;
+  revision = 1; budget = 2_000_000; calls = 0; supported = true; loseConfirmation = false; budgetCapacity = undefined; providers = [];
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string, body?: { workspaceBudgetsMicros: Record<string, number>; expectedUpdatedAt?: number | null }) => {
     if (path === route && (method === "GET" || method === "PUT")) {
       if (method === "PUT" && body) {
@@ -60,7 +62,7 @@ beforeEach(() => {
       }
       return {
         ...(supported ? { supportsConditionalSave: true } : {}),
-        gateway: { enabled: false, updatedAt: revision, workspaceBudgetsMicros: { "ws-1": budget } },
+        gateway: { enabled: false, updatedAt: revision, workspaceBudgetsMicros: { "ws-1": budget }, providers },
         usage: { requests: calls, budgetCapacity },
         canManage: fx.role === "admin",
       };
@@ -92,6 +94,29 @@ const type = (value: string) => act(async () => {
 });
 const save = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Save changes");
 const refresh = () => act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+
+it("saves changes to the exact provider rows after rapid removals and edits", async () => {
+  providers = [
+    { id: "a", kind: "anthropic", keySet: true, baseUrl: null },
+    { id: "b", kind: "openai", keySet: true, baseUrl: null },
+    { id: "c", kind: "google", keySet: true, baseUrl: null },
+  ];
+  await mount();
+  const first = need(root.querySelector<HTMLButtonElement>('button[aria-label^="Remove provider 1"]'), "first provider");
+  const second = need(root.querySelector<HTMLButtonElement>('button[aria-label^="Remove provider 2"]'), "second provider");
+  const edit = need(root.querySelectorAll<HTMLInputElement>('input[placeholder="https://"]')[2], "third provider URL");
+  await act(() => {
+    first.click();
+    second.click();
+    edit.value = "https://fixture.example";
+    edit.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const save = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save changes"), "save");
+  await act(() => { save.click(); });
+  const writes = fx.request.mock.calls.filter(([, method, path]) => method === "PUT" && path === route);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.[3]).toMatchObject({ expectedUpdatedAt: 1, providers: [{ id: "c", kind: "google", baseUrl: "https://fixture.example" }] });
+});
 
 it("a usage-only refresh updates the totals without losing a typed budget", async () => {
   await mount();
@@ -261,6 +286,128 @@ it("keeps a member's budget read-only", async () => {
   await mount();
   expect(read().disabled).toBe(true);
   expect(save()).toBeUndefined();
+});
+
+it("compares one exact Gateway run and its latest reported counts", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  const path = "/orgs/org-1/gateway/reconcile";
+  fx.request.mockImplementation(async (account, method, url, body) => {
+    if (url === path) return { runId: body.runId, verdict: "match", explain: "Compared fixture run" };
+    return original(account, method, url, body);
+  });
+  await mount();
+  const field = (label: string) => need(root.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`), label);
+  const change = (label: string, value: string) => {
+    const input = field(label);
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const compare = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare"), "Compare");
+  await vi.waitFor(() => expect(field("Run id")).toBeTruthy());
+  await act(() => { change("Run id", "old-run"); });
+  const old = compare();
+  await act(() => { change("Run id", ""); old.click(); });
+  const reads = () => fx.request.mock.calls.filter(([, , url]) => url === path);
+  expect(reads()).toHaveLength(0);
+  await act(() => { change("Run id", "pre-filled"); });
+  const next = compare();
+  await act(() => {
+    change("Run id", " exact-run ");
+    change("Run reported inputTokens", "9.5");
+    next.click();
+  });
+  expect(reads()).toHaveLength(0);
+  expect(root.textContent).toContain("Enter whole numbers");
+  await act(() => { change("Run reported inputTokens", "1"); });
+  expect(next.disabled).toBe(false);
+  await act(() => {
+    change("Run reported inputTokens", "9007199254740992");
+    next.click();
+  });
+  expect(reads()).toHaveLength(0);
+  await act(() => { change("Run reported inputTokens", "2"); });
+  expect(next.disabled).toBe(false);
+  await act(() => {
+    change("Run reported inputTokens", "35");
+    change("Run reported outputTokens", "9");
+    change("Run reported requests", "2");
+    next.click();
+    next.click();
+  });
+  expect(reads().map(([, method, , body]) => [method, body])).toEqual([["POST", {
+    runId: "exact-run", inputTokens: 35, outputTokens: 9, requests: 2,
+  }]]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Compared fixture run"));
+});
+
+it("does not show a delayed Gateway comparison beside a changed run draft", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  const path = "/orgs/org-1/gateway/reconcile";
+  const reply = (runId: string, explain: string) => ({ runId, verdict: "match", explain });
+  let finish = () => {};
+  const held = new Promise(resolve => { finish = () => resolve(reply("pending-run", "Old comparison receipt")); });
+  fx.request.mockImplementation(async (account, method, url, body) => {
+    if (url === path) return body.runId === "pending-run" ? held : reply(body.runId, "Current comparison receipt");
+    return original(account, method, url, body);
+  });
+  await mount();
+  const field = () => need(root.querySelector<HTMLInputElement>('input[aria-label="Run id"]'), "Run id");
+  const change = (value: string) => act(() => {
+    const input = field();
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const compare = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare"), "Compare");
+  await vi.waitFor(() => expect(field()).toBeTruthy());
+  await change("pending-run");
+  await act(() => { compare().click(); });
+  await change("latest-run");
+  await act(async () => {
+    finish();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(root.textContent).not.toContain("Old comparison receipt");
+  await act(() => { compare().click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Current comparison receipt"));
+  expect(root.textContent).not.toContain("Old comparison receipt");
+  await change("next-run");
+  expect(root.textContent).not.toContain("Current comparison receipt");
+  expect(fx.request.mock.calls.filter(([, , url]) => url === path).map(x => x[3]?.runId)).toEqual(["pending-run", "latest-run"]);
+});
+
+it("does not show a Gateway save from the previous organization", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  let finish = () => {};
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "PUT" && path === route) await held;
+    if (path === "/orgs/org-2/gateway" && method === "GET") {
+      return { gateway: { enabled: false, updatedAt: 9, workspaceBudgetsMicros: { "ws-1": 8_000_000 } },
+        usage: { requests: 0 }, canManage: true, supportsConditionalSave: true };
+    }
+    return original(account, method, path.replace("/orgs/org-2/", "/orgs/org-1/"), body);
+  });
+  const show = () => act(async () => { render(h("div", {}, h(Gateway, {}), h("div", { id: "gateway-fixture-toast" }, h(ToastHost, {}))), root); });
+  const notice = () => root.querySelector('#gateway-fixture-toast')?.textContent ?? "";
+  await show();
+  await vi.waitFor(() => expect(read().value).toBe("2"));
+  await act(() => {
+    for (const b of root.querySelectorAll("button")) if (b.textContent === "Dismiss") b.click();
+  });
+  expect(notice()).not.toContain("AI Gateway saved");
+  await type("3");
+  await act(() => { need(save(), "Save changes").click(); });
+  expect(fx.request.mock.calls.filter(([, method]) => method === "PUT")).toHaveLength(1);
+  fx.org = "org-2";
+  await show();
+  await vi.waitFor(() => expect(read().value).toBe("8"));
+  await act(async () => {
+    finish();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(budget).toBe(3_000_000);
+  expect(notice()).not.toContain("AI Gateway saved");
+  expect(read().value).toBe("8");
 });
 
 it("does not carry a budget draft into a different Portal account", async () => {

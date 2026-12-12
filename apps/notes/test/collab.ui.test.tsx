@@ -160,6 +160,169 @@ describe("Notes in a team workspace", () => {
     expect(polite()).not.toContain("Kept your version.");
   });
 
+  it("keeps the latest local draft when choosing a Notes conflict outcome", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "My first edit";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate edit"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    const keep = byText("Keep mine");
+    if (!keep) throw new Error("Missing conflict choice");
+    await act(() => {
+      const ta = textarea();
+      ta.value = "My latest edit after conflict";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      keep.click();
+    });
+    await vi.waitFor(() => expect(polite()).toContain("Kept your version."));
+    expect(asha.get("n_a")?.value.text).toBe("My latest edit after conflict");
+    expect(textarea().value).toBe("My latest edit after conflict");
+  });
+
+  it("updates a Notes conflict review when the teammate edits again", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Unsaved local draft";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate first revision"));
+    const review = () => host.querySelector('[aria-label="Their version"]')?.textContent ?? "";
+    await vi.waitFor(() => expect(review()).toContain("Teammate first revision"));
+    await asha.update("n_a", note("n_a", "Teammate current revision"));
+    await tick();
+    expect(review()).toContain("Teammate current revision");
+    expect(textarea().value).toBe("Unsaved local draft");
+    const writes = net.log.length;
+    await click(byText("Keep theirs"));
+    expect(textarea().value).toBe("Teammate current revision");
+    expect(asha.get("n_a")?.value.text).toBe("Teammate current revision");
+    expect(net.log).toHaveLength(writes);
+  });
+
+  it("keeps the Notes conflict draft and review when edit access is lost", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    const c = await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Local draft should survive";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate revision"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    const old = byText("Keep mine");
+    if (!old) throw new Error("Missing conflict choice");
+    const writes = net.log.length;
+    await act(() => { c.setScope(teamScope("guest")); old.click(); });
+    await tick();
+    expect(asha.get("n_a")?.value.text).toBe("Teammate revision");
+    expect(net.log).toHaveLength(writes);
+    expect(textarea().value).toBe("Local draft should survive");
+    expect(byText("Keep mine")?.disabled).toBe(true);
+    expect(byText("Keep both")?.disabled).toBe(true);
+    expect(byText("Keep theirs")?.disabled).toBe(false);
+    await act(() => { c.setScope(teamScope("member")); });
+    await vi.waitFor(() => expect(byText("Keep mine")?.disabled).toBe(false));
+    await click(byText("Keep mine"));
+    expect(asha.get("n_a")?.value.text).toBe("Local draft should survive");
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
+  it("does not publish unfinished Notes text when the editor blurs or the save timer fires", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const ta = textarea();
+    const writes = net.log.length;
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      ta.value = "確";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      ta.dispatchEvent(new Event("blur"));
+    });
+    await tick(750);
+    expect(asha.get("n_a")?.value.text).toBe("Base note");
+    expect(net.log).toHaveLength(writes);
+    await act(() => {
+      ta.value = "確認しました。";
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      ta.dispatchEvent(new Event("blur"));
+    });
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
+  it("keeps a Notes conflict choice private until the input method finishes", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const ta = textarea();
+    await act(() => {
+      ta.value = "Local draft";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate update"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    const keep = byText("Keep mine");
+    if (!keep) throw new Error("Missing conflict choice");
+    const writes = net.log.length;
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      ta.value = "確";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      keep.click();
+    });
+    await tick();
+    expect(asha.get("n_a")?.value.text).toBe("Teammate update");
+    expect(net.log).toHaveLength(writes);
+    await act(() => {
+      ta.value = "確認しました。";
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      keep.click();
+    });
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
+  it("keeps the Notes editor open if Preview is pressed during composition", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const ta = textarea();
+    const preview = [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === "Preview");
+    if (!preview) throw new Error("Missing Preview mode");
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      ta.value = "確";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      preview.click();
+    });
+    expect(textarea()).toBe(ta);
+    expect(asha.get("n_a")?.value.text).toBe("Base note");
+    await act(() => {
+      ta.value = "確認しました。";
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      ta.dispatchEvent(new Event("blur"));
+      preview.click();
+    });
+    expect(textarea()).toBeNull();
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
+  });
+
   it("syncs notes and the pinned order between teammates", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Asha's plan"));

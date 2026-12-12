@@ -4,11 +4,14 @@
 // has this page's counts, cut down to sites at once and never stored. With `cutting` (site information passes it when
 // this page can cut and its cuts aren't paused), each other sites' layer has Cut: one press cuts that layer's sites on
 // this site through the existing cut path (BRW-20, "cut a thread"), then Reload and Undo, which lifts only what that
-// press cut and still holds here. Nothing is cut until the press, and nothing touches the Agent.
+// press cut and still holds here. With `widen`, that row also has Cut everywhere, which cuts the same sites on every site on
+// a second press (ui/XrayCutDone.tsx); its Undo puts them back to this site only. Nothing is cut until the press, and
+// nothing touches the Agent.
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { wv } from "../webview";
-import { trackersDone } from "../core/xrayTrackers";
+import { stepUndoable, type CutStep } from "../core/xrayCutDone";
+import { XrayCutDone, type WidenCutting } from "./XrayCutDone";
 import { LOG_READ, layerAllCut, layerCutButton, layerCutSites, layerCutTitle, layerFigures, layersLine, layersOf, type Layer, type Layers } from "../core/xrayLayers";
 
 /** What a layer's Cut needs: the page's site, the sites cut on it (here and on every site), those cut here only (for
@@ -20,6 +23,8 @@ export interface LayerCutting {
   letThrough: readonly string[];
   onCut: (sites: string[], on: boolean) => void;
   onReload: () => void;
+  /** Cut everywhere after a layer's Cut, when this tab can cut on every site. */
+  widen?: WidenCutting;
 }
 
 const rowStyle = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" };
@@ -59,10 +64,10 @@ export function XrayLayers({ wvId, top, since, cutting, onRead }: { wvId: string
  *  Cut cuts the layer's sites on this site; then the row says so, with Reload and Undo. */
 function LayerItem({ layer, cutting }: { layer: Layer; cutting?: LayerCutting }) {
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<string[] | null>(null);
+  const [done, setDone] = useState<CutStep | null>(null);
   const names = layer.sites.map((s) => s.site);
   const toCut = cutting ? layerCutSites(layer, cutting.page, cutting.cut, cutting.letThrough) : [];
-  const undoable = done && cutting ? done.filter((s) => cutting.here.includes(s)) : [];
+  const undoable = cutting ? stepUndoable(done, cutting.here, cutting.widen?.everywhere) : [];
   const allCut = !!cutting && !undoable.length && layerAllCut(layer, cutting.cut);
   return (
     <li class={`xray-layer xray-layer-${layer.key}`} title={names.join("\n")} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
@@ -71,18 +76,10 @@ function LayerItem({ layer, cutting }: { layer: Layer; cutting?: LayerCutting })
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
           {layer.sites.length > 1 && <Button size="sm" kind="ghost" expanded={open} title={`The sites in ${layer.name}`} onClick={() => setOpen(!open)}>{`${layer.sites.length} sites`}</Button>}
           {allCut && cutting && <span class="muted xray-layer-cut" style={{ fontSize: "var(--fs-meta)" }}>{`Cut on ${cutting.page}`}</span>}
-          {cutting && !undoable.length && toCut.length > 0 && <Button size="sm" kind="ghost" title={layerCutTitle(layer, toCut, cutting.page)} onClick={() => { const sites = toCut; cutting.onCut(sites, true); setDone(sites); }}>{layerCutButton(toCut)}</Button>}
+          {cutting && !undoable.length && toCut.length > 0 && <Button size="sm" kind="ghost" title={layerCutTitle(layer, toCut, cutting.page)} onClick={() => { const sites = toCut; cutting.onCut(sites, true); setDone({ sites, everywhere: false }); }}>{layerCutButton(toCut)}</Button>}
         </span>
       </div>
-      {cutting && undoable.length > 0 && (
-        <div class="xray-layer-done" style={rowStyle}>
-          <span style={nameStyle}>{trackersDone(undoable.length, cutting.page)}</span>
-          <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
-            <Button size="sm" kind="ghost" title="Reload this page" onClick={cutting.onReload}>Reload</Button>
-            <Button size="sm" kind="ghost" title={`Let pages of ${cutting.page} load from ${undoable.length === 1 ? undoable[0] : "them"} again`} onClick={() => { cutting.onCut(undoable, false); setDone(null); }}>Undo</Button>
-          </span>
-        </div>
-      )}
+      {cutting && done && <XrayCutDone cls="xray-layer-done" step={done} undoable={undoable} page={cutting.page} widen={cutting.widen} onCut={cutting.onCut} onReload={cutting.onReload} onStep={setDone} />}
       {layer.sites.length === 1 && layer.key !== "own" && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{names[0]}</div>}
       {open && (
         <ul aria-label={`Sites in ${layer.name}`} style={{ ...listStyle, padding: "0 0 0 var(--sp-2)" }}>

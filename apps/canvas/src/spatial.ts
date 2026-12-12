@@ -3,7 +3,7 @@
 // pointer, without looking at every shape.
 import { NO_CLIP, clipOf, cornersOf, inClips, sharedClips, shownBounds, type Clip } from "./clip";
 import { boxesOf, connectorPath, distanceTo, type BoxAt, type ConnectorPath } from "./connector";
-import { buildTree, isConnector, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
+import { buildTree, isBox, isConnector, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
 import { mindForest } from "./mindTree";
 import type { Handle } from "./tools";
 import { IDENTITY, apply, boxBounds, invert, isTranslation, localMatrix, multiply, placementOf, sameMat, type Box, type Mat, type Pt } from "./transform";
@@ -67,6 +67,14 @@ export class GridIndex {
   }
 }
 
+/**
+ * What `Layout` places as a box: one of this build's box kinds, or an unknown kind that carries a usable box, read as
+ * one. Only the geometry of the second is ours to read: its x, y, w and h are finite numbers and its `rot`, when it has
+ * one, is too (model.ts `isPlaceholderBox`); nothing else about it is promised, and `isOpaque` still tells the two
+ * apart. Undefined for a connector and for an element this build cannot draw.
+ */
+export const boxed = (s: Shape | undefined): BoxShape | undefined => (isBox(s) || isPlaceholderBox(s) ? (s as unknown as BoxShape) : undefined);
+
 /** A shape and the transform it is drawn with. A connector has no transform of its own (`m` is the identity): it has the line it runs along, or null when it cannot be drawn. */
 export type Placed = ({ shape: BoxShape; m: Mat } | { shape: Extract<Shape, { kind: "connector" }>; m: Mat; path: ConnectorPath | null }) & {
   /** The clipping frames it is drawn inside (clip.ts). What a gesture has hold of has none until it is let go, so it cannot vanish under the pointer. */
@@ -75,7 +83,12 @@ export type Placed = ({ shape: BoxShape; m: Mat } | { shape: Extract<Shape, { ki
 /** The canvas box around a shape drawn away from the doc. */
 export const placedBounds = (p: Placed): Rect | undefined => (isConnector(p.shape) ? (p as Extract<Placed, { path: unknown }>).path?.bounds : boxBounds(p.m, p.shape.w, p.shape.h));
 
-const moves = (a: Shape, b: Shape) => isConnector(a) || isConnector(b) ? a.kind !== b.kind : a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.rot !== b.rot || clipping(a) !== clipping(b);
+const moves = (old: Shape, now: Shape) => {
+  const a = boxed(old), b = boxed(now);
+  // A connector or a hidden element has no place of its own: it moves only by becoming, or ceasing to be, a box or another kind.
+  if (!a || !b) return a !== b || old.kind !== now.kind;
+  return a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || a.rot !== b.rot || clipping(a) !== clipping(b);
+};
 /** Whether a box is a frame that clips what it holds. Only a frame does: the field on any other kind means nothing. */
 const clipping = (s: BoxShape): boolean => s.kind === "frame" && s.clip === true;
 /**
@@ -143,16 +156,16 @@ export class Layout implements World {
     if (!clips?.length || !b) return b;
     let v = this.shown.get(id);
     if (v === undefined) {
-      const s = this.doc.get(id), m = this.world.get(id);
-      v = shownBounds(s && m && !isConnector(s) ? cornersOf(m, s.w, s.h) : cornersOf([1, 0, 0, 1, b.x, b.y], b.w, b.h), clips) ?? null;
+      const s = boxed(this.doc.get(id)), m = this.world.get(id);
+      v = shownBounds(s && m ? cornersOf(m, s.w, s.h) : cornersOf([1, 0, 0, 1, b.x, b.y], b.w, b.h), clips) ?? null;
       this.shown.set(id, v);
     }
     return v ?? undefined;
   }
   /** The shape's box before its own rotation, in canvas coordinates: what resizing and the text field work on. */
   rectOf(id: ShapeId): Rect | undefined {
-    const s = this.doc.get(id);
-    if (!s || isConnector(s)) return undefined;
+    const s = boxed(this.doc.get(id));
+    if (!s) return undefined;
     const at = apply(this.space(this.tree.parents.get(id) ?? "root"), s);
     return { x: at.x, y: at.y, w: s.w, h: s.h };
   }
@@ -162,8 +175,8 @@ export class Layout implements World {
    * every frame above it counted. What a resize works on (tools.ts `resizeTurned`); for a shape nothing turns it is `rectOf`.
    */
   turned(id: ShapeId): Box | undefined {
-    const s = this.doc.get(id), m = this.world.get(id);
-    return s && m && !isConnector(s) ? { ...placementOf(m, s.w, s.h), w: s.w, h: s.h } : undefined;
+    const s = boxed(this.doc.get(id)), m = this.world.get(id);
+    return s && m ? { ...placementOf(m, s.w, s.h), w: s.w, h: s.h } : undefined;
   }
 
   /** A connector's line in canvas coordinates, or undefined when it cannot be drawn (an end's shape is missing). */
@@ -220,9 +233,11 @@ export class Layout implements World {
   }
 
   private place(id: ShapeId, space: Mat, clips: readonly Clip[], all: boolean): void {
-    const s = this.doc.get(id)!;
+    const at = this.doc.get(id), s = boxed(at);
     // A connector has no box of its own: `route` draws it once the boxes are placed. One that was a box before (a teammate rewrote the entry) leaves its place.
-    if (isConnector(s)) { this.world.delete(id); this.held.delete(id); return; }
+    if (isConnector(at)) { this.world.delete(id); this.held.delete(id); return; }
+    // An element this build cannot draw is in the doc and the tree and nowhere on the canvas: no transform, no bounds, no cell of the grid.
+    if (!s) { this.world.delete(id); this.box.delete(id); this.index.delete(id); this.lines.delete(id); this.clips.delete(id); this.held.delete(id); return; }
     const m = multiply(space, localMatrix(s)), old = this.world.get(id), was = this.held.get(id), held = holds(s, m, clips, was);
     this.clips.set(id, clips);
     this.held.set(id, held);
@@ -243,8 +258,8 @@ export class Layout implements World {
     const out = new Map<ShapeId, Placed>(), heldNow = new Map<ShapeId, readonly Clip[]>();
     // A changed shape is in someone's hand, so no frame clips it until it is let go; what it holds is clipped by it alone.
     const place = (id: ShapeId, space: Mat, clips: readonly Clip[]) => {
-      const shape = changes.get(id) ?? this.doc.get(id)!;
-      if (isConnector(shape)) return;
+      const shape = boxed(changes.get(id) ?? this.doc.get(id));
+      if (!shape) return;
       const m = multiply(space, localMatrix(shape)), held = holds(shape, m, clips);
       out.set(id, { shape, m, clips });
       heldNow.set(id, held);
@@ -301,8 +316,8 @@ export function hitTest(layout: Layout, px: number, py: number, slop = 0): Shape
       if (line && distanceTo(line.points, { x: px, y: py }) <= Math.max(slop * 2, LINE_SLOP)) { best = id; top = r; }
       continue;
     }
-    const m = layout.transform(id);
-    if (m && contains(s, m, px, py, slop)) { best = id; top = r; }
+    const m = layout.transform(id), box = boxed(s);
+    if (m && box && contains(box, m, px, py, slop)) { best = id; top = r; }
   }
   return best;
 }
@@ -311,8 +326,8 @@ export function hitTest(layout: Layout, px: number, py: number, slop = 0): Shape
 export function boxAtPoint(layout: Layout, px: number, py: number, skip: ShapeId | null = null): ShapeId | null {
   let best: ShapeId | null = null, top = -1;
   for (const id of layout.seen({ x: px, y: py, w: 0, h: 0 })) {
-    const s = layout.doc.get(id), m = layout.transform(id), r = layout.tree.rank.get(id) ?? -1;
-    if (s && m && id !== skip && !isConnector(s) && s.kind !== "frame" && r > top && contains(s, m, px, py) && inClips(layout.clipOf(id), { x: px, y: py })) { best = id; top = r; }
+    const s = boxed(layout.doc.get(id)), m = layout.transform(id), r = layout.tree.rank.get(id) ?? -1;
+    if (s && m && id !== skip && s.kind !== "frame" && r > top && contains(s, m, px, py) && inClips(layout.clipOf(id), { x: px, y: py })) { best = id; top = r; }
   }
   return best;
 }

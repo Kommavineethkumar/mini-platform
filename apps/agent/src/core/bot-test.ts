@@ -12,6 +12,7 @@ import { stricterMode } from "./guard";
 import { loadEngine } from "./session";
 import { classifyActionRisk, simulateDryRunTool } from "./permissions";
 import { AgentStore, K } from "./store";
+import { isWorkStep } from "./work-step";
 import type {
   ActionInfo,
   AgentPlatform,
@@ -283,7 +284,7 @@ export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, in
     handoffPreview,
     metrics: {
       durationMs: Math.max(0, (run?.endedAt ?? endedAt) - (run?.startedAt ?? startedAt)),
-      steps: steps.filter((s) => s.kind === "tool").length,
+      steps: steps.filter(isWorkStep).length,
       tokens: { inputTokens: run?.tokens.inputTokens ?? 0, outputTokens: run?.tokens.outputTokens ?? 0 },
     },
     text,

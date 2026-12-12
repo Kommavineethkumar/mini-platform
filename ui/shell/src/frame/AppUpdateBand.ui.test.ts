@@ -19,6 +19,7 @@ import { appUpdate } from "../state/appUpdate";
 
 let root: HTMLElement;
 const status = (available: boolean, extra: Record<string, unknown> = {}) => ({ current: "1.4.0", configured: true, enabled: true, checkedAt: 1, error: null,
+  stage: null, canDownload: false,
   available: available ? { version: "1.5.0", url: "https://example.invalid/r", prerelease: false, published: "2026-11-02T10:00:00Z", ...extra } : null });
 const label = "Mini 1.5.0 is available. Show details";
 const icon = () => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);

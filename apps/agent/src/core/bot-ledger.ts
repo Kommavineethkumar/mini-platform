@@ -3,6 +3,7 @@
 // (`bot-payload:<runId>`) so a run can be replayed as it was. Health rollups (durations, tokens, escalations) are
 // computed from the ledger. Pure apart from the KvStore it is given.
 import { updateKv } from "./store";
+import { workSteps } from "./work-step";
 import type { BotHealth, BotRunEntry, KvStore, Run, RunStatus, Usage } from "./types";
 
 /** Entries kept per bot. */
@@ -76,7 +77,7 @@ export function ledgerEntryFromRun(
     ...(o.payloadPreview ? { payloadPreview: o.payloadPreview } : {}),
     status: run.status,
     ...(run.reason ? { reason: run.reason } : {}),
-    steps: run.steps.filter((s) => s.kind === "tool").length,
+    steps: workSteps(run),
     tokens: { inputTokens: run.tokens?.inputTokens ?? 0, outputTokens: run.tokens?.outputTokens ?? 0 },
     ...(run.model ? { model: run.model } : {}),
     ...((o.escalated ?? !!run.escalatedAt) ? { escalated: true } : {}),

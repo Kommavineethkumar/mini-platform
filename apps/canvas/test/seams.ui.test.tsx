@@ -37,7 +37,8 @@ describe("the Canvas and Living seams", () => {
   };
 
   it("reports a link pasted and text dropped into the board chat, and never the words", async () => {
-    const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]')!;
+    const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Message"]');
+    if (!input) throw new Error("no message box");
     await fire(input, "paste", { "text/plain": "https://example.com/brief" });
     await fire(input, "drop", { "text/plain": "a line from Notes" });
     expect(sent).toEqual([{ kind: "link" }, { kind: "text", via: "drop" }]);

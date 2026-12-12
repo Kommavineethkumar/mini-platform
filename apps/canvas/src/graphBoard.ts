@@ -17,6 +17,7 @@ import {
   type Arrowhead, type Box, type Direction, type Graph, type GraphColor, type GraphEdge, type GraphGroup, type GraphNode,
   type NodeShape, type Size, type TreeNode,
 } from "./graph/types";
+import { defaultFillOf } from "./kinds";
 import {
   CONNECTOR_STROKE, DEFAULT_FILL, MAX_TEXT, attached, edgePos, isBox, isConnector, withContents,
   type BoxKind, type BoxShape, type Connector, type Doc, type DocOp, type Fill, type Head, type ParentId, type Rect, type Shape,
@@ -35,13 +36,13 @@ export const nodeOfKind = (kind: BoxKind): NodeShape | null => ((NODE_SHAPES as 
 
 /** A node's fill and stroke: its colour as a theme fill, else what a shape of its kind is drawn with. A sticky has no outline. */
 export function fillOfNode(kind: BoxKind, color: GraphColor | undefined): { fill: Fill; stroke: Fill } {
-  if (!color || !GRAPH_COLORS.includes(color)) return DEFAULT_FILL[kind];
+  if (!color || !GRAPH_COLORS.includes(color)) return defaultFillOf(kind);
   return { fill: color, stroke: kind === "sticky" ? "none" : color };
 }
 
 /** A box's colour as a graph says it: nothing when it is its kind's own, or has no fill at all. */
 export function colorOfBox(s: Pick<BoxShape, "kind" | "fill">): GraphColor | undefined {
-  if (s.fill === DEFAULT_FILL[s.kind].fill || !(GRAPH_COLORS as readonly string[]).includes(s.fill)) return undefined;
+  if (s.fill === defaultFillOf(s.kind).fill || !(GRAPH_COLORS as readonly string[]).includes(s.fill)) return undefined;
   return s.fill as GraphColor;
 }
 

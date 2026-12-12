@@ -83,6 +83,112 @@ describe("with the switch on", () => {
     expect(root.querySelector("[role=group]")?.textContent).not.toContain("fern.example");
   });
 
+  it("lists the sites signed in to through Mini apart from the never-store list, and keeps one again on request", async () => {
+    await kv.set("browser.lookAgainNever", { v: 1, hosts: ["fern.example"] });
+    await kv.set("browser.lookAgainSignedIn", { v: 1, sites: [{ host: "paper.example", at: Date.now() }] });
+    await show();
+    expect(root.textContent).toContain("sites you signed in to through Mini");
+    const groups = [...root.querySelectorAll("[role=group], fieldset")];
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Sites Mini never keeps", "Sites you signed in to, not kept"]);
+    expect(groups[0]?.textContent).not.toContain("paper.example");
+    expect(groups[1]?.textContent).toContain("paper.example");
+    expect(groups[1]?.textContent).not.toContain("fern.example");
+    await press("Forget what Mini saw");
+    await press("Forget");
+    expect(kv.m.get("browser.lookAgainSignedIn")).toBeDefined();
+    const remove = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from paper.example again, although you signed in']");
+    await act(async () => { remove?.click(); });
+    await settle();
+    expect(kv.m.get("browser.lookAgainSignedIn")).toEqual({ v: 1, sites: [] });
+    expect(root.querySelectorAll("[role=group], fieldset")).toHaveLength(1);
+    expect(kv.m.get("browser.lookAgainNever")).toEqual({ v: 1, hosts: ["fern.example"] });
+  });
+
+  it("keeps both site choices when two chips are removed before repaint", async () => {
+    const key = "browser.lookAgainNever";
+    await kv.set(key, { v: 1, hosts: ["one.example", "two.example", "private.example"] });
+    await show();
+    const one = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from one.example again']");
+    const two = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from two.example again']");
+    if (!one || !two) throw new Error("Missing site choices");
+    await act(() => { one.click(); two.click(); });
+    await settle();
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["private.example"] });
+    expect(root.querySelector('[role="group"]')?.textContent).not.toMatch(/one\.example|two\.example/);
+  });
+
+  it("keeps an exclusion from another view when saving against a changed list", async () => {
+    const key = "browser.lookAgainNever";
+    await kv.set(key, { v: 1, hosts: ["one.example", "private.example"] });
+    const compareExchange = vi.fn(async (k: string, expected: unknown, next: unknown) => {
+      if (k !== key) throw new Error("Unexpected preference key");
+      if (compareExchange.mock.calls.length === 1) {
+        await kv.set(key, { v: 1, hosts: ["one.example", "private.example", "other-view.example"] });
+      }
+      if (JSON.stringify(kv.m.get(k)) !== JSON.stringify(expected)) return false;
+      await kv.set(k, next);
+      return true;
+    });
+    kv.compareExchange = compareExchange;
+    await show();
+    const remove = root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from one.example again']");
+    if (!remove) throw new Error("Missing site choice");
+    await act(() => { remove.click(); });
+    await settle();
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["private.example", "other-view.example"] });
+    expect(compareExchange).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not restore an older site list after a confirmed Never keep choice", async () => {
+    const key = "browser.lookAgainNever";
+    await kv.set(key, { v: 1, hosts: ["original.example"] });
+    await show();
+    const get = kv.get.bind(kv);
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let holdNext = true;
+    kv.get = async <T,>(k: string) => {
+      const value = await get<T>(k);
+      if (k === key && holdNext) {
+        holdNext = false;
+        await held;
+      }
+      return value;
+    };
+    const old = L.loadNeverList();
+    await Promise.resolve();
+    await act(async () => { await L.neverKeepSite("fixture-tab", "https://private.example/report"); });
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["private.example", "original.example"] });
+    let delivered: string[] = [];
+    await act(async () => { release(); delivered = await old; });
+    expect(delivered).toEqual(["private.example", "original.example"]);
+    expect(root.querySelector('[role="group"]')?.textContent).toContain("private.example");
+    expect(await L.snapshots().record({ url: "https://private.example/report", text: "Synthetic page" })).toBe(false);
+  });
+
+  it("explains a failed History site preference change and permits only one deliberate retry", async () => {
+    const key = "browser.lookAgainNever";
+    await kv.set(key, { v: 1, hosts: ["fern.example", "private.example"] });
+    const write = vi.spyOn(kv, "set").mockRejectedValueOnce(new Error("save unavailable"));
+    await show();
+    const remove = () => root.querySelector<HTMLButtonElement>("button[aria-label='Keep pages from fern.example again']");
+    const original = remove();
+    if (!original) throw new Error("Missing site choice");
+    await act(() => { original.click(); original.click(); });
+    await settle();
+    expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain("fern.example");
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["fern.example", "private.example"] });
+    const retry = remove();
+    if (!retry) throw new Error("Missing site retry");
+    await act(() => { retry.click(); retry.click(); });
+    await settle();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["private.example"] });
+    expect(remove()).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("does not forget after Cancel and claims a fresh confirmation only once", async () => {
     const forget = vi.spyOn(L.snapshots(), "forgetAll");
     try {

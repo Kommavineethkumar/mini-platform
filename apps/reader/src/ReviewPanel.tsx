@@ -554,6 +554,8 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const [target, setTarget] = useState("new");
   const [title, setTitle] = useState(p.local.title);
   const currentTitle = useRef(title);
+  const composingTitle = useRef(false);
+  const editTitle = (text: string) => { currentTitle.current = text; setTitle(text); };
   const destinationRevision = useRef(0);
   const reviewedDestination = destinationRevision.current;
   useEffect(() => {
@@ -595,7 +597,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     p.onChanged(view);
   });
   return (
-    <form class="share" onSubmit={(e) => { e.preventDefault(); if (canShare) void send(); }}>
+    <form class="share" onSubmit={(e) => { e.preventDefault(); if (canShare && (existing || !composingTitle.current)) void send(); }}>
       <label for="share-project">Project</label>
       <select id="share-project" class="inp" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
@@ -618,7 +620,10 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         <p role="alert">Could not verify reviews in this project.</p>
         <LinkButton size="inline" disabled={p.busy} onClick={() => { setListing(null); setListAttempt(value => value + 1); }}>Retry reviews</LinkButton>
       </div>}
-      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => { currentTitle.current = e.currentTarget.value; setTitle(currentTitle.current); }} /></>}
+      {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy}
+        onCompositionStart={() => { composingTitle.current = true; }}
+        onCompositionEnd={e => { editTitle(e.currentTarget.value); composingTitle.current = false; }}
+        onInput={e => editTitle(e.currentTarget.value)} /></>}
       <section class="leaves" aria-label="What leaves this device">
         <h3 class="notes-h">What leaves this device</h3>
         <ul>

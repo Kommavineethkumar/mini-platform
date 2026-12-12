@@ -4,6 +4,7 @@ import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { botsWidget, needsYouWidget, runsWidget, type AgentWidget, type FleetBot } from "../src/core/widgets";
+import { botStateLine, failedRunsWait, failuresInARow } from "../src/core/bot-standing-words";
 import { parseLaunch } from "../src/core/launch";
 import type { Run, RunSummary } from "../src/core/types";
 
@@ -77,8 +78,8 @@ describe("Agent widgets and intent", () => {
     ], { limit: 20 }, NOW);
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items!.map((i) => [i.id, i.badge, i.tint])).toEqual([
-      ["open", "Circuit open", "danger"],
-      ["dlq", "2 dead letters", "warn"],
+      ["open", "Stopped after repeated failures", "danger"],
+      ["dlq", "2 failed runs wait for a retry", "warn"],
       ["flaky", "1 failure in a row", "warn"],
       ["calm", "Active", "ok"],
       ["busy", "Running", "agent"],
@@ -91,7 +92,22 @@ describe("Agent widgets and intent", () => {
     expect(botsWidget([fleet("a")], undefined, NOW).footer!.text).toBe("1 active bot");
     expect(botsWidget([fleet("a"), fleet("b")], undefined, NOW).footer!.text).toBe("2 active bots");
     expect(botsWidget([fleet("a", { deadLetterCount: 1 })], undefined, NOW).footer!.text).toBe("1 active · 1 needs attention");
+    expect(botsWidget([fleet("a", { deadLetterCount: 1 })], undefined, NOW).items?.[0]?.badge).toBe("1 failed run waits for a retry");
+    expect((w.items ?? []).map((i) => i.badge).join("|")).not.toMatch(/Circuit open|dead letter/);
     expect(botsWidget(Array.from({ length: 9 }, (_, i) => fleet(`b${i}`)), undefined, NOW).items).toHaveLength(5);
+  });
+
+  it("Bot fleet: the badges are the shared bot words", () => {
+    const badge = (over: Partial<FleetBot>) => botsWidget([fleet("x", over)], undefined, NOW).items?.[0]?.badge;
+    expect(badge({ circuitState: "open" })).toBe(botStateLine({ why: "circuit" }));
+    expect(badge({ deadLetterCount: 3 })).toBe(failedRunsWait(3));
+    expect(badge({ circuitState: "half_open", consecutiveFailures: 2 })).toBe(failuresInARow(2));
+  });
+
+  it("the Bot fleet sample badge in the manifest is the shared circuit wording", () => {
+    const widgets = manifest.widgets as unknown as { preview?: { title?: string; items?: { badge?: string }[] } }[];
+    const fleetPreview = widgets.find((x) => x.preview?.title === "Bot fleet")?.preview;
+    expect(fleetPreview?.items?.[0]?.badge).toBe(botStateLine({ why: "circuit" }));
   });
 
   it("Bot fleet: an empty state that points to Bot Studio", () => {
@@ -202,5 +218,21 @@ describe("Agent widgets and intent", () => {
     expect(l.prefill).toBe("");
     expect(l.attachments).toEqual([{ kind: "page", label: "Calm", text: "Title: Calm\nURL: https://a.example/post\n\nBody.", url: "https://a.example/post", excerpt: "Body." }]);
     expect(parseLaunch({ intent: "share.text", data: { text: "some words" } }).attachments).toEqual([{ kind: "text", label: "Shared text", text: "some words" }]);
+  });
+});
+
+describe("shared bot words", () => {
+  it("count the failed runs that wait and the failures in a row", () => {
+    expect(failedRunsWait(1)).toBe("1 failed run waits for a retry");
+    expect(failedRunsWait(2)).toBe("2 failed runs wait for a retry");
+    expect(failuresInARow(1)).toBe("1 failure in a row");
+    expect(failuresInARow(3)).toBe("3 failures in a row");
+  });
+
+  it("say a bot's state in words", () => {
+    expect(botStateLine({ why: "circuit" })).toBe("Stopped after repeated failures");
+    expect(botStateLine({ why: "retry", count: 2 })).toBe(failedRunsWait(2));
+    expect(botStateLine({ why: "ready" })).toBe("Ready");
+    expect(botStateLine({ why: "step", activity: "x" })).toBe("Working: x");
   });
 });
