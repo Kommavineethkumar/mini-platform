@@ -17062,3 +17062,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the download strip visible until both pointer hover and keyboard focus have left; do not auto-file a card while its controls are still in use.
 
 **Verification:** 01d52d260; reproduced both release orders, then passed 30 focused rendered tests and full Browser TypeScript. No actual download or native Mini test.
+
+## Prompt 1985: Portal retries unreadable delivery receipts
+
+**Status:** Verified on main (f49fdd5ae). Not deployed.
+
+**Prompt:** Retry the local receipt check first. If an existing receipt is pending, keep the existing exact check and do not load or submit a new draft; otherwise reload the submission context.
+
+**Verification:** f49fdd5ae; both new cases failed as expected before the fix, then 14 focused synthetic tests and scoped Portal TypeScript passed. No live submission.
