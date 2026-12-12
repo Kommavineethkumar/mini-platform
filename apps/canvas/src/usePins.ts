@@ -62,10 +62,11 @@ export function usePins(host: PinsHost): PinsApi {
   const publishSeq = useRef(0);
   /** The places last published, and how each pinned board stood then (to publish again only when the open board's changes). */
   const placesRef = useRef<Places | null>(null);
+  const placesWorkspace = useRef("");
   const placeStates = useRef<ReadonlyMap<string, PlaceState>>(new Map());
   const placeActs = useRef<{
     refreshPlaces: () => Promise<unknown>; openPlace: (id: string) => Promise<boolean>; placeAction: (id: string, action: string) => Promise<unknown>;
-    publishPlaces: (p: Places) => Promise<void>; stateOf: (key: string, spot: unknown) => PlaceState;
+    publishPlaces: (p: Places, workspace: string) => Promise<void>; stateOf: (key: string, spot: unknown) => PlaceState;
   } | null>(null);
 
   // Pinned boards in Mini's sidebar (Pins as places): a press shows the board, the menu goes back to the spot, keeps or forgets one, or unpins.
@@ -83,12 +84,14 @@ export function usePins(host: PinsHost): PinsApi {
   // The open pinned board changed: publish again only when its kept spot came or went (a teammate deleted what it was on).
   useEffect(() => {
     const key = placeBoard(room) ? room.scope.key : undefined;
-    if (!key || !placesRef.current?.pins.some((p) => p.key === key && p.spot)) return;
+    const ws = placesWorkspace.current;
+    if (!key || !ws || workspaceNow() !== ws || !placesRef.current?.pins.some((p) => p.key === key && p.spot)) return;
     const t = setTimeout(() => {
+      if (workspaceNow() !== ws || placesWorkspace.current !== ws) return;
       const acts = placeActs.current, places = placesRef.current;
       const pin = places?.pins.find((p) => p.key === key);
       if (!acts || !places || !pin) return;
-      if (acts.stateOf(key, pin.spot) !== placeStates.current.get(key)) void acts.publishPlaces(places);
+      if (acts.stateOf(key, pin.spot) !== placeStates.current.get(key)) void acts.publishPlaces(places, ws);
     }, 500);
     return () => clearTimeout(t);
   }, [rs.entries, room]);
@@ -115,9 +118,11 @@ export function usePins(host: PinsHost): PinsApi {
     return placeStateOf(spot, placeBoard(r) && r.scope.key === key && r.status !== "loading" ? boundsNow : null);
   };
   /** Publish every pinned board to Mini's sidebar. Never fails: the sidebar is a view. */
-  const publishPlaces = async (places: Places) => {
+  const publishPlaces = async (places: Places, ws: string) => {
+    if (workspaceNow() !== ws) return;
     const mine = ++publishSeq.current, sb = sidebarApi();
     placesRef.current = places;
+    placesWorkspace.current = ws;
     const states = new Map(places.pins.map((p) => [p.key, stateOf(p.key, p.spot)] as const));
     placeStates.current = states;
     if (!sb) return;
@@ -132,7 +137,7 @@ export function usePins(host: PinsHost): PinsApi {
       try { r = await loadPlaces(kv, ws); } catch { return; }
       if (workspaceNow() !== ws) return;
       setPinnedKeys(new Set(r.places.pins.map((p) => p.key)));
-      if (r.stored) await publishPlaces(r.places);
+      if (r.stored) await publishPlaces(r.places, ws);
     });
   };
   /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. */
@@ -144,9 +149,10 @@ export function usePins(host: PinsHost): PinsApi {
       if (workspaceNow() !== ws) throw new Error("The workspace changed. Try again.");
       const next = change(places);
       await savePlaces(kv, ws, next);
+      if (workspaceNow() !== ws) return false;
       setPinnedKeys(new Set(next.pins.map((p) => p.key)));
-      await publishPlaces(next);
-      return next;
+      await publishPlaces(next, ws);
+      return workspaceNow() === ws;
     });
   };
   /** Where the person is on the open board now. */
@@ -157,12 +163,13 @@ export function usePins(host: PinsHost): PinsApi {
     if (!placeBoard(r)) return;
     const board = boardOf(r);
     if (!pinnable(board.key)) { setToast("This board can't be pinned: its name is too long for the sidebar."); return; }
+    const ws = workspaceNow();
     const was = pinnedKeys.has(board.key);
     const spot = was ? null : spotHere();
     try {
-      await changePlaces((p) => (was ? withoutPin(p, board.key) : withPin(p, board, spot)));
+      if (!await changePlaces((p) => (was ? withoutPin(p, board.key) : withPin(p, board, spot))) || roomRef.current !== r) return;
       tell(was ? `Unpinned ${board.title}` : `Pinned ${board.title} to the sidebar`);
-    } catch (e) { setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`); }
+    } catch (e) { if (workspaceNow() === ws && roomRef.current === r) setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`); }
   };
   /** A pinned board that is not the one open here: Canvas shows the board of where you are, and never switches by itself. */
   const elsewhere = (id: string) => {
@@ -203,8 +210,8 @@ export function usePins(host: PinsHost): PinsApi {
       if (!placeBoard(r) || r.scope.key !== id || r.status === "loading") throw new Error("Open this board first, then remember a spot on it.");
       if (!pinnedKeys.has(id)) throw new Error("Pin this board first: a pin is a place.");
       const spot = spotHere(), board = boardOf(r);
-      await changePlaces((p) => (p.pins.some((x) => x.key === id) ? withPin(p, board, spot) : p));
-      tell(spot.sel.length ? `Mini will bring you back to this selection on ${board.title}` : `Mini will bring you back here on ${board.title}`);
+      const current = await changePlaces((p) => (p.pins.some((x) => x.key === id) ? withPin(p, board, spot) : p));
+      if (current && roomRef.current === r) tell(spot.sel.length ? `Mini will bring you back to this selection on ${board.title}` : `Mini will bring you back here on ${board.title}`);
       return { done: true };
     }
     if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }

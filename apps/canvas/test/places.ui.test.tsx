@@ -9,14 +9,14 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
-  collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(),
+  collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), workspace:"local:ws_1",
   handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
   set: vi.fn(async (_entries: unknown[]) => 0),
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
-    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "local:ws_1" }; },
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: mocks.workspace }; },
     settings: {}, view: { params: {} }, on: () => () => {},
     ui: { setTitle: vi.fn(), toast: (t: string) => mocks.toast(t), openView: vi.fn() },
     sidebar: { set: mocks.set, on: (cmd: string, fn: (args: { id: string; action?: string }) => unknown) => { mocks.handlers.set(cmd, fn); return () => { mocks.handlers.delete(cmd); }; } },
@@ -64,7 +64,7 @@ const host = document.createElement("div");
 document.body.append(host);
 let roomKv: ReturnType<typeof fakeKv>, appKv: ReturnType<typeof fakeKv>;
 beforeEach(async () => {
-  mocks.handlers.clear(); mocks.set.mockClear(); mocks.toast.mockReset();
+  mocks.handlers.clear(); mocks.set.mockClear(); mocks.toast.mockReset(); mocks.workspace = "local:ws_1";
   const f = fakeCollab(SCOPE);
   roomKv = f.kv; appKv = fakeKv();
   const r = await f.collab.room<Shape, never>("canvas", { validate: validShape });
@@ -119,6 +119,32 @@ it("publishes nothing until the board is pinned, then the board as a place", asy
   ] }]);
   expect(JSON.stringify(rows)).not.toContain(RIGHT); // the spot stays in Canvas
   expect(toasts()).toContain("Pinned My space to the sidebar");
+});
+
+it("does not publish a saved pin or say it pinned after the workspace changes", async () => {
+  let finish!: () => void, entered!: () => void;
+  const held = new Promise<void>(resolve => { finish=resolve; });
+  const saving = new Promise<void>(resolve => { entered=resolve; });
+  const save = appKv.set;
+  const writes: string[] = [];
+  appKv.set = async (key,value) => {
+    if (key === placesKey("local:ws_1")) { writes.push(key); entered(); await held; }
+    await save(key,value);
+  };
+  const before = roomState();
+  try {
+    await act(() => button("Pin this board")!.click());
+    await saving;
+    mocks.workspace = "local:ws_2";
+    await act(async () => finish());
+    await tick();
+    expect(writes).toEqual([placesKey("local:ws_1")]);
+    expect(kept()?.pins).toMatchObject([{ key:SCOPE.key }]);
+    expect(appKv.store.has(placesKey("local:ws_2"))).toBe(false);
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(toasts()).not.toContain("Pinned My space to the sidebar");
+    expect(roomState()).toBe(before);
+  } finally { finish(); }
 });
 
 it("goes back to the view, zoom and selection kept, and never writes to the board", async () => {
