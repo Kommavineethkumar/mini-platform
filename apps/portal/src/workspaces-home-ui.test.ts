@@ -416,7 +416,8 @@ it("checks a lost workspace access reply without making a second request", async
   await findText("Check request status");
   expect(root.querySelector('button[aria-label="Request access to Platform"]')).toBeNull();
   const from = state.requests.length;
-  const check = [...root.querySelectorAll("button")].find(b => b.textContent === "Check request status") as HTMLButtonElement;
+  const check = buttons().find(b => b.textContent === "Check request status");
+  if (!check) throw new Error("Missing request status button");
   await act(() => { check.click(); check.click(); });
   await findText("Pending with Priya Nair");
   expect(state.requests.slice(from)).toEqual(["GET /orgs/acme/workspace-access"]);

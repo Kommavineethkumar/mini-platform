@@ -129,7 +129,9 @@ describe("person sheet", () => {
   });
 
   it("saves only a finished title from the Portal person sheet", async () => {
-    const saved = await mount(session("cal", "member"), people[2] as Person);
+    const cal = people.find((person) => person.userId === "cal");
+    if (!cal) throw new Error("Missing Cal in the people fixture");
+    const saved = await mount(session(cal.userId, "member"), cal);
     const field = input("Title");
     const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Earlier draft title"));
