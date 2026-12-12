@@ -16834,3 +16834,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Carry forward only the exact approved file/action pairs. Recheck each approved file before acting, and leave any excluded file alone even if it later becomes eligible.
 
 **Verification:** The regression reproduced an extra fake-file write; 68 focused tests and full Agent TypeScript passed after scoping the action. No live file or provider changed.
+
+## Prompt 1957: Keep an untouched Browser address field current after redirect
+
+**Status:** Verified on main (db176dee0). Not deployed.
+
+**Prompt:** Update an untouched focused field when the same tab redirects, but preserve user edits, focus, and composition instead of replacing the draft. Leave click-away behavior unchanged.
+
+**Verification:** The stale untouched value reproduced before the fix; the edited-field control remained intact. Forty Omnibox tests and refreshed full Browser TypeScript passed. No native test.
