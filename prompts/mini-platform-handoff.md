@@ -16366,3 +16366,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** A failed redraft preserves the current draft. A successful one is an optional alternative, and sharing still requires a separate action. If the task changed, keep notes but do not share against the stale task.
 
 **Verification:** 16 rendered Agent tests and full TypeScript passed. No real provider or Portal traffic.
+
+## Prompt 1899: Keep a single Quick Add card if a refresh already saw it
+
+**Status:** Verified on main (26820e05f). Not deployed.
+
+**Prompt:** When a board refresh delivers the just-created card before the create reply, retain that exact card and its newer title.
+
+**Verification:** 92 Team Board tests and TypeScript passed; three opt-ins skipped.
+
+## Prompt 1900: Confirm the workspace before creating a Files checkpoint
+
+**Status:** Verified on main (a56f667d0). Not deployed.
+
+**Prompt:** If a preview belongs to the previous workspace, wait for the file to be reopened within the current one. Otherwise preserve normal create-once behavior.
+
+**Verification:** 74 focused Files tests and TypeScript passed; no user files touched.
