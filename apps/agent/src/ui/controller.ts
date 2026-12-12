@@ -2922,8 +2922,21 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
-    // Stain (labs): a paste's values are kept before the run that reads them starts (`noteClipboardStain`).
-    if (this.stainClipWrite) await this.stainClipWrite;
+    // Stain (labs): wait for the paste's marks, but keep the send tied to the chat and draft at the press.
+    if (this.stainClipWrite) {
+      const nav = this.navSeq, workspace = this.selWorkspace;
+      const draftRevision = this.draftRevision(this.state.conv?.id), attachments = this.state.attachments;
+      await this.stainClipWrite;
+      if (this.disposed) return false;
+      if (nav !== this.navSeq || workspace !== this.selWorkspace) {
+        this.note("The chat changed before the message went out. It was not sent.");
+        return false;
+      }
+      if (opts.fromDraft && (draftRevision !== this.draftRevision(this.state.conv?.id) || attachments !== this.state.attachments)) {
+        this.note("The draft changed while Mini saved the paste’s source marks. Review it and send again.");
+        return false;
+      }
+    }
     const recoveryId = !opts.attachments || opts.fromDraft ? this.shownRec() : undefined;
     const recovery = recoveryId ? this.reviewedDrafts.get(recoveryId) : undefined;
     if (recovery && !opts.fromDraft) {

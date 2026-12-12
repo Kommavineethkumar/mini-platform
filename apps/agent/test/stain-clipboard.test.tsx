@@ -292,6 +292,57 @@ describe("the Agent's copy and the composer's paste (Labs: Stain)", () => {
     await settle();
     expect(data.get(STAIN_CARRY_KEY)).toBeUndefined();
   });
+
+  it.each(["chat switched", "draft changed", "unchanged"] as const)("rechecks a send held for clipboard provenance (%s)", async (change) => {
+    const mini = stub({ labsStain: true });
+    const c = new Controller(mini as never, init);
+    controllers.push(c);
+    const original = { ...conv(), id: "original", title: "Original", history: [] };
+    const other = { ...conv(), id: "other", title: "Other", history: [] };
+    await c.store.saveConversation(original);
+    await c.store.saveConversation(other);
+    await c.load({ openLast: false });
+    await c.open(original.id);
+    expect(c.state.conv?.id).toBe(original.id);
+
+    const words = `Review the contact ${ADDR}`, newer = "Keep this newer draft unsent";
+    c.saveDraft(original.id, words);
+    c.saveDraft(other.id, "Keep the other chat’s separate draft");
+    const get = mini.kv.get.bind(mini.kv);
+    let waiting = false;
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(mini.kv, "get").mockImplementation(async key => {
+      if (key === STAIN_CARRY_KEY && !waiting) {
+        waiting = true;
+        await gate;
+      }
+      return get(key);
+    });
+    const provider = vi.spyOn(mini, "capStream");
+    c.noteClipboardStain(words, clipFlavour([{ value: ADDR, origin: SITE }]) ?? "");
+    await vi.waitFor(() => expect(waiting).toBe(true));
+    const send = c.send(words, { fromDraft: true });
+    try {
+      if (change === "chat switched") await c.open(other.id);
+      if (change === "draft changed") c.saveDraft(original.id, newer);
+      expect(provider).not.toHaveBeenCalled();
+    } finally { release(); }
+
+    const result = await send;
+    await c.session.idle();
+    if (change === "unchanged") {
+      expect(result).toBe(true);
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect((await c.store.listRuns())[0]?.conversationId).toBe(original.id);
+    } else {
+      expect.soft(result).toBe(false);
+      expect.soft(provider).not.toHaveBeenCalled();
+      expect.soft((await c.store.listRuns()).map(run => run.conversationId)).toEqual([]);
+      expect(await c.draftOf(original.id)).toBe(change === "draft changed" ? newer : words);
+      expect(await c.draftOf(other.id)).toBe("Keep the other chat’s separate draft");
+    }
+  });
 });
 
 // ---------------------------------------------------------------- a later run
