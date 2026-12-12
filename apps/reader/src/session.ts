@@ -350,11 +350,14 @@ export class ReaderSession {
       shown = done;
       this.set({ extracted: done });
     };
-    try {
-      const pdfOutline = await loadOutline(doc);
+    // The outline and page text can be ready in either order. Neither should hold back the other.
+    let pdfOutline: Awaited<ReturnType<typeof loadOutline>> = [];
+    void loadOutline(doc).then((outline) => {
       if (stale()) return;
-      // Embedded bookmarks do not depend on reflow. Let people use them even if text extraction stalls or fails.
-      if (pdfOutline.length) this.set({ outline: buildOutline(null, pdfOutline) });
+      pdfOutline = outline;
+      if (outline.length) this.set({ outline: buildOutline(this.state.model, outline) });
+    }).catch((e: unknown) => { if (!stale()) console.warn("reader: bookmark extraction failed", e); });
+    try {
       const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;

@@ -115,6 +115,9 @@ describe("ReaderSession", () => {
     const session = await openDoc({ ...pdf, getPage, getOutline });
     try {
       await vi.waitFor(() => expect(getPage).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(session.state.outline).toEqual([
+        expect.objectContaining({ title: "Chapter on page two", page: 2, source: "pdf" }),
+      ]));
       if (state === "failed") {
         resolve();
         await expect(session.ensureModel()).resolves.toBeNull();
@@ -128,6 +131,28 @@ describe("ReaderSession", () => {
       resolve();
       await tick();
       warn.mockRestore();
+    }
+  });
+
+  it("keeps Find and Reflow usable while a bookmark destination is still loading", async () => {
+    const pdf = textDoc([["A detailed paragraph with a searchable needle on the first page"], ["A second page with enough text to reflow"]]).doc;
+    const destination = deferred<[number, { name: string }]>();
+    const getDestination = vi.fn(() => destination.promise);
+    const getOutline = async () => [{ title: "Second chapter", dest: "chapter-two", items: [] }];
+    const session = await openDoc({ ...pdf, getOutline, getDestination });
+    try {
+      await vi.waitFor(() => expect(getDestination).toHaveBeenCalledWith("chapter-two"));
+      await vi.waitFor(() => expect(session.state.extracted).toBe(2), { timeout: 300 });
+      await expect(session.ensureModel()).resolves.toMatchObject({ pages: expect.any(Array) });
+      expect(session.findInPages("needle", { matchCase: false, wholeWord: false })).toMatchObject({ searched: 2, hits: [expect.objectContaining({ page: 1 })] });
+      expect(session.state.outline).not.toContainEqual(expect.objectContaining({ title: "Second chapter" }));
+      destination.resolve([1, { name: "Fit" }]);
+      await vi.waitFor(() => expect(session.state.outline).toEqual([
+        expect.objectContaining({ title: "Second chapter", page: 2, source: "pdf" }),
+      ]));
+    } finally {
+      destination.resolve([1, { name: "Fit" }]);
+      session.close();
     }
   });
 
