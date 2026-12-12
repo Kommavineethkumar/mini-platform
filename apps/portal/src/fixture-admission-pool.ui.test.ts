@@ -28,7 +28,8 @@ it("reviews the test pool selected immediately before Review without queuing any
     await act(() => button("Choose a local test pool")?.click());
     await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
 
-    const pool = root.querySelector("select")!;
+    const pool = root.querySelector("select");
+    if (!pool) throw new Error("Missing local test pool selector");
     const choose = (id: string) => { pool.value = id; pool.dispatchEvent(new Event("change", { bubbles: true })); };
     await act(() => choose("earlier"));
     await act(() => { choose("current"); button("Review test job queue")?.click(); });
