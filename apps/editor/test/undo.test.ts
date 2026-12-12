@@ -58,11 +58,12 @@ beforeEach(() => { vi.spyOn(Date, "now").mockImplementation(() => now); });
 afterEach(() => { vi.restoreAllMocks(); now = 1_800_000_000_000; });
 
 describe("the manifest", () => {
-  it("lists the undo as the Editor's own local worker action, with the inputs the hint carries", () => {
+  it("lists the undo as the Editor's own local worker action, with the inputs the hint carries and a preview", () => {
     const a = manifest.actions.find((x) => x.id === UNDO_ACTION);
     expect(a).toMatchObject({ sideEffect: "local", handler: "worker" });
     expect(((a?.input ?? {}) as { required?: string[] }).required).toEqual(["id", "path", "writtenHash"]);
-    expect(a).not.toHaveProperty("preview");
+    // The bar's Undo row draws what it would put back (barPreview.ts `undoRun`), so the undo declares a preview.
+    expect(a?.preview).toMatchObject({ kind: "text" });
   });
 });
 
@@ -74,7 +75,7 @@ describe("a person's write over a file answers with one undo", () => {
     const hint = must(r.undo);
     expect(hint).toEqual({ action: UNDO_ACTION, input: { id: expect.stringMatching(/^uw_/), path: "src/a.ts", writtenHash: textHash("new\n") }, title: "Put “a.ts” back as it was before the write" });
     expect(JSON.stringify(hint)).not.toContain("old");
-    expect(readKept(kv.get(undoKey("ws-a")), now).map((k) => [k.path, k.before])).toEqual([["src/a.ts", "old\n"]]);
+    expect(readKept(kv.get(undoKey("ws-a")), now).map((k) => [k.path, k.before, k.again])).toEqual([["src/a.ts", "old\n", undefined]]);
 
     now += 60_000;
     const back = await undo(ctx, hint);
@@ -82,7 +83,7 @@ describe("a person's write over a file answers with one undo", () => {
     expect(back).toMatchObject({ path: "src/a.ts", bytes: 4, restored: true });
     // The used copy is gone; what the write left is kept in its place, and the answer offers the write again.
     expect(back.undo?.title).toBe("Write “a.ts” again as the write left it");
-    expect(readKept(kv.get(undoKey("ws-a")), now).map((k) => [k.path, k.before])).toEqual([["src/a.ts", "new\n"]]);
+    expect(readKept(kv.get(undoKey("ws-a")), now).map((k) => [k.path, k.before, k.again])).toEqual([["src/a.ts", "new\n", true]]);
     await expect(undo(ctx, hint)).rejects.toThrow(UNDO_CHANGED); // used up: the file no longer holds what that write left
     await undo(ctx, must(back.undo));
     expect(files["src/a.ts"]).toBe("new\n");

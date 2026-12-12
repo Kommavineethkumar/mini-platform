@@ -29,8 +29,11 @@ export const UNDO_ACTION = "editor.write.undo.v1";
 export const UNDO_PREFIX = "mini.editor.undo.v1:";
 export const undoKey = (workspace: string): string => `${UNDO_PREFIX}${encodeURIComponent(workspace)}`;
 
-/** One kept copy: the text `path` held before a write, and a hash of the text the write left there. */
-export interface KeptWrite { id: string; path: string; before: string; writtenHash: string; at: number }
+/**
+ * One kept copy: the text `path` held before a write, and a hash of the text the write left there. `again` marks the copy kept
+ * when a put-back ran, whose text is what the write had left (so its undo writes it again).
+ */
+export interface KeptWrite { id: string; path: string; before: string; writtenHash: string; at: number; again?: true }
 
 export interface EditorUndo { action: string; input: { id: string; path: string; writtenHash: string }; title: string }
 
