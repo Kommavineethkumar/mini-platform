@@ -419,7 +419,20 @@ describe("a recipe note's schedule", () => {
 
   it("a paused schedule says why", async () => {
     await mount({ client: fake({ history: async () => ({ runs: [], schedule: view({ enabled: false, pausedReason: "Paused after 5 failed runs in a row" }) }) }), text: TEXT });
-    expect(host.querySelector(".run-sched.paused .run-sched-what")?.textContent).toBe("Paused: Paused after 5 failed runs in a row");
+    expect(host.querySelector(".run-sched.paused .run-sched-what")?.textContent).toBe("Paused after 5 failed runs in a row");
+  });
+
+  it("a schedule Recipes keeps off until the person turns it on there: the line says so and Open Recipes goes to it", async () => {
+    const off = view({ enabled: false, pausedReason: "Waiting for you to turn it on in Recipes" });
+    const client = fake({ schedule: async () => ({ ok: true, schedule: off }) });
+    await mount({ client, text: TEXT });
+    await click(button("Schedule…"));
+    await click(button("Schedule"));
+    expect(ui.toast).toHaveBeenCalledWith("Saved in Recipes. Turn it on there to let it run.");
+    expect(host.querySelector(".run-sched.paused .run-sched-what")?.textContent).toBe("Waiting for you to turn it on in Recipes");
+    await click(button("Open Recipes"));
+    expect(ui.openView).toHaveBeenCalledWith({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { tab: "routines", routineId: "rt_1" } });
+    expect(button("Stop schedule")).toBeTruthy();
   });
 
   it("a team-space note needs the person to say they read the steps before it can be scheduled", async () => {

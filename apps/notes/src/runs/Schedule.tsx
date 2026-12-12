@@ -33,18 +33,21 @@ export function nextWords(at: number, now = Date.now()): string {
 /** "Runs every weekday at 8:00 · next tomorrow at 8:00", or why it does not run. */
 export function scheduleLine(s: NoteScheduleView, now = Date.now()): string {
   const runs = `Runs ${scheduleWords(s.form)}`;
-  if (!s.enabled) return s.pausedReason ? `Paused: ${s.pausedReason}` : `Paused in Recipes (${scheduleWords(s.form)})`;
+  // a reason that already says it ("Paused after 5 failed runs…", "Waiting for you to turn it on…") is not prefixed again
+  if (!s.enabled) return s.pausedReason ? (/^(paused|waiting)\b/i.test(s.pausedReason) ? s.pausedReason : `Paused: ${s.pausedReason}`) : `Paused in Recipes (${scheduleWords(s.form)})`;
   return s.nextAt ? `${runs} · next ${nextWords(s.nextAt, now)}` : runs;
 }
 
 /** The schedule as it is, with Change and Stop schedule. */
-export function ScheduleLine({ schedule, changed, busy, onChange, onStop }: { schedule: NoteScheduleView; changed: boolean; busy: boolean; onChange: () => void; onStop: () => void }) {
+export function ScheduleLine({ schedule, changed, busy, onChange, onStop, onOpen }: { schedule: NoteScheduleView; changed: boolean; busy: boolean; onChange: () => void; onStop: () => void; onOpen: () => void }) {
   return (
     <section class={`run-sched${schedule.enabled ? "" : " paused"}`} aria-label="Schedule">
       <div class="run-sched-row">
         <Icon name="clock" size={13} />
         <span class="run-sched-what">{scheduleLine(schedule)}</span>
         <span class="run-sched-acts">
+          {/* Off (not turned on yet, or paused): it is turned on where it runs, in Recipes */}
+          {!schedule.enabled && <Button size="sm" kind="primary" onClick={onOpen}>Open Recipes</Button>}
           <Button size="sm" kind="ghost" onClick={onChange} disabled={busy}>{changed ? "Update schedule…" : "Change"}</Button>
           <Button size="sm" kind="ghost" onClick={onStop} disabled={busy}>Stop schedule</Button>
         </span>

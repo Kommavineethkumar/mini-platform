@@ -195,7 +195,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
     if (!out.ok) { setScheduling("form"); setScheduleFailure(out.message); return; }
     setSchedule(out.schedule);
     setScheduling("idle");
-    mini.ui.toast(out.schedule ? "Scheduled in Recipes" : "Schedule stopped");
+    mini.ui.toast(!out.schedule ? "Schedule stopped" : out.schedule.enabled ? "Scheduled in Recipes" : "Saved in Recipes. Turn it on there to let it run.");
   };
 
   const stopSchedule = async () => {
@@ -257,7 +257,8 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
         )}
         {failure && <div class="run-note danger" role="alert"><Icon name="warn" size={12} /><span>{failure.message}</span></div>}
         {shared && <div class="run-note"><Icon name="users" size={12} /><span>Someone in this space may have written these {words.unit}s. Read them before you run them: they run as you.</span></div>}
-        {schedule && scheduling !== "form" && <ScheduleLine schedule={schedule} changed={scheduleChanged} busy={scheduling === "saving"} onChange={() => { setScheduleFailure(null); setScheduling("form"); }} onStop={() => void stopSchedule()} />}
+        {schedule && scheduling !== "form" && <ScheduleLine schedule={schedule} changed={scheduleChanged} busy={scheduling === "saving"} onChange={() => { setScheduleFailure(null); setScheduling("form"); }} onStop={() => void stopSchedule()}
+          onOpen={() => mini.ui.openView({ app: engine.app, view: "main", slot: "pane", params: { tab: "routines", routineId: schedule.routineId } })} />}
         {scheduleFailure && <div class="run-note danger" role="alert"><Icon name="warn" size={12} /><span>{scheduleFailure}</span></div>}
         {recipe && (scheduling === "form" || (scheduling === "saving" && !schedule)) && (
           problems.length
