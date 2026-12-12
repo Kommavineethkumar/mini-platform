@@ -28,6 +28,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   };
   const [absent,setAbsent] = useState(false);
   const [saved,setSaved] = useState<DeliverySubmissionReceipt>();
+  const [cleanup,setCleanup] = useState<PendingDelivery>();
   const [error,setError] = useState("");
   const hostWorkspace = useRef(mini.context?.workspace).current;
   const receipt = deliveryReceiptStore(account,person ?? "",workspace,order,hostWorkspace);
@@ -154,12 +155,25 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     }
     setPreview({report:next,draft:input});
   });
+  const clearConfirmedCheck = async (record:PendingDelivery) => {
+    try {
+      const cleared=await receipt.exchange(record,undefined);
+      if (!current()) return;
+      const newer=cleared ? undefined : await receipt.read();
+      if (!current()) return;
+      if (newer && layoutBundle.canonicalJson(newer)===layoutBundle.canonicalJson(record)) {
+        throw new Error("The local submission check was not cleared.");
+      }
+      setPending(newer); setCleanup(undefined);
+      if (newer) setError("Another view changed this device’s check. Reopen the report to see it.");
+    } catch {
+      if (current()) setError("This device couldn’t clear the submission check. Retry local cleanup; Portal already confirmed the report.");
+    }
+  };
   const acceptReceipt = async (record:PendingDelivery, response:DeliverySubmissionReceipt) => {
     if (!isDeliveryReceipt(response,record,order)) throw new Error("Portal returned a different submission. Check the original receipt.");
-    const cleared=await receipt.exchange(record,undefined);
-    if (!current()) return;
-    const newer=cleared ? undefined : await receipt.read();
-    if (current()) { setPending(newer); setSaved(response); }
+    if (current()) { setSaved(response); setCleanup(record); }
+    await clearConfirmedCheck(record);
   };
   const send = (review:symbol) => {
     if (composing() || !ready || activeConfirm.current !== review || !preview || pending || saved || generation.current !== renderedGeneration) return;
@@ -236,8 +250,9 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   return <section aria-label="Prepare delivery report">
     <h4>Prepare delivery report</h4>
     {error && <p role="alert">{error}</p>}
-    {busy && <p role="status">Checking Portal…</p>}
+    {busy && <p role="status">{saved && cleanup ? "Clearing this device’s check…" : "Checking Portal…"}</p>}
     {saved && <p role="status">Report submitted as revision {saved.revision}. Submitting does not accept the work order.</p>}
+    {saved && cleanup && <Button disabled={busy} onClick={()=>run(()=>clearConfirmedCheck(cleanup))}>Retry local cleanup</Button>}
     {pending && !saved && <div>
       <p>Check the exact report submission before sending another.</p>
       <Button disabled={busy} onClick={()=>check()}>Check exact submission</Button>
