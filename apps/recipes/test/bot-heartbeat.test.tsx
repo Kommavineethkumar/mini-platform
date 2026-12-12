@@ -182,10 +182,10 @@ it("saves the newly selected heartbeat chat even when Save is clicked before rep
   try {
     await act(() => render(<HeartbeatSheet presetChat="old-chat" initialPrompt="Check test results" initialSchedule="Every hour"
       onClose={() => {}} onSaved={() => {}} />, root));
-    const picker = chatSelect(root)!;
+    const picker = chatSelect(root) as HTMLSelectElement;
     expect(picker.value).toBe("old-chat");
     await vi.waitFor(() => expect([...picker.options].some(option => option.value === "new-chat")).toBe(true));
-    const commit = [...root.querySelectorAll("button")].find(b => b.textContent === "Save")!;
+    const commit = [...root.querySelectorAll("button")].find(b => b.textContent === "Save") as HTMLButtonElement;
     await act(() => {
       picker.value = "new-chat";
       picker.dispatchEvent(new Event("change", { bubbles: true }));
