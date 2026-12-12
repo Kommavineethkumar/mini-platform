@@ -156,6 +156,23 @@ it.each([false, true])("keeps an early Reader shortcut and unrelated saved prefe
   expect(h.saved.at(-1)).toEqual({ view: "reflow" });
 });
 
+it("stops looking like it is still reading pages after PDF extraction failed", async () => {
+  const preview = buildModel([{ pageNumber: 1, label: "1", width: 612, height: 792, items: [] }]);
+  preview.partial = true;
+  preview.pages.push({ pageNumber: 2, label: "2", blocks: [], text: "", pending: true, hasImages: false });
+  const previous = session().state;
+  session().state = { ...previous, preview, textless: true, textFailed: true, extracted: 300 };
+  try {
+    await pressAll("r");
+    expect(host.textContent).not.toContain("Reading this page");
+    expect(host.textContent).toContain("Text couldn't be prepared for this page");
+    const back = [...host.querySelectorAll("button")].find(button => button.textContent === "Show the pages");
+    if (!back) throw new Error("missing fallback to PDF pages");
+    await act(() => back.click());
+    expect(view()).toBe("page");
+  } finally { session().state = previous; }
+});
+
 describe("App keys act on the state the previous key left", () => {
   it("r pressed twice with no render in between ends in the starting view", async () => {
     expect(view()).toBe("page");

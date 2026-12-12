@@ -33,6 +33,8 @@ export interface DocState {
   transfer: "whole" | "ranged";
   extracted: number;
   textless: boolean;
+  /** Extraction stopped; the reader may still have a partial, display-only preview. */
+  textFailed?: boolean;
   outline: OutlineItem[];
   error: string;
   passwordRetry: boolean;
@@ -59,7 +61,7 @@ interface FindMemo { generation: number; query: string; matchCase: boolean; whol
 
 /** The longest a new document waits for an old one to close (or an old load to end) before going ahead and saying so. */
 const CLOSE_WAIT_MS = 4000;
-const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
+const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 const openPage = (page: number | undefined): number | undefined =>
   typeof page === "number" && Number.isFinite(page) && page >= 1 ? Math.floor(page) : undefined;
@@ -361,7 +363,7 @@ export class ReaderSession {
       this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, pdfOutline), title });
       this.flushModelWaiters(textless ? null : model);
     } catch (e) {
-      if (!stale()) { this.set({ textless: true, extracted: doc.numPages }); this.flushModelWaiters(null); }
+      if (!stale()) { this.set({ textless: true, textFailed: true, extracted: doc.numPages }); this.flushModelWaiters(null); }
       console.warn("reader: text extraction failed", e);
     }
   }
