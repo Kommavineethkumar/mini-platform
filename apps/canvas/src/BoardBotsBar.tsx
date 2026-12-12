@@ -10,6 +10,9 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
   const [adding, setAdding] = useState(false);
   const [pick, setPick] = useState("");
   const [purpose, setPurpose] = useState("");
+  const [composing, setComposing] = useState(false);
+  const liveComposition = useRef(false);
+  const compose = (next: boolean) => { liveComposition.current = next; setComposing(next); };
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const currentReadOnly = useRef(readOnly);
@@ -19,10 +22,10 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
   const bot = useRef<HTMLSelectElement>(null);
   const reason = useRef<HTMLInputElement>(null);
   const open = () => { if (currentReadOnly.current || writing.current) return; editing.current = true; setAdding(true); setProblem(null); if (view.mine === null) view.listMine(); };
-  const close = () => { editing.current = false; setAdding(false); setProblem(null); };
+  const close = () => { compose(false); editing.current = false; setAdding(false); setProblem(null); };
   const chosen = view.mine?.find((b) => b.id === pick) ?? view.mine?.find((b) => !botUnavailable(b));
   const add = async () => {
-    if (currentReadOnly.current || !editing.current || writing.current) return;
+    if (currentReadOnly.current || !editing.current || writing.current || liveComposition.current) return;
     const selected = view.mine?.find(b => b.id === bot.current?.value);
     if (!selected || botUnavailable(selected)) return;
     const submittedPurpose = reason.current?.value ?? "";
@@ -71,12 +74,13 @@ export function BoardBotsBar({ view, readOnly }: { view: BoardBotsView; readOnly
             </label>
             <label class="chat-input">For (optional)
               <input ref={reason} type="text" readOnly={pending} value={purpose} maxLength={MAX_PURPOSE} placeholder="design crits"
+                onCompositionStart={() => compose(true)} onCompositionEnd={(e) => { setPurpose(e.currentTarget.value); compose(false); }}
                 onInput={(e) => setPurpose((e.currentTarget as HTMLInputElement).value)} />
             </label>
           </>}
           <ErrorNote error={view.mineError} />
           <Button size="sm" kind="ghost" disabled={pending} onClick={() => { if (!writing.current) close(); }}>Cancel</Button>
-          <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending}>{pending ? "Adding…" : "Add"}</Button>
+          <Button type="submit" size="sm" kind="primary" disabled={!chosen || pending || composing}>{pending ? "Adding…" : "Add"}</Button>
         </form>
       )}
       {!readOnly && <ErrorNote error={problem} />}

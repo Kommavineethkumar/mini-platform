@@ -243,6 +243,27 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.textContent).not.toContain("Fixture refused removal.");
   });
 
+  it("waits for a composed bot purpose before adding it to the board", async () => {
+    const crit = { id: "bot_crit", title: "Critic" };
+    const add = vi.fn(async () => null);
+    const el = mount(view({ mine: [crit], add }));
+    const button = (label: string) => must([...el.querySelectorAll("button")].find(b => b.textContent === label));
+    await act(() => button("Add a bot").click());
+    const form = must(el.querySelector<HTMLFormElement>(".fb-bots-add"));
+    const purpose = must(form.querySelector("input"));
+    const fire = (name: string) => purpose.dispatchEvent(new Event(name, { bubbles: true }));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      fire("compositionstart"); purpose.value = "デザ"; fire("input"); submit();
+    });
+    expect(add).not.toHaveBeenCalled();
+    expect(button("Add").disabled).toBe(true);
+    await act(() => {
+      purpose.value = "デザインレビュー"; fire("compositionend"); submit(); submit();
+    });
+    expect(add).toHaveBeenCalledExactlyOnceWith(crit, "デザインレビュー");
+  });
+
   it("adds the current bot and purpose once, preserving them when the board refuses", async () => {
     let refuse!: (message: string) => void;
     const held = new Promise<string>(resolve => { refuse = resolve; });
