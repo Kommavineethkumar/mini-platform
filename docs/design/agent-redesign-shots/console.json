@@ -1,18 +1,38 @@
 {
   "consoleErrors": {
     "chat-wide": [
+      "HTTP 502 POST /api/v1/cap/model/complete",
       "Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+      "HTTP 502 POST /api/v1/cap/model/complete",
       "Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+      "HTTP 502 POST /api/v1/cap/model/complete",
       "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
     ],
-    "chat-narrow": []
+    "chat-narrow": [],
+    "panel-panel": [],
+    "panel-narrow": [],
+    "handoff-panel": [],
+    "handoff-chat-wide": [],
+    "handoff-chat-narrow": [],
+    "handoff-narrow": [],
+    "bots-wide": [],
+    "bots-narrow": [],
+    "bots-panel": [],
+    "nightcrew-wide": [],
+    "nightcrew-narrow": []
   },
   "problems": [
     "chat: the Agents tab while they work: TimeoutError: locator.click: Timeout 8000ms exceeded.",
     "chat: one going sub-agent opened: TimeoutError: locator.click: Timeout 8000ms exceeded.",
     "chat: back to the list: TimeoutError: locator.click: Timeout 5000ms exceeded.",
     "chat: a finished sub-agent opened: TimeoutError: locator.click: Timeout 8000ms exceeded.",
-    "chat: the failed sub-agent opened: TimeoutError: locator.click: Timeout 5000ms exceeded."
+    "chat: the failed sub-agent opened: TimeoutError: locator.click: Timeout 5000ms exceeded.",
+    "panel: the activity line opened mid-run: TimeoutError: locator.click: Timeout 5000ms exceeded.",
+    "panel: the activity line closed: TimeoutError: locator.click: Timeout 5000ms exceeded.",
+    "handoff: answered: TimeoutError: locator.waitFor: Timeout 30000ms exceeded.",
+    "handoff chat wide: the waiting chat opens: TimeoutError: locator.waitFor: Timeout 20000ms exceeded.",
+    "handoff chat narrow: the waiting chat opens: TimeoutError: locator.waitFor: Timeout 20000ms exceeded.",
+    "handoff narrow: allowed, the run finishes: TimeoutError: locator.waitFor: Timeout 40000ms exceeded."
   ],
-  "modelCalls": 17
+  "modelCalls": 28
 }

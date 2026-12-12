@@ -274,7 +274,7 @@ try {
   };
   /** A step of a scene: a failure is written down and the scene goes on. */
   const step = async (what, go) => {
-    try { await go(); return true; } catch (e) { problems.push(`${what}: ${String(e).split("\n")[0]}`); log("FAILED", what, String(e).split("\n").slice(0, 3).join(" | ")); return false; }
+    try { await go(); return true; } catch (e) { problems.push(`${what}: ${String(e).split("\n")[0]}`); log("FAILED", what, String(e).split("\n").slice(0, process.env.DEBUG ? 30 : 3).join(" | ")); return false; }
   };
   const send = async (t, text) => { await t.f.locator("#ag-input").fill(text); await t.f.locator("#ag-input").press("Enter"); };
   const openAgents = async (t) => {
@@ -409,9 +409,12 @@ try {
     });
     await t.shot("1-question");
     await step("handoff: answered", async () => {
-      await t.f.locator(".pn-handoff").getByRole("button", { name: "Notes", exact: true }).first().click({ timeout: 5000 });
-      const sendBtn = t.f.locator(".pn-handoff").getByRole("button", { name: /^(Send|Answer|Continue|Done)/ }).first();
-      if (await sendBtn.isVisible().catch(() => false)) await sendBtn.click({ timeout: 3000 });
+      // The answer goes through the shell (askBridge.ts), which this page only stands in for: it is given to the host directly.
+      const r = await api("GET", "/requests?status=pending");
+      for (const q of Array.isArray(r) ? r : r?.requests ?? []) {
+        decided.add(q.id);
+        await api("POST", `/requests/${q.id}/decide`, { decision: "answer", text: "Notes" }).catch(async (e) => { log("(answer refused, cancelling)", String(e).slice(0, 200)); await api("POST", `/requests/${q.id}/decide`, { decision: "deny" }); });
+      }
       await t.f.getByText("Thanks. I will start with that list.").first().waitFor({ timeout: 30000 });
       await sleep(800);
     });
