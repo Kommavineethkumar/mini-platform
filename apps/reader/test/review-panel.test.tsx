@@ -86,6 +86,31 @@ describe("review panel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("retires old revision and comment links as soon as the review closes", async () => {
+    const { c, request } = client();
+    const onClose = vi.fn(), onOpen = vi.fn(), onGoto = vi.fn();
+    const note: Note = { id:"fixture-note", revision:1, contentHash:meta.sha256, body:"Original question",
+      author:meta.createdBy, createdAt:1, anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null },
+      outdated:false, onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:meta.sha256, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const panel = () => <ReviewPanel {...base} client={c} active={active({ view:{ ...view, comments:[note] } })}
+      onClose={onClose} onOpen={onOpen} onGoto={onGoto} selection={() => ""} />;
+    await act(() => render(panel(), host));
+    const close = must(host.querySelector<HTMLButtonElement>('[aria-label="Close review"]'));
+    const latest = must(control("Open revision 2"));
+    const go = must(host.querySelector<HTMLButtonElement>(".note-go"));
+    await act(() => { close.click(); latest.click(); go.click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onGoto).not.toHaveBeenCalled();
+    await act(() => render(null, host));
+    await act(() => render(panel(), host));
+    await press("Open revision 2");
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith({ reviewId:"drv_1", revision:2, page:1 });
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+  });
+
   it("sends the current new comment once without changing its original selected passage", async () => {
     const { c, request } = client();
     let excerpt = "two percent";
