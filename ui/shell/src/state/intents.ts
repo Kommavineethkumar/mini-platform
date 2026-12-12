@@ -26,7 +26,7 @@ export function rememberedFor(defaults: unknown, intent: string, handlers: reado
   if (same) return same;
   const app = handlerApp(id);
   const ofApp = handlers.filter((h) => h.appId === app);
-  return ofApp.length === 1 && ofApp[0]!.kind === "view" ? ofApp[0] : undefined;
+  return ofApp.length === 1 && ofApp[0]?.kind === "view" ? ofApp[0] : undefined;
 }
 
 /** `defaults` with `intent` set to `handlerId` (or removed with null). */

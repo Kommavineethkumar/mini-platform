@@ -67,6 +67,7 @@ export function NoteEditor({
   const writable = sel.kind === "note" || sel.kind === "new";
   const showWrite = mode !== "preview";
   const showPreview = mode !== "write";
+  const runKind = current ? runKindOf(kindOf(current)) : null;
   return (
     <section class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -131,8 +132,8 @@ export function NoteEditor({
             </div>
           )}
           <HistoryPanel history={history} workspace={workspace} />
-          {!previewing && current && runKindOf(kindOf(current)) && (
-            <RunBlock key={`${workspace.current}:${current.id}`} kind={runKindOf(kindOf(current))!} noteId={current.id} text={draft} shared={team} />
+          {!previewing && current && runKind && (
+            <RunBlock key={`${workspace.current}:${current.id}`} kind={runKind} noteId={current.id} text={draft} shared={team} />
           )}
           {previewing ? (
             <div class="body rev-preview" role="document" aria-label={`Earlier version: ${previewing.title}`} tabIndex={0}>{previewing.text}</div>
