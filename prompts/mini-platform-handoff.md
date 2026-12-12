@@ -15985,7 +15985,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1851: Open and review a shared Canvas frame on a teammate’s own Mini
 
-**Status:** Reproduced using the checked-in Canvas encoder and Shell resolver at `73b385d07` with two synthetic local accounts in the same fixture project. The unchanged link resolved for the author and returned the workspace refusal for the teammate, including after refreshing the workspace list. No Portal calls, installed packages, or native UI were involved. The separate team-frame locator codec is now on main (`5c7019bea`): 52 source-level tests passed, including unchanged local-link behavior. It does not open links or change permissions. A separate recipient resolver is now on main (`931929fdb`): 86 source-level tests passed using the normal project-read contract with a mock adapter. It requires one exact enrolled account and a matching project receipt. No live requests or app opening occurred. Sender sharing, Search dispatch into the live shared room, and packaged acceptance remain open.
+**Status:** Reproduced using the checked-in Canvas encoder and Shell resolver at `73b385d07` with two synthetic local accounts in the same fixture project. The unchanged link resolved for the author and returned the workspace refusal for the teammate, including after refreshing the workspace list. No Portal calls, installed packages, or native UI were involved. The separate team-frame locator codec is now on main (`5c7019bea`): 52 source-level tests passed, including unchanged local-link behavior. It does not open links or change permissions. A separate recipient resolver is now on main (`931929fdb`): 86 source-level tests passed using the normal project-read contract with a mock adapter. It requires one exact enrolled account and a matching project receipt. No live requests or app opening occurred. A scratch-only read-only handoff fixture also passed 98 source tests: explicit selection resolved the exact frame from the existing shared room, did not change the active project, and made no board writes. It uses mocked transport and has no production caller. The Copy action, installed clipboard and frame delivery, and an explicit anchored comment remain open.
 
 **Prompt:** In an isolated loopback fixture, invite two ordinary members into the same Portal project with independent Mini profiles. Install exact Canvas and Portal packages through the normal workspace flow. On the recipient, start in a different allowed project with a same-named frame. From the author’s Canvas, copy the original frame link and send it once in Portal Messages. Paste its unchanged text into the recipient’s Mini Search, then verify that Mini stays in the recipient’s own account, opens the exact shared workspace, project and frame, and records one anchored comment. Confirm no comment appears on the decoy. After the happy path works, interrupt the recipient’s first read for that target room and verify that reopening the same unchanged link recovers without a duplicate comment or a false acknowledgement. Do not rewrite the link, share a profile, weaken membership checks, or claim native OS link coverage from browser testing.
 
@@ -16590,3 +16590,35 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Fence search results and count to the rendered document instance, not just tab and URL. Do not clear an unreviewed replacement page.
 
 **Verification:** 84 Browser tests and TypeScript passed. Native address click-away remains separate.
+
+## Prompt 1927: Stay on the failed PDF page when clicking Retry in Presentation
+
+**Status:** Verified on main (bf831feec). Not deployed.
+
+**Prompt:** Keep control clicks separate from slide navigation. A separate background click still advances normally.
+
+**Verification:** 104 Reader tests and TypeScript passed.
+
+## Prompt 1928: Distinguish incomplete Portal device checks from an empty queue
+
+**Status:** Verified on main (7ca8b61e9). Not deployed.
+
+**Prompt:** Show checking and failed states explicitly. Only show waiting counts after a successful read and offer a read-only Retry on failure.
+
+**Verification:** 8 Portal UI tests and strict TypeScript passed. No device or policy changed.
+
+## Prompt 1929: Use finalized input for Typeset page jumps
+
+**Status:** Verified on main (f63b7a64c). Not deployed.
+
+**Prompt:** Ignore Enter used to select an input-method candidate. A deliberate Enter reads the completed page number.
+
+**Verification:** 73 Browser tests and TypeScript passed. Synthetic input only.
+
+## Prompt 1930: Restore only the files shown in Agent’s detailed checkpoint review
+
+**Status:** Verified on main (ec4c928bd). Not deployed.
+
+**Prompt:** Use the exact reviewed file and action pairs while preserving live content checks. Files shown as skipped stay untouched even if they become eligible.
+
+**Verification:** 69 Agent tests and TypeScript passed. No real files or provider calls.
