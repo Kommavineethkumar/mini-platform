@@ -159,6 +159,15 @@ describe("a corrupt or oversized saved value", () => {
     expect(r.groups.map((g) => g.id)).toEqual(["g"]);
   });
 
+  it("accepts exactly one MiB and rejects one extra byte even with mixed-width titles", () => {
+    const record = (title: string) => ({ tabs: [{ ...good, title }], groups: [], activeId: "ok", rev: 1 });
+    const prefix = "🌏世".repeat(100_000);
+    const bytes = new TextEncoder().encode(JSON.stringify(record(prefix))).length;
+    const title = prefix + "a".repeat(MAX_SAVED_TABS_BYTES - bytes);
+    expect(restoreTabs(record(title), "shared").activeId).toBe("ok");
+    expect(restoreTabs(record(`${title}a`), "shared").tabs).toEqual([]);
+  });
+
   it("measures the 1 MB limit in UTF-8 bytes, as the host does, not in characters", () => {
     // 400,000 three-byte characters: 400 K characters (under the limit) but 1.2 MB (over it).
     const wide = { tabs: [{ ...good, title: "世".repeat(400_000) }], groups: [], activeId: "ok", rev: 1 };

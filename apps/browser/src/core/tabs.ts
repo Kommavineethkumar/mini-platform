@@ -28,13 +28,15 @@ const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
   parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull, home: isHome, given: isGivenPlace,
 };
 
+const optionalFields = Object.entries(OPTIONAL) as [keyof Tab, (v: unknown) => boolean][];
+
 function restoreTab(raw: unknown): Tab | null {
   if (!isObj(raw) || !str(raw.id) || !raw.id || !str(raw.url)) return null;
   const tab: Tab = {
     id: raw.id, url: raw.url, title: str(raw.title) ? raw.title : "",
     pinned: raw.pinned === true, private: raw.private === true, agent: raw.agent === true, lastActive: num(raw.lastActive) ? raw.lastActive : 0,
   };
-  for (const [key, ok] of Object.entries(OPTIONAL) as [keyof Tab, (v: unknown) => boolean][]) {
+  for (const [key, ok] of optionalFields) {
     if (raw[key] !== undefined && ok(raw[key])) (tab as unknown as Record<string, unknown>)[key] = raw[key];
   }
   return tab;
@@ -43,9 +45,13 @@ function restoreTab(raw: unknown): Tab | null {
 const restoreGroup = (raw: unknown): Group | null =>
   isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true } : null;
 
-/** The saved value's size as the host measures it: the bytes of its UTF-8 JSON (kv.rs `serde_json::to_vec`), not its UTF-16 length. */
-function savedSize(raw: unknown): number {
-  try { return new TextEncoder().encode(JSON.stringify(raw) ?? "").length; } catch { return Infinity; }
+// UTF-8 takes at most three bytes per UTF-16 code unit. Only allocate a byte buffer near the host limit.
+function fitsStorage(raw: unknown): boolean {
+  try {
+    const json = JSON.stringify(raw);
+    return json.length * 3 <= MAX_SAVED_TABS_BYTES
+      || (json.length <= MAX_SAVED_TABS_BYTES && new TextEncoder().encode(json).length <= MAX_SAVED_TABS_BYTES);
+  } catch { return false; }
 }
 
 /**
@@ -56,7 +62,7 @@ function savedSize(raw: unknown): number {
  * names a restored tab.
  */
 export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState {
-  if (!isObj(raw) || !Array.isArray(raw.tabs) || savedSize(raw) > MAX_SAVED_TABS_BYTES) return emptyTabs();
+  if (!isObj(raw) || !Array.isArray(raw.tabs) || !fitsStorage(raw)) return emptyTabs();
   const seen = new Set<string>();
   const tabs: Tab[] = [];
   for (const t of raw.tabs.map(restoreTab)) {
