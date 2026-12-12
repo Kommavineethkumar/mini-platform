@@ -1,6 +1,7 @@
 // `kept.items` v1, the Browser's side (core/kept.ts, worker.ts `browser.kept.list.v1` / `browser.kept.about.v1`).
 // The shapes are asserted here by hand: the shared parsers live in the SDK on the Notes side.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { parseKeptAbout, parseKeptList } from "@mini/sdk/kept";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "./worker";
@@ -64,8 +65,16 @@ function ctx(opts: { kv?: Record<string, unknown>; labs?: boolean; actor?: Actor
     },
   };
 }
-const list = (input: unknown, c = ctx()) => worker["browser.kept.list.v1"](input as any, c);
-const about = (input: unknown, c = ctx()) => worker["browser.kept.about.v1"](input as any, c);
+/** The mix (docs/INTEGRATION.md rule 9): every reply in this file must pass Notes' own boundary, the shared parser,
+ *  unchanged: nothing dropped, cut or rewritten. */
+function meetsContract<T>(kind: "list" | "about", raw: T): T {
+  const json = JSON.parse(JSON.stringify(raw));
+  expect(kind === "list" ? parseKeptList(json) : parseKeptAbout(json), `${kind} reply against @mini/sdk/kept`).toEqual(json);
+  return raw;
+}
+
+const list = async (input: unknown, c = ctx()) => meetsContract("list", await worker["browser.kept.list.v1"](input as any, c));
+const about = async (input: unknown, c = ctx()) => meetsContract("about", await worker["browser.kept.about.v1"](input as any, c));
 const page = (url: string, c = ctx(), limit?: number) => about({ subject: { kind: "page", url }, ...(limit ? { limit } : {}) }, c);
 
 // ---------------------------------------------------------------- the spec's shapes, checked by hand

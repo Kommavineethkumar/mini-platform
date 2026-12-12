@@ -4,6 +4,7 @@
 // Memory sheet, and that neither action writes anything or asks for anything.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { parseKeptAbout, parseKeptList } from "@mini/sdk/kept";
 import worker from "../src/worker";
 import { KEPT_LIMITS, keptMemoryParam, oneLine, readsMemory, type KeptItem, type KeptSource } from "../src/core/kept";
 import { focusTab } from "../src/ui/MemorySheet";
@@ -91,8 +92,16 @@ function assertItem(it: KeptItem, sources: Set<string>) {
   expect(JSON.stringify(it.open.params ?? {}).length).toBeLessThanOrEqual(KEPT_LIMITS.params);
 }
 
-const list = (input: unknown, ctx: never) => worker["agent.kept.list.v1"](input as never, ctx);
-const about = (input: unknown, ctx: never) => worker["agent.kept.about.v1"](input as never, ctx);
+/** The mix (docs/INTEGRATION.md rule 9): every reply in this file must pass Notes' own boundary, the shared parser,
+ *  unchanged: nothing dropped, cut or rewritten. */
+function meetsContract<T>(kind: "list" | "about", raw: T): T {
+  const json = JSON.parse(JSON.stringify(raw));
+  expect(kind === "list" ? parseKeptList(json) : parseKeptAbout(json), `${kind} reply against @mini/sdk/kept`).toEqual(json);
+  return raw;
+}
+
+const list = async (input: unknown, ctx: never) => meetsContract("list", await worker["agent.kept.list.v1"](input as never, ctx));
+const about = async (input: unknown, ctx: never) => meetsContract("about", await worker["agent.kept.about.v1"](input as never, ctx));
 
 /** A workspace with one note of each kind that must and must not be listed. */
 function stocked() {

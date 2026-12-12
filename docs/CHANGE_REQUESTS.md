@@ -308,8 +308,8 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 ## kept-items-KI2 — Notes' installed copy needs a version bump to pick up `actions.invoke`
 
 - **From:** sdk-apps (Notes, branch `claude/notes-shelf-kept-core`).
-- **Needs:** Release: Notes 1.5.0's manifest now declares `actions.invoke` (narrowed, KI1) and `consumes: kept.items`. A same-version bundled refresh (`apps::refresh_bundled_installs`) is skipped when the new copy adds permissions (`updates::added_for`), so an existing install keeps the old manifest until Notes ships under a new version, whose update review then lists "Can use only these actions of other apps: *.kept.list.v1, *.kept.about.v1". A fresh install of the bundled copy is first-party and needs no review. The version was deliberately not bumped on this branch.
-- **Status:** open (for the release step)
+- **Needs:** Release: Notes 1.5.0's manifest now declares `actions.invoke` (narrowed, KI1) and `consumes: kept.items`. A same-version bundled refresh (`apps::refresh_bundled_installs`) is skipped when the new copy adds permissions (`updates::added_for`), so an existing install keeps the old manifest until Notes ships under a new version, whose update review then lists "Can use only these actions of other apps: *.kept.list.v1, *.kept.about.v1". A fresh install of the bundled copy is first-party and needs no review. Main ships Notes 1.4.0 and this branch is already 1.5.0 (unreleased), so merging the branch is that version bump; no further bump is needed unless 1.5.0 is released before this lands.
+- **Status:** resolved on the branch (nothing to do while main is below 1.5.0)
 
 ## kept-items-KI3 — activity rows for a consumer's background reads
 
