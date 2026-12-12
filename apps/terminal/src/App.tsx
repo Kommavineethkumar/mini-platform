@@ -23,7 +23,7 @@ import { useBarFill } from "./barFill";
 import { textLines } from "./barPreview";
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
-import type { BarAction } from "./agentBar";
+import { barActions, type BarAction } from "./agentBar";
 import { NO_CHAT, chatInTurn, chatNote, chatReply, chatStep, handoffIntent, type ChatLog } from "./agentChat";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
@@ -1144,9 +1144,10 @@ export function App() {
 
   const active = sessions?.find((s) => s.id === activeId);
   const tab = tabs.find((t) => t.key === activeTab);
-  const toggleChat = (id: string) => {
+  const viewChat = (id: string, chat: boolean) => {
+    if (chatOn.has(id) === chat) return;
     const next = new Set(chatOn);
-    if (next.delete(id)) activeLive()?.focus(); else { next.add(id); setBarFocus((n) => n + 1); }
+    if (chat) { next.add(id); setBarFocus((n) => n + 1); } else { next.delete(id); activeLive()?.focus(); }
     setChatOn(next);
   };
   const handoff = (id: string) => {
@@ -1230,7 +1231,7 @@ export function App() {
     if (!s?.accepting) { mini.ui.toast("Not connected to this terminal: nothing was sent"); return; }
     s.type(action.keys);
     activityRefresh();
-    if (action.id !== "stop") s.focus();
+    if (action.id !== "stop" && !chatOn.has(id)) s.focus();
   };
 
   const empty = sessions !== null && sessions.length === 0;
@@ -1347,7 +1348,8 @@ export function App() {
               // Placed like the pane it covers (live.ts `place`); the terminal keeps running underneath.
               <AgentChat key={`chat-${active.id}`} agent={barAgent} log={chatLogs.current.get(active.id) ?? NO_CHAT}
                 style={{ left: `calc(${chatRect.x * 100}% + ${chatRect.x > 0 ? GAP : 0}px)`, top: `calc(${chatRect.y * 100}% + ${chatRect.y > 0 ? GAP : 0}px)`, width: `calc(${chatRect.w * 100}% - ${chatRect.x > 0 ? GAP : 0}px)`, height: `calc(${chatRect.h * 100}% - ${chatRect.y > 0 ? GAP : 0}px)` }}
-                onHandoff={agent === false ? undefined : () => handoff(active.id)} onTerminal={() => toggleChat(active.id)} />
+                canStop={barActions(barAgent).some((x) => x.id === "stop" && x.keys === "\x1b")}
+                onHandoff={agent === false ? undefined : () => handoff(active.id)} onTerminal={() => viewChat(active.id, false)} />
             )}
             {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
               // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.
@@ -1375,7 +1377,7 @@ export function App() {
           </div>
           {barAgent && active && (
             <AgentBar key={active.id} agent={barAgent} focusTick={barFocus} shortcut={sk("agentBar")}
-              chat={!!chatRect} onToggleChat={() => toggleChat(active.id)}
+              chat={!!chatRect} onView={(chat) => viewChat(active.id, chat)}
               onSend={(text) => sendToAgent(active.id, text)} onAction={(action) => agentAction(active.id, action)} onLeave={() => { if (!chatRect) activeLive()?.focus(); }} />
           )}
         </div>

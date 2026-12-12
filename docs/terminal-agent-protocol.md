@@ -17,10 +17,12 @@ The host side lives in `crates/mini-caps/src/agent_cli.rs` (detection), `agent_s
 
 ## The agent bar
 
-While an agent runs in the terminal you are in, Terminal shows one row under it: the agent's mark, what it is doing in
-a few words, a field to send it a message, and the buttons that fit its state. It can be turned off with the **Agent
-bar** setting, and Cmd+L (Ctrl+Shift+L on Windows and Linux) puts the keyboard in its field; Esc gives it back to the
-terminal.
+While an agent runs in the terminal you are in, Terminal shows a slim row under it: the agent's mark, what it is doing
+in a few words, the prompt it is working on, and the buttons that fit its state. The terminal keeps the keyboard. It can
+be turned off with the **Agent bar** setting.
+
+**Message** (Cmd+L, or Ctrl+Shift+L on Windows and Linux) opens a composer above the row: a field that grows with a
+long prompt. Enter sends, Shift+Enter starts a new line, and Esc closes it and gives the keyboard back to the terminal.
 
 Everything the bar does is typed into that terminal's session, the same keys you would press:
 
@@ -32,6 +34,31 @@ Everything the bar does is typed into that terminal's session, the same keys you
 
 Another agent's permission request is answered in the terminal, where its own choices are shown: the bar offers no
 button it cannot be sure of. The rules live in `apps/terminal/src/agentBar.ts`.
+
+## The chat view
+
+The bar's **Terminal | Chat** switch lays the agent's session over its pane as a conversation. The terminal keeps
+running underneath, unchanged, and one press brings it back. The composer stays open in the chat view, and Esc in it
+with nothing typed interrupts the agent, as it would in the terminal.
+
+Each turn shows what you asked, the tools the agent used and the requests it made, and then what it printed. Terminal
+builds this from what it already has, and reads no file of the agent's:
+
+- **What you asked** is the message you sent from the bar, or the `title` the agent reported with `prompt`. A turn
+  typed straight into the terminal by an agent that reports no title reads "Typed in the terminal".
+- **Tools and requests** are the `tool`, `permission`, `question` and `input` events, so an agent recognised only by
+  its command name shows none.
+- **What it printed** is the terminal's own text from where the turn began to where it ended, with the frame of the
+  agent's input box removed. It is the agent's screen, not a transcript, so it can include tool output.
+
+Turns from before the chat view could see them (Terminal opened later, or the agent was already running) are only in
+the terminal. Claude Code's chat is drawn the way Claude Code draws itself: one monospace column, `>` before your
+prompt, a bullet before each step and reply, and its star turning beside a shimmering word while it works, in Claude
+Code's own colours for light and dark. Other agents share one plain look with their own accent. No logo or brand
+artwork is used.
+
+**Continue in Mini's Agent** sends the conversation so far to the Agent app as an attachment, with a prompt you can
+edit before anything is sent. The terminal session is left as it is. The rules live in `apps/terminal/src/agentChat.ts`.
 
 ## Environment
 

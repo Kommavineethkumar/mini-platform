@@ -133,7 +133,9 @@ it("a tab shows the agent's mark and name, its latest prompt as the title, and t
 it("a name the person gave the tab still wins over the agent's title", async () => {
   await start([shell("one", { customName: "api", agent: agent({ title: "Fix the build" }) })]);
   expect(tabOf("api").querySelector(".tagent")?.textContent).toBe("CC");
-  expect(root.textContent).not.toContain("Fix the build");
+  // The tab and the session list keep the person's name; only the agent bar still says what the agent is working on.
+  expect(root.querySelector('[role="tablist"]')?.textContent).not.toContain("Fix the build");
+  expect(root.querySelector(".side")?.textContent).not.toContain("Fix the build");
 });
 
 it("the host's event is applied at once: waiting in a tab that is not in front alerts and marks the sidebar row", async () => {
@@ -184,7 +186,9 @@ it("with recognition off the host's agent is ignored: no marks, no sidebar flags
   await start([shell("one", { agent: agent({ title: "Fix the build" }) }), shell("two", { agent: agent({ status: "waiting" }) })]);
   await say("two", agent({ status: "waiting", since: 9_000 }));
   expect(root.querySelector(".tagent, .tstat")).toBeNull();
-  expect(root.textContent).not.toContain("Fix the build");
+  // The tab and the session list keep the person's name; only the agent bar still says what the agent is working on.
+  expect(root.querySelector('[role="tablist"]')?.textContent).not.toContain("Fix the build");
+  expect(root.querySelector(".side")?.textContent).not.toContain("Fix the build");
   expect(lastSidebar().every((e) => e.state.agent === undefined && e.state.unread === undefined && e.state.loading === undefined)).toBe(true);
   expect(fixture.trigger).not.toHaveBeenCalled();
 });

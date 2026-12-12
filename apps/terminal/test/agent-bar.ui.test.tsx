@@ -117,11 +117,15 @@ const tabOf = (text: string) => { const t = tabs().find((el) => el.textContent?.
 const frontTab = () => must(tabs().find((el) => el.getAttribute("aria-selected") === "true"), "the tab in front");
 const say = async (id: string, value: unknown) => { await act(async () => { (fixture.on.get("pty.agent") as Handler | undefined)?.({ id, agent: value }); }); };
 
-const bar = () => root.querySelector<HTMLFormElement>(".agentbar");
-const field = () => must(bar()?.querySelector<HTMLInputElement>("input"), "the message field");
-const barButton = (text: string) => [...(bar()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+const bar = () => root.querySelector<HTMLElement>(".agentbar");
+const field = () => must(bar()?.querySelector<HTMLTextAreaElement>("textarea"), "the message field");
+/** Open the composer the way a person does: the Message button. */
+const compose = async () => { await act(async () => { must(barButton("Message"), "Message").click(); }); await vi.waitFor(() => expect(bar()?.querySelector("textarea")).not.toBeNull()); };
+const sendButton = () => bar()?.querySelector<HTMLButtonElement>(".absend");
+const press = async (key: string, init: KeyboardEventInit = {}) => { await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })); }); };
+const barButton = (text: string) => [...(bar()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim().replace(/(⌘L|Ctrl\+Shift\+L)$/, "") === text);
 const write = async (text: string) => { await act(async () => { field().value = text; field().dispatchEvent(new Event("input", { bubbles: true })); }); };
-const submit = async () => { await act(async () => { must(bar(), "the bar").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); };
+const submit = async () => { await press("Enter"); };
 const shown = async () => { await vi.waitFor(() => expect(bar()).not.toBeNull()); };
 
 it("shows nothing for an ordinary shell, and the bar once an agent starts in it", async () => {
@@ -132,6 +136,8 @@ it("shows nothing for an ordinary shell, and the bar once an agent starts in it"
   expect(bar()?.querySelector(".abmark")?.textContent).toBe("CC");
   expect(bar()?.querySelector(".abstat")?.textContent).toBe("Working: Bash");
   expect(bar()?.querySelector(".abstat")?.getAttribute("title")).toBe("Claude Code is working: Bash");
+  // The terminal keeps the keyboard: the composer is closed until it is asked for.
+  expect(bar()?.querySelector("textarea")).toBeNull();
   // The agent left: the bar goes with it.
   await say("one", null);
   await vi.waitFor(() => expect(bar()).toBeNull());
@@ -140,18 +146,25 @@ it("shows nothing for an ordinary shell, and the bar once an agent starts in it"
 it("sends a message to the focused session and clears the field", async () => {
   await start([shell("one", { agent: agent({ status: "done" }) })]);
   await shown();
-  expect(barButton("Send")?.disabled).toBe(true);
+  await compose();
+  expect(sendButton()?.disabled).toBe(true);
   await write("run the tests");
-  expect(barButton("Send")?.disabled).toBe(false);
+  expect(sendButton()?.disabled).toBe(false);
+  // Shift+Enter is a new line, not a send.
+  await press("Enter", { shiftKey: true });
+  expect(fixture.sent).toEqual([]);
   await submit();
   expect(fixture.sent).toEqual([["one", "run the tests"]]);
   expect(field().value).toBe("");
+  // The composer stays open for the next message.
+  expect(barButton("Message")?.getAttribute("aria-pressed")).toBe("true");
 });
 
 it("keeps the message and says why when the session cannot take it", async () => {
   await start([shell("one", { agent: agent({ status: "done" }) })]);
   await shown();
   fixture.takes = false;
+  await compose();
   await write("hello");
   await submit();
   expect(field().value).toBe("hello");
@@ -169,8 +182,9 @@ it("a permission request closes the field and offers Allow and Deny", async () =
   await start([shell("one", { agent: agent({ status: "waiting", reason: "permission", tool: "Bash" }) })]);
   await shown();
   expect(bar()?.querySelector(".abstat")?.textContent).toBe("Needs permission: Bash");
+  await compose();
   expect(field().disabled).toBe(true);
-  expect(barButton("Send")).toBeUndefined();
+  expect(sendButton()?.disabled).toBe(true);
   await act(async () => { must(barButton("Allow"), "Allow").click(); });
   expect(fixture.typed).toEqual([["one", "1"]]);
   await act(async () => { must(barButton("Deny"), "Deny").click(); });
@@ -187,12 +201,16 @@ it("follows the pane in front: another tab's agent does not show here", async ()
   if (front === withAgent) await vi.waitFor(() => expect(bar()).toBeNull()); else await shown();
 });
 
-it("Esc in the field hands the keyboard back to the terminal", async () => {
+it("Esc closes the composer and hands the keyboard back to the terminal", async () => {
   await start([shell("one", { agent: agent() })]);
   await shown();
+  await compose();
   fixture.focused = [];
-  await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  await press("Escape");
   expect(fixture.focused).toContain("one");
+  expect(bar()?.querySelector("textarea")).toBeNull();
+  // Nothing was typed into the session: in the terminal view Esc only closes the composer.
+  expect(fixture.typed).toEqual([]);
 });
 
 it("is hidden when the setting is off, and nothing else about the agent changes", async () => {
@@ -212,11 +230,15 @@ it("Chat lays the conversation over the pane, and Terminal brings the terminal b
   await start([shell("one", { agent: agent({ status: "done" }) })]);
   await shown();
   expect(chat()).toBeNull();
+  expect(barButton("Terminal")?.getAttribute("aria-pressed")).toBe("true");
   await toggle("Chat");
   await vi.waitFor(() => expect(chat()).not.toBeNull());
   expect(chat()?.getAttribute("data-agent")).toBe("claude");
   expect(chat()?.textContent).toContain("Nothing to show yet");
-  expect(barButton("Terminal")?.getAttribute("aria-pressed")).toBe("true");
+  expect(barButton("Chat")?.getAttribute("aria-pressed")).toBe("true");
+  // A chat always has its composer; the Message button is not needed there.
+  expect(bar()?.querySelector("textarea")).not.toBeNull();
+  expect(barButton("Message")).toBeUndefined();
   await toggle("Terminal");
   expect(chat()).toBeNull();
   expect(fixture.focused).toContain("one");
@@ -233,7 +255,13 @@ it("a message from the bar becomes a turn: the prompt, the steps, then what the 
   await say("one", agent({ status: "working", since: 10, tool: "Bash" }));
   await vi.waitFor(() => expect(chat()?.querySelector(".acyou p")?.textContent).toBe("fix the failing test"));
   expect(chat()?.querySelector(".acsteps")?.textContent).toBe("Used Bash");
-  expect(chat()?.querySelector(".acnote")?.textContent).toBe("Claude Code is working…");
+  expect(chat()?.querySelector(".acnote")?.getAttribute("aria-label")).toBe("Claude Code is working…");
+  expect(chat()?.querySelector(".acword")?.textContent).toBe("Running Bash…");
+  expect(chat()?.querySelector(".acnote")?.textContent).toContain("esc to interrupt");
+  // Esc in the chat's composer is the agent's own key: it interrupts the turn.
+  await press("Escape");
+  expect(fixture.typed).toEqual([["one", "\x1b"]]);
+  expect(chat()).not.toBeNull();
   // The bar marked the turn when it sent the message: the turn starting does not move the mark.
   expect(fixture.marks).toEqual(["one"]);
   await say("one", agent({ status: "waiting", reason: "permission", since: 11, tool: "Edit", detail: "src/a.ts" }));

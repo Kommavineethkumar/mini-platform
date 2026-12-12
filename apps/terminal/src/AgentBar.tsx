@@ -1,59 +1,110 @@
-// The agent bar (agentBar.ts): shown under the terminal while a coding agent runs in the focused pane.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+// The agent bar (agentBar.ts): a slim row under the terminal while a coding agent runs in the focused pane, and a
+// composer that opens above it on demand. The terminal keeps the keyboard until the person asks for the composer.
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Icon, Kbd } from "@mini/kit";
 import type { AgentInfo } from "./agents";
 import { statusText } from "./agents";
 import { barActions, barPlaceholder, barStatus, canMessage, type BarAction } from "./agentBar";
 
+/** The composer grows with its text up to this height, then scrolls. */
+const COMPOSER_MAX_PX = 168;
+
 export function AgentBar(props: {
   agent: AgentInfo;
-  /** Bumped to put the keyboard in the message field (the shortcut). */
+  /** Bumped to open the composer and put the keyboard in it (the shortcut, or switching to the chat view). */
   focusTick: number;
-  /** The shortcut that focuses the field, for its tooltip. */
+  /** The shortcut that opens the composer, shown on its button. */
   shortcut: string;
   /** Types the message and presses Enter; false when the session could not take it. */
   onSend: (text: string) => boolean;
   onAction: (action: BarAction) => void;
-  /** Esc in the field: the keyboard goes back to the terminal. */
+  /** The composer closed: the keyboard goes back to the terminal. */
   onLeave: () => void;
-  /** The chat view (agentChat.ts) is showing instead of the terminal. */
+  /** The chat view (agentChat.ts) is showing instead of the terminal: the composer stays open. */
   chat: boolean;
-  onToggleChat: () => void;
+  onView: (chat: boolean) => void;
 }) {
   const a = props.agent;
   const [text, setText] = useState("");
-  const field = useRef<HTMLInputElement>(null);
+  const [asked, setAsked] = useState(false);
+  const open = props.chat || asked;
+  const field = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  const open = canMessage(a);
+  const wantFocus = useRef(false);
+  const can = canMessage(a);
   const actions = barActions(a);
-  useEffect(() => { if (props.focusTick > 0) field.current?.focus(); }, [props.focusTick]);
+  const stop = actions.find((x) => x.id === "stop");
+
+  useEffect(() => { if (props.focusTick > 0) { wantFocus.current = true; setAsked(true); field.current?.focus(); } }, [props.focusTick]);
+  useEffect(() => { if (open && wantFocus.current && field.current) { wantFocus.current = false; field.current.focus(); } }, [open]);
+  // The field is as tall as its text: one line when empty, a few lines for a long prompt.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (el.scrollHeight) el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_PX)}px`;
+  }, [text, open]);
 
   const send = () => {
     const value = field.current?.value ?? text;
-    if (composing.current || !open || !value.trim()) return;
+    if (composing.current || !can || !value.trim()) return;
     if (props.onSend(value)) setText("");
+  };
+  const close = () => {
+    if (!props.chat) setAsked(false);
+    props.onLeave();
+  };
+  const toggle = () => {
+    if (asked) { close(); return; }
+    wantFocus.current = true;
+    setAsked(true);
   };
 
   return (
-    <form class={`agentbar ${a.status}`} data-agent={a.id} aria-label={`${a.label} in this terminal`}
-      data-mini-region="agent-bar" data-mini-region-label="Agent bar"
-      onSubmit={(e) => { e.preventDefault(); send(); }}>
-      <span class="abmark" role="img" aria-label={a.label} title={a.label}>{a.mark}</span>
-      <span class={`abstat ${a.status}`} role="status" title={statusText(a)}><span class="abdot" aria-hidden="true" />{barStatus(a)}</span>
-      <input ref={field} class="inp abinp" type="text" spellcheck={false} autocomplete="off" value={text} disabled={!open}
-        aria-label={`Message ${a.label}`} placeholder={barPlaceholder(a)} title={props.shortcut ? `Message ${a.label} (${props.shortcut})` : undefined}
-        onInput={(e) => setText(e.currentTarget.value)}
-        onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={(e) => { composing.current = false; setText(e.currentTarget.value); }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && !e.isComposing && !composing.current) { e.preventDefault(); props.onLeave(); }
-        }} />
-      {actions.map((act) => (
-        <Button key={act.id} size="sm" kind={act.primary ? "primary" : ""} title={act.hint} onClick={() => props.onAction(act)}>{act.label}</Button>
-      ))}
-      {open && <Button size="sm" type="submit" kind={actions.some((x) => x.primary) ? "" : "primary"} disabled={!text.trim()} title="Types your message into the terminal and presses Enter">Send</Button>}
-      <Button size="sm" kind="ghost" icon={props.chat ? "term" : "agent"} pressed={props.chat} onClick={props.onToggleChat}
-        title={props.chat ? "Go back to the terminal. Nothing in the session changes." : `Read ${a.label} as a conversation. The session keeps running in the terminal.`}>{props.chat ? "Terminal" : "Chat"}</Button>
-    </form>
+    <div class={`agentbar ${a.status}${open ? " open" : ""}${props.chat ? " chat" : ""}`} data-agent={a.id}
+      data-mini-region="agent-bar" data-mini-region-label="Agent bar">
+      {open && (
+        <form class="abcompose" aria-label={`Message ${a.label}`} onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <span class="abprompt" aria-hidden="true">&gt;</span>
+          <textarea ref={field} class="abinp" rows={1} spellcheck={false} autocomplete="off" value={text} disabled={!can}
+            aria-label={`Message ${a.label}`} placeholder={barPlaceholder(a)}
+            onInput={(e) => setText(e.currentTarget.value)}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={(e) => { composing.current = false; setText(e.currentTarget.value); }}
+            onKeyDown={(e) => {
+              if (e.isComposing || composing.current || e.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); send(); }
+              else if (e.key === "Escape") {
+                e.preventDefault();
+                // In the chat view Esc is the agent's own key: it interrupts the turn, as it would in the terminal.
+                if (props.chat && stop && !text) props.onAction(stop); else close();
+              }
+            }} />
+          <button type="submit" class="absend" disabled={!can || !text.trim()} aria-label="Send" title="Types your message into the terminal and presses Enter"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M3.5 8 8 3.5 12.5 8" /></svg></button>
+        </form>
+      )}
+      <div class="abrow">
+        <span class="abmark" role="img" aria-label={a.label} title={a.label}>{a.mark}</span>
+        <span class={`abstat ${a.status}`} role="status" title={statusText(a)}><span class="abdot" aria-hidden="true" />{barStatus(a)}</span>
+        {a.title && <span class="abtitle" title={a.title}>{a.title}</span>}
+        <span class="abgrow" />
+        {open && can && <span class="abhint" aria-hidden="true"><Kbd>Enter</Kbd> send <Kbd>Shift+Enter</Kbd> new line</span>}
+        {actions.map((act) => (
+          <button key={act.id} type="button" class={`abbtn ${act.id}${act.primary ? " primary" : ""}`} title={act.hint} onClick={() => props.onAction(act)}>
+            {act.id === "stop" && <Icon name="stop" size={11} />}{act.label}
+          </button>
+        ))}
+        {!props.chat && (
+          <button type="button" class="abbtn" aria-pressed={asked} onClick={toggle}
+            title={asked ? "Close the message box. The keyboard goes back to the terminal." : `Write a message to ${a.label}. It is typed into the terminal for you.`}>
+            <Icon name="edit" size={12} />Message{props.shortcut && <kbd class="abkey">{props.shortcut}</kbd>}
+          </button>
+        )}
+        <span class="abview">
+          <button type="button" aria-pressed={!props.chat} onClick={() => props.onView(false)} title="The terminal, as the agent draws it">Terminal</button>
+          <button type="button" aria-pressed={props.chat} onClick={() => props.onView(true)} title={`${a.label} as a conversation. The session keeps running in the terminal.`}>Chat</button>
+        </span>
+      </div>
+    </div>
   );
 }

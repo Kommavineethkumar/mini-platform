@@ -145,6 +145,12 @@ export function stepText(s: ChatStep): string {
   return `Waited for ${s.text}`;
 }
 
+/** The word beside the turning star while the agent works: what it is doing when it said, else that it is thinking. */
+export function workingWord(t: ChatTurn): string {
+  const s = t.steps.at(-1);
+  return s?.kind === "tool" ? `Running ${s.text}` : "Thinking";
+}
+
 /** How a turn that has no reply text reads. */
 export function turnNote(t: ChatTurn, label: string): string | null {
   if (t.state === "working") return `${label} is working…`;
