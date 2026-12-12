@@ -779,7 +779,8 @@ export function Panes() {
     ? dockNames({ id: dock.id, name: itemTitle(dock).app }, dockAbove.flatMap((p, column) => (p ? [{ id: p.id, name: itemTitle(p).app, column }] : [])), spanAll ? vis : 1)
     : {};
   // The drag glow: while a pane's frame drags something, the seams a drop from it could cross are lit.
-  const reach = seamsOn ? seamReach(seamDragFrom.value, slots.slice(0, vis), dock ?? null, dockAbove) : null;
+  // It reaches every divider a drop could be drawn on, nearer or further away; a dock under the first column counts as it.
+  const reach = seamsOn ? seamReach(seamDragFrom.value, slots.slice(0, vis), dock ?? null, dockAbove, dock && !spanAll ? dock : null) : null;
   // Quote the selection (state/seamQuote.ts): the Lasso card learns which panes sit across a seam from the selection's.
   useEffect(() => { publishSeamLayout(seamsOn ? { slots: slots.slice(0, vis), dock: dock ?? null, above: dockAbove } : null); });
   useEffect(() => () => publishSeamLayout(null), []);
@@ -810,7 +811,7 @@ export function Panes() {
         <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)} names={seamNames} shown={rendered}
           style={{ gridColumn: 2 * sm.index + 2, gridRow: spanAll ? "1" : "1 / -1" }} />
       ))}
-      {reach?.dividers.map((i) => <SeamReach key={`reach:${i}`} style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }} />)}
+      {reach?.dividers.map((i) => <SeamReach key={`reach:${i}`} far={reach.far?.includes(i)} style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }} />)}
       {dock && dv && reach?.dock && <SeamReach key="reach:dock" edge="dock" style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }} />}
       {/* Patch cables (labs): the cables plugged between panes, over them. Not while a pane, tab or sidebar row is dragged. */}
       {dragId === null && !tabDrag.value && !extOn && <CableLayer />}
