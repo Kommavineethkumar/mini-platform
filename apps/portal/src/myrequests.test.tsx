@@ -323,7 +323,8 @@ it("ignores a retained status-check action once the request is confirmed", async
   await findText("It leaves the queue");
   press("Withdraw");
   await findText("Portal did not confirm the withdrawal.");
-  const old = [...root.querySelectorAll("button")].find(b => b.textContent === "Check request status")!;
+  const old = [...root.querySelectorAll("button")].find(b => b.textContent === "Check request status");
+  if (!old) throw new Error("Missing request status button");
   await act(async () => {
     old.click();
     // Drain the request/reply microtasks while Preact is still batching this turn.

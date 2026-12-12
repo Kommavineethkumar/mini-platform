@@ -9,7 +9,11 @@ it("retires a canceled clear confirmation immediately and consumes the next conf
   const root = document.createElement("div");
   const c = { state: { actions: [] }, loadIssues: vi.fn(async () => {}), clearHealthData: vi.fn(async () => true) };
   const s = { health: { on: false, loading: false, issues: [] }, convs: [] };
-  const button = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
+  const button = (text: string) => {
+    const match = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+    if (!match) throw new Error(`Missing ${text} button`);
+    return match;
+  };
   try {
     await act(() => { render(<IssuesTab c={c as unknown as Controller} s={s as unknown as UiState} />, root); });
     await act(() => { button("Clear run health data").click(); });
