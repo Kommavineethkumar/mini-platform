@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "7cea5188619fe4fa6ca50b3aa1c99ded78caaed97f6c04b25d4c7cf94aab6c98",
-    "size": 1331719,
+    "sha256": "b1f3ffe1f87fc5587f2e92e6e6565ccbeec56e50b6b8b4328c7e21c36e0dc351",
+    "size": 1331752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -12699,8 +12699,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "b7fadddc6ad3a55ac498ccf11a8c38cc731b497ce77127298fa2a9ac1fbd2942",
-    "size": 574534,
+    "sha256": "4d815f7acc7b74ddc78c52c3fbeb1a19b68b2f43d03aae752036ba07f0c97abd",
+    "size": 574752,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
