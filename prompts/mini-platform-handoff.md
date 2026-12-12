@@ -16664,3 +16664,35 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep known projects and available details visible, flag the partial read, and offer a read-only retry for workspace project details.
 
 **Verification:** 35 Portal tests and strict scoped TypeScript passed; one opt-in skipped.
+
+## Prompt 1936: Keep a follower’s own tab separate from a Browser walkthrough
+
+**Status:** Verified on main (0ebee2830). Not deployed.
+
+**Prompt:** If the remembered tab no longer shows its last verified walkthrough destination, open the presented destination in a new tab rather than overwriting the follower’s work.
+
+**Verification:** 102 Browser tests and TypeScript passed; one installed-host opt-in skipped.
+
+## Prompt 1937: Report why a large Reader PDF could not open
+
+**Status:** Verified on main (102868188). Not deployed.
+
+**Prompt:** Preserve the actual ranged read error for missing, unavailable, or timed-out files. Keep the explicit legacy file-size limit and do not read a whole large file as fallback.
+
+**Verification:** 89 Reader tests and TypeScript passed. No actual file read.
+
+## Prompt 1938: Offer read-only Retry when Portal Home cannot check Team skills
+
+**Status:** Verified on main (8cac46163). Not deployed.
+
+**Prompt:** Distinguish a temporary read failure from unavailable or genuinely empty skills. Repeat only the read and keep existing access rules.
+
+**Verification:** 17 mock Portal tests and strict TypeScript passed.
+
+## Prompt 1939: Do not show private Unpin results in the team Notes list
+
+**Status:** Verified on main (f50e8e5bd). Not deployed.
+
+**Prompt:** Bind the private operation to its original personal view. A successful late result cannot change a team view opened afterward.
+
+**Verification:** 65 Notes tests and TypeScript passed. No team storage modified.
