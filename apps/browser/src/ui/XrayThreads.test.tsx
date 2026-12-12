@@ -8,6 +8,7 @@ import { XrayThreads, type ThreadCutting } from "./XrayThreads";
 import { ownersOf } from "../core/xrayOwners";
 import { xrayOf } from "../core/xray";
 import { THREAD_ROW, THREADS_FIRST } from "../core/xrayThreads";
+import { watchBase, watchDelta } from "../core/xrayWatch";
 
 const o = (origin: string, count: number) => ({ origin, count, failed: 0, kinds: ["script"] });
 const rowsFor = (page: string, list: [string, number][]) => ownersOf(xrayOf({ top: `https://${page}`, other: 0, since: 1, complete: true, origins: list.map(([host, n]) => o(`https://${host}`, n)) }), page);
@@ -132,5 +133,25 @@ describe("X-ray threads in site information", () => {
     expect(root.textContent).toContain("1 is cut here. Cuts are paused.");
     await show({ rows: [] });
     expect(root.textContent).toBe("");
+  });
+
+  it("while watching, draws a new thread in the accent colour, says when it turned up, and marks a busier one +N", async () => {
+    const before = xrayOf({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://stats.g.doubleclick.net", 5), o("https://www.google-analytics.com", 2)] });
+    const now = xrayOf({ top: "https://news.test", other: 0, since: 1, complete: true, origins: NEWS.map(([host, n]) => o(`https://${host}`, n)) });
+    const watch = { delta: watchDelta(watchBase(before, 1), now), seen: { "unknown.test": 6000 } };
+    await show({ watch });
+    const paths = [...root.querySelectorAll("svg.xray-threads-lines path")];
+    expect(paths.map((p) => p.getAttribute("data-watch"))).toEqual([null, "new"]);
+    expect((paths[1] as SVGPathElement).style.stroke).toBe("var(--accent)");
+    expect(ends()[0].querySelector(".xray-grew")?.textContent).toBe("+3");
+    expect(ends()[1].querySelector(".xray-new")?.textContent).toBe("new 0:06");
+    expect(ends().map((li) => li.querySelector(".sr-only")?.textContent)).toEqual([
+      "Google, ads and more, 2 sites, 10 requests, 3 more requests since you started watching",
+      "unknown.test, 2 requests, new, first reached about 6 seconds after you started watching",
+    ]);
+    await show({ watch, cut: ["unknown.test"] });
+    expect(root.querySelector('path[data-watch="new"]'), "a cut thread is drawn as cut").toBeNull();
+    await show();
+    expect(root.querySelector(".xray-new, .xray-grew, path[data-watch]")).toBeNull();
   });
 });

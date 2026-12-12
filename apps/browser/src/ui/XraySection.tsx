@@ -32,7 +32,8 @@
 // "Watch" (core/xrayWatch.ts, the hub's "who the page is quietly talking to") reads the same counts again every few seconds
 // while this stays open, on the person's press: new sites are marked new and busier ones get "+N", and the threads and
 // counts follow. It stops on a second press, when this closes, after 10 minutes, or if a read fails; a new page load starts
-// the comparison over. Nothing is stored, nothing is cut, and the Agent gets nothing.
+// the comparison over. Nothing is stored, nothing is cut, and the Agent gets nothing. Each new site's row and thread
+// say when it first turned up ("new 0:04"), and Copy report adds what the watch saw, in the order the sites turned up.
 // "Copy report" (core/xrayReport.ts, the hub's "evidence rather than a blocked count") copies, on the person's press,
 // what this panel shows as plain text: sites, counts and sizes, never an address or what the page holds. Nothing is kept
 // or sent; it goes only to this computer's clipboard, and nothing reaches the Agent.
@@ -53,7 +54,8 @@ import { TRACKERS_EVERYWHERE, trackersButton, trackersDone, trackersDoneEverywhe
 import { blockedHostsFor, cuts, cutsForPage, cutUnsupported, liftEverywhere, noteStopped, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setCutsOn, setEverywhere, setEverywhereFromHere, setEverywhereSites, setLetThrough, setLetThroughOn, setPaused } from "../xrayCuts";
 import { XrayAllCuts } from "./XrayAllCuts";
 import { allCutsOf } from "../core/xrayAllCuts";
-import { WATCH_FAILED, WATCH_FOR_MS, WATCH_LABEL, WATCH_MS, WATCH_RELOADED, WATCH_TIMED_OUT, WATCH_TITLE, grewFor, watchBase, watchDelta, watchHeard, watchLine, type WatchBase, type WatchDelta } from "../core/xrayWatch";
+import { WATCH_FAILED, WATCH_FOR_MS, WATCH_LABEL, WATCH_MS, WATCH_RELOADED, WATCH_TIMED_OUT, WATCH_TITLE, noteFirstSeen, watchBase, watchDelta, watchHeard, watchLine, type FirstSeen, type WatchBase, type WatchDelta } from "../core/xrayWatch";
+import { XrayWatchMark } from "./XrayWatchMark";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -74,7 +76,9 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const [stored, setStored] = useState<StoredResult | "unsupported" | "failed" | null>(null);
   const [layers, setLayers] = useState<Layers | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
-  const [watch, setWatch] = useState<{ base: WatchBase; started: number } | null>(null);
+  // `from` is when the comparison began: the press, or the page loading again while watching.
+  const [watch, setWatch] = useState<{ base: WatchBase; started: number; from: number } | null>(null);
+  const [seen, setSeen] = useState<FirstSeen>({});
   const [watchNote, setWatchNote] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
@@ -97,13 +101,17 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
       if (Date.now() - watch.started >= WATCH_FOR_MS) { live = false; setWatch(null); setWatchNote(WATCH_TIMED_OUT); return; }
       if (reading) return;
       reading = true;
+      // A new site is timed by when this read was asked for, not when its answer came back.
+      const asked = Date.now();
       wv.origins(wvId).then(
         (r) => {
           reading = false;
           if (!live) return;
           const next = xrayOf(r);
           setX(next); setRaw(r); noteStopped(wvId, r);
-          if (r.since !== watch.base.since) { setWatch({ base: watchBase(next, r.since), started: watch.started }); setWatchNote(WATCH_RELOADED); }
+          if (r.since !== watch.base.since) { setWatch({ base: watchBase(next, r.since), started: watch.started, from: Date.now() }); setSeen({}); setWatchNote(WATCH_RELOADED); return; }
+          const at = asked - watch.from;
+          setSeen((s) => noteFirstSeen(s, watchDelta(watch.base, next), at));
         },
         () => { reading = false; if (live) { setWatch(null); setWatchNote(WATCH_FAILED); } },
       );
@@ -113,7 +121,9 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const toggleWatch = () => {
     setWatchNote(null);
     if (watch || !x || !raw) { setWatch(null); return; }
-    setWatch({ base: watchBase(x, raw.since), started: Date.now() });
+    const now = Date.now();
+    setSeen({});
+    setWatch({ base: watchBase(x, raw.since), started: now, from: now });
   };
   const delta = watch && x ? watchDelta(watch.base, x) : null;
   // The outlines go when the panel closes: they are for looking, not a mode the page stays in, unless the person
@@ -150,7 +160,7 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const grouped = ownersLine(owners);
   const cannotCut = cutUnsupported.value.has(wvId);
   const copyReport = async () => {
-    const text = xrayReport({ page, now: new Date(), x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored });
+    const text = xrayReport({ page, now: new Date(), x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored, watch: watch && delta ? { forMs: Date.now() - watch.from, delta, seen, restarted: watch.from !== watch.started } : null });
     setCopied((await copyText(text)) ? REPORT_COPIED : REPORT_FAILED);
   };
   return (
@@ -168,12 +178,12 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
       {watch && <span class="sr-only" role="status" aria-live="polite">{watchHeard(delta)}</span>}
       {x && page && !isPaused && !cannotCut && <TrackersPart x={x} page={page} here={here} cut={cut} everywhere={cutAll} isPrivate={isPrivate} letThrough={allowed} onCut={(sites, on) => setCuts(wvId, sites, on)} onEverywhere={(sites, on) => setEverywhereSites(wvId, sites, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {owners.length > 0 && <Button size="sm" kind="ghost" pressed={xrayThreadsOn.value} title="Draw the sites this page reached as threads from it, each with its own Cut" onClick={() => { xrayThreadsOn.value = !xrayThreadsOn.value; }}>Threads</Button>}
-      {xrayThreadsOn.value && owners.length > 0 && <XrayThreads rows={owners} page={page} cut={cut} paused={isPaused} cutting={page && !isPaused && !cannotCut ? { here, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); }, widen } : undefined} />}
+      {xrayThreadsOn.value && owners.length > 0 && <XrayThreads rows={owners} page={page} cut={cut} paused={isPaused} watch={delta ? { delta, seen } : undefined} cutting={page && !isPaused && !cannotCut ? { here, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); }, widen } : undefined} />}
       {!xrayThreadsOn.value && shown.length > 0 && (
         <ul class="xray-list" aria-label="Other sites" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {shown.map((r) => r.known
-            ? <OwnerItem key={`c:${r.name}`} row={r} page={page} cut={cut} delta={delta} onCut={(sites, on) => setCuts(wvId, sites, on)} />
-            : <SiteItem key={r.name} s={r.sites[0]} page={page} cut={cut} delta={delta} onCut={(site) => setCut(wvId, site, true)} />)}
+            ? <OwnerItem key={`c:${r.name}`} row={r} page={page} cut={cut} delta={delta} seen={seen} onCut={(sites, on) => setCuts(wvId, sites, on)} />
+            : <SiteItem key={r.name} s={r.sites[0]} page={page} cut={cut} delta={delta} seen={seen} onCut={(site) => setCut(wvId, site, true)} />)}
         </ul>
       )}
       {!xrayThreadsOn.value && owners.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${owners.length}`}</Button>}
@@ -200,21 +210,13 @@ const rowStyle = { display: "flex", justifyContent: "space-between", alignItems:
 const nameStyle = { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" };
 const reqTitle = (n: number) => `${n} ${n === 1 ? "request" : "requests"}`;
 
-/** While watching: "new" for a row first reached since the press, else "+N" for the requests it got since. */
-function WatchMark({ delta, sites }: { delta: WatchDelta | null; sites: readonly string[] }) {
-  if (!delta) return null;
-  if (sites.length && sites.every((s) => delta.fresh.includes(s))) return <span class="xray-new" style={{ color: "var(--accent-text)", fontSize: "var(--fs-meta)" }}>new</span>;
-  const n = grewFor(delta, sites);
-  return n > 0 ? <span class="muted xray-grew" title={`${reqTitle(n)} more since you started watching`}>+{n}</span> : null;
-}
-
 /** A site Mini doesn't know who runs: its own line, as in the first step. */
-function SiteItem({ s, page, cut, delta, onCut }: { s: SiteRow; page: string; cut: string[]; delta: WatchDelta | null; onCut: (site: string) => void }) {
+function SiteItem({ s, page, cut, delta, seen, onCut }: { s: SiteRow; page: string; cut: string[]; delta: WatchDelta | null; seen: FirstSeen; onCut: (site: string) => void }) {
   return (
     <li title={s.origins.join("\n")} style={rowStyle}>
       <span style={nameStyle}>{s.site} <span class="muted">· {siteDetail(s)}</span></span>
       <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
-        <WatchMark delta={delta} sites={[s.site]} />
+        <XrayWatchMark delta={delta} seen={seen} sites={[s.site]} />
         <span class="muted" title={reqTitle(s.count)}>{s.count}</span>
         {page && !cut.includes(s.site) && <Button size="sm" kind="ghost" title={`Pages of ${page} load nothing more from ${s.site}`} onClick={() => onCut(s.site)}>Cut</Button>}
       </span>
@@ -223,7 +225,7 @@ function SiteItem({ s, page, cut, delta, onCut }: { s: SiteRow; page: string; cu
 }
 
 /** A company Mini knows, with what its sites are for. Cut cuts every site of it this page reached; Sites lists them. */
-function OwnerItem({ row, page, cut, delta, onCut }: { row: OwnerRow; page: string; cut: string[]; delta: WatchDelta | null; onCut: (sites: string[], on: boolean) => void }) {
+function OwnerItem({ row, page, cut, delta, seen, onCut }: { row: OwnerRow; page: string; cut: string[]; delta: WatchDelta | null; seen: FirstSeen; onCut: (sites: string[], on: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const left = row.sites.map((s) => s.site).filter((s) => !cut.includes(s));
   const names = row.sites.map((s) => s.site);
@@ -234,7 +236,7 @@ function OwnerItem({ row, page, cut, delta, onCut }: { row: OwnerRow; page: stri
       <div style={rowStyle}>
         <span style={nameStyle}>{row.name} <span class="muted">· {ownerDetail(row)}{row.sameOwner ? ", same owner as this site" : ""}</span></span>
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
-          <WatchMark delta={delta} sites={names} />
+          <XrayWatchMark delta={delta} seen={seen} sites={names} />
           <span class="muted" title={reqTitle(row.count)}>{row.count}</span>
           {row.sites.length > 1 && <Button size="sm" kind="ghost" expanded={open} title={`The sites of ${row.name} this page reached`} onClick={() => setOpen(!open)}>Sites</Button>}
           {page && left.length > 0 && <Button size="sm" kind="ghost" title={`Pages of ${page} load nothing more from ${list}.${warn}`} onClick={() => onCut(left, true)}>Cut</Button>}
@@ -247,7 +249,7 @@ function OwnerItem({ row, page, cut, delta, onCut }: { row: OwnerRow; page: stri
             <li key={s.site} title={s.origins.join("\n")} style={rowStyle}>
               <span style={nameStyle}>{s.site} <span class="muted">· {siteDetail(s)}</span></span>
               <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
-                <WatchMark delta={delta} sites={[s.site]} />
+                <XrayWatchMark delta={delta} seen={seen} sites={[s.site]} />
                 <span class="muted" title={reqTitle(s.count)}>{s.count}</span>
                 {page && !cut.includes(s.site) && <Button size="sm" kind="ghost" title={`Pages of ${page} load nothing more from ${s.site}.${warn}`} onClick={() => onCut([s.site], true)}>Cut</Button>}
               </span>

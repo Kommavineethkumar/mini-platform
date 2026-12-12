@@ -4,6 +4,7 @@ import { reportWhen, xrayReport, type ReportInput } from "./xrayReport";
 import { xrayOf } from "./xray";
 import { layersOf } from "./xrayLayers";
 import { NO_STOPPED } from "./xrayStopped";
+import { watchBase, watchDelta } from "./xrayWatch";
 
 const o = (origin: string, count: number, kinds = ["script"], failed = 0) => ({ origin, count, failed, kinds });
 const now = new Date(2026, 11, 12, 14, 5);
@@ -80,5 +81,18 @@ describe("X-ray report", () => {
     const text = xrayReport(base({ stored }));
     expect(text).toContain("Kept on this device\n5 cookies, the longest lasts about 13 months\n3 kB in this site's storage (2 entries)\n- news.test (this site): 3 cookies, the longest lasts 30 days\n- ads.test: 2 cookies, the longest lasts about 13 months\n- news.test (this site): databases, 2 kB\n");
     expect(xrayReport(base({ stored: { top: null, cookies: null, local: null, session: null } }))).toContain("Kept on this device\nNothing Mini can see.\n");
+  });
+
+  it("adds what Watch saw while it is on, after the other sites, and leaves it out otherwise", () => {
+    const first = xrayOf({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://ads.test", 3)] });
+    const later = xrayOf({ top: "https://news.test/?q=me", other: 0, since: 1, complete: true, origins: [o("https://ads.test", 5), o("https://chat.test/w?id=7", 2)] });
+    const delta = watchDelta(watchBase(first, 1), later);
+    const text = xrayReport(base({ x: later, watch: { forMs: 42_000, delta, seen: { "chat.test": 6000 }, restarted: false } }));
+    expect(text).toContain("\n\nWatching, for 42 seconds\n1 new site and 4 more requests while watching.\nNew sites, in the order they turned up:\n- chat.test: about 6 seconds in, 2 requests\nMore requests to sites it had already reached:\n- ads.test: 2 more\n");
+    expect(text.indexOf("Watching, for")).toBeGreaterThan(text.indexOf("Other sites this page reached"));
+    expect(text).not.toContain("id=7");
+    expect(text).not.toContain("q=me");
+    expect(xrayReport(base({ x: later }))).not.toContain("Watching");
+    expect(xrayReport(base({ x: later, watch: null }))).not.toContain("Watching");
   });
 });
