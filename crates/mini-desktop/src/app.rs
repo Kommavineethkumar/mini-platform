@@ -23,7 +23,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
+use tao::event_loop::{ControlFlow, EventLoopProxy};
+use crate::platform::{Backend, Current, reveal_main};
 use tao::platform::run_return::EventLoopExtRunReturn;
 use tao::window::{Window, WindowBuilder};
 
@@ -173,19 +174,6 @@ fn send_failed(native: &Native, from: &str, nonce: &str, reason: &str) {
     native.run_in_shell_of(from, &scripts::runtime_sent_script(&json!({ "nonce": nonce, "accepted": [], "reason": reason })));
 }
 
-/// Show the main window (built hidden), and bring it back in full screen when the last session ended in it: macOS takes
-/// native full screen only from a window that is on screen.
-fn reveal_main(window: &Window, reveal: &crate::window_state::Reveal, cause: crate::window_state::RevealCause, since: &dyn Fn(&str)) {
-    window.set_visible(true);
-    since(cause.milestone());
-    #[cfg(target_os = "macos")]
-    if reveal.fullscreen() {
-        crate::macos::enter_full_screen(window);
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = reveal;
-}
-
 /// Make the `__MINI_SHELL__.magnet(...)` calls the tracker asked for; each offer carries the peer's title for the banner.
 fn push_magnet(native: &Native, pushes: impl IntoIterator<Item = magnet::Push>) {
     for mut p in pushes {
@@ -217,18 +205,6 @@ fn close_pop_window(native: &mut Native, bgrt: &mut BgRuntime, proxy: &EventLoop
         let _ = proxy.send_event(UserEvent::Quit);
     }
     Some(closed)
-}
-
-/// Are all mouse buttons up? `None` where the OS is not asked (the tracker then waits for the window to settle).
-fn mouse_released() -> Option<bool> {
-    #[cfg(target_os = "macos")]
-    {
-        Some(objc2_app_kit::NSEvent::pressedMouseButtons() == 0)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        None
-    }
 }
 
 /// Menu commands that the shell handles (only the macOS menu bar sends them).
@@ -340,6 +316,8 @@ impl MainThread for LoopExecutor {
 /// Handed to the `on_ready` callback of [`run_with`] once the host is serving and the window exists
 /// (used by tests and the smoke example; the real binary calls [`run`]).
 pub struct Ready {
+    /// Live backend support, including changes after the window opens.
+    pub capabilities: Arc<crate::capabilities::Capabilities>,
     /// The `host.webview` capability registered with the host.
     pub capability: Arc<dyn Capability>,
     pub env: Arc<dyn HostEnv>,
@@ -492,23 +470,23 @@ fn new_rehearsal_host() -> anyhow::Result<(tempfile::TempDir, HostBuilder)> {
     Ok((profile, builder))
 }
 
+fn session_shortcuts(proxy: &EventLoopProxy<UserEvent>, capabilities: &crate::capabilities::Capabilities) -> crate::shortcuts::Shortcuts {
+    let sp = Mutex::new(proxy.clone());
+    let shortcuts = crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
+        let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
+    }));
+    if !shortcuts.pending() {
+        capabilities.set_shortcuts(shortcuts.support().supported);
+    }
+    shortcuts
+}
+
 fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(Ready), desktop_services: bool) -> anyhow::Result<()> {
     // Startup milestones (debug log): window created, host up, shell URL loading, window shown (by first paint or the timeout).
     let started = Instant::now();
     let startup_links = StartupLinks::default();
     let since = |what: &str| tracing::debug!(ms = started.elapsed().as_millis() as u64, "startup: {what}");
-    if !crate::display_available_with(mini_host::os::Os::current(), |k| std::env::var(k).ok()) {
-        anyhow::bail!(crate::NO_DISPLAY_MESSAGE);
-    }
-    // Windows: WebView2 must be installed (checked while the console, if any, can still show the message); then
-    // a double-clicked Mini drops the console window it was given.
-    #[cfg(windows)]
-    {
-        crate::win::require_webview2()?;
-        if !opts.dev_tools && std::env::var_os("MINI_KEEP_CONSOLE").is_none() {
-            crate::win::detach_console_if_alone();
-        }
-    }
+    crate::platform::check_runtime(&opts)?;
     let profile = builder.profile_dir.clone();
     // A second launch on a profile Mini already runs on shows that Mini's window and ends here (a launch by the
     // login item just ends: Mini is already running). Anything else goes on and meets the profile lock as before.
@@ -531,22 +509,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         }
     }
 
-    #[cfg(target_os = "macos")]
-    crate::macos::register_launch_defaults();
-    // Linux: Wayland or X11 for this start, chosen before GTK reads GDK_BACKEND (two Wayland starts in a row that
-    // never got a window up fall back to XWayland). The profile path is kept for the "start worked" call below.
-    #[cfg(target_os = "linux")]
-    let linux_profile = profile.clone();
-    #[cfg(target_os = "linux")]
-    let linux_plan = crate::linux_display::prepare(&linux_profile);
-    // The event loop first: on Linux it initialises GTK, which the web contexts need.
-    let mut event_loop: EventLoop<UserEvent> = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    #[cfg(target_os = "macos")]
-    if !desktop_services {
-        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-        event_loop.set_activation_policy(ActivationPolicy::Prohibited);
-        event_loop.set_activate_ignoring_other_apps(false);
-    }
+    let (mut event_loop, startup) = crate::platform::event_loop(&profile, desktop_services);
     let proxy = event_loop.create_proxy();
 
     // Host: tokio worker threads in the background; this thread only waits for it to come up.
@@ -595,35 +558,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
         wb = wb.with_position(LogicalPosition::new(x, y));
     }
-    // The Mini icon: taskbar and title bar on Windows and Linux; on macOS the Dock icon of a bare binary.
-    wb = wb.with_window_icon(crate::icon::window_icon());
-    #[cfg(target_os = "macos")]
-    if desktop_services {
-        crate::icon::set_macos_app_icon();
-    }
-    // Touch ID as an extra confirmation (Settings, Privacy and data); the host decides when to ask.
-    #[cfg(target_os = "macos")]
-    if desktop_services {
-        mini_host::biometric::install(std::sync::Arc::new(crate::touch_id::MacGate));
-    }
+    wb = crate::platform::configure_window(wb, desktop_services);
     // The title bar (titlebar.rs): on macOS transparent, the traffic lights floating over the sidebar and the shell drawing
     // the rest; on Windows and Linux the operating system's own, so Snap Layouts, Aero Snap and the window manager's
     // controls keep working.
     wb = crate::titlebar::TitleBar::current().apply(wb);
-    #[cfg(target_os = "macos")]
-    {
-        // Glass window: NSVisualEffectView behind a transparent shell (see native.rs / macos.rs).
-        wb = wb.with_transparent(true);
-    }
-    // Windows: the native title bar and frame stay (opaque, dark when the shell is). A Mica or Acrylic backdrop
-    // is opt-in (Settings › Appearance, saved for this start; `MINI_WINDOWS_BACKDROP=none|mica|acrylic` overrides it)
-    // and needs a window created transparent, so a change waits for the next start.
-    #[cfg(windows)]
-    let wanted_backdrop = crate::win::wanted_backdrop(&profile);
-    #[cfg(windows)]
-    if wanted_backdrop != crate::win::Backdrop::None {
-        wb = wb.with_transparent(true);
-    }
+    let (wb, effects) = crate::platform::WindowEffects::prepare(wb, &profile);
     let window = wb.build(&event_loop);
     since("window created (hidden)");
     // The host's own failure comes first, as it did when the host started before the window; a window that cannot open
@@ -631,13 +571,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let running = join_host(host_start).context("starting the Mini host")?;
     since("host up");
     let window = Rc::new(window.context("opening the window")?);
-    #[cfg(windows)]
-    let backdrop = crate::win::apply_backdrop(&window, wanted_backdrop);
-    // A glass window: the shell keeps its chrome transparent (`mini-vibrant`) and paints only its cards.
-    #[cfg(windows)]
-    let vibrant = backdrop != crate::win::Backdrop::None;
-    #[cfg(not(windows))]
-    let vibrant = mini_host::os::Os::current().is_mac();
+    let effects = effects.apply(&window);
 
     let host_url = running.url();
     let env = running.env();
@@ -676,6 +610,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         bgrun::Facts { tray: Err("Unavailable in a desktop rehearsal.".into()), login: None }
     };
     let facts: bgrun::SharedFacts = Arc::new(Mutex::new(facts));
+    let capabilities = Arc::new(crate::capabilities::Capabilities::new(facts.clone(), delivery.clone(), desktop_services));
+    running.attach_desktop_capabilities(&capabilities)?;
     facts.lock().unwrap_or_else(|e| e.into_inner()).report(&bg_handle);
     // Settings only: the counts are SQLite reads the first window does not need; the watcher sends them at once.
     let initial = if desktop_services { bgrun::startup_snapshot(&bg_handle) } else { bg_handle.snapshot() };
@@ -717,14 +653,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                     }
                     InCallback::TitleDoubleClick => {
                         if let Some(w) = window.upgrade() {
-                            #[cfg(target_os = "macos")]
-                            match crate::macos::title_double_click() {
-                                crate::macos::TitleDoubleClick::Zoom => w.set_maximized(!w.is_maximized()),
-                                crate::macos::TitleDoubleClick::Minimize => w.set_minimized(true),
-                                crate::macos::TitleDoubleClick::Nothing => {}
-                            }
-                            #[cfg(not(target_os = "macos"))]
-                            w.set_maximized(!w.is_maximized());
+                            Current::title_double_click(&w);
                         }
                     }
                     InCallback::StartDrag => {
@@ -784,12 +713,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
             desktop_services,
             make_ipc,
             notify,
-            vibrant,
+            effects,
             ground: crate::window_state::Ground::load(&profile),
-            #[cfg(windows)]
-            backdrop,
-            #[cfg(windows)]
-            backdrop_wanted: wanted_backdrop,
         },
         registry.clone(),
         sink_dyn,
@@ -801,13 +726,13 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let mut reveal = shown.map(|window| (window, crate::window_state::Reveal::new(Instant::now(), &saved)));
     // GTK, the window and the shell view all came up, so this start counts as one that worked. A background launch
     // shows no window but got just as far, and must not count towards the XWayland fall back.
-    #[cfg(target_os = "linux")]
-    crate::linux_display::window_up(&linux_profile, &linux_plan);
+    startup.window_up(&profile);
 
     {
         let shell_token = running.shell_token.clone();
         let quit_proxy = Mutex::new(proxy.clone());
         on_ready(Ready {
+            capabilities: capabilities.clone(),
             capability: cap.clone(),
             env: env.clone(),
             runtime: rt.handle().clone(),
@@ -873,40 +798,23 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let mut wakes = WakeCount::new(Instant::now());
     let mut last_normal = saved;
     let mut dirty = false;
-    #[cfg(target_os = "macos")]
-    let mut dock_badge: Option<String> = None;
+    let mut menu = crate::platform::SystemMenu::default();
     let mut magnet_state = magnet::Tracker::default();
     let mut pending_sends = PendingSends::default();
     let mut shortcuts: Option<crate::shortcuts::Shortcuts> = None;
     let mut next_tick = Instant::now() + TICK;
-    #[cfg(target_os = "macos")]
-    let mut menu_target = None;
-    #[cfg(target_os = "macos")]
-    let menu_proxy = proxy.clone();
-    let title = opts.title.clone();
-    let dev = opts.dev_tools;
-    let _ = (&title, dev);
-
     event_loop.run_return(|event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         let mut exit = false;
         match event {
             Event::NewEvents(StartCause::Init) => {
-                #[cfg(target_os = "macos")]
                 if desktop_services {
-                    if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
-                        menu_target = Some(crate::macos::install(mtm, menu_proxy.clone(), &title, dev));
-                    }
+                    menu.install(&proxy, &opts);
                 }
                 native.sync_background_snapshot(bgrt.snapshot());
                 native.sync_island(target);
                 if desktop_services {
-                    let s = shortcuts.get_or_insert_with(|| {
-                        let sp = Mutex::new(proxy.clone());
-                        crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
-                            let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
-                        }))
-                    });
+                    let s = shortcuts.get_or_insert_with(|| session_shortcuts(&proxy, &capabilities));
                     let palette_accel = if mini_host::os::Os::current().is_mac() { "Super+Shift+KeyK" } else { "Control+Shift+KeyK" };
                     s.register("palette", palette_accel);
                 }
@@ -1091,12 +999,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         // System-wide shortcuts belong to the main window's shell (the voice island lives there).
                         ShellIpc::Shortcut(_) if win != MAIN_WINDOW => tracing::debug!("a pop-out asked for a system-wide shortcut"),
                         ShellIpc::Shortcut(op) => {
-                            let s = shortcuts.get_or_insert_with(|| {
-                                let sp = Mutex::new(proxy.clone());
-                                crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
-                                    let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
-                                }))
-                            });
+                            let s = shortcuts.get_or_insert_with(|| session_shortcuts(&proxy, &capabilities));
                             match op {
                                 ipc::ShortcutIpc::Register { name, accelerator } => {
                                     // The shell learns first whether this session can do it at all (it toasts once if not).
@@ -1142,13 +1045,8 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 tracing::debug!("the shell published a glance model that was refused");
                             }
                             bgrt.set_mark(native.glance_mark());
-                            #[cfg(target_os = "macos")]
                             if desktop_services {
-                                let badge = native.glance_badge();
-                                if badge != dock_badge {
-                                    crate::macos::set_dock_badge(badge.as_deref());
-                                    dock_badge = badge;
-                                }
+                                menu.update_badge(|| native.glance_badge());
                             }
                             native.sync_island(target);
                         }
@@ -1232,14 +1130,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             native.switch_environment(&win, &id);
                             dirty |= native.main_environment() != before;
                         }
-                        ShellIpc::AppMenuSync { title, items } => {
-                            #[cfg(target_os = "macos")]
-                            if let Some(mc) = &menu_target {
-                                mc.update_app_menu(&title, &items);
-                            }
-                            #[cfg(not(target_os = "macos"))]
-                            let _ = (title, items);
-                        }
+                        ShellIpc::AppMenuSync { title, items } => menu.update(&title, &items),
                         _ => {}
                     }
                 }
@@ -1288,6 +1179,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                     }
                     Note::Status(st) => {
+                        capabilities.set_shortcuts(st.supported);
                         if let Some(s) = shortcuts.as_mut() {
                             s.set_support(st.clone());
                         }
@@ -1503,10 +1395,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             }
             Event::UserEvent(UserEvent::Quit) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                #[cfg(target_os = "macos")]
-                if dock_badge.take().is_some() {
-                    crate::macos::set_dock_badge(None);
-                }
+                menu.update_badge(|| None);
                 last_normal = native.main_state(last_normal);
                 finisher.finish(&mut native, last_normal);
                 exit = true;
@@ -1568,7 +1457,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         // Magnetic proximity: the window being moved is the source, whichever it is.
                         if !native.is_inspector(&id) {
                             // Only a drag starts an offer: windows also report moves when they get the keyboard (Cmd-`).
-                            let mouse_down = mouse_released().map(|released| !released);
+                            let mouse_down = Current::mouse_released().map(|released| !released);
                             let pushes = magnet_state.moved(&id, &native.window_rects(), mouse_down, Instant::now());
                             push_magnet(&native, pushes);
                         }
@@ -1604,7 +1493,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         let next_clipboard = native.tick_clipboard(now);
         // The person let go of a window near another one: its shell starts the attach countdown.
         if magnet_state.waiting_for_release() {
-            push_magnet(&native, magnet_state.tick(mouse_released(), now));
+            push_magnet(&native, magnet_state.tick(Current::mouse_released(), now));
         }
         for (nonce, from) in pending_sends.expire(now) {
             send_failed(&native, &from, &nonce, "The other window did not answer.");
@@ -1653,8 +1542,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         }
     });
 
-    #[cfg(target_os = "macos")]
-    drop(menu_target);
+    menu.uninstall();
     // The icon first (it must not outlive the process on any OS), then views, then window, then the runtime.
     drop(bgrt);
     drop(native);

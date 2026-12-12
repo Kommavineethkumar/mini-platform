@@ -9,7 +9,7 @@
 
 use crate::ipc::Appearance;
 use gtk::gio::{self, prelude::*};
-use gtk::glib::{self, prelude::*};
+use gtk::glib;
 use gtk::prelude::GtkSettingsExt;
 use std::cell::{Cell, RefCell};
 
@@ -47,13 +47,13 @@ fn scheme_in(v: &glib::Variant) -> Option<u32> {
         if let Some(n) = v.get::<u32>() {
             return Some(n);
         }
-        v = match v.as_variant() {
-            Some(inner) => inner,
-            None if v.is_container() && v.n_children() == 1 => v.child_value(0),
-            None => return None,
-        };
+        if !v.is_container() || v.n_children() != 1 {
+            return None;
+        }
+        v = v.child_value(0);
     }
-    None
+    // Four wrappers are allowed. Read the value exposed by the last unwrap.
+    v.get::<u32>()
 }
 
 /// Follow the shell's theme (Settings › Appearance › Theme).
@@ -148,6 +148,8 @@ mod tests {
         assert_eq!(scheme_in(&one), Some(1));
         let old = (glib::Variant::from_variant(&glib::Variant::from_variant(&2u32.to_variant())),).to_variant(); // Read: (v) of v
         assert_eq!(scheme_in(&old), Some(2));
+        assert_eq!(scheme_in(&glib::Variant::from_variant(&old)), None);
+        assert_eq!(scheme_in(&(1u32, 2u32).to_variant()), None);
         assert_eq!(scheme_in(&"dark".to_variant()), None);
     }
 }

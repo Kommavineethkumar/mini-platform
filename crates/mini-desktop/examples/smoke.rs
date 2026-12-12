@@ -322,6 +322,16 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
         }};
     }
 
+    step!("desktop capabilities", http(&ready, "GET", "/api/v1/desktop/capabilities", None).await.and_then(|value| {
+        let report: mini_desktop::capabilities::Snapshot = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        let local = ready.capabilities.snapshot();
+        // Portal and tray probes can complete between the two reads.
+        if (report.display, report.browser) != (local.display, local.browser) {
+            return Err("Host and window disagree about the display or browser".into());
+        }
+        Ok(json!(report))
+    }));
+
     if step!("install app", install(&ready).await.map(|v| v["status"].clone())).is_none() {
         println!("SMOKE RESULT FAIL");
         ready.quit();

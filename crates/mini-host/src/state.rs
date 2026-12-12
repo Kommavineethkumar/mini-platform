@@ -203,6 +203,7 @@ pub struct HostState {
     pub(crate) app_file_grants: Mutex<crate::grants::Grants<()>>,
     pub dev: bool,
     pub role: String,
+    pub(crate) desktop_capabilities: std::sync::OnceLock<std::sync::Weak<dyn mini_contract::desktop_capabilities::Provider>>,
     pub started: Instant,
     /// Host events, each wrapped once by [`HostState::emit`]: a subscriber's receive bumps a count instead of copying the event.
     pub events: broadcast::Sender<Arc<Event>>,

@@ -136,7 +136,7 @@ mod tests {
     /// resize). A shell window's appearance is therefore never changed without placing them again.
     #[test]
     fn a_light_dark_change_puts_the_window_buttons_back() {
-        let src = include_str!("native.rs");
+        let src = include_str!("native/appearance.rs");
         let sets: Vec<usize> = src.match_indices("crate::macos::set_appearance(&w.window").map(|(i, _)| i).collect();
         assert_eq!(sets.len(), 1, "the one place a shell window's appearance changes");
         for at in sets {
@@ -150,7 +150,8 @@ mod tests {
     /// from here, and nothing in the crate turns the native frame or its buttons off.
     #[test]
     fn no_window_hides_the_native_controls() {
-        let sources = [("app.rs", include_str!("app.rs")), ("native.rs", include_str!("native.rs")), ("win.rs", include_str!("win.rs")), ("macos.rs", include_str!("macos.rs"))];
+        let sources = [("platform.rs", include_str!("platform.rs")), ("native/auxiliary.rs", include_str!("native/auxiliary.rs")),
+            ("native/shell.rs", include_str!("native/shell.rs")), ("native/appearance.rs", include_str!("native/appearance.rs")), ("app.rs", include_str!("app.rs")), ("native.rs", include_str!("native.rs")), ("win.rs", include_str!("win.rs")), ("macos.rs", include_str!("macos.rs"))];
         for (name, src) in sources {
             for banned in ["with_decorations(false)", "set_decorations(false)", "with_titlebar_hidden(true)", "with_titlebar_buttons_hidden(true)", "with_undecorated_shadow("] {
                 assert!(!src.contains(banned), "{name} calls {banned}");

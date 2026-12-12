@@ -373,6 +373,7 @@ impl HostBuilder {
             app_file_grants: Default::default(),
             dev: self.dev,
             role: self.role.clone(),
+            desktop_capabilities: Default::default(),
             started: Instant::now(),
             events,
             frames,
@@ -758,6 +759,17 @@ fn reopen_windows_and_tabs(state: &state::HostState) -> mini_contract::MiniResul
 }
 
 impl RunningHost {
+    /// Attach after the window exists. The provider can hold host handles, so never retain it strongly.
+    pub fn attach_desktop_capabilities<T: mini_contract::desktop_capabilities::Provider + 'static>(
+        &self,
+        provider: &Arc<T>,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(self.state.role == "desktop", "Only a desktop host can attach a window.");
+        let weak = Arc::downgrade(provider);
+        self.state.desktop_capabilities.set(weak)
+            .map_err(|_| anyhow::anyhow!("The desktop is already attached."))
+    }
+
     /// The page engines (the desktop tells them when the app comes to the foreground and asks for a warm start).
     pub fn engines(&self) -> engines::WebviewRouter {
         engines::WebviewRouter(self.engines.clone())

@@ -1193,6 +1193,17 @@ impl Delivery {
         });
     }
 
+    /// Only expose the permission state, without reading preferences or leaking backend errors.
+    pub fn platform_state(&self) -> mini_contract::desktop_capabilities::Notifications {
+        use mini_contract::desktop_capabilities::Notifications;
+        match self.inner().platform["state"].as_str() {
+            Some("authorized") => Notifications::Authorized,
+            Some("denied") => Notifications::Denied,
+            Some("unavailable") => Notifications::Unavailable,
+            _ => Notifications::Unknown,
+        }
+    }
+
     /// `GET /api/v1/notifications`.
     pub fn status(&self) -> Value {
         let s = &self.core.state;

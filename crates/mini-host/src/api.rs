@@ -54,6 +54,7 @@ fn to_value<T: serde::Serialize>(v: &T) -> Value {
 pub fn router(state: S, mcp_stub: bool) -> Router {
     let api = Router::new()
         .route("/status", get(status))
+        .route("/desktop/capabilities", get(desktop_capabilities))
         .route("/bootstrap", get(bootstrap))
         .route("/contexts", get(contexts))
         .route("/contexts/active", put(set_active))
@@ -233,6 +234,11 @@ fn ctx_from_query(state: &S, q: &HashMap<String, String>) -> Result<Context, Api
 }
 
 // ---------------------------------------------------------------- status and context
+
+async fn desktop_capabilities(State(s): State<S>, _caller: Caller) -> impl IntoResponse {
+    let provider = s.desktop_capabilities.get().and_then(std::sync::Weak::upgrade);
+    ([(header::CACHE_CONTROL, "no-store")], Json(provider.map(|p| p.snapshot())))
+}
 
 async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     ok(off_worker(move || status_json(&s, &c)).await?)
