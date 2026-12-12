@@ -480,3 +480,21 @@ it.skipIf(!opt)("P104 real lost reply recovers the declined offer while a second
     expect((await ask(f.token, "GET", route)).offer).toMatchObject({ id:next.id, status:"offered" });
   } finally { await host?.close(); }
 }, 30_000);
+
+it("retries an unavailable Team Board coverage read without accepting or resending an offer", async () => {
+  let reads = 0;
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method !== "GET" || !path.endsWith("/review-coverage")) throw new Error("Unexpected coverage action");
+    if (++reads === 1) throw new Error("Synthetic coverage list temporarily unavailable");
+    return { reviewCoverage:2, offer };
+  });
+  await mount({ request: request as PortalClient["request"] });
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not check review coverage"));
+  expect(find("Open review offer")).toBeUndefined();
+  const retry = find("Retry review coverage");
+  if (!retry) throw new Error("Missing coverage retry");
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(find("Open review offer")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("Could not check review coverage");
+  expect(request.mock.calls.map(([method, path]) => [method, path])).toEqual(Array.from({ length: 2 }, () => ["GET", "/tasks/task/review-coverage"]));
+});
