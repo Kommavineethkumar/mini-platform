@@ -775,7 +775,7 @@ export const runSummaryOf = runSummary;
 const ownedElsewhere = (run: Run | undefined, convId: string) => typeof run?.conversationId === "string" && !!run.conversationId && run.conversationId !== convId;
 
 /** The sub-agent runs a run started: delegate and hand-off steps, and every child of a parallel fan-out. */
-function childRunIds(run: Pick<Run, "steps"> | undefined): string[] {
+export function childRunIds(run: Pick<Run, "steps"> | undefined): string[] {
   const ids: string[] = [];
   for (const st of run?.steps ?? []) {
     if (st.subRunId) ids.push(st.subRunId);
