@@ -75,6 +75,7 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
   const roles = roleChoices(person);
   const [kind, setKind] = useState<AccessChange["kind"]>(choices[0]!.kind);
   const [role, setRole] = useState<ProjectRoleChoice>(roles[0]!);
+  const latestChoice = useRef({ kind, role });
   const [preview, setPreview] = useState<AccessPreview | null>(null);
   const [applied, setApplied] = useState<AccessApplied | null>(null);
   const [error, setError] = useState("");
@@ -96,7 +97,14 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
   useLayoutEffect(() => () => { active.current = false; retire(); }, []);
   const current = () => active.current && api.getAccount() === account;
   /** A new choice retires both its old preview and any final confirmation. */
-  const choose = (next: () => void) => { retire(); next(); setPreview(null); setError(""); };
+  const choose = (next: Partial<typeof latestChoice.current>) => {
+    retire();
+    latestChoice.current = { ...latestChoice.current, ...next };
+    setKind(latestChoice.current.kind);
+    setRole(latestChoice.current.role);
+    setPreview(null);
+    setError("");
+  };
 
   const load = (change: AccessChange, note = "") => wrap(async () => {
     if (!current()) return;
@@ -137,7 +145,14 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
         } catch (e) {
           if (!valid()) return false;
           if (isStalePreview(e)) return true;
-          toast(toPortalError(e).message, "error");
+          const error = toPortalError(e);
+          if (error.status === 0 || error.status === 408 || error.status >= 500) {
+            currentPreview.current = undefined;
+            setPreview(null);
+            setError("Portal did not confirm the access change. Preview current access before deciding again.");
+            return false;
+          }
+          toast(error.message, "error");
           return false;
         }
       });
@@ -155,11 +170,17 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
       {!applied && (
         <>
           <div class="portal-toolbar" style={{ alignItems: "flex-end" }}>
-            <Select<AccessChange["kind"]> label="Change" value={kind} options={choices.map((c) => ({ value: c.kind, label: c.label }))} onChange={(k) => choose(() => setKind(k))} />
+            <Select<AccessChange["kind"]> label="Change" value={kind} options={choices.map((c) => ({ value: c.kind, label: c.label }))} onChange={kind => choose({ kind })} />
             {kind === "setProjectRole" && (
-              <Select<string> label={`New role (now ${projectRoleOf(person) ?? "none"})`} value={role} options={ROLE_OPTIONS(roles)} onChange={(r) => choose(() => setRole(roles.find((x) => x === r) ?? role))} />
+              <Select<string> label={`New role (now ${projectRoleOf(person) ?? "none"})`} value={role} options={ROLE_OPTIONS(roles)} onChange={r => {
+                const role = roles.find(x => x === r);
+                if (role) choose({ role });
+              }} />
             )}
-            <Button disabled={busy} onClick={() => void load(buildChange(kind, person.user.id, role))}>Preview change</Button>
+            <Button disabled={busy} onClick={() => {
+              const choice = latestChoice.current;
+              void load(buildChange(choice.kind, person.user.id, choice.role));
+            }}>Preview change</Button>
           </div>
           {error && <ErrorState error={error} />}
           {preview && <PreviewPanel p={preview} />}

@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { ProjectAccess } from "./sections/ProjectAccess";
 import type { AccessChange, AccessPreview, ProjectAccess as Access } from "./types";
+import { PortalError } from "./host";
 
 const fx = vi.hoisted(() => ({
   list: vi.fn<() => Promise<Access>>(),
@@ -17,7 +18,7 @@ vi.mock("./portal", async original => ({
 vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: fx.confirm }));
 
 it("does not apply a Project Access preview after its parent dialog is canceled", async () => {
-  fx.apply.mockReset().mockRejectedValue(new Error("Synthetic apply refused"));
+  fx.apply.mockReset().mockRejectedValue(new PortalError("unavailable", "Synthetic apply connection failed", 503));
   fx.confirm.mockReset();
   const person = { id: "fixture-person", name: "Reviewer", email: "reviewer@example.test" };
   const change: AccessChange = { kind: "removeProjectMember", userId: person.id };
@@ -63,6 +64,14 @@ it("does not apply a Project Access preview after its parent dialog is canceled"
     await prepare();
     await act(() => { button("Apply change…").click(); });
     expect(fx.apply).toHaveBeenCalledExactlyOnceWith("fixture-project", change, "fixture-review");
+    expect(root.textContent).not.toContain("changed and verified");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Portal did not confirm the access change"));
+    expect(button("Apply change…").disabled).toBe(true);
+    await act(() => { button("Apply change…").click(); });
+    expect(fx.apply).toHaveBeenCalledTimes(1);
+    await act(() => { button("Preview change").click(); });
+    await vi.waitFor(() => expect(button("Apply change…").disabled).toBe(false));
+    expect(fx.apply).toHaveBeenCalledTimes(1);
   } finally {
     finish(false);
     await act(() => render(null, root));
@@ -110,10 +119,18 @@ it("does not show a late access preview after the operator changes the selected 
     expect(button("Apply change…")?.disabled).toBe(true);
     await vi.waitFor(() => expect(button("Preview change")?.disabled).toBe(false));
 
-    await act(() => (button("Preview change") as HTMLButtonElement).click());
+    const role = document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select')[1];
+    if (!role) throw new Error("Missing role choice");
+    const next = [...role.options].find(option => option.value !== role.value)?.value;
+    if (!next) throw new Error("Missing alternate role");
+    await act(() => {
+      role.value = next;
+      role.dispatchEvent(new Event("change", { bubbles: true }));
+      (button("Preview change") as HTMLButtonElement).click();
+    });
     await vi.waitFor(() => expect(document.body.textContent).toContain("Fresh role preview"));
     expect(button("Apply change…")?.disabled).toBe(false);
-    expect(fx.preview.mock.calls[1]?.[1]).toMatchObject({ kind: "setProjectRole", userId: person.id });
+    expect(fx.preview.mock.calls[1]?.[1]).toMatchObject({ kind: "setProjectRole", userId: person.id, role: next });
     expect(fx.apply).not.toHaveBeenCalled();
   } finally {
     resolve(response({ kind: "removeProjectMember", userId: person.id }, "Unused cleanup"));
