@@ -297,6 +297,35 @@ it("keeps a stale pilot draft visible for copying but does not submit it twice",
   expect(posts).toBe(1);
 });
 
+it("retires a Portal pilot report and refresh immediately after Close", async () => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  const onClose = vi.fn();
+  fx.request.mockImplementation(async (_account, method) => {
+    if (method === "POST") return { rollout: { id: "rollout", orgId: "org-1", pilots: [{ workspaceId: "fixture-ws", check: { revision: 4 } }] } };
+    return { rollouts: [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0", portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }],
+    }] };
+  });
+  const open = async () => {
+    await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+      workspaceName: "Pilot team", onClose }), root));
+    await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+    await act(() => button("Start pilot check").click());
+    await fillPilot("0.1.1-beta.1");
+  };
+  await open();
+  const submit = button("Submit pilot check"), refresh = button("Refresh pilot checks"), close = button("Close");
+  const before = fx.request.mock.calls.length;
+  await act(() => { close.click(); submit.click(); refresh.click(); close.click(); });
+  expect(fx.request.mock.calls).toHaveLength(before);
+  expect(onClose).toHaveBeenCalledOnce();
+  await act(() => render(null, root));
+  await open();
+  await act(async () => button("Submit pilot check").click());
+  expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+});
+
 it("reports the pilot observation and note just entered before the form repaints", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   const reports: unknown[] = [];

@@ -55,7 +55,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   };
   const patch = (next: Partial<Draft>) => {
     const exact = currentDraft.current;
-    if (exact && !sending.current && !needsRefresh) setDraft({ ...exact, ...next });
+    if (active() && exact && !sending.current && !needsRefresh) setDraft({ ...exact, ...next });
   };
   const submit = async () => {
     const exact = currentDraft.current;
@@ -81,11 +81,18 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
       if (active()) setBusy(false);
     }
   };
-  return <Dialog title="Pilot checks" sub={workspaceName} width={620} onClose={() => { if (!sending.current) onClose(); }}
-    footer={<Button disabled={busy} onClick={onClose}>Close</Button>}>
+  const dismiss = () => {
+    if (!live.current || sending.current) return;
+    live.current = false;
+    probeId.current++;
+    currentDraft.current = undefined;
+    onClose();
+  };
+  return <Dialog title="Pilot checks" sub={workspaceName} width={620} onClose={dismiss}
+    footer={<Button disabled={busy} onClick={dismiss}>Close</Button>}>
     {notice && <p role="status">{notice}</p>}
     {!active() ? <p role="alert">The active Portal changed. Reopen Pilot checks.</p> : <>
-      <Button size="sm" disabled={busy || res.loading} onClick={() => void res.reload()}>Refresh pilot checks</Button>
+      <Button size="sm" disabled={busy || res.loading} onClick={() => { if (active() && !sending.current) void res.reload(); }}>Refresh pilot checks</Button>
       <Async res={res}>{rows => {
         const pilots = rows?.flatMap(r => {
           if (r.orgId !== org) return [];
