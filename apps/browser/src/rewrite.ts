@@ -80,11 +80,16 @@ export async function runRewrite(tabId: string, blocks: readonly Block[], conden
   const run = ++runSequence;
   const ask: RewriteAsk = modelMissing.value ? { ...cur.ask, local: true } : cur.ask;
   patch(tabId, { status: "working", run, restored: [], rewrite: undefined });
-  // The rewriting code loads on the first ask, so Reader without it stays as light as before.
+  const currentRun = () => {
+    const now = rewrites.peek()[tabId];
+    return now?.run === run && now.article === cur.article;
+  };
+  // Loading the rewrite code can yield while the user closes the review or switches it off.
   const { makeRewrite } = await import("./core/rewrite");
+  if (!currentRun()) return;
+  if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
   const { rewrite, modelFailed } = await makeRewrite(blocks, ask, condenser);
-  const now = rewrites.value[tabId];
-  if (!now || now.run !== run || now.article !== cur.article) return;
+  if (!currentRun()) return;
   // The tab may have gone private, or the setting been turned off, while the model was answering: then nothing is shown.
   if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
   if (modelFailed) modelMissing.value = modelFailed;
