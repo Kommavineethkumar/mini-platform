@@ -17230,3 +17230,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Hide Manage services if a Browse refresh fails. Restore it only after a successful read; management's own refresh behavior is unchanged.
 
 **Verification:** 4a2ebee27; reproduced stale access to the management view, 15 mock tests and scoped strict Portal TypeScript passed. No live activity.
+
+## Prompt 2006: Reader opens a PDF at the saved page when no page is specified
+
+**Status:** Verified on main (ee08701e2). Not deployed.
+
+**Prompt:** Resume the saved position for ordinary open. Explicit valid page selection still wins and invalid pages retain their existing handling.
+
+**Verification:** ee08701e2; reproduced jumping to page 1 instead of saved page 7, then 119 focused tests, full Reader TypeScript and lint delta passed. No native or real PDF test.
