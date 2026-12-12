@@ -85,10 +85,26 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
   const operation = useRef<symbol | "write">();
   const active = useRef(true);
   useLayoutEffect(() => () => { active.current = false; }, []);
+  const [discard, setDiscard] = useState<{ token: symbol; then: () => void }>();
   const leave = (then: () => void) => {
-    if (!active.current || operation.current) return;
+    if (!active.current || operation.current || composing.current) return;
+    if (Object.keys(changes(currentDraft.current)).length) {
+      const token = Symbol();
+      operation.current = token;
+      setDiscard({ token, then });
+      return;
+    }
     active.current = false;
     then();
+  };
+  const settleDiscard = (leaveNow: boolean) => {
+    if (!active.current || !discard || operation.current !== discard.token) return;
+    operation.current = undefined;
+    setDiscard(undefined);
+    if (leaveNow) {
+      active.current = false;
+      discard.then();
+    }
   };
   const deleteReview = (m: Milestone) => JSON.stringify([m.id, m.title, m.description ?? "", m.dueDate ?? null, m.status]);
   const openDelete = () => {
@@ -135,7 +151,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
     ].filter(Boolean);
   };
   const canSave = (value: typeof draft) => !!value.title.trim() && (!milestone || Object.keys(changes(value)).length > 0);
-  const fieldsLocked = !canWrite || saving || !!confirmDelete;
+  const fieldsLocked = !canWrite || saving || !!confirmDelete || !!discard;
   const ready = canSave(draft) && !saving && !isComposing;
 
   const save = async () => {
@@ -174,10 +190,10 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
         sub={p ? <ProgressMark done={p.done} total={p.total} /> : undefined}
         footer={
           <>
-            {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving}>Delete</Button>}
+            {milestone && canWrite && <Button kind="danger" icon="trash" onClick={openDelete} disabled={saving || !!discard}>Delete</Button>}
             <span class="grow" />
-            <Button onClick={() => leave(onBack)} disabled={saving}>Back</Button>
-            {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
+            <Button onClick={() => leave(onBack)} disabled={saving || !!discard}>Back</Button>
+            {canWrite && <Button kind="primary" onClick={() => void save()} disabled={!ready || !!confirmDelete || !!discard}>{saving ? "Saving…" : milestone ? "Save" : "Add milestone"}</Button>}
           </>
         }>
         <div class="sheet-body">
@@ -214,12 +230,18 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
               {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
                 <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`}
-                  disabled={saving || !!confirmDelete} onClick={() => leave(() => onOpenTask(t))}>{t.title}</button></li>
+                  disabled={saving || !!confirmDelete || !!discard} onClick={() => leave(() => onOpenTask(t))}>{t.title}</button></li>
               ))}</ul>
             </div>
           )}
         </div>
       </Sheet>
+      {discard && (
+        <Dialog title="Discard milestone changes?" width={380} onClose={() => settleDiscard(false)}
+          footer={<><Button onClick={() => settleDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={() => settleDiscard(true)}>Discard changes</Button></>}>
+          <span class="muted">Your milestone draft has not been saved.</span>
+        </Dialog>
+      )}
       {confirmDelete && milestone && (
         <Dialog title="Delete this milestone?" sub={confirmDelete.title} width={380} onClose={cancelDelete}
           footer={<><Button onClick={cancelDelete}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>
