@@ -44,6 +44,8 @@ Mini is used in many places and cultures. Words, icons and colours do not mean t
    * A filter chip or tab whose count is 0 is hidden, unless it is the one selected.
    * A control for a feature the person has not set up (Relay, an organisation, a lab) is hidden until it is set up or in use.
    * A choice with only one option (one workspace, no organisation) is not shown as a choice.
+   * A setting with a few values that most people flip between two of (1, 2 or 3 panes) shows **one toggle** for the common
+     flip in the bar, and the full choice in the menu beside it. Keyboard shortcuts keep every value one key away.
 4. **Plain words in front, exact words behind.** The visible label uses everyday words; the technical name can live in a
    `title`, a muted secondary line, a "Technical details" disclosure or the docs. Never show raw ids, JSON, manifest keys,
    token counts, command-line syntax or setting keys (`shell.startInStrip`) as the main text.
