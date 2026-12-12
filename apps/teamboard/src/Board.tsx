@@ -252,6 +252,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const checkScope = useRef(checkStore);
   const [savedChecks, setSavedChecks] = useState<{ store: typeof checkStore; entries: PendingCompletion[] } | null>(null);
   const [checking, setChecking] = useState<string | null>(null);
+  const completionCheckFlight = useRef<{ store: NonNullable<typeof checkStore> }>();
   useEffect(() => {
     checkScope.current = checkStore;
     setChecking(null);
@@ -593,12 +594,19 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
   };
   const actOnCompletion = async (entry: PendingCompletion, action: "check" | "forget") => {
-    if (!checkStore || checking || completing.current.has(entry.taskId) || !currentChecks(checkStore)) return;
+    if (!checkStore || completionCheckFlight.current?.store === checkStore || completing.current.has(entry.taskId) || !currentChecks(checkStore)) return;
+    const flight = { store: checkStore };
+    completionCheckFlight.current = flight;
     setChecking(entry.generation);
     try {
       if (action === "check") await readCompletion(checkStore, entry);
       else await forgetCheck(checkStore, entry);
-    } finally { if (currentChecks(checkStore)) setChecking(null); }
+    } finally {
+      if (completionCheckFlight.current === flight) {
+        completionCheckFlight.current = undefined;
+        if (currentChecks(checkStore)) setChecking(null);
+      }
+    }
   };
 
 
