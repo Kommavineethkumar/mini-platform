@@ -4,11 +4,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App, CURRENT_ID, filesTitle, middleEllipsis, rewindItems } from "../src/App";
 import { contentHash, previewOf } from "../src/core";
+import { WORKSPACE } from "../src/policy";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async (): Promise<{ items: { id: string }[] }> => ({ items: [] })), bookmarks: vi.fn(async (): Promise<{ bookmarks: string[] }> => ({ bookmarks: [] })),
-  read: vi.fn(async (): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
+  read: vi.fn(async (_path: string): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })), search: vi.fn(async () => ({ results: [] })),
   diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
   restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
@@ -91,6 +94,31 @@ describe("Files view", () => {
     await vi.waitFor(() => expect(preview?.textContent).toContain("Welcome"));
     expect(apiMocks.read.mock.calls.slice(count)).toEqual([["README.md"], ["README.md"]]);
   });
+  it("retries an actual worker read failure as text rather than classifying it as binary", async () => {
+    const { ctx, calls } = fakeCtx({ "README.md": "Reading worked on the second attempt" });
+    const cap = ctx.cap.bind(ctx);
+    let failRead = true;
+    ctx.cap = async (capability, op, args) => {
+      if (capability === "host.fs" && op === "read" && failRead) {
+        failRead = false;
+        throw Object.assign(new Error("Temporary file read timeout"), { code: "timeout" });
+      }
+      return cap(capability, op, args);
+    };
+    const read = async (path: string) => worker["files.read.v1"]({ path }, ctx);
+    apiMocks.read.mockImplementationOnce(read).mockImplementationOnce(read);
+    await mount();
+    const pane = host.querySelector('[aria-label="File preview"]');
+    await vi.waitFor(() => expect(pane?.textContent).toContain("Temporary file read timeout"), { timeout: 350 });
+    const retry = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry preview");
+    if (!retry) throw new Error("missing Retry preview");
+    expect(calls.filter(call => call.capability === "host.fs" && call.op === "read")).toHaveLength(0);
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(pane?.textContent).toContain("Reading worked on the second attempt"));
+    expect(calls.filter(call => call.capability === "host.fs" && call.op === "read").map(call => call.args.path)).toEqual([`${WORKSPACE}/README.md`]);
+    expect(pane?.textContent).not.toContain("Temporary file read timeout");
+  });
+
   it("keeps the latest preview when an earlier read finishes late", async () => {
     let finish!: (value: Awaited<ReturnType<typeof apiMocks.read>>) => void;
     apiMocks.read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
