@@ -270,7 +270,9 @@ export function isSpot(v: unknown): v is Spot {
   const r = v as Record<string, unknown>;
   const n = (k: string, lo: number) => typeof r[k] === "number" && Number.isFinite(r[k]) && (r[k] as number) >= lo && (r[k] as number) <= SPOT_LIMITS.offset;
   const s = (k: string, max: number) => r[k] === undefined || (typeof r[k] === "string" && !!r[k] && (r[k] as string).length <= max);
-  if (!n("x", 0) || !n("y", 0) || !n("at", 0) || !s("sel", SPOT_LIMITS.sel) || !s("pre", SPOT_LIMITS.pre) || !s("near", SPOT_LIMITS.near)) return false;
+  // A capture time is an epoch timestamp in milliseconds, not a bounded page coordinate.
+  if (typeof r.at !== "number" || !Number.isFinite(r.at) || r.at < 0) return false;
+  if (!n("x", 0) || !n("y", 0) || !s("sel", SPOT_LIMITS.sel) || !s("pre", SPOT_LIMITS.pre) || !s("near", SPOT_LIMITS.near)) return false;
   if (r.near !== undefined && !n("nearTop", -SPOT_LIMITS.offset)) return false;
   if (r.h !== undefined && !n("h", 0)) return false;
   if (r.pick !== undefined && (r.pick !== true || r.near === undefined)) return false;
