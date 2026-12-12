@@ -7,6 +7,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Overview } from "./sections/Overview";
+import { DraftRuleTray } from "./sections/FloorTray";
+import type { Floor } from "./floor";
 import { Home } from "./sections/Home";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { OrgAtAGlance, forgetGlanceView, type FloorView } from "./sections/Floor";
@@ -266,4 +268,31 @@ it("replaces the previous account’s floor directory when IDs match", async () 
     expect(root.textContent).not.toContain("Dana Lee");
     expect(writes()).toEqual([]);
   } finally { setAccount(""); }
+});
+
+it("discards an in-flight dry-run result for a team no longer on the plan", async () => {
+  const teamRoom = (id: string, name: string): Floor["rooms"][number] => ({
+    id, name, lobby: false, people: [], agents: [], waiting: 0, running: 0, state: "calm", label: name,
+  });
+  const platform = teamRoom("platform", "Platform");
+  const newer = teamRoom("design", "Design");
+  let finish: () => void = () => {};
+  const evaluate = vi.fn<TeamDryRunEvaluator>((rule, team) => new Promise(resolve => { finish = () => resolve(counted(rule, team)); }));
+  const onResult = vi.fn();
+  const mount = (rooms: Floor["rooms"]) => act(() => {
+    render(h(DraftRuleTray, {
+      floor: { rooms, fixtures: [], summary: "", counts: { rooms: rooms.length, people: 0, agents: 0, waiting: 0, running: 0, over: 0 } },
+      result: null, onResult, evaluate,
+    }), root);
+  });
+  await mount([platform]);
+  await type(field("Action"), "read report");
+  await act(() => { must(buttonByText(/^Dry-run on Platform$/), "Dry-run").click(); });
+  expect(evaluate).toHaveBeenCalledTimes(1);
+  await mount([newer]);
+  await act(async () => { finish(); });
+  expect(onResult).toHaveBeenLastCalledWith(null);
+  expect(teamSelect().value).toBe("design");
+  expect(tray()?.textContent).toContain("That team is no longer on the plan");
+  expect(state.calls).toEqual([]);
 });
