@@ -52,6 +52,10 @@
       "types": "./src/link.ts",
       "default": "./src/link.ts"
     },
+    "./kept": {
+      "types": "./src/kept.ts",
+      "default": "./src/kept.ts"
+    },
     "./seam": {
       "types": "./src/seam.ts",
       "default": "./src/seam.ts"

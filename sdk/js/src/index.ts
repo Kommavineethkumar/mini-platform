@@ -44,6 +44,7 @@ export { intentOf, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type
 export { makeStatus, type MiniStatus } from "./status";
 export * from "./activities";
 export * from "./link";
+export * from "./kept";
 export { checkWidgetData, isWidgetData, WIDGET_KINDS, WIDGET_TINTS, type MiniWidgets } from "./widgets";
 export { SIDEBAR_COMMANDS, type MiniSidebar, type SidebarEntry, type SidebarEntryKind, type SidebarCommand, type SidebarCommandArgs } from "./sidebar";
 export { createCollabRoom, inspectTeamRoomRecovery, makeCollab, personalDriver, teamDriver } from "./collab";
