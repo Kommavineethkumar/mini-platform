@@ -70,7 +70,7 @@ export function failDownloadsFor(wvId: string) {
   downloads.value = downloads.value.map((d) => d.wvId === wvId && d.state === "started" ? { ...d, state: "failed", endedAt: now } : d);
   void saveDownloadHistory();
 }
-export async function cancelDownload(id: string) {
+export async function cancelDownload(id: string, removeOnSuccess = false) {
   const d = downloads.value.find((row) => row.id === id);
   if (!d || d.state !== "started" || cancellingDownloads.value.includes(id)) return;
   if (!d.wvId || !d.downloadId) {
@@ -88,11 +88,21 @@ export async function cancelDownload(id: string) {
     quietToast("Couldn’t confirm download cancellation.");
     return;
   }
+  if (removeOnSuccess) {
+    dismissDownload(id);
+    return;
+  }
   downloads.value = downloads.value.map(row => row.id === id ? { ...row, state: "cancelled", endedAt: Date.now() } : row);
   if (!d.private) void saveDownloadHistory();
 }
 export const removeDownload = (id: string) => {
-  void cancelDownload(id);
+  if (downloads.peek().some(d => d.id === id && d.state === "started")) {
+    void cancelDownload(id, true);
+    return;
+  }
+  dismissDownload(id);
+};
+const dismissDownload = (id: string) => {
   downloads.value = downloads.value.filter(d => d.id !== id);
   saveDismissedHistory();
 };

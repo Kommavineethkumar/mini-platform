@@ -269,9 +269,10 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-name { font-size: var(--fs-body); font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dl-sub { font-size: var(--fs-sm); color: var(--muted); }
 .dl-bar { height: 3px; border-radius: var(--r-2xs); background: var(--fill2); margin-top: 5px; overflow: hidden; }
-.dl-bar span { display: block; height: 100%; width: 40%; background: var(--progress); border-radius: var(--r-2xs); animation: omni-load 1.1s linear infinite; }
+.dl-bar span { display: block; height: 100%; background: var(--progress); border-radius: var(--r-2xs); }
+.dl-bar:where(:not([aria-valuenow])) span { width: 40%; animation: omni-load 1.1s linear infinite; }
 @keyframes omni-load { from { transform: translateX(-100%) } to { transform: translateX(260%) } }
-@media (prefers-reduced-motion: reduce) { .dl-bar span { animation: none; width: 100%; opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .dl-bar:where(:not([aria-valuenow])) span { animation: none; width: 100%; opacity: .5; } }
 /* Downloads land (Labs): the strip under the page where a finished download lands as a card, and the shelf of recent ones. */
 .dl-land { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); background: var(--wash); min-width: 0; }
 .dll-row { flex: 1; min-width: 0; display: flex; gap: var(--sp-2); overflow-x: auto; scrollbar-width: thin; }
