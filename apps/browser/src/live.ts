@@ -16,12 +16,12 @@ export const downloads = signal<Download[]>([]);
 export const downloadsUnseen = signal(0);
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let historyRevision = 0;
-let dismissalWrite: Promise<void> | undefined;
-let historyWrite: Promise<void> | undefined;
+let dismissalWrite: Promise<boolean> | undefined;
+let historyWrite: Promise<boolean> | undefined;
 
-function saveDownloadHistory(): Promise<void> {
+function saveDownloadHistory(): Promise<boolean> {
   const snapshot = storable(downloads.value);
-  const persist = () => mini.kv.set(KV.downloads, snapshot).catch(() => {});
+  const persist = () => mini.kv.set(KV.downloads, snapshot).then(() => true, () => false);
   const write = historyWrite ? historyWrite.then(persist) : persist();
   historyWrite = write;
   void write.then(() => { if (historyWrite === write) historyWrite = undefined; });
@@ -32,7 +32,11 @@ function saveDismissedHistory() {
   historyRevision++;
   const write = saveDownloadHistory();
   dismissalWrite = write;
-  void write.then(() => { if (dismissalWrite === write) dismissalWrite = undefined; });
+  void write.then((confirmed) => {
+    if (dismissalWrite !== write) return;
+    dismissalWrite = undefined;
+    if (!confirmed) quietToast("Browser couldn’t confirm the Downloads list was saved.");
+  });
 }
 
 const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -114,18 +118,21 @@ export async function openDownloadInReader(d: Download): Promise<void> {
   finally { openingDownloads.value = openingDownloads.value.filter(id => id !== d.id); }
 }
 
-export async function loadDownloads() {
+export async function loadDownloads(): Promise<boolean> {
   const revision = historyRevision;
   try {
     // Reopening while a dismissal is saving must not read the old on-disk list.
     if (dismissalWrite) await dismissalWrite;
-    if (revision !== historyRevision) return;
+    if (revision !== historyRevision) return false;
     const saved = await mini.kv.get<Download[]>(KV.downloads);
-    if (revision !== historyRevision || !Array.isArray(saved)) return;
+    if (revision !== historyRevision) return false;
+    if (saved == null) return true;
+    if (!Array.isArray(saved)) return false;
     const live = downloads.value;
     const older = saved.filter((d) => d && typeof d.name === "string" && !live.some((row) => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId));
     downloads.value = [...live, ...older].slice(0, 30);
-  } catch { /* none */ }
+    return true;
+  } catch { return false; }
 }
 
 // ---------------------------------------------------------------- prompts

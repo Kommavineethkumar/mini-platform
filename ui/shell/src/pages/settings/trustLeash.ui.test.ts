@@ -226,7 +226,7 @@ describe("Strike and forgive on an earned row (TRUST-HOST.md Part 6)", () => {
     await flush();
     expect(forgive).toHaveBeenCalledWith("rule:r2", { at, via: "ledger" });
     expect(accept).not.toHaveBeenCalled();
-    expect(said()).toMatch(/^Forgiven: the rewind on .+ It counts as a clean use\. Nothing widens unless you accept a proposal\.$/);
+    expect(said()).toMatch(/^Forgave the rewind on .+: .+\. It counts as clean; nothing is widened\.$/);
   });
 
   it("says plainly when the rewind was already forgiven, and reads the lines again", async () => {

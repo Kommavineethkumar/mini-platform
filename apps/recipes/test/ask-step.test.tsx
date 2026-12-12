@@ -95,3 +95,46 @@ it("a saved recipe keeps the mark only as true, and lists which steps ask first"
   expect(r.steps.map((s) => s.ask)).toEqual([true, undefined]);
   expect(askSteps(r)).toEqual([0]);
 });
+
+it("cannot start a direct recipe run from a sheet that just closed", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  const plain = { ...RECIPE, steps: [] };
+  const close = vi.fn();
+  const show = () => render(<Detail recipe={plain} installed={new Set()} onClose={close} onEdit={() => {}} onRoutine={() => {}} />, root);
+  await act(show);
+  const runButton = byText("Run");
+  const closeButton = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+  if (!runButton || !closeButton) throw new Error("Missing recipe controls");
+  await act(() => { closeButton.click(); runButton.click(); runButton.click(); });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(run).not.toHaveBeenCalled();
+  await act(() => render(null, root));
+  await act(show);
+  const fresh = byText("Run");
+  await act(() => { fresh?.click(); fresh?.click(); });
+  expect(run).toHaveBeenCalledExactlyOnceWith("tidy", {}, false);
+});
+
+it("runs with the completed recipe input, never the unfinished composition", async () => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  const plain: Recipe = { ...RECIPE, steps: [], inputs: [{ name: "title", label: "Title", type: "text", required: true }] };
+  await act(() => render(<Detail recipe={plain} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  const title = root.querySelector<HTMLInputElement>("input");
+  const runButton = byText("Run");
+  if (!title || !runButton) throw new Error("Missing recipe input controls");
+  await act(() => {
+    title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    title.value = "ka";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    runButton.click();
+  });
+  expect(run).not.toHaveBeenCalled();
+  await act(() => {
+    title.value = "確認";
+    title.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(run).not.toHaveBeenCalled();
+    runButton.click();
+    runButton.click();
+  });
+  expect(run).toHaveBeenCalledExactlyOnceWith("tidy", { title: "確認" }, false);
+});

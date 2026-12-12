@@ -95,20 +95,33 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [undone, setUndone] = useState(false);
-  // What undoing would do, checked without changing anything when the confirm opens: how many files go back, how many were edited since.
-  const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
-  const confirm = useRef<HTMLSpanElement>(null);
+  // A result belongs to one open confirmation, not just to a checkpoint ID.
+  type Check = { review: NonNullable<typeof review>; result?: RestoreFilesResult; error?: string };
+  const [check, paintCheck] = useState<Check>();
+  const currentCheck = useRef<Check>();
+  const setCheck = (next: Check) => { currentCheck.current = next; paintCheck(next); };
+  const plan = check?.review === review ? check?.result : undefined;
+  const checkError = check?.review === review ? check?.error : undefined;
+  const confirmation = useRef<HTMLSpanElement>(null);
+  const checkFiles = async (target: NonNullable<typeof review>) => {
+    const prior = currentCheck.current;
+    if (consent.current !== target || (prior?.review === target && !prior.error)) return;
+    setCheck({ review: target });
+    try {
+      const result = await target.controller.restoreCheckpointFiles(target.id, { dryRun: true });
+      if (consent.current !== target) return;
+      setCheck(result.errors.length ? { review: target, error: result.errors.join(" ") } : { review: target, result });
+    } catch (e) {
+      if (consent.current === target) setCheck({ review: target, error: (e instanceof Error ? e.message : String(e)) || "Could not check the files." });
+    }
+  };
   const row = useRef<HTMLDivElement>(null);
   const receipt = useMemo(() => runReceipt(cp.files), [cp.files]);
   const n = receipt.files;
   useEffect(() => {
-    if (!armed) return;
-    // The button that was pressed is gone: put the keyboard on the question's answer.
-    confirm.current?.querySelector("button")?.focus();
-    let live = true;
-    setPlan(undefined);
-    void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); }, () => {});
-    return () => { live = false; };
+    if (!armed || !review) return;
+    confirmation.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    void checkFiles(review);
   }, [armed, review, cp.id, c]);
   const disarm = () => {
     if (!review || consent.current !== review) return;
@@ -118,7 +131,8 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
     queueMicrotask(() => row.current?.querySelector<HTMLElement>("button")?.focus());
   };
   const undo = async () => {
-    if (!review || consent.current !== review || restoring.current || active.current.locked
+    if (!review || consent.current !== review || currentCheck.current?.review !== review ||
+      !currentCheck.current.result || restoring.current || active.current.locked
       || active.current.id !== review.id || active.current.controller !== review.controller) return;
     consent.current = null;
     restoring.current = true;
@@ -146,9 +160,10 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
         {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
       </span>
       {undone ? null : armed ? (
-        <span class="ag-receipt-confirm" ref={confirm}>
-          <span>{question}</span>
-          <Button size="sm" kind="primary" disabled={busy || locked} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
+        <span class="ag-receipt-confirm" ref={confirmation}>
+          {checkError ? <span role="alert">{checkError}</span> : plan ? <span>{question}</span> : <span role="status">Checking the files…</span>}
+          {checkError && review && <Button size="sm" onClick={() => void checkFiles(review)}>Retry file check</Button>}
+          <Button size="sm" kind="primary" disabled={busy || locked || !plan} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
           <Button size="sm" kind="ghost" disabled={busy} onClick={disarm}>Keep changes</Button>
         </span>
       ) : (

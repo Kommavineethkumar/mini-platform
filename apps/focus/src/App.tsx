@@ -124,6 +124,9 @@ export function App() {
   const statusRevision = useRef(0);
   const confirmedStatus = useRef<Status>();
   const [checkingStatus, setCheckingStatus] = useState(true);
+  const [statusError, setStatusError] = useState("");
+  const refreshStatus = useRef<() => void>(() => {});
+  const timerUnavailable = checkingStatus || Boolean(statusError);
   const startInFlight = useRef<number>();
   const composingIntentionAt = useRef<number>();
   const [startingAt, setStartingAt] = useState<number>();
@@ -150,6 +153,7 @@ export function App() {
           at !== workspace.current || at !== mini.context?.workspace) return;
       confirmedStatus.current = s;
       setCheckingStatus(false);
+      setStatusError("");
       const received = Date.now();
       setDeadline(s.status === "active" && s.remainingSeconds > 0 ? received + s.remainingSeconds * 1000 : undefined);
       setSyncedAt(received);
@@ -161,7 +165,12 @@ export function App() {
         }
         return s;
       });
-    } catch (e) { if (alive.current && version === generation.current && review === statusRevision.current) setError(errorText(e)); }
+    } catch (e) {
+      if (alive.current && version === generation.current && review === statusRevision.current) {
+        setCheckingStatus(false);
+        setStatusError(errorText(e) || "Timer status is unavailable.");
+      }
+    }
   }
   async function loadPresets() {
     const version = generation.current, at = workspace.current;
@@ -267,6 +276,7 @@ export function App() {
     };
     invalidate.current = () => request();
     refreshPresets.current = () => request({ presets: true });
+    refreshStatus.current = () => request({ status: true });
     const offStorage = mini.on("storage.changed", event => {
       if (event.appId !== "dev.mini.focus" || event.workspace !== workspace.current || typeof event.key !== "string") return;
       // The host sends events to a parked frame too. Nothing is read for one nobody sees: showing the app asks for everything again (the visibility handlers below).
@@ -283,7 +293,7 @@ export function App() {
         workspace.current = mini.context?.workspace; generation.current++;
         setDraftWorkspace(workspace.current);
         setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]); setPresetStatus("loading");
-        setAnnouncement(""); setCelebration(""); setError(""); request();
+        setAnnouncement(""); setCelebration(""); setError(""); setStatusError(""); request();
       }
     });
     const onVisibility = () => { if (!document.hidden) request(); };
@@ -296,7 +306,7 @@ export function App() {
       midnight = setTimeout(() => { request(); armMidnight(); }, next.getTime() - Date.now());
     };
     armMidnight(); request();
-    return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
+    return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; refreshStatus.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   const heading = focusTitle(state);
   useEffect(() => { setTitle(heading); }, [heading]);
@@ -312,7 +322,7 @@ export function App() {
   const minutes = preset?.minutes ?? 25;
   const start = () => {
     const version = generation.current;
-    if (composingIntentionAt.current === version || startInFlight.current === version ||
+    if (!state || state !== confirmedStatus.current || composingIntentionAt.current === version || startInFlight.current === version ||
         draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     startInFlight.current = version;
     setStartingAt(version);
@@ -326,7 +336,7 @@ export function App() {
   };
   const controlTimer = (name: "pause" | "resume" | "cancel" | "complete") => {
     const version = generation.current;
-    if (controlInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
+    if (state !== confirmedStatus.current || controlInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
     const { startedAt, endsAt, status, remainingMs } = state.session;
     if (!startedAt || !endsAt) {
       invalidate.current();
@@ -377,6 +387,10 @@ export function App() {
       ? <h1 class="sr-only">{heading}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Timed single-task sessions</p></header>}
     {error && <p role="alert" class="error">{error}</p>}
+    {statusError && <div>
+      <p role="alert" class="error">{state ? "Last confirmed Focus timer shown. " : ""}Could not check Focus timer: {statusError}</p>
+      <button type="button" class="sec-btn" disabled={checkingStatus} onClick={() => refreshStatus.current()}>Retry timer status</button>
+    </div>}
     <p class="sr-only" aria-live="polite">{announcement}</p>
     {active ? <section class={`stage-card timer${dryMark ? " dry-mark" : ""}`} data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
@@ -390,9 +404,9 @@ export function App() {
         onExpire={() => invalidate.current()}
       />
       <div class="actions">
-        <button type="button" class="cta" onClick={toggle} disabled={controlling}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
-        <button type="button" class="sec-btn" onClick={() => controlTimer("complete")} disabled={controlling}><Icon name="check" size={13} />Finish early</button>
-        <button type="button" class="sec-btn quiet" onClick={() => controlTimer("cancel")} disabled={controlling}><Icon name="x" size={13} />Cancel</button>
+        <button type="button" class="cta" onClick={toggle} disabled={controlling || timerUnavailable}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
+        <button type="button" class="sec-btn" onClick={() => controlTimer("complete")} disabled={controlling || timerUnavailable}><Icon name="check" size={13} />Finish early</button>
+        <button type="button" class="sec-btn quiet" onClick={() => controlTimer("cancel")} disabled={controlling || timerUnavailable}><Icon name="x" size={13} />Cancel</button>
       </div>
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section class={`stage-card setup${dryStart ? " dry-mark" : ""}`} aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
@@ -419,7 +433,7 @@ export function App() {
           <span class="num">{p.minutes}m</span>
         </button>)}
       </div>}
-      <button type="button" class="cta" onClick={start} disabled={starting}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : `Start ${minutes}m focus`}</button>
+      <button type="button" class="cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : `Start ${minutes}m focus`}</button>
       <details class="custom">
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
@@ -444,7 +458,7 @@ export function App() {
         </div>}
       </details>
       {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
-      {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={checkingStatus || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
+      {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={timerUnavailable || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
     <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>

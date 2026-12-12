@@ -368,3 +368,39 @@ it("retires all old routine controls as soon as the sheet closes", async () => {
     root.remove();
   }
 });
+
+it.each(["name", "input"] as const)("waits for composed routine %s before Save or Run now", async field => {
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Synthetic save reply"));
+  const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("No real routine"));
+  const root = document.body.appendChild(document.createElement("div"));
+  const recipe = { ...BUILTIN[0], inputs: [{ name: "title", label: "Title", type: "text" as const, required: true }] };
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  try {
+    await act(() => render(<RoutineSheet recipe={recipe} presetInputs={{ title: "Original" }}
+      actions={[]} installed={new Set()} onClose={() => {}} onSaved={() => {}} />, root));
+    const label = [...root.querySelectorAll("label")].find(l => l.textContent === (field === "name" ? "Name" : "Title"));
+    const input = root.querySelector<HTMLInputElement>(`input[id="${label?.htmlFor}"]`);
+    if (!input) throw new Error("Missing routine text field");
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "ka";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      button("Run now").click(); button("Save").click();
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(fire).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = "確認";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      expect(save).not.toHaveBeenCalled();
+      button("Save").click(); button("Run now").click();
+    });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(field === "name" ? { label: "確認" } : { inputs: { title: "確認" } }));
+    expect(fire).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

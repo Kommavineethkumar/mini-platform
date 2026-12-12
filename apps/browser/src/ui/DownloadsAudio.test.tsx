@@ -40,6 +40,44 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
 
+it("retries unreadable saved downloads without calling the list empty", async () => {
+  const saved = { id: "saved-file", name: "Previously downloaded.pdf", state: "completed", path: "/fixture/saved.pdf", startedAt: 1 };
+  const read = vi.spyOn(mini.kv, "get").mockRejectedValueOnce(new Error("Fixture history unavailable")).mockResolvedValueOnce([saved]);
+  await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Saved downloads couldn’t be loaded"));
+  expect(document.body.textContent).not.toContain("No downloads yet");
+  const retry = buttonWithText("Retry downloads");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain(saved.name));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(live.downloads.value).toMatchObject([{ id: saved.id }]);
+});
+
+it("does not remove a newly finished download from an old in-progress row", async () => {
+  live.noteDownload({ downloadId: "transition", state: "started", suggestedFilename: "transition.pdf" }, { private: true });
+  await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+  const remove = () => document.querySelector<HTMLButtonElement>('[aria-label="Remove transition.pdf from the list"]');
+  const old = must(remove());
+  await act(() => {
+    live.noteDownload({ downloadId: "transition", state: "completed", path: "/fixture/transition.pdf" }, { private: true });
+    old.click();
+  });
+  expect(live.downloads.value).toMatchObject([{ downloadId: "transition", state: "completed" }]);
+  await act(() => must(remove()).click());
+  expect(live.downloads.value).toHaveLength(0);
+});
+
+it("reports when removing a Browser download from saved history cannot be confirmed", async () => {
+  live.downloads.value = [{ id: "remove-failure", state: "completed", name: "fixture.pdf", path: "/fixture/fixture.pdf", url: "", startedAt: 1 }];
+  const save = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Fixture storage unavailable"));
+  await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+  await act(() => must(document.querySelector<HTMLButtonElement>('[aria-label="Remove fixture.pdf from the list"]')).click());
+  await vi.waitFor(() => expect(live.toasts.value.at(-1)?.text).toBe("Browser couldn’t confirm the Downloads list was saved."));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(live.downloads.value).toHaveLength(0);
+  expect(cap).not.toHaveBeenCalled();
+});
+
 it("does not clear the download list from a dismissed popover", async () => {
   live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
   const onClose = vi.fn();

@@ -31,7 +31,7 @@ import { downloadText } from "../onboarding/Recovery";
 import {
   EXACT_KINDS, GONE_LINE, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, canRenew, canStrike, detailRows, disconnectTarget, emptyLineForm,
   endLabel, endText, endTone, expiredWhileStruck, exportCsv, exportHostJson, exportJson, exportName, forgiveRefusal, forgivenMessage, groupCount, groupLines, hasLiveTwin, hostLedgerLines,
-  isConnectionLine, isHarnessLine, isLegacyLine, keptMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
+  gaveMessage, isConnectionLine, isHarnessLine, isLegacyLine, keptEnd, keptLineMessage, ledgerLines, ledgerRowId, linkedLine, leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk,
   mismatchSentence, parseStruck, proposalFor, renewDaysTo, renewRefusal, renewedMessage, replayRunLabel, replayRunParams, replayRuns, restoreBody, restoreRefusal, rewindTicks, showsNoEnd, struckMessage, summary, tickLabel, typedBack,
   viewLines, wasShortened,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
@@ -53,6 +53,10 @@ const AFTER_STRIKE = [".tl-restore", ".tl-renew-btn", ".tl-gone"];
 function openReplayRun(run: string): void {
   openView({ appId: AGENT_APP, viewId: "main", params: replayRunParams(run) });
 }
+
+/** Where the keyboard goes once a row's action is done, beyond the row and its controls (see `askFocus`). */
+type FocusMore = { first?: string; among?: string[]; onRow?: boolean };
+type FocusReq = { n: number; id: string; want: string[]; order: string[] } & FocusMore;
 
 const SOURCE_WORD: Record<TrustLine["source"], string> = { you: "You", task: "Task", harness: "Agent", guest: "Guest", org: "Organisation", app: "App", vouch: "Vouch" };
 
@@ -139,19 +143,26 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openRe
   // Where the keyboard goes after a row's control is pressed: the first of `want` on the row, else its menu, else the row
   // itself; if the row has gone, the next row that was shown at the press, else the one before, else the search field. A
   // passive effect that waits for the lines to load, so it runs once the row has its new controls (and has moved: a struck
-  // line sorts last), and after a dialog has given the focus back to its opener.
+  // line sorts last), and after a dialog has given the focus back to its opener. `first` is a control outside the rows to
+  // try before them (the banner's "Give them 30 days"); `among` lands on the first of those rows as now shown, not on `id`;
+  // `onRow` puts the keyboard on the row itself rather than a control on it.
   const bar = useRef<HTMLDivElement>(null);
-  const [focusReq, setFocusReq] = useState<{ n: number; id: string; want: string[]; order: string[] }>({ n: 0, id: "", want: [], order: [] });
+  const [focusReq, setFocusReq] = useState<FocusReq>({ n: 0, id: "", want: [], order: [] });
   const placed = useRef(0);
-  const askFocus = (id: string, want: string[]) => setFocusReq((x) => ({ n: x.n + 1, id, want, order: shown.map((l) => l.id) }));
+  const askFocus = (id: string, want: string[], more: FocusMore = {}) => setFocusReq((x) => ({ n: x.n + 1, id, want, order: shown.map((l) => l.id), ...more }));
   useEffect(() => {
     if (!focusReq.n || placed.current === focusReq.n || trust.loading) return;
     placed.current = focusReq.n;
-    const { id, want, order } = focusReq;
-    const row = document.getElementById(ledgerRowId(id));
+    const { id, want, order, first, among, onRow } = focusReq;
+    const box = bar.current?.parentElement;
+    const lead = first ? box?.querySelector<HTMLElement>(first) : null;
+    if (lead) { lead.focus(); return; }
+    const amongIds = new Set((among ?? []).map(ledgerRowId));
+    const firstOf = [...(box?.querySelectorAll<HTMLElement>("li.tl-row") ?? [])].find((r) => amongIds.has(r.id));
+    const row = firstOf ?? document.getElementById(ledgerRowId(id));
     if (row) {
-      const hit = want.reduce<HTMLElement | null>((got, sel) => got ?? row.querySelector<HTMLElement>(sel), null);
-      (hit ?? row.querySelector<HTMLElement>(MENU_TRIGGER) ?? row).focus();
+      const hit = onRow ? null : want.reduce<HTMLElement | null>((got, sel) => got ?? row.querySelector<HTMLElement>(sel), null);
+      (hit ?? (onRow ? null : row.querySelector<HTMLElement>(MENU_TRIGGER)) ?? row).focus();
       return;
     }
     const at = order.indexOf(id);
@@ -252,29 +263,45 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openRe
     reload();
     return undefined;
   };
-  // Legacy yeses given 30 days in place (`POST /api/v1/trust/keep`): each keeps its id, its limits and its uses.
-  const keepLegacy = async (targets: TrustLine[]) => {
+  // Legacy yeses given 30 days in place (`POST /api/v1/trust/keep`): each keeps its id, its limits and its uses. A row's Keep
+  // goes to that row's Strike once the line has an end (its Keep is gone, and it may have moved); "Give them 30 days" goes to
+  // the first kept row as now shown, since the banner goes once none is left. A refusal, or a keep that kept nothing, stays on
+  // the button pressed. While the host works the row (the first of them for the banner) holds the focus.
+  const keepLegacy = async (targets: TrustLine[], from: "row" | "banner") => {
+    const head = targets[0];
+    if (!head) return;
+    const one = from === "row";
+    const pressed = (): void => (one ? askFocus(head.id, [".tl-keep", ".tl-strike"]) : askFocus(head.id, [], { first: ".tl-keep-all", onRow: true }));
     const at = Date.now();
-    const res = await act.run(async () => {
+    const res = await held(head.id, async () => {
       try { return await api.keepTrust({ ids: targets.map((l) => l.id), days: LEGACY_KEEP_DAYS }); }
       catch (e) { throw (e as { status?: number })?.status === 404 ? new Error("This version of Mini can't give these yeses an end here yet.") : e; }
     });
-    if (res === undefined) return;
+    if (res === undefined) { pressed(); return; }
     const done = res.kept.length;
-    setSaid(done ? keptMessage(done, targets.length, at) : "None of these yeses could be kept. Strike any you don't need.");
+    const end = keptEnd(res.kept, at);
+    setSaid(one && done === 1 ? keptLineMessage(head, end) : gaveMessage(done, targets.length, end));
     if (done) toast(`Kept for ${LEGACY_KEEP_DAYS} days`);
-    refreshed();
+    await trust.reload();
+    if (!done) pressed();
+    else if (one) askFocus(head.id, [".tl-strike"]);
+    else askFocus(head.id, [], { among: res.kept.map((k) => k.id), onRow: true });
+    reload();
   };
   // A rewind forgiven (spec 6.12): it counts as clean again. Nothing widens by it; a proposal still waits for the person.
+  // The pressed tick becomes a ring (another element), so the keyboard is put back on it by its `data-tick`: on the ring, which
+  // takes the focus from script only and can't be pressed, else the next tick still to forgive. A refusal stays on the tick.
   const forgive = async (l: TrustLine, t: LeashTick) => {
     const stale = { reload: false };
-    const ok = await act.run(async () => {
+    const here = [`[data-tick="${t.at}"]`];
+    const ok = await held(l.id, async () => {
       try { return await api.forgiveLeash(l.id, { at: t.at, via: "ledger" }); }
       catch (e) { const r = forgiveRefusal(e); if (r) { stale.reload = r.reload; throw new Error(r.text); } throw e; }
     });
-    if (ok === undefined) { if (stale.reload) void trust.reload(); return; }
+    if (ok === undefined) { if (stale.reload) await trust.reload(); askFocus(l.id, here); return; }
     setSaid(forgivenMessage(l, t));
-    void trust.reload();
+    await trust.reload();
+    askFocus(l.id, [...here, "button.tl-tick"]);
   };
   const disconnect = async (target: { id: string; name: string; from: string }) => {
     const ok = await held(target.from, () => api.revokeAgent(target.id));
@@ -349,7 +376,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openRe
             : legacy.length
               ? `Some yeses were made before yeses had an end date. Still right? Give them ${LEGACY_KEEP_DAYS} days, or strike any you don't need. Nothing changes until you do.`
               : "Some yeses were made before yeses had an end date. Still right? Strike any you don't need."}</span>
-          {legacy.length > 0 && <Button size="sm" disabled={act.busy} onClick={() => void keepLegacy(legacy)}>Give them {LEGACY_KEEP_DAYS} days</Button>}
+          {legacy.length > 0 && <Button size="sm" class="tl-keep-all" disabled={act.busy} onClick={() => void keepLegacy(legacy, "banner")}>Give them {LEGACY_KEEP_DAYS} days</Button>}
         </div>
       )}
       {view === "yes" && expiringSoon > 0 && (
@@ -386,8 +413,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openRe
                         <div class="tl-ticks" role="group" aria-label="Rewinds">
                           <span class="muted">Rewinds</span>
                           {rewindTicks(l).map((t) => t.forgiven
-                            ? <span key={t.at} class="tl-tick forgiven" role="img" aria-label={tickLabel(t)} title={tickLabel(t)} />
-                            : <button key={t.at} type="button" class="tl-tick" aria-label={tickLabel(t)} title={tickLabel(t)} disabled={act.busy} onClick={() => void forgive(l, t)} />)}
+                            ? <span key={t.at} class="tl-tick forgiven" role="img" tabIndex={-1} data-tick={t.at} aria-label={tickLabel(t)} title={tickLabel(t)} />
+                            : <button key={t.at} type="button" class="tl-tick" data-tick={t.at} aria-label={tickLabel(t)} title={tickLabel(t)} disabled={act.busy} onClick={() => void forgive(l, t)} />)}
                           {runs.map((r) => (
                             <Button key={r.run} size="sm" kind="ghost" icon="agent" class="tl-replay" title="Opens the chat in the Agent at that run. Nothing is rewound or changed."
                               onClick={() => openReplay(r.run)}>{replayRunLabel(r, runs.length > 1)}</Button>
@@ -436,7 +463,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, openRe
                           ? (renewable(l) ? <Button size="sm" class="tl-renew-btn" disabled={act.busy} onClick={() => void startRenew(l)}>Renew</Button> : <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>)
                         : l.status === "revoked" ? <Button size="sm" class="tl-restore" disabled={act.busy} onClick={() => void restore(l)}>Restore</Button>
                         : canStrike(l) ? <>
-                          {isLegacyLine(l) && <Button size="sm" disabled={act.busy} onClick={() => void keepLegacy([l])}>Keep {LEGACY_KEEP_DAYS} days</Button>}
+                          {isLegacyLine(l) && <Button size="sm" class="tl-keep" disabled={act.busy} onClick={() => void keepLegacy([l], "row")}>Keep {LEGACY_KEEP_DAYS} days</Button>}
                           <Button size="sm" class="tl-strike" disabled={act.busy} onClick={() => void strike(l)}>Strike</Button>
                         </>
                         : null}

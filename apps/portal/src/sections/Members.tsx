@@ -312,7 +312,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     .filter(w => ids.includes(bare(w.id))).flatMap(w => w.projects.map(p => ({ id: bare(p.id), name: p.name, ws: w.name })));
   const offered = projectOptions(wsIds);
   const chosen = projectIds.filter(id => offered.some(p => p.id === id));
-  const [message, setMessage] = useState("");
+  const [message, paintMessage] = useState("");
+  const currentMessage = useRef("");
+  const composingMessage = useRef(false);
+  const setMessage = (text: string) => { currentMessage.current = text; paintMessage(text); };
   const hostWorkspace = mini.context?.workspace ?? "";
   const issuer = bare(s.me.user.id);
   const scope = JSON.stringify([s.account, org, issuer, hostWorkspace]);
@@ -398,6 +401,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   };
 
   const send = async () => {
+    if (composingMessage.current) return;
     const picked = currentEmails.current;
     const r = parseEmails(currentDraft.current, picked);
     const all = [...picked, ...r.emails];
@@ -411,7 +415,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       const projects = access.projectIds.filter(project => offered.has(project));
       const reviewed = all.map((email) => ({
         email, role: currentRole.current, workspaceIds: [...access.wsIds], ...(projects.length ? { projectIds: [...projects] } : {}),
-        expiresInDays: Number(days), message: message.trim() || undefined, operationId: globalThis.crypto.randomUUID(),
+        expiresInDays: Number(days), message: currentMessage.current.trim() || undefined, operationId: globalThis.crypto.randomUUID(),
       }));
       if (!await checkActor()) {
         if (isCurrent()) setSendError("The Portal account or permission changed. No further invitations were sent.");
@@ -691,7 +695,14 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
           <div class="hint">They join the projects you tick as a member when they accept.</div>
         </div>
       )}
-      <TextArea label="Message (optional)" disabled={busy} rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
+      <div onCompositionStart={() => { if (isCurrent() && !running.current) composingMessage.current = true; }}
+        onCompositionEnd={event => {
+          if (!isCurrent() || running.current || !(event.target instanceof HTMLTextAreaElement)) return;
+          setMessage(event.target.value);
+          composingMessage.current = false;
+        }}>
+        <TextArea label="Message (optional)" disabled={busy} rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
+      </div>
     </Dialog>
   );
 }

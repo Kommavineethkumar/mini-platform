@@ -34,6 +34,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
   const [busy, setBusy] = useState(false);
   const resultRevision = useRef<number>();
   const pending = useRef(false);
+  const composingQuery = useRef(false);
   const query = useRef({ text: "", revision: 0 });
   const setQuery = (text: string) => {
     const previous = query.current;
@@ -59,7 +60,7 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
 
   const current = (revision: number) => active.current && query.current.revision === revision;
 
-  const search = () => once(async () => {
+  const search = () => composingQuery.current ? undefined : once(async () => {
     const { text, revision } = query.current;
     setError(null); setDropped([]);
     try {
@@ -117,7 +118,10 @@ function SearchView({ projectId, projectName }: Parameters<typeof ProjectSearch>
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
         <div style={{ flex: 1 }}>
-          <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQuery} onEnter={() => void search()} autoFocus />
+          <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQuery}
+            onCompositionStart={() => { composingQuery.current = true; }}
+            onCompositionEnd={text => { setQuery(text); composingQuery.current = false; }}
+            onEnter={() => void search()} autoFocus />
         </div>
         <Button kind="primary" disabled={busy} onClick={() => void search()}>Search</Button>
       </div>
