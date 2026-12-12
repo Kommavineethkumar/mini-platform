@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { keptCopies, letGoCopies, letGoScope, sizeText, undoLetGo, type CopyHost } from "../src/core/replay-copies";
 import { worldSteps } from "../src/core/replay-world";
 import { rewindFiles } from "../src/core/rewind-files";
+import { contentHash } from "../src/core/snapshots";
 import type { Conversation, ConvItem, FileSnapshot, KvStore, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
@@ -121,7 +122,7 @@ describe("Replay: what this chat keeps", () => {
 
     // A rewind of turn 2 now skips src/a.ts with a plain reason and still plans to remove src/new.ts.
     const p = { store, invoke: async () => ({ status: "ok", output: { content: "v2\n" } }) as never };
-    const plan = await rewindFiles(p, h.conv(), "cp_2", { dryRun: true, force: true });
+    const plan = await rewindFiles(p, h.conv(), "cp_2", { dryRun: true, reviewed: [{ path: "src/new.ts", action: "editor.delete.v1", sha256: await contentHash("v2\n") }] });
     expect(plan.plan.map((s) => [s.path, s.op, s.reason])).toEqual([
       ["src/new.ts", "delete", undefined],
       ["src/a.ts", "skip", "No copy of the file from before the run was kept."],

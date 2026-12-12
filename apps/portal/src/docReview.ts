@@ -13,8 +13,8 @@ export interface ReviewNote {
   replies: { id: string; body: string; author: { name: string }; cites: { text: string } }[];
 }
 export interface ReviewListing { id: string; title: string; latestRevision: number; comments: number; onOlderRevisions: number }
-export interface ReviewDetail { review: { id: string; title: string; latestRevision: number }; comments: ReviewNote[] }
-export interface RevisionText { revision: { revision: number; fileName: string }; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[] }
+export interface ReviewDetail { review: { id: string; projectId: string; title: string; latestRevision: number }; comments: ReviewNote[] }
+export interface RevisionText { review: { id: string; projectId: string }; revision: { revision: number; fileName: string }; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[] }
 
 export interface SendResult { ok: boolean; status?: string }
 type Send = (req: { intent: string; data: Record<string, unknown> }) => Promise<SendResult | null>;
@@ -34,12 +34,12 @@ export function fallbackFor(rev: RevisionText, ref: ReviewRef): { page: number; 
   const p = rev.pages.find((x) => x.page === ref.page);
   const text = p?.text ?? "";
   if (!p?.hasText) return { page: ref.page, text: "", hasText: false, before: "", quote: "", after: "" };
-  const flat = text.replace(/\s+/g, " ").trim();
-  const q = (ref.quote ?? "").replace(/\s+/g, " ").trim();
-  const at = q ? flat.indexOf(q) : -1;
-  return at < 0
-    ? { page: ref.page, text: flat, hasText: true, before: flat, quote: "", after: "" }
-    : { page: ref.page, text: flat, hasText: true, before: flat.slice(0, at), quote: q, after: flat.slice(at + q.length) };
+  const quote = ref.quote?.trim();
+  const literal = (word: string) => word.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
+  const match = quote ? new RegExp(quote.split(/\s+/).map(literal).join("\\s+")).exec(text) : null;
+  return !match
+    ? { page: ref.page, text, hasText: true, before: text, quote: "", after: "" }
+    : { page: ref.page, text, hasText: true, before: text.slice(0, match.index), quote: match[0], after: text.slice(match.index + match[0].length) };
 }
 
 /** Where a note stands, in words; the note itself always stays on the revision it was written on. */
