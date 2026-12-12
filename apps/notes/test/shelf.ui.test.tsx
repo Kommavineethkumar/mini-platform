@@ -92,7 +92,7 @@ describe("the rail beside the list", () => {
     await mount();
     expect(rail()).toBeTruthy();
     expect(texts(".rail-cap")).toEqual(["Written", "Captured", "Agent", "Browser"]);
-    expect(texts(".rail-row")).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "Memory3", "Skills0", "Bookmarks7"]);
+    expect(texts(".rail-row")).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "Memory3", "Bookmarks7"]);
     expect(entry(MEM)?.querySelector(".lock")?.getAttribute("aria-label")).toBe("Only you can see this");
     expect(entry("kept:dev.mini.browser/bookmarks")?.querySelector(".lock")).toBeNull();
     expect(entry("all")?.getAttribute("aria-current")).toBe("page");
@@ -293,7 +293,7 @@ describe("where there is no room for the rail", () => {
       expect(picker.getAttribute("aria-label")).toBe("Showing All notes. Choose what to show");
       await click(picker);
       const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
-      expect(items.map((i) => i.textContent?.replace(/\s+/g, " ").trim())).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "MemoryOnly you3", "Skills0", "Bookmarks7"]);
+      expect(items.map((i) => i.textContent?.replace(/\s+/g, " ").trim())).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "MemoryOnly you3", "Bookmarks7"]);
       await click(items.find((i) => i.textContent?.startsWith("Memory")));
       expect(texts(".kept-row .title")).toHaveLength(3);
       expect(root.querySelector(".shelf-picker button")?.getAttribute("aria-label")).toBe("Showing Agent · Memory. Choose what to show");
@@ -311,5 +311,80 @@ describe("where there is no room for the rail", () => {
     sdk.width = 400; sdk.slot = "sidebar-panel";
     await mount();
     expect(root.querySelector(".shelf-picker")).toBeNull();
+  });
+});
+
+describe("the rail and a source stay fresh without asking too often", () => {
+  const listAsks = (ns: string) => host.calls.filter((c) => c.action === `${ns}.kept.list.v1`).length;
+  const focus = async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); await tick(); await wait(20); };
+  const shown = async () => { await act(async () => { sdk.listeners.get("visibility")?.(true); }); await tick(); await wait(20); };
+  let now = Date.now();
+  // The client reads the clock it was made with: make it again once the clock is the test's.
+  beforeEach(() => { now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now); use([agent(), browser()]); });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("coming back looks again (counts and the rows in view), but not more often than the client's memo would answer anyway", async () => {
+    await mount();
+    await click(entry("kept:dev.mini.browser/bookmarks"));
+    const first = listAsks("browser");
+    await focus();
+    expect(listAsks("browser")).toBe(first); // a moment later: nothing is asked
+    BOOKMARKS.push({ id: "b_new", source: "bookmarks", title: "Bookmark new", snippet: "new.example", open: { view: "main", params: { url: "https://new.example/" } } });
+    try {
+      now += 20_000;
+      await focus();
+      expect(listAsks("browser")).toBeGreaterThan(first);
+      expect(texts(`.rail-row[data-entry="kept:dev.mini.browser/bookmarks"] .rail-count`)).toEqual(["8"]);
+      expect(texts(".kept-row .title")).toContain("Bookmark new");
+      // The pane shown again (`visibility`) counts as coming back too, with the same pause.
+      const after = listAsks("browser");
+      await shown();
+      expect(listAsks("browser")).toBe(after);
+    } finally { BOOKMARKS.pop(); }
+  });
+
+  it("back from a row opened in its app, that app is asked again at once; Refresh asks every app at once", async () => {
+    await mount();
+    await click(entry("kept:dev.mini.browser/bookmarks"));
+    await click(keptRow("Bookmark 2"));
+    await click(button("Open in Browser"));
+    const before = listAsks("browser"), agentBefore = listAsks("agent");
+    await focus();
+    expect(listAsks("browser")).toBeGreaterThan(before);
+    expect(listAsks("agent")).toBe(agentBefore); // the Agent's answers are young: its memo answers
+    const b = listAsks("browser"), a = listAsks("agent");
+    await click(button("Refresh what other apps keep"));
+    await wait(20);
+    expect(listAsks("browser")).toBeGreaterThan(b);
+    expect(listAsks("agent")).toBeGreaterThan(a);
+    // The source's own Refresh, in its head, does the same.
+    const c = listAsks("browser");
+    await click(button("Refresh Bookmarks from Browser"));
+    await wait(20);
+    expect(listAsks("browser")).toBeGreaterThan(c);
+  });
+
+  it("a source waiting for the person's yes in Requests is tried once more when the view is back, and shows once allowed", async () => {
+    let asking = true;
+    const invoke = host.deps.invoke;
+    host.deps.invoke = async (action, input) => (asking && (input as { source?: string })?.source === "memory" ? { status: "pending", request: "r", expiresAt: 0, invocation: "i" } : invoke(action, input));
+    sdk.client = createKeptClient({ ...host.deps, timeoutMs: 150 });
+    await mount();
+    await click(entry(MEM));
+    await wait(20);
+    expect(texts(".list .mini-empty .et")).toEqual(["Waiting for your answer"]);
+    asking = false; // the person said yes in Requests
+    await focus();
+    expect(texts(".kept-row .title")).toHaveLength(3);
+  });
+
+  it("the kind filter of a source with more rows than loaded says its counts cover the loaded ones", async () => {
+    use([agent({ list: (input: any) => ({ ...agentList({ ...input, limit: 2 }) }) })]);
+    await mount();
+    await click(entry(MEM));
+    expect(texts(".kinds-note")).toEqual(["Kinds count the 2 loaded so far. Show more to count the rest."]);
+    await click(button("Show more"));
+    await wait(20);
+    expect(root.querySelector(".kinds-note")).toBeNull();
   });
 });

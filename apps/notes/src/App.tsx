@@ -847,7 +847,7 @@ export function App() {
   const shell = inShell();
   // ---- the sources rail: Notes' own groupings, then each app's sources (shelf/). A note opened leaves another app's source.
   useEffect(() => { if (sel.kind !== "none") shelf.leave(); }, [sel.kind, selId]);
-  const groups = useMemo(() => railGroups(notes ?? [], kind, shelf.rail ?? []), [notes, kind, shelf.rail]);
+  const groups = useMemo(() => railGroups(notes, kind, shelf.rail ?? [], shelf.key), [notes, kind, shelf.rail, shelf.key]);
   const keptEntry = findKept(groups, shelf.key);
   const railCurrent = keptEntry ? keptEntry.id : kind ? `kind:${kind}` : "all";
   const offersApps = groups.some((g) => g.id.startsWith("app:"));
@@ -859,7 +859,9 @@ export function App() {
   };
   // Another app's row opens in that app's own view: the app Notes asked, never one named in its answer.
   const openKept = (item: KeptItem) => {
-    if (keptEntry) mini.ui.openView({ app: keptEntry.provider.appId, view: item.open.view, ...(item.open.params ? { params: item.open.params } : {}) });
+    if (!keptEntry) return;
+    shelf.opened(keptEntry.provider.appId);
+    mini.ui.openView({ app: keptEntry.provider.appId, view: item.open.view, ...(item.open.params ? { params: item.open.params } : {}) });
   };
   const shelfOpen = !!keptEntry && !!shelf.selected;
   const showList = !compact || (!editing && !shelfOpen);
@@ -882,7 +884,7 @@ export function App() {
       )}
       <BriefSlot shown={team && briefOpen} briefMod={briefMod} brief={brief} announce={announce} />
       <div class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
-      {railOn && <ShelfRail groups={groups} current={railCurrent} loading={shelf.railLoading && !shelf.rail} onPick={(e) => void pickEntry(e)} />}
+      {railOn && <ShelfRail groups={groups} current={railCurrent} loading={shelf.railLoading && !shelf.rail} onPick={(e) => void pickEntry(e)} onRefresh={shelf.refresh} />}
       {showList && (
         <section class={keptEntry?.private ? "list shelf-wide" : "list"} aria-label={keptEntry ? `${keptEntry.label} from ${keptEntry.provider.appName}` : "Notes list"} data-mini-region="note-list" data-mini-region-label="Notes list">
           {!railOn && (keptEntry || offersApps) && <ShelfPicker groups={groups} current={railCurrent} loading={false} onPick={(e) => void pickEntry(e)} />}

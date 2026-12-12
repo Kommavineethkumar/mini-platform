@@ -58,6 +58,17 @@ export interface KeptClient {
   sources(provider: KeptProvider): Promise<KeptSource[] | null>;
   /** Forget every answer and the catalogue (the workspace changed). */
   forget(): void;
+  /**
+   * Ask again next time: the answers (and the sources, and with no `appId` the catalogue) older than `olderThan` ms, or
+   * all of them, for one app or every app. With `held`, an app whose call asked the person is asked once more too (the
+   * person pressed Refresh). Nothing is asked here.
+   */
+  refresh(opts?: { appId?: string; olderThan?: number; held?: boolean }): void;
+  /**
+   * Each app whose call asked the person gets one more try, once for the life of this view: the person may have answered
+   * in Requests since. Returns whether any app got one.
+   */
+  retryHeld(): boolean;
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -76,8 +87,10 @@ function timeBox<T>(p: Promise<T>, ms: number): Promise<KeptResult<T>> {
 export function createKeptClient(deps: KeptDeps): KeptClient {
   const ms = deps.timeoutMs ?? KEPT_TIMEOUT_MS;
   const now = deps.now ?? Date.now;
-  /** Apps whose call asked the person. Asked once at most for the life of this view, then left alone. */
+  /** Apps whose call asked the person. Asked once, then left alone (`retryHeld` gives one more try; Refresh asks again). */
   const held = new Set<string>();
+  /** Apps `retryHeld` already gave their one more try. */
+  const retried = new Set<string>();
   let catalog: { at: number; value: Promise<KeptProvider[]> } | null = null;
   const memo = new Map<string, { at: number; value: Promise<KeptResult<unknown>> }>();
   const sourcesMemo = new Map<string, { at: number; value: Promise<KeptSource[] | null> }>();
@@ -182,5 +195,22 @@ export function createKeptClient(deps: KeptDeps): KeptClient {
 
   const forget = () => { epoch++; catalog = null; memo.clear(); sourcesMemo.clear(); };
 
-  return { providers, list, about, item, sources, forget };
+  const refresh = ({ appId, olderThan, held: release }: { appId?: string; olderThan?: number; held?: boolean } = {}) => {
+    const old = (at: number) => olderThan === undefined || now() - at >= olderThan;
+    if (!appId && catalog && old(catalog.at)) catalog = null;
+    for (const [key, hit] of memo) if ((!appId || key.startsWith(`${appId}\n`)) && old(hit.at)) memo.delete(key);
+    for (const [id, hit] of sourcesMemo) if ((!appId || id === appId) && old(hit.at)) sourcesMemo.delete(id);
+    if (release) { if (appId) held.delete(appId); else held.clear(); }
+  };
+
+  const retryHeld = (): boolean => {
+    let any = false;
+    for (const id of [...held]) {
+      if (retried.has(id)) continue;
+      held.delete(id); retried.add(id); any = true;
+    }
+    return any;
+  };
+
+  return { providers, list, about, item, sources, forget, refresh, retryHeld };
 }

@@ -6,8 +6,8 @@
 // never return another app's rows, and no agent or other app can read them through Notes.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import type { KeptDetail, KeptItem, KeptProvider } from "@mini/sdk/kept";
-import type { KeptClient, KeptReason } from "../kept/client";
+import { KEPT_LIMITS, type KeptDetail, type KeptItem, type KeptProvider } from "@mini/sdk/kept";
+import { MEMO_MS, type KeptClient, type KeptReason } from "../kept/client";
 import { keptClient } from "../kept/host";
 import { sameKey, type RailProvider, type ShelfKey } from "./model";
 
@@ -16,6 +16,12 @@ export const SHELF_PAGE = 50;
 export const SHELF_PAGE_GROUPED = 100;
 /** How long the search box waits after a keystroke before asking the app. */
 export const SHELF_QUERY_MS = 220;
+/**
+ * Coming back to the view (focus, the pane shown again) looks again at most this often: answers younger than this are
+ * the client's memo's anyway, so looking sooner would only redraw the same rows. Coming back from a row opened in its
+ * app, an app answering again after the person's yes in Requests, and Refresh look at once.
+ */
+export const WAKE_MS = MEMO_MS;
 
 export interface ShelfRows {
   /** The key and query these rows answer: shown only while both still hold. */
@@ -50,6 +56,10 @@ export interface Shelf {
   /** A `source` view param: opened once the rail says that app and source are here; otherwise every note shows. */
   want(key: ShelfKey | null, item?: string | null): void;
   refreshRail(): void;
+  /** The person pressed Refresh: every app is asked again now, an app waiting for their answer in Requests too. */
+  refresh(): void;
+  /** A row was opened in `appId`'s own view: coming back, that app is asked again (the person may have changed it there). */
+  opened(appId: string): void;
   provider(appId: string): KeptProvider | undefined;
 }
 
@@ -83,6 +93,10 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
   /** A deep link waiting for the rail. */
   const wanted = useRef<{ key: ShelfKey; item: string | null } | null>(null);
   const railAsk = useRef(0);
+  /** The app a row was opened in, until the person comes back. */
+  const away = useRef<string | null>(null);
+  /** When coming back last looked again. */
+  const lastWake = useRef(0);
   const listAsk = useRef(0);
   const detailAsk = useRef(0);
 
@@ -146,8 +160,12 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
     if (!provider) return;
     const mine = ++listAsk.current;
     const q = asked.trim();
-    setRows((was) => (was && sameKey(was.key, key) && was.query === q ? { ...was, loading: true, reason: undefined } : { key, query: q, items: [], loading: true }));
-    void clientOf().list(provider, { source: key.source, limit: pageOf(key, railRef.current), ...(q ? { query: q } : {}) }).then((r) => {
+    // Asked again (Try again, Refresh, coming back): as many rows as are shown, so pages already loaded are not lost.
+    const was = rowsRef.current;
+    const again = !!was && sameKey(was.key, key) && was.query === q;
+    const limit = Math.max(pageOf(key, railRef.current), again ? Math.min(was.items.length, KEPT_LIMITS.listItems) : 0);
+    setRows(again ? { ...was, loading: true, reason: undefined } : { key, query: q, items: [], loading: true });
+    void clientOf().list(provider, { source: key.source, limit, ...(q ? { query: q } : {}) }).then((r) => {
       if (mine !== listAsk.current) return;
       if (!r.ok) { setRows({ key, query: q, items: [], loading: false, reason: r.reason }); return; }
       const items = r.value.items.filter((i) => i.source === key.source);
@@ -186,16 +204,46 @@ export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
     });
   }, [key?.appId, key?.source, selected, attempt, hasProvider]);
 
+  /** Look again: the rail, and the source and row in view. */
+  const again = useCallback(() => { refreshRail(); if (keyRef.current) setAttempt((n) => n + 1); }, []);
+
+  const refresh = useCallback(() => {
+    away.current = null; lastWake.current = Date.now();
+    clientOf().refresh({ held: true });
+    again();
+  }, []);
+
+  // Coming back to the view. What another app keeps changes while Notes is out of sight, so the rail and the source in
+  // view are asked again, at most every `WAKE_MS`; the client's memo and time box still hold, so nothing storms.
+  const wake = useCallback(() => {
+    const client = clientOf();
+    const back = away.current;
+    away.current = null;
+    if (back) client.refresh({ appId: back });
+    // A request the person may have answered in Requests since: that app gets one more try (once).
+    const released = client.retryHeld();
+    const at = Date.now();
+    if (!back && !released && at - lastWake.current < WAKE_MS) return;
+    lastWake.current = at;
+    client.refresh({ olderThan: WAKE_MS });
+    again();
+  }, []);
+
   // Another workspace: forget every answer and look again.
   useEffect(() => {
     const off = mini.on?.("context", () => { clientOf().forget(); setRows(null); setDetail(null); setSelected(null); refreshRail(); }) ?? (() => {});
+    const offVis = mini.on?.("visibility", (v: boolean) => { if (v) wake(); }) ?? (() => {});
+    const onFocus = () => wake();
+    window.addEventListener("focus", onFocus);
+    lastWake.current = Date.now();
     refreshRail();
-    return off;
+    return () => { off(); offVis(); window.removeEventListener("focus", onFocus); };
   }, []);
 
   return {
     rail, railLoading, key, query, rows, selected, detail,
-    open, leave, want, more, refreshRail,
+    open, leave, want, more, refreshRail, refresh,
+    opened: (appId) => { away.current = appId; },
     setQuery: setQueryState,
     retry: () => setAttempt((n) => n + 1),
     select: (id) => setSelected(id),

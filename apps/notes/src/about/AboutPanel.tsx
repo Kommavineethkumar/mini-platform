@@ -98,9 +98,11 @@ export function AboutPanel() {
       if (next) setSubject(next);
     });
     // Notes change while the panel is out of sight (a clip saved from the page beside it): ask again on the way back.
-    const offVis = mini.on("visibility", (v) => { if (v) void load(); });
+    // An app that asked the person (a rule says "ask") gets one more try on the way back: they may have said yes in Requests.
+    const back = () => { keptClient().retryHeld(); void load(); };
+    const offVis = mini.on("visibility", (v) => { if (v) back(); });
     const offCtx = mini.on("context", () => { keptClient().forget(); setLoaded(null); setKept(null); void load(); });
-    const onFocus = () => { void load(); };
+    const onFocus = back;
     window.addEventListener("focus", onFocus);
     return () => { offParams(); offVis(); offCtx(); window.removeEventListener("focus", onFocus); };
   }, []);

@@ -15,6 +15,8 @@ export interface RailProps {
   /** Still asking which apps keep things here (the first time only). */
   loading: boolean;
   onPick: (entry: RailEntry) => void;
+  /** Ask every app again now (the person pressed Refresh). Left out: no Refresh is offered. */
+  onRefresh?: () => void;
 }
 
 /** Arrow keys walk the rows of a list of buttons; Home and End go to the first and the last. */
@@ -32,7 +34,7 @@ export function walkRows(e: KeyboardEvent, root: HTMLElement | null, selector: s
 
 const countOf = (e: RailEntry) => (e.count !== undefined ? String(e.count) : "");
 
-export function ShelfRail({ groups, current, loading, onPick }: RailProps) {
+export function ShelfRail({ groups, current, loading, onPick, onRefresh }: RailProps) {
   const ref = useRef<HTMLElement>(null);
   return (
     <nav ref={ref} class="shelf-rail" aria-label="Sources" onKeyDown={(e) => walkRows(e, ref.current, "button.rail-row")}>
@@ -51,6 +53,7 @@ export function ShelfRail({ groups, current, loading, onPick }: RailProps) {
       ))}
       {loading && <div class="rail-wait" role="status" aria-label="Looking for other apps' things"><Skeleton width="50%" height={9} /><Skeleton width="70%" height={9} /></div>}
       <p class="rail-foot">Other apps keep their own things. Notes shows them here and keeps no copy. Vault never shows here.</p>
+      {onRefresh && <div class="rail-refresh"><Button size="sm" kind="ghost" icon="refresh" onClick={onRefresh} label="Refresh what other apps keep">Refresh</Button></div>}
     </nav>
   );
 }

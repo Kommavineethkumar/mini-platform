@@ -38,7 +38,8 @@ export function shelfItemParam(v: unknown): string | null {
 export interface RailProvider { provider: KeptProvider; sources: KeptSource[] | null }
 
 export type RailEntry =
-  | { kind: "notes"; id: string; filter: NoteKind | null; label: string; icon: string; count: number }
+  /** `count` is left out while Notes' own list is not loaded yet: no number is better than a "0" that is not true. */
+  | { kind: "notes"; id: string; filter: NoteKind | null; label: string; icon: string; count?: number }
   | { kind: "kept"; id: string; key: ShelfKey; provider: KeptProvider; source: KeptSource; label: string; icon: string; count?: number; private: boolean };
 
 export interface RailGroup { id: string; label: string; entries: RailEntry[] }
@@ -46,8 +47,15 @@ export interface RailGroup { id: string; label: string; entries: RailEntry[] }
 /** Notes' own groupings: what a person wrote, and what they captured from somewhere else. */
 export const WRITTEN: readonly NoteKind[] = ["note", "notebook", "recipe"];
 export const CAPTURED: readonly NoteKind[] = ["clip", "bookmark", "transcript"];
-/** Always offered, with a count of 0 when there are none: the two kinds a person meets first. The others show once the
- *  library holds one (a Notes bookmark with none kept would sit as "Bookmarks 0" beside the Browser's own bookmarks). */
+/**
+ * When an entry is in the rail, one rule for Notes' own entries and every app's sources alike:
+ *  - "All notes" and the two kinds a person meets first, Notes and Clips, are always there, with "0" when there are none
+ *    (they are where a new note or a first clip lands, so they are not taken away);
+ *  - any other entry is there while it holds something: a count above 0, or no count given (an app need not count);
+ *  - and the entry in view stays, whatever its count, so what is shown is never missing from the rail.
+ * So a Notes bookmark with none kept does not sit as "Bookmarks 0" beside the Browser's own bookmarks, and an app's
+ * empty source ("Skills 0", "Notebook pages 0") waits until it holds something. An app with no entry left has no group.
+ */
 const ALWAYS: ReadonlySet<NoteKind> = new Set(["note", "clip"]);
 
 export const ALL_NOTES_LABEL = "All notes";
@@ -60,21 +68,24 @@ export const kitIcon = (name: string | undefined, fallback = "box"): string => (
  * library has one, or it is the filter in use), then a group per app that answered, named after it, one entry per source
  * with its count when it gave one and a lock when only the person can read it. An app that did not answer has no entry.
  */
-export function railGroups(notes: readonly { kind?: unknown }[], activeKind: NoteKind | null, providers: readonly RailProvider[]): RailGroup[] {
+export function railGroups(notes: readonly { kind?: unknown }[] | null, activeKind: NoteKind | null, providers: readonly RailProvider[], current: ShelfKey | null = null): RailGroup[] {
   const counts = new Map<NoteKind, number>();
-  for (const n of notes) { const k = kindOf(n); counts.set(k, (counts.get(k) ?? 0) + 1); }
-  const kindEntry = (k: NoteKind): RailEntry => ({ kind: "notes", id: `kind:${k}`, filter: k, label: KIND_PLURAL[k], icon: KIND_ICON[k], count: counts.get(k) ?? 0 });
+  for (const n of notes ?? []) { const k = kindOf(n); counts.set(k, (counts.get(k) ?? 0) + 1); }
+  const known = notes !== null;
+  const count = (n: number) => (known ? { count: n } : {});
+  const kindEntry = (k: NoteKind): RailEntry => ({ kind: "notes", id: `kind:${k}`, filter: k, label: KIND_PLURAL[k], icon: KIND_ICON[k], ...count(counts.get(k) ?? 0) });
   const offered = (k: NoteKind) => ALWAYS.has(k) || counts.has(k) || k === activeKind;
   const groups: RailGroup[] = [
-    { id: "all", label: "", entries: [{ kind: "notes", id: "all", filter: null, label: ALL_NOTES_LABEL, icon: "layers", count: notes.length }] },
+    { id: "all", label: "", entries: [{ kind: "notes", id: "all", filter: null, label: ALL_NOTES_LABEL, icon: "layers", ...count(notes?.length ?? 0) }] },
     { id: "written", label: "Written", entries: WRITTEN.filter(offered).map(kindEntry) },
     { id: "captured", label: "Captured", entries: CAPTURED.filter(offered).map(kindEntry) },
   ];
   for (const { provider, sources } of providers) {
-    if (!sources?.length) continue;
+    const shown = (sources ?? []).filter((s) => s.count !== 0 || sameKey(current, { appId: provider.appId, source: s.id }));
+    if (!shown.length) continue;
     groups.push({
       id: `app:${provider.appId}`, label: provider.appName,
-      entries: sources.map((s) => ({
+      entries: shown.map((s) => ({
         kind: "kept", id: `kept:${provider.appId}/${s.id}`, key: { appId: provider.appId, source: s.id }, provider, source: s,
         label: s.label, icon: kitIcon(s.icon), ...(s.count !== undefined ? { count: s.count } : {}), private: s.private === true,
       })),
