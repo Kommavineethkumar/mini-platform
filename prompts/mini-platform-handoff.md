@@ -17094,3 +17094,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Leave healthy bot mail visible, mark unreadable counts and status unavailable, and offer a read-only retry rather than treating the result as empty.
 
 **Verification:** 699505a57; two intended regressions reproduced, 60 focused synthetic tests and full Agent TypeScript passed. No sending, bot start or live provider.
+
+## Prompt 1989: Browser X-ray clears the previous page on navigation
+
+**Status:** Verified on main (772aac86b). Not deployed.
+
+**Prompt:** Refresh request counts and clear the old Reload action when the same tab and web view navigate to another address.
+
+**Verification:** 772aac86b; stale read reproduced, 19 focused rendered tests passed; full Browser TypeScript re-passed with the Agent Mail dependency update. No live browser or native test.
