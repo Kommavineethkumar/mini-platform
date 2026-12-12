@@ -64,7 +64,7 @@ import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K,
 import { clampConcurrency } from "./crew";
 import { cleanArrival, readArrival, recordArrival } from "./customs-arrival";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
-import { handoffPayload, namedHandoffBot } from "./handoff";
+import { botInScope, handoffPayload, hasSharingLimit, namedHandoffBot } from "./handoff";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { repairToolName } from "./tool-repair";
@@ -2430,6 +2430,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const mismatch = "No handoff. Ask the person to confirm the intended bot recipient.";
     if (requestedBotId !== undefined && botId !== requestedBotId) return mismatch;
     const target = await store.getConversation(botId).catch(() => undefined);
+    if (target?.bot && !botInScope(target, reviewScope)) return mismatch;
     if (requestedBotId && (!target || namedHandoffBot(run.prompt, [target], reviewScope) !== botId)) return mismatch;
     return target?.bot ? target : `No bot with id ${botId} exists.`;
   };
@@ -2473,6 +2474,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (inp.botId) {
       const bot = await loadBot(inp.botId);
       if (typeof bot === "string") return err(bot);
+      if (hasSharingLimit(run.prompt)) {
+        const payload = handoffPayload(run.prompt, inp.task, "", () => walled(conv?.history.slice(0, startCounts.history) ?? []));
+        if (!payload || inp.skill) return err("Ask the person to specify the exact message the bot may receive without extra skill instructions.");
+        inp.task = payload.task;
+      }
       target = bot;
       roleSpec = { ...roleFromBot(bot), mode: bot.botMode ?? "read" };
     } else if (inp.role && inp.role !== "custom") {

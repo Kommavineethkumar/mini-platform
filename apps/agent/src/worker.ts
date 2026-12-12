@@ -49,6 +49,7 @@ import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
+import { botInScope } from "./core/handoff";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { companionEntryRoom } from "./core/customs-companions";
@@ -931,7 +932,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
   if (input.botId !== undefined) {
     const id = trimmed(input.botId, 200);
     bot = id ? await new AgentStore(platform.store).getConversation(id) : undefined;
-    if (!bot?.bot) throw notFound("That bot does not exist.", { conversation: input.botId });
+    if (!bot || !botInScope(bot, ctx.context ?? {})) throw notFound("That bot does not exist.", { conversation: input.botId });
   }
   const roleName = trimmed(input.role, 100);
   const roleSpec: RoleSpec | undefined = roleName
