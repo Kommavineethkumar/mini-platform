@@ -16868,3 +16868,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Check that the currently waiting action, step and request match the card before stopping the run, sending new direction or storing a deny rule. Keep valid controls and the existing cross-chat protections.
 
 **Verification:** Four stale-card cases called Stop in the old code. All 184 focused tests and full Agent TypeScript passed after the fix; no live tools, sessions or providers.
+
+## Prompt 1961: Block Portal pilot start until the selected workspace roster is current
+
+**Status:** Verified on main (4aadcc448). Not deployed.
+
+**Prompt:** Pause Start when the roster is refreshing or failed. If a selected workspace disappeared, explain why and let the operator explicitly reset only the workspace selection without changing the rest of the draft.
+
+**Verification:** Both stale-roster regressions reproduced before the fix. Five rendered mock tests and strict Portal TypeScript passed; no real rollout was started.
