@@ -7,12 +7,16 @@
 // Bookmarks row in a new tab beside it, which takes the same profile). One local read per page, at most TILE_LOOKUPS, afresh each
 // time the list is shown. Nothing is read with the switch off, in a private or Agent tab, or for a page Look again may not keep (the
 // never-store list, sign-in and account addresses). Nothing is fetched, nothing is drawn in any page, nothing leaves the device.
+//
+// When kept text is forgotten (a Forget here or in History, the site panel, Forget what Mini saw, or another Browser view, heard
+// through src/lookAgain.ts `lookAgainListeners`), the tiles and rows of those pages lose their chips at once, and a read still under
+// way for one of them is dropped, so no tile offers to open a forgotten page at a change.
 import { signal } from "@preact/signals";
 import { barCount, barKey, type BarChange } from "./core/lookAgainBar";
 import { historyLookups } from "./core/lookAgainHistory";
 import type { Tab } from "./core/types";
 import { readChange } from "./lookAgainBar";
-import { lookAgainOn, neverHosts } from "./lookAgain";
+import { lookAgainListeners, lookAgainOn, neverHosts } from "./lookAgain";
 
 /** The tab a list of tiles is shown in; with none (no tab at all) no tile wears a chip. */
 export type TileViewer = Pick<Tab, "private" | "agent" | "profile"> | null | undefined;
@@ -73,6 +77,21 @@ export function tileChangeFor(url: string, viewer: TileViewer): BarChange | unde
   const c = found.value[barKey(page.url, page.profile)];
   return c && barCount(c) > 0 ? c : undefined;
 }
+
+/** Drop the chips (and reads under way) of the pages `match` names: their kept text was forgotten. Keys are `profile\nurl`. */
+export function dropTileChanges(match: (url: string, profile?: string) => boolean): void {
+  const gone = (key: string) => {
+    const i = key.indexOf("\n");
+    const profile = key.slice(0, i);
+    return match(key.slice(i + 1), profile || undefined);
+  };
+  for (const key of [...pending.keys()]) if (gone(key)) pending.delete(key);
+  const was = found.peek();
+  const keep = Object.entries(was).filter(([key]) => !gone(key));
+  if (keep.length !== Object.keys(was).length) found.value = Object.fromEntries(keep);
+}
+
+lookAgainListeners.add({ forgot: dropTileChanges });
 
 /** Tests: start again. */
 export function resetTilesForTests(): void {

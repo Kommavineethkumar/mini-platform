@@ -1,6 +1,6 @@
 // Look again (Labs) on the History page: which rows are looked up, the words, and what a click does.
 import { describe, expect, it } from "vitest";
-import { HISTORY_LOOKUPS, historyForgetLabel, historyForgetQuestion, historyLookups, historyOpensAtChange, historyRowTitle } from "./lookAgainHistory";
+import { HISTORY_FORGET_TIP, HISTORY_LOOKUPS, forgetTip, historyForgetLabel, historyForgetQuestion, historyLookups, historyOpensAtChange, historyRowTitle } from "./lookAgainHistory";
 
 const you = (url: string, profile?: string) => ({ url, by: "you" as const, ...(profile ? { profile } : {}) });
 
@@ -57,5 +57,11 @@ describe("forgetting a row's page", () => {
     expect(historyForgetQuestion(0)).toBe("Forget the text Mini kept of this page? The visit stays in History. This can't be undone.");
     expect(historyForgetQuestion(1)).toBe("Forget the text Mini kept of this page? The visit stays in History. The change you haven't looked at yet will go too. This can't be undone.");
     expect(historyForgetQuestion(3)).toMatch(/ The 3 changes you haven't looked at yet will go too\. /);
+  });
+
+  it("on the Bookmarks page says the bookmark stays", () => {
+    expect(historyForgetQuestion(2, "bookmarks")).toBe("Forget the text Mini kept of this page? The bookmark stays. The 2 changes you haven't looked at yet will go too. This can't be undone.");
+    expect(forgetTip("bookmarks")).toBe("Mini forgets the text it kept of this page. The bookmark stays.");
+    expect(forgetTip()).toBe(HISTORY_FORGET_TIP);
   });
 });

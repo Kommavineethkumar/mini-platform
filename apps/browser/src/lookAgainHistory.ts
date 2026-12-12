@@ -8,14 +8,20 @@
 //
 // A row whose page Mini keeps text of (one read of the index per showing, `keptKeys`) also gets a button that forgets that page's
 // text in the profile it was visited in, without opening it: a first press asks (it can't be undone, and names unseen changes that
-// go with it), a second forgets (src/lookAgain.ts `forgetKeptPageAt`). The visit stays in History.
+// go with it), a second forgets (src/lookAgain.ts `forgetKeptPageAt`). The visit stays in History. The Bookmarks page's rows use
+// the same question and forget (`place: "bookmarks"`), each in the profile of the tab the page is shown in; the bookmark stays.
+//
+// When kept text is forgotten anywhere (this view's site panel, another History row, Forget what Mini saw, or another Browser view,
+// heard through src/lookAgain.ts `lookAgainListeners`), the rows drop their chips at once and the index is read again, so a button
+// never offers to forget a page that is already gone; a question still open for such a page says it was forgotten.
 import { signal } from "@preact/signals";
 import { snapshotKey } from "./core/lookAgain";
 import { barCount, barKey, type BarChange } from "./core/lookAgainBar";
-import { historyLookups, type HistoryLookup } from "./core/lookAgainHistory";
+import { historyLookups, type ForgetPlace, type HistoryLookup } from "./core/lookAgainHistory";
 import type { HistoryEntry, Tab } from "./core/types";
 import { readChange } from "./lookAgainBar";
-import { forgetKeptPageAt, lookAgainOn, neverHosts, snapshots } from "./lookAgain";
+import { forgetKeptPageAt, lookAgainListeners, lookAgainOn, neverHosts, snapshots } from "./lookAgain";
+import { dropTileChanges } from "./lookAgainTiles";
 
 /** The tab the History page is shown in. */
 export type HistoryViewer = Pick<Tab, "private" | "agent"> | null | undefined;
@@ -29,6 +35,8 @@ const viewerMay = (v: HistoryViewer): boolean => !v || (!v.private && !v.agent);
 /** The pages Mini keeps text of (`snapshotKey`s), read once per showing; null until read. */
 const kept = signal<ReadonlySet<string> | null>(null);
 let keptRound = -1;
+/** Counts each read of the index, so an answer from before a later read (or a forget) never lands. */
+let keptAsk = 0;
 
 /** A row's forget, while asked, under way or just answered: only one row at a time. */
 export interface HistoryForget {
@@ -41,6 +49,8 @@ export interface HistoryForget {
   /** Changes not looked at yet when the question was asked; they go with the page. */
   unseen: number;
   state: "ask" | "busy" | "done" | "problem";
+  /** Where the row is: History (the default) or the Bookmarks page; only the words differ. */
+  place?: ForgetPlace;
 }
 export const historyForget = signal<HistoryForget | null>(null);
 
@@ -56,11 +66,44 @@ export function resetHistoryChanges(): void {
 async function lookUpKept(): Promise<void> {
   if (keptRound === round) return;
   keptRound = round;
-  const r = round;
+  await readKept();
+}
+
+/** Read the index (again) for this showing; only the newest read lands. */
+async function readKept(): Promise<void> {
+  const r = round, ask = ++keptAsk;
   const keys = await snapshots().keptKeys().catch(() => null);
-  if (r !== round || !keys || !lookAgainOn.peek()) return;
+  if (r !== round || ask !== keptAsk || !keys || !lookAgainOn.peek()) return;
   kept.value = keys;
 }
+
+/**
+ * The Bookmarks page: read the index once per showing, so its rows know which pages Mini keeps text of. Not in a private or Agent
+ * tab, and not with the switch off. (History reads it through `lookUpHistoryChanges`.)
+ */
+export function lookUpKeptPages(viewer: HistoryViewer): void {
+  if (!lookAgainOn.peek() || !viewer || !viewerMay(viewer)) return;
+  void lookUpKept();
+}
+
+/** The page of a `barKey` (`profile\nurl`). */
+function pageOfKey(key: string): { url: string; profile?: string } {
+  const i = key.indexOf("\n");
+  const profile = key.slice(0, i);
+  return profile ? { url: key.slice(i + 1), profile } : { url: key.slice(i + 1) };
+}
+
+// Kept text went (here or in another Browser view): drop what the rows show for it, and read the index again if it was read.
+lookAgainListeners.add({
+  forgot(match) {
+    const was = found.peek();
+    const keep = Object.entries(was).filter(([k]) => { const p = pageOfKey(k); return !match(p.url, p.profile); });
+    if (keep.length !== Object.keys(was).length) found.value = Object.fromEntries(keep);
+    const f = historyForget.peek();
+    if (f?.state === "ask" && match(f.url, f.profile)) historyForget.value = { ...f, state: "done" };
+    if (keptRound === round) void readKept();
+  },
+});
 
 /** Look up the unseen changes of the pages behind `rows` (the newest first), one local read each. Answers when all are in. */
 export async function lookUpHistoryChanges(rows: readonly Pick<HistoryEntry, "url" | "by" | "profile">[], viewer: HistoryViewer): Promise<void> {
@@ -107,12 +150,12 @@ export function historyForgetFor(row: Pick<HistoryEntry, "url" | "by" | "profile
 }
 
 /** First press: ask about this row's page, under the row `rowKey`. Does nothing while another forget is under way. */
-export function askForgetHistoryRow(row: Pick<HistoryEntry, "url" | "by" | "profile">, viewer: HistoryViewer, rowKey: string): void {
+export function askForgetHistoryRow(row: Pick<HistoryEntry, "url" | "by" | "profile">, viewer: HistoryViewer, rowKey: string, place: ForgetPlace = "history", unseen?: number): void {
   if (historyForget.peek()?.state === "busy") return;
   const page = rowPage(row, viewer);
   if (!page || !historyKeptFor(row, viewer)) return;
-  const c = historyChangeFor(row, viewer);
-  historyForget.value = { key: barKey(page.url, page.profile), rowKey, ...page, unseen: c ? barCount(c) : 0, state: "ask" };
+  const c = unseen === undefined ? historyChangeFor(row, viewer) : undefined;
+  historyForget.value = { key: barKey(page.url, page.profile), rowKey, ...page, unseen: unseen ?? (c ? barCount(c) : 0), state: "ask", ...(place === "history" ? {} : { place }) };
 }
 
 /** Cancel the question. */
@@ -141,6 +184,7 @@ export async function forgetHistoryRow(viewer: HistoryViewer): Promise<boolean> 
   const keys = kept.peek();
   if (keys?.has(k)) { const next = new Set(keys); next.delete(k); kept.value = next; }
   if (f.key in found.peek()) found.value = Object.fromEntries(Object.entries(found.peek()).filter(([k2]) => k2 !== f.key));
+  dropTileChanges((u, p) => u === page.url && (p ?? "") === (page.profile ?? ""));
   historyForget.value = { ...f, state: "done" };
   return true;
 }

@@ -54,6 +54,15 @@ export function historyOpensAtChange(c: BarChange | undefined, mods: { alt?: boo
 // page's Forget button"). The site panel's Forget this page needs the page open, and opening it asks the site for it again; a row
 // here forgets what Mini kept of that page, in the profile it was visited in, without visiting it. The visit stays in History.
 
+/**
+ * Where the row is: a History row (the visit stays in History) or a row of the Bookmarks page (the bookmark stays). A bookmark is
+ * looked up in the profile of the tab the Bookmarks page is shown in, which is where it opens.
+ */
+export type ForgetPlace = "history" | "bookmarks";
+
+/** What stays when the row's page is forgotten. */
+const stays = (place: ForgetPlace): string => place === "bookmarks" ? "The bookmark stays." : "The visit stays in History.";
+
 /** The row's button name: what it forgets, by the row's title. */
 export function historyForgetLabel(title: string): string {
   return `Forget what Mini kept of ${title}`;
@@ -62,10 +71,13 @@ export function historyForgetLabel(title: string): string {
 /** The row button's tooltip. */
 export const HISTORY_FORGET_TIP = "Mini forgets the text it kept of this page. The visit stays in History.";
 
-/** The question before forgetting: the visit stays, unseen changes go too, and it can't be undone. */
-export function historyForgetQuestion(unseen: number): string {
+/** The row button's tooltip, by where the row is. */
+export const forgetTip = (place: ForgetPlace = "history"): string => `Mini forgets the text it kept of this page. ${stays(place)}`;
+
+/** The question before forgetting: the visit (or bookmark) stays, unseen changes go too, and it can't be undone. */
+export function historyForgetQuestion(unseen: number, place: ForgetPlace = "history"): string {
   const lost = unseen > 0 ? ` The ${unseen === 1 ? "change" : `${unseen} changes`} you haven't looked at yet will go too.` : "";
-  return `Forget the text Mini kept of this page? The visit stays in History.${lost} This can't be undone.`;
+  return `Forget the text Mini kept of this page? ${stays(place)}${lost} This can't be undone.`;
 }
 
 /** What the row says once its page was forgotten. */

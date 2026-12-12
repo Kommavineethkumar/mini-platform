@@ -21,7 +21,8 @@ import { LookAgainForget } from "./LookAgainForget";
 import { LookAgainRowAsk, LookAgainRowForget } from "./LookAgainHistoryForget";
 import { lookAgainOn, snapshots } from "../lookAgain";
 import { historyChipText, historyOpensAtChange, historyRowTitle } from "../core/lookAgainHistory";
-import { historyChangeFor, lookUpHistoryChanges, resetHistoryChanges, type HistoryViewer } from "../lookAgainHistory";
+import { historyChangeFor, lookUpHistoryChanges, lookUpKeptPages, resetHistoryChanges, type HistoryViewer } from "../lookAgainHistory";
+import { barCount } from "../core/lookAgainBar";
 import { lookUpTileChanges, resetTileChanges, tileChangeFor, type TileViewer } from "../lookAgainTiles";
 
 // ---------------------------------------------------------------- start page
@@ -444,7 +445,8 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
 /**
  * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on (Labs), a bookmark whose page holds changes not looked at
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
- * opens it as it is now. A private or Agent tab shows no counts.
+ * opens it as it is now. A private or Agent tab shows no counts. A bookmark whose page Mini keeps text of in that profile also gets
+ * Forget what Mini kept of it (asked first, under the row, as on History); the bookmark stays.
  */
 export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
@@ -474,6 +476,9 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
   useEffect(() => { resetTileChanges(); }, [viewer?.id, viewer?.profile, lookOn]);
   useEffect(() => { if (lookOn) void lookUpTileChanges(items.map((x) => x.url), viewer); }, [items.map((x) => x.url).join("\n"), lookOn, viewer?.id, viewer?.profile, viewer?.private, viewer?.agent]);
+  // Which bookmarks' pages Mini keeps text of: one read of the index per showing, in the tab's profile (none in a private or Agent tab).
+  useEffect(() => { resetHistoryChanges(); if (lookOn) lookUpKeptPages(viewer); }, [lookOn, viewer?.id, viewer?.profile, viewer?.private, viewer?.agent]);
+  const keptRow = (url: string) => (viewer ? { url, by: "you" as const, ...(viewer.profile ? { profile: viewer.profile } : {}) } : undefined);
   const rename = async (r: Renamed, undoing = false) => {
     setRenaming(null);
     setFolderProblem("");
@@ -577,21 +582,26 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
           {!items.length && (words.length
             ? <Empty icon="search" title="No matching bookmarks" sub="Try fewer words." />
             : <Empty icon="bookmark" title="No bookmarks here" sub="Use the star in the address bar to bookmark the page you're on." />)}
-          {items.map((x) => (
-            <div class="hist-row" key={x.id}>
+          {items.map((x) => { const row = lookOn ? keptRow(x.url) : undefined; return (
+            <Fragment key={x.id}>
+            <div class="hist-row">
               <SiteTile url={x.url} title={x.title} />
               {renaming?.kind === "bookmark" && renaming.id === x.id
                 ? <RenameField value={x.title} label={`New name for bookmark ${x.title}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ kind: "bookmark", id: x.id, from: x.title, to })} />
                 : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
                   <button type="button" class="lnk" onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(x.url, ch, Date.now())}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip>}</button>
                 ); })()}
+              {row && viewer && <LookAgainRowForget row={row} rowKey={`bm:${x.id}`} viewer={viewer} title={x.title} place="bookmarks"
+                unseen={(() => { const ch = tileChangeFor(x.url, viewer); return ch ? barCount(ch) : 0; })()} disabled={removing.has(x.id)} />}
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id })} />
               {b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={[{ value: "", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>
               )}
               <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />
             </div>
-          ))}
+            {row && viewer && <LookAgainRowAsk row={row} rowKey={`bm:${x.id}`} viewer={viewer} indent="tile" />}
+            </Fragment>
+          ); })}
         </div>
       </div>
     </div></div>
