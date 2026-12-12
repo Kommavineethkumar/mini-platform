@@ -43,6 +43,30 @@ describe("one durable reviewed answer", () => {
     expect(request.mock.calls.some(([account, method, path]) => account === target.account && method === "GET" && path === posts()[0][2])).toBe(true);
   });
 
+  it("keeps a lost-reply check retryable through an identity outage without sending again", async () => {
+    const { request, journal } = fixtures();
+    const open = journal();
+    await expect(open.submit(review)).resolves.toEqual({ state: "unconfirmed" });
+    request.mockRejectedValueOnce(new Error("Portal temporarily unreachable"));
+    await expect(open.check(review.runId)).resolves.toEqual({ state: "unconfirmed" });
+    await expect(open.check(review.runId)).resolves.toMatchObject({ state: "shared" });
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  });
+
+  it("can recover the same exact receipt after display names change but not after the author changes", async () => {
+    const { request, journal } = fixtures();
+    const open = journal();
+    await expect(open.submit(review)).resolves.toEqual({ state: "unconfirmed" });
+    request.mockResolvedValueOnce({ ...identity, user: { id: "replacement" } });
+    await expect(open.check(review.runId)).resolves.toEqual({ state: "stale" });
+    expect(request.mock.calls.at(-1)?.[2]).toBe("/me");
+    const renamed = structuredClone(identity);
+    renamed.orgs[0].workspaces[0].projects[0].name = "Renamed brief review";
+    request.mockResolvedValueOnce(renamed);
+    await expect(open.check(review.runId)).resolves.toMatchObject({ state: "shared" });
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+  });
+
   it("makes no write after leaving the review while storage reserves it", async () => {
     const { kv, request, saved, journal } = fixtures();
     let active = true;
