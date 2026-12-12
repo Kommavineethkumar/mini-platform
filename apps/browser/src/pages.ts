@@ -254,7 +254,7 @@ export function resolveMode(): Promise<void> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let ownerQueue: Promise<unknown> = Promise.resolve();
 const serial = <T>(fn: () => Promise<T>): Promise<T> => { const p = ownerQueue.then(fn, fn); ownerQueue = p.catch(() => {}); return p; };
-const readOwners = async () => ((await mini.kv.get<Owners>(KV.owners).catch(() => undefined)) ?? {}) as Owners;
+const readOwners = async () => ((await mini.kv.get<Owners>(KV.owners, mini.context?.workspace).catch(() => undefined)) ?? {}) as Owners;
 /**
  * Change the shared owners map: `change` gets a copy of the map as stored now and returns the next one (undefined:
  * write nothing). The write is a compare-exchange against exactly what was read, retried when another view or
@@ -266,7 +266,7 @@ const readOwners = async () => ((await mini.kv.get<Owners>(KV.owners).catch(() =
 async function updateOwners(change: (o: Owners) => Owners | undefined, opts: { strict?: boolean } = {}): Promise<Owners | undefined> {
   for (let attempt = 0; attempt < 8; attempt++) {
     let raw: unknown;
-    try { raw = await mini.kv.get<unknown>(KV.owners); } catch (e) { if (opts.strict) throw e; return undefined; }
+    try { raw = await mini.kv.get<unknown>(KV.owners, mini.context?.workspace); } catch (e) { if (opts.strict) throw e; return undefined; }
     const next = change(raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Owners) } : {});
     if (!next) return undefined;
     if (await writeOwnersIf(raw, next)) { owners.value = next; ownersChannel?.postMessage(null); return next; }
@@ -472,7 +472,7 @@ export async function ownershipBeat() {
   for (let attempt = 0; attempt < 4 && !next; attempt++) {
     const now = Date.now();
     let raw: unknown;
-    try { raw = await mini.kv.get<unknown>(KV.owners); } catch { return; } // unreadable: claim nothing, overwrite nothing
+    try { raw = await mini.kv.get<unknown>(KV.owners, mini.context?.workspace); } catch { return; } // unreadable: claim nothing, overwrite nothing
     const o: Owners = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Owners) : {};
     const mine = heldTabs();
     // The record is authoritative where it exists: it names this view (keep the page, whatever the owners map says) or
