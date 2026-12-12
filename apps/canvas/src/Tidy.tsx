@@ -1,7 +1,6 @@
-// The tidy tools' UI: the align and distribute buttons shown when several shapes are selected, their
-// keyboard shortcuts, and the keys held during a drag that change how it snaps.
+// The tidy tools' UI: the align and distribute buttons shown when several shapes are selected, and which
+// key press asks for which of them. The key listeners themselves are in keymap.ts.
 
-import { useEffect, useRef } from "preact/hooks";
 import { ALIGN_MIN, DISTRIBUTE_MIN, type AlignEdge, type DistributeAxis } from "./align";
 
 export type TidyAction = { align: AlignEdge } | { distribute: DistributeAxis };
@@ -42,44 +41,4 @@ export function tidyActionFor(e: { altKey: boolean; shiftKey: boolean; metaKey: 
   return ITEMS.find((it) => it.code === e.code && it.shift === e.shiftKey)?.action ?? null;
 }
 
-/** Runs `onAction` for the align and distribute shortcuts, when `accepts` says the key press is the canvas's. */
-export function useTidyKeys(onAction: (a: TidyAction) => void, accepts: (target: HTMLElement | null) => boolean): void {
-  const live = useRef({ onAction, accepts });
-  live.current = { onAction, accepts };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const action = tidyActionFor(e);
-      if (!action || !live.current.accepts(e.target as HTMLElement | null)) return;
-      e.preventDefault();
-      live.current.onAction(action);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-}
-
 export interface SnapKeys { mod: boolean; off: boolean }
-
-/** The keys held that change snapping: Cmd/Ctrl (grid only) and backtick (off). Read it at each pointer move. */
-export function useSnapKeys(): { readonly current: SnapKeys } {
-  const keys = useRef<SnapKeys>({ mod: false, off: false });
-  useEffect(() => {
-    const k = keys.current;
-    const mods = (e: KeyboardEvent | PointerEvent) => { k.mod = e.metaKey || e.ctrlKey; };
-    const tick = (e: KeyboardEvent) => e.key === "`" || e.code === "Backquote";
-    const down = (e: KeyboardEvent) => { mods(e); if (tick(e)) k.off = true; };
-    const up = (e: KeyboardEvent) => { mods(e); if (tick(e)) k.off = false; };
-    const blur = () => { k.mod = false; k.off = false; };
-    window.addEventListener("keydown", down, true);
-    window.addEventListener("keyup", up, true);
-    window.addEventListener("pointermove", mods, true);
-    window.addEventListener("blur", blur);
-    return () => {
-      window.removeEventListener("keydown", down, true);
-      window.removeEventListener("keyup", up, true);
-      window.removeEventListener("pointermove", mods, true);
-      window.removeEventListener("blur", blur);
-    };
-  }, []);
-  return keys;
-}

@@ -25,10 +25,11 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
   await act(() => type(edit === "typing" ? "Old wording" : "Ready for @Rev"));
-  const submit = [...root.querySelectorAll("button")].find(b => b.textContent === "Send")!;
+  const submit = [...root.querySelectorAll("button")].find(b => b.textContent === "Send");
+  if (!submit) throw new Error("no Send button");
   await act(() => {
     if (edit === "typing") type("Revised wording");
-    else root.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    else root.querySelector('[role="option"]')?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     submit.click();
     submit.click();
   });

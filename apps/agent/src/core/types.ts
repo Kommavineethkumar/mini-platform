@@ -1933,6 +1933,13 @@ export interface Run { carrying?: import("./customs-carried").Carrying }
 /** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
 export interface Run { unresolved?: string[] }
 
+/** Labs (Live board): the board this run draws on and the edits people made there (core/liveboard/). Absent: no board. */
+export interface Run { liveBoard?: import("./liveboard/types").LiveBoardState }
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsLiveBoard`): draw the run's thinking on a Canvas board. Absent: the feature is off. */
+  liveBoard?: import("./liveboard/types").LiveBoardOptions;
+}
+
 /**
  * A bot's earlier chat, filed by "Start fresh" (`AgentStore.startBotFresh`): what its list shows. A filed chat is
  * read-only, is stored under the bot's id beside its record (never in it), and is deleted with the bot.

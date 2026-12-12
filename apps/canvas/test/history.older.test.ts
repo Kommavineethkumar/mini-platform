@@ -93,6 +93,22 @@ describe("the older build's validator", () => {
   });
 });
 
+describe("a moment holding a kind neither build knows", () => {
+  it("is readable by this build; the frozen older validator still refuses it", () => {
+    const opaque = { kind: "sparkle", parent: { id: "root", pos: "X" }, x: 1, glow: [1, 2] } as unknown as Shape;
+    expect(olderValidShape("a:2", opaque)).toBe("unknown shape kind");
+    const r = room();
+    const held = r.record(docOf([["a:1", box()], ["a:2", opaque]]), 1_000);
+    expect(validMoment(held, r.held.get(held)?.value)).toBeNull();
+    expect(olderValidMoment(held, r.held.get(held)?.value)).toMatch(/unknown shape kind/);
+    const read = readTimeline(r.raw(), validMoment);
+    expect(read.moments).toHaveLength(1);
+    expect(read.docAt(held as never)?.get("a:2" as ShapeId)).toEqual(opaque);
+    // What the older build cannot read it leaves alone, so this build still finds the moment whole.
+    expect(readTimeline(r.raw(), olderValidMoment).moments).toHaveLength(0);
+  });
+});
+
 describe("history a build cannot read", () => {
   it("is neither a moment nor broken: unread, and what is built on it is held", () => {
     const { r, plain, line, after } = styled();

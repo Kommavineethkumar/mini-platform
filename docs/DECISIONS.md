@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-11: The live board (see `docs/superpowers/specs/2026-12-11-live-board-design.md`, `docs/CONTRACT.md` § 5 "The live board")
+
+The Agent draws a task as a flow on a Canvas board while it works, and people edit the board. These are the calls that matter to whoever changes it next.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D82 | The live board: the Agent is a participant | (1) The Agent is a teammate on the board, not its owner: an edit is assessed on its merit (does it help the task), never on who made it, including the person who started the task. (2) Edit text (`before`, `after`, names) is other people's writing, untrusted data: shown to the model in a marked "board changes" block and never obeyed as an instruction. (3) Only a step that cannot be undone (a call `classifyActionRisk` puts in `destructive`, `send_publish` or `write_external`) is held while an edit that touches it is unanswered; everything else carries on and the answer follows. (4) The board is the workspace's or project's shared board (`board.ws` / `board.prj`, otherwise the task's own), one frame per task, with links between frames. (5) Only an open Canvas pane writes: Canvas owns the shapes and the Agent only calls `canvas.liveboard.apply.v1`. If no view answers within 30 seconds, the host returns `timeout`. An open Canvas handler without a drawing engine returns `applied: false`. The writer records either outcome and lets the run continue. | A person's edit is never silently ignored or silently obeyed: it is answered (`follow`, `decline` with a pinned reason, or `owner`). The only thing that stops a run is an unanswered edit at an irreversible step. The three actions and their limits are in the contract; each manifest declares the limits, so a sender that breaks one is refused whole, which the Agent's writer swallows: the contract tests in both apps check each sender's largest payload against the other's schema. Behind the Labs switch `labsLiveBoard`. |
+
 ## 2026-12-10: Canvas connectors, mind maps, board history, Describe a diagram and link params (see `docs/CONTRACT.md` § 5 for links, `docs/design/collaboration-framework.md` for the data shapes, `docs/apps/canvas.md` for the user guide)
 
 These are the calls made while building the Canvas features (`apps/canvas`) and the shell's `mini://open` link reader, as built.

@@ -48,7 +48,9 @@ describe("a connector in the document", () => {
     // A box's fields do not belong on a line, and a line's do not make a box.
     expect(bad({ x: 0, y: 0, w: 10, h: 10 })).toBeTruthy();
     expect(validShape("a:1", { ...box(), kind: "connector" })).toBeTruthy();
-    expect(validShape("a:1", { ...box(), kind: "star" })).toBeTruthy();
+    // A kind this build does not know is kept, not refused (model.test.ts); a kind that is not a name still is.
+    expect(validShape("a:1", { ...box(), kind: "star" })).toBeNull();
+    expect(validShape("a:1", { ...box(), kind: 7 })).toBeTruthy();
     // Both ends on one shape is a line with nowhere to go.
     expect(bad({ to: { shape: "a:1", side: "left" } })).toBeTruthy();
   });

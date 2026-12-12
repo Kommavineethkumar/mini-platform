@@ -9,7 +9,8 @@ import { Button, Dialog, IconButton } from "@mini/kit";
 import { boundsOfAll, fitViewport } from "./fit";
 import { diffDocs, diffText, type MomentId, type MomentInfo, type Timeline, unreadWords } from "./history";
 import type { Doc, ShapeId } from "./model";
-import { draw, readPalette } from "./render";
+import { readPalette } from "./palette";
+import { draw } from "./render";
 import { Layout, hitTest } from "./spatial";
 import type { Viewport } from "./tools";
 

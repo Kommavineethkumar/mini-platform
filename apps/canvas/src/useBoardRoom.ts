@@ -1,0 +1,132 @@
+// The board's room: opening it (again whenever the scope or the board changes), reading it into
+// the layout, writing a change as room ops, the one-time move onto frame-relative coordinates,
+// and the cap on how many entries a room holds. What happens to a change once it is heard (the
+// subscription) stays in App, which owns the selection and the editor it has to keep consistent.
+import { CollabConflictError, mini, type MiniCollab } from "@mini/sdk";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { CANVAS_ROOM, ROOM_MAX, conversion, fullMessage, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
+import { emptyHistory, validShape, type DocOp, type History, type Shape, type ShapeId } from "./model";
+import { Layout } from "./spatial";
+import type { Mode } from "./tools";
+import { unraf } from "./useDrawLoop";
+
+/** What the hook needs from the app. Refs are shared with it; setters are the app's own state. */
+export interface BoardRoomHost {
+  /** The copy board to open (a personal room on this device), or null for the shared canvas. */
+  copyBoard: string | null;
+  collabApi: () => MiniCollab | undefined;
+  explain: (e: unknown) => string;
+  store: { current: Layout };
+  mode: { current: Mode };
+  selRef: { current: ShapeId[] };
+  history: { current: History };
+  gesture: { current: boolean };
+  frameReq: { current: number };
+  setRoom(r: CanvasRoom | null): void;
+  setRoomBoard(b: string | null | undefined): void;
+  setError(e: string | null): void;
+  setSelectionState(ids: ShapeId[]): void;
+  setEditing(id: ShapeId | null): void;
+  setToast(t: string | null): void;
+  invalidate(): void;
+}
+
+export interface BoardRoomApi {
+  roomRef: { current: CanvasRoom | null };
+  /** Whether the room still holds entries in canvas coordinates, so a change must be re-read whole. */
+  legacy: { current: boolean };
+  /** Ids this client is converting right now: their echoes are not a teammate's edits. */
+  converting: { current: Set<string> };
+  historyLen: { undo: number; redo: number };
+  syncHistory(): void;
+  /** `restore`: the ops may bring shapes back under ids that were deleted (board history), as an undo does. */
+  write(before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[], restore?: boolean): void;
+  /** The room's entries, every x, y in its parent frame's space whatever coordinates it was written in. */
+  reread(r: CanvasRoom): Map<ShapeId, Shape>;
+  /** A writer brings a room the first Canvas wrote onto frame-relative coordinates, once (collab.ts `conversion`). */
+  convert(r: CanvasRoom): void;
+  /**
+   * Whether a change may be written: one that adds entries must leave the room within its cap. The portal refuses a
+   * request that does not, whole, so the app refuses first (paste, duplicate, an inserted diagram, an undo that brings
+   * shapes back) and writes none of it. A change that adds nothing always goes, even in a room a teammate overfilled.
+   */
+  roomFor(before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>): boolean;
+}
+
+export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
+  const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
+  const roomRef = useRef<CanvasRoom | null>(null);
+  const legacy = useRef(false);
+  const converting = useRef(new Set<string>());
+  const openGen = useRef(0);
+  // The open effect outlives the render it started in (a scope change reopens much later): it reads the host of the latest render.
+  const hostRef = useRef(host);
+  hostRef.current = host;
+
+  const failed = (e: unknown) => { if (!(e instanceof CollabConflictError)) hostRef.current.setToast(hostRef.current.explain(e)); };
+  const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[], restore = false) => {
+    const r = roomRef.current;
+    if (r && ops.length) r.batch(roomOps(before, after, ops.map((o) => o.id), restore)).catch(failed);
+  };
+  const reread = (r: CanvasRoom) => {
+    const v = readRoom(r);
+    legacy.current = !v.coords || v.stale.size > 0;
+    return v.doc;
+  };
+  const convert = (r: CanvasRoom) => {
+    if (r.readOnly) return;
+    const ops = conversion(r), ids = ops.flatMap((o) => (o.op === "set" ? [o.id] : []));
+    if (!ops.length) return;
+    for (const id of ids) converting.current.add(id);
+    r.batch(ops).catch(() => { /* kept stale: the next writer to open converts it */ }).finally(() => { for (const id of ids) converting.current.delete(id); });
+  };
+  const syncHistory = () => setHistoryLen({ undo: hostRef.current.history.current.undo.length, redo: hostRef.current.history.current.redo.length });
+  const roomFor = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>): boolean => {
+    if (after.size <= before.size || after.size <= ROOM_MAX) return true;
+    hostRef.current.setToast(fullMessage());
+    return false;
+  };
+
+  const copyBoard = host.copyBoard;
+  // A new scope key is another room, and so is another board (a link to one, navigation.tsx): open it again (the old one closes itself).
+  useEffect(() => {
+    const c = hostRef.current.collabApi();
+    let opened: { key: string; person?: string; role: string } | undefined;
+    const open = async () => {
+      const gen = ++openGen.current;
+      const h = hostRef.current;
+      if (!c) { h.setError("This version of Mini cannot open a shared canvas. Update Mini and try again."); return; }
+      roomRef.current?.close();
+      h.setRoom(null);
+      try {
+        // A copy board is the person's own room on this device, whatever scope the pane is in.
+        const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, copyBoard ? { validate: validShape, scope: "personal" } : { validate: validShape });
+        if (gen !== openGen.current) { r.close(); return; }
+        roomRef.current = r;
+        const s0 = copyBoard ? c.scope() : r.scope;
+        opened = { key: s0.key, person: s0.self?.id, role: s0.role };
+        // Before reading: the conversion shows at once, and nothing listens yet to hear it.
+        convert(r);
+        h.store.current = new Layout(reread(r));
+        h.history.current = emptyHistory(); syncHistory();
+        h.mode.current = { kind: "idle" }; h.gesture.current = false;
+        h.selRef.current = []; h.setSelectionState([]); h.setEditing(null);
+        h.setError(null);
+        h.setRoom(r); h.setRoomBoard(copyBoard);
+        try { mini.ui.setTitle("Canvas", copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
+        h.invalidate();
+      } catch (e) { if (gen === openGen.current) h.setError(h.explain(e)); }
+    };
+    void open();
+    const off = c?.onScope((s) => {
+      if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
+    });
+    return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
+      // A cancelled frame must not stay booked: the draw loop asks for a new one only when none is pending.
+      const req = hostRef.current.frameReq;
+      if (req.current) { unraf(req.current); req.current = 0; }
+    };
+  }, [copyBoard]);
+
+  return { roomRef, legacy, converting, historyLen, syncHistory, write, reread, convert, roomFor };
+}

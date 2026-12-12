@@ -12,7 +12,7 @@
 // shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
 import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
-import { isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
+import { isBox, isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
 import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
 import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
@@ -223,7 +223,7 @@ function shapeSvg(id: ShapeId, cx: SvgContext): string {
   const s = cx.layout.doc.get(id);
   if (s && isConnector(s)) return connectorSvg(s, id, cx);
   const m = cx.layout.transform(id), write = s && writerOf(s.kind);
-  if (!s || !m || !write || !m.every(Number.isFinite)) return "";
+  if (!s || !isBox(s) || !m || !write || !m.every(Number.isFinite)) return "";
   const plain = isTranslation(m);
   const parts = write(s, { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h }, cx, id);
   if (!parts.length) return "";

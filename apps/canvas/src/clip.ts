@@ -2,7 +2,7 @@
 // shape carries the list of such frames above it, outermost first; a frame turned inside another turned frame gives two
 // boxes at different angles, so the list is kept as boxes and never flattened into one. Pure: no canvas, and the doc
 // is only read, for the change that turns clipping on or off (`clipOps`).
-import type { Doc, DocOp, Rect, ShapeId } from "./model";
+import { isBox, type Doc, type DocOp, type Rect, type ShapeId } from "./model";
 import { apply, invert, type Mat, type Pt } from "./transform";
 
 /** One clipping frame's box: where it is on the canvas (`m`, from its own top-left corner), the way back, and its size. */
@@ -69,7 +69,7 @@ export function shownBounds(corners: readonly Pt[], clips: readonly Clip[]): Rec
 /** Whether the frames among `ids` clip: all of them, none of them, some of them, or undefined when there is no frame. */
 export function clipChoice(doc: Doc, ids: readonly ShapeId[]): "on" | "off" | "mixed" | undefined {
   let on = 0, off = 0;
-  for (const id of new Set(ids)) { const s = doc.get(id); if (s?.kind === "frame") { if (s.clip === true) on++; else off++; } }
+  for (const id of new Set(ids)) { const s = doc.get(id); if (isBox(s) && s.kind === "frame") { if (s.clip === true) on++; else off++; } }
   return on && off ? "mixed" : on ? "on" : off ? "off" : undefined;
 }
 
@@ -82,7 +82,7 @@ export function clipOps(doc: Doc, ids: readonly ShapeId[], on: boolean): DocOp[]
   const ops: DocOp[] = [];
   for (const id of new Set(ids)) {
     const s = doc.get(id);
-    if (s?.kind === "frame" && (s.clip === true) !== on) ops.push({ op: "update", id, patch: { clip: on ? true : undefined } });
+    if (isBox(s) && s.kind === "frame" && (s.clip === true) !== on) ops.push({ op: "update", id, patch: { clip: on ? true : undefined } });
   }
   return ops;
 }

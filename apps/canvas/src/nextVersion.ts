@@ -15,7 +15,7 @@
 import { ROOM_MAX } from "./collab";
 import { MAX_NAME, isThreadId, type Author, type ThreadId, type ThreadView } from "./feedback";
 import { between } from "./fractional";
-import { FILLS, MAX_TEXT, boxOf, edgePos, isBox, isShapeId, type BoxKind, type Doc, type DocOp, type Fill, type ParentId, type Shape, type ShapeId, type Tree } from "./model";
+import { FILLS, MAX_TEXT, boxOf, edgePos, isBox, isShapeId, type BoxKind, type Doc, type DocOp, type Fill, type ParentId, type ShapeId, type Tree } from "./model";
 import { MAX_COORD, MAX_SIZE, toDegrees, toRadians } from "./review";
 import { IDENTITY, boxBounds, localMatrix, multiply, placementOf, type Mat } from "./transform";
 
@@ -72,7 +72,7 @@ export function pieces(doc: Doc, tree: Tree, frame: ShapeId, max = MAX_VERSION_S
 }
 
 /** What a frame is called on the board: its own label, or "Frame". */
-export const frameLabel = (s: Pick<Shape, "text"> | undefined): string => s?.text?.trim() || "Frame";
+export const frameLabel = (s: { text?: unknown } | undefined): string => (typeof s?.text === "string" ? s.text.trim() : "") || "Frame";
 const ROUND_TAG = /\s·\sv\d+$/;
 /** The label of round `n`: the frame's own name with its round after it. */
 export const versionLabel = (label: string, n: number): string => `${label.replace(ROUND_TAG, "").trim() || "Frame"} · v${n}`.slice(0, MAX_TEXT);
@@ -174,7 +174,7 @@ export function parseProposal(text: string, brief: Brief, doc: Doc): { proposal:
   const raw = jsonIn(text);
   if (!isRecord(raw)) return { problem: "Mini's agent did not answer with a design. Try again, or rephrase the comments." };
   const f = doc.get(brief.frame);
-  if (f?.kind !== "frame") return { problem: "The frame was removed while Mini was drafting." };
+  if (!isBox(f) || f.kind !== "frame") return { problem: "The frame was removed while Mini was drafting." };
   const fr = isRecord(raw.frame) ? raw.frame : {};
   const size = (x: unknown, d: number) => { const n = num(x); return n !== null && n >= 1 && n <= MAX_SIZE ? Math.round(n) : Math.round(d); };
   const w = size(fr.w, f.w), h = size(fr.h, f.h);
@@ -231,7 +231,7 @@ export function placeBeside(doc: Doc, tree: Tree, frame: ShapeId, w: number, h: 
  */
 export function versionOps(doc: Doc, tree: Tree, p: Proposal, label: string, nextId: () => ShapeId): { ops: DocOp[]; frame: ShapeId; from: [ShapeId, ShapeId][] } | null {
   const old = doc.get(p.frame);
-  if (old?.kind !== "frame") return null;
+  if (!isBox(old) || old.kind !== "frame") return null;
   const at = placeBeside(doc, tree, p.frame, p.w, p.h);
   const frame = nextId();
   const ops: DocOp[] = [{

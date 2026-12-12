@@ -18,7 +18,7 @@ import { commands, pushRecent, readRecents, type Command, type CommandContext } 
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
 import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
-import type { Doc, DocOp, ShapeId, Tree } from "./model";
+import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 import { PresentMode } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
 import type { Tool, Viewport } from "./tools";
@@ -128,7 +128,7 @@ export function useNavigation(host: NavigationHost): Navigation {
 
   const { doc, tree } = host.layout();
   const order = slideOrder(doc, tree);
-  const name = (id: ShapeId): string => doc.get(id)?.text?.trim() || host.frameName(id);
+  const name = (id: ShapeId): string => textOf(doc.get(id))?.trim() || host.frameName(id);
 
   /** Pan and zoom so these shapes fill the stage. False when none of them has a box. */
   const frameOn = (ids: readonly ShapeId[], pad: number, cap = Infinity): boolean => {
@@ -199,7 +199,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     return {
       tools: h.tools, setTool: h.setTool, travel: h.travel, canUndo: h.canUndo, canRedo: h.canRedo,
       removeSelection: h.removeSelection, duplicateSelection: h.duplicateSelection, reorderSelection: h.reorderSelection,
-      selectAll: () => h.setSelection([...h.layout().tree.order]),
+      selectAll: () => { const l = h.layout(); h.setSelection(drawnOrder(l.doc, l.tree)); },
       zoomBy: h.zoomBy, fit: h.fit, panels: h.panels,
       present, hasSlides: slideOrder(h.layout().doc, h.layout().tree).length > 0, copyLink, goTo,
       clipFrames: (ids, on) => { const ops = clipOps(h.layout().doc, ids, on); if (ops.length) h.commit(ops); },

@@ -2,10 +2,11 @@
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
-import { FILLS, isConnector, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
+import { kindName } from "./kinds";
+import { isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
 import type { Guide } from "./snap";
-import { HEX_INSET, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
-import { FRAME_LABEL, LINE, wrapLines } from "./textLayout";
+import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
+import { FRAME_LABEL, LINE, TEXT_SIZE, wrapLines } from "./textLayout";
 import type { Viewport } from "./tools";
 import { isTranslation, type Mat, type Pt } from "./transform";
 
@@ -19,19 +20,6 @@ export const FILL_TOKENS: Record<Fill, [string, string]> = {
   neutral: ["--raised", "--faint"], accent: ["--sel", "--accent"], ok: ["--ok-wash", "--ok"], progress: ["--progress-wash", "--progress"],
   danger: ["--danger-wash", "--danger"], private: ["--private-wash", "--private"], none: ["", ""],
 };
-
-/** The theme's colours as the canvas needs them. Read again whenever the theme changes. */
-export function readPalette(el: Element): Palette {
-  const css = getComputedStyle(el);
-  const v = (name: string) => (name ? css.getPropertyValue(name).trim() : "") || "transparent";
-  const fills = {} as Palette["fills"];
-  for (const f of FILLS) fills[f] = { fill: v(FILL_TOKENS[f][0]), stroke: v(FILL_TOKENS[f][1]) };
-  return {
-    ground: v("--ground"), ink: v("--ink"), muted: v("--muted"), accent: v("--accent"), sel: v("--sel"),
-    font: css.getPropertyValue("--font").trim() || "system-ui, sans-serif",
-    fills, peers: Array.from({ length: 8 }, (_, i) => v(`--peer-${i}`)),
-  };
-}
 
 export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[] }
 
@@ -52,7 +40,7 @@ export interface Scene {
   guides?: readonly Guide[];
 }
 
-export const TEXT_SIZE = 16;
+export { TEXT_SIZE };
 const layouts = new Map<string, string[]>();
 
 /** Lines of a text shape, wrapped to its width. Cached: text is laid out once and drawn every frame. */
@@ -79,34 +67,39 @@ function layout(g: CanvasRenderingContext2D, text: string, width: number): strin
 /** How tall the caps of a cylinder are, as a share of its height (and never taller than half its width). */
 export const capOf = (r: Rect) => Math.min(r.h * 0.15, r.w / 2);
 
-/** The outline of a box shape. `spatial.ts` `contains` hit-tests the same outlines. */
+/** Adds one kind's outline to the current path. */
+export type Outline = (g: CanvasRenderingContext2D, r: Rect) => void;
+const box: Outline = (g, r) => g.rect(r.x, r.y, r.w, r.h);
+/** The outline of each kind of box. `spatial.ts` `contains` hit-tests the same outlines. */
+export const OUTLINES: Record<BoxKind, Outline> = {
+  rect: box, text: box, frame: box, sticky: box,
+  ellipse: (g, r) => g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2),
+  diamond: (g, r) => {
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
+    g.moveTo(cx, r.y); g.lineTo(x1, cy); g.lineTo(cx, y1); g.lineTo(r.x, cy); g.closePath();
+  },
+  hexagon: (g, r) => {
+    const cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h, inset = (r.w / 2) * HEX_INSET;
+    g.moveTo(r.x + inset, r.y); g.lineTo(x1 - inset, r.y); g.lineTo(x1, cy); g.lineTo(x1 - inset, y1); g.lineTo(r.x + inset, y1); g.lineTo(r.x, cy); g.closePath();
+  },
+  pill: (g, r) => {
+    const x1 = r.x + r.w, y1 = r.y + r.h, rad = Math.min(r.w, r.h) / 2;
+    g.moveTo(r.x + rad, r.y); g.lineTo(x1 - rad, r.y); g.arc(x1 - rad, r.y + rad, rad, -Math.PI / 2, 0);
+    g.lineTo(x1, y1 - rad); g.arc(x1 - rad, y1 - rad, rad, 0, Math.PI / 2);
+    g.lineTo(r.x + rad, y1); g.arc(r.x + rad, y1 - rad, rad, Math.PI / 2, Math.PI);
+    g.lineTo(r.x, r.y + rad); g.arc(r.x + rad, r.y + rad, rad, Math.PI, Math.PI * 1.5); g.closePath();
+  },
+  cylinder: (g, r) => {
+    const cx = r.x + r.w / 2, x1 = r.x + r.w, y1 = r.y + r.h, cap = capOf(r);
+    g.moveTo(r.x, r.y + cap); g.ellipse(cx, r.y + cap, r.w / 2, cap, 0, Math.PI, 0);
+    g.lineTo(x1, y1 - cap); g.ellipse(cx, y1 - cap, r.w / 2, cap, 0, 0, Math.PI); g.closePath();
+  },
+};
+
+/** Starts a path with the kind's outline; a kind this build does not know is outlined as a rectangle. */
 function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
-  const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
   g.beginPath();
-  switch (kind) {
-    case "ellipse": g.ellipse(cx, cy, r.w / 2, r.h / 2, 0, 0, Math.PI * 2); break;
-    case "diamond": g.moveTo(cx, r.y); g.lineTo(x1, cy); g.lineTo(cx, y1); g.lineTo(r.x, cy); g.closePath(); break;
-    case "hexagon": {
-      const inset = (r.w / 2) * HEX_INSET;
-      g.moveTo(r.x + inset, r.y); g.lineTo(x1 - inset, r.y); g.lineTo(x1, cy); g.lineTo(x1 - inset, y1); g.lineTo(r.x + inset, y1); g.lineTo(r.x, cy); g.closePath();
-      break;
-    }
-    case "pill": {
-      const rad = Math.min(r.w, r.h) / 2;
-      g.moveTo(r.x + rad, r.y); g.lineTo(x1 - rad, r.y); g.arc(x1 - rad, r.y + rad, rad, -Math.PI / 2, 0);
-      g.lineTo(x1, y1 - rad); g.arc(x1 - rad, y1 - rad, rad, 0, Math.PI / 2);
-      g.lineTo(r.x + rad, y1); g.arc(r.x + rad, y1 - rad, rad, Math.PI / 2, Math.PI);
-      g.lineTo(r.x, r.y + rad); g.arc(r.x + rad, r.y + rad, rad, Math.PI, Math.PI * 1.5); g.closePath();
-      break;
-    }
-    case "cylinder": {
-      const cap = capOf(r);
-      g.moveTo(r.x, r.y + cap); g.ellipse(cx, r.y + cap, r.w / 2, cap, 0, Math.PI, 0);
-      g.lineTo(x1, y1 - cap); g.ellipse(cx, y1 - cap, r.w / 2, cap, 0, 0, Math.PI); g.closePath();
-      break;
-    }
-    default: g.rect(r.x, r.y, r.w, r.h);
-  }
+  (Object.hasOwn(OUTLINES, kind) ? OUTLINES[kind] : OUTLINES.rect)(g, r);
 }
 
 /** Text in the middle of a shape, wrapped to its width less a margin, cut off at its box. */
@@ -192,6 +185,34 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   g.restore();
 }
 
+/** How far inside its top-left corner a placeholder's label starts. */
+const PLACEHOLDER_PAD = 6;
+/** How long a placeholder's label may be before it is cut. */
+const PLACEHOLDER_LABEL_MAX = 40;
+/** The label on a placeholder: the kind as it was stored, on one line (white space and control characters become single spaces) and cut short. */
+export function placeholderLabel(kind: string): string {
+  const name = kindName(kind).replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return name.length > PLACEHOLDER_LABEL_MAX ? `${name.slice(0, PLACEHOLDER_LABEL_MAX)}…` : name;
+}
+
+/**
+ * Draw an element of a kind this build does not know, by the one thing it can read of it: its box. A dashed outline in
+ * the muted colour with the kind's name inside, and no fill, text or style of its own: none of those fields are ours.
+ */
+function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h: number, m: Mat, pal: Palette, zoom: number) {
+  g.save();
+  g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+  g.beginPath(); g.rect(0, 0, w, h);
+  g.setLineDash(LINE_DASH);
+  g.lineWidth = 1 / zoom; g.strokeStyle = pal.muted; g.stroke();
+  g.clip();
+  g.fillStyle = pal.muted;
+  g.font = `${TEXT_SIZE}px ${pal.font}`;
+  g.textAlign = "left"; g.textBaseline = "top";
+  g.fillText(placeholderLabel(kind), PLACEHOLDER_PAD, PLACEHOLDER_PAD);
+  g.restore();
+}
+
 function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean) {
   g.save();
   g.strokeStyle = color;
@@ -269,7 +290,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const p = moved.get(id), s = p ? p.shape : doc.get(id)!;
     cutTo(p ? p.clips : layout.clipOf(id));
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === scene.editing); continue; }
-    drawShape(g, s, p ? p.m : layout.transform(id)!, pal, zoom, id === scene.editing);
+    const m = p ? p.m : layout.transform(id)!;
+    if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, m, pal, zoom); continue; }
+    drawShape(g, s, m, pal, zoom, id === scene.editing);
   }
   cutTo(NO_CLIP);
 
@@ -294,9 +317,10 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
       continue;
     }
-    const p = moved.get(id), s = p ? p.shape : doc.get(id), m = p ? p.m : layout.transform(id);
-    const resizable = scene.handles && scene.selection.length === 1;
-    if (s && m && !isConnector(s) && !isTranslation(m)) {
+    const p = moved.get(id), at = p ? p.shape : doc.get(id), s = boxed(at), m = p ? p.m : layout.transform(id);
+    // A placeholder is selected, moved and deleted, never resized: its size is its own build's to set.
+    const resizable = scene.handles && scene.selection.length === 1 && !isOpaque(at);
+    if (s && m && !isTranslation(m)) {
       // A turned shape (or one in a turned frame): its own outline and handles, turned with it, so each handle is on the side or corner it resizes.
       g.save();
       g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);

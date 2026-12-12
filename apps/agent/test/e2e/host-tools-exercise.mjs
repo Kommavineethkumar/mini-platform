@@ -18,6 +18,7 @@ const EXPECTED = {
   "agent.run.cancel.v1": /no run/i,
   "agent.run.pause.v1": /no run/i,
   "agent.run.steer.v1": /no run/i,
+  "agent.run.board.v1": /no run/i,
   "agent.chat.fork.v1": /chat does not exist/i,
   "agent.skill.read.v1": /no such skill/i,
   "checkin.check.preview.v1": /organisation workspace/i,
@@ -108,6 +109,7 @@ const PLAN = [
   ["agent.run.cancel", { task: "run_does_not_exist" }],
   ["agent.run.pause", { task: "run_does_not_exist" }],
   ["agent.run.steer", { task: "run_does_not_exist", text: "stop" }],
+  ["agent.run.board", { task: "run_does_not_exist", edits: [{ id: "exercise-edit-1", by: { id: "exercise", name: "Exercise" }, at: Date.now(), kind: "change", step: "s1", before: "Old", after: "New" }] }],
   ["agent.chat.fork", { conversationId: "conv_does_not_exist" }],
   ["agent.skill.read", { name: "does-not-exist" }],
   ["agent.widget.runs", {}],
@@ -128,6 +130,7 @@ const PLAN = [
   ["browser.snooze.wake", {}],
   ["browser.widget.tabs", {}],
   ["browser.widget.recent", {}],
+  ["builder.draft.create", { sentence: "A tracker for the books I read" }],
   ["builder.widget.drafts", {}],
   ["canvas.widget.boards", {}],
   // ---- capital

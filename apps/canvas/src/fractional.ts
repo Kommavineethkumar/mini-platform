@@ -28,7 +28,7 @@ function after(a: string): string {
 
 function before(b: string): string {
   const last = at(b[b.length - 1]);
-  return last > 1 ? b.slice(0, -1) + DIGITS[last - 1] : b.slice(0, -1) + "0" + MID;
+  return last > 1 ? b.slice(0, -1) + DIGITS[last - 1] : `${b.slice(0, -1)}0${MID}`;
 }
 
 /** A position between two neighbours; null for no neighbour on that side. */
