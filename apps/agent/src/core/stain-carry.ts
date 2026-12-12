@@ -14,6 +14,10 @@
 // Memory is one more way in and out (round thirty-five): a value the agent saves to memory, or that a finished run's
 // episode keeps in its last words, is kept as gone into Memory, and it is marked again when memory brings it back into a
 // later run's prompt or a recall, in any workspace, since a note kept for the person is recalled in every one.
+//
+// The clipboard is another (round seventy-seven, ./stain-clipboard.ts): a copy out of the Agent that holds marked values
+// carries them, with their sites, in a private clipboard flavour; a paste of it into the Agent's own composer keeps them as
+// gone into the Clipboard, and a run marks them again where the person's own messages hold them.
 import { updateKv } from "./store";
 import { MAX_HISTORY_CHARS, MIN_ADDRESS, normalizeStain, sendsOut, toolResultTexts, type StainTable } from "./stain";
 import { amountOf, amountsIn, sameAmount } from "./stain-amount";
@@ -52,11 +56,17 @@ const VIA = /^[A-Za-z][A-Za-z0-9 -]{0,39}$/;
  */
 export const MEMORY_VIA = "Memory";
 const MEMORY_ACTION = "agent.memory.";
+/**
+ * The `via` of a value the person pasted into the Agent's own composer from a copy out of the Agent that carried the private
+ * clipboard flavour (./stain-clipboard.ts, round seventy-seven). It is read back only from the person's own messages (the
+ * prompt of a run and the earlier ones of its chat), never from a tool's output, so it is its own entry too.
+ */
+export const CLIPBOARD_VIA = "Clipboard";
 const keyOf = (e: Pick<CarriedStain, "workspace" | "value" | "origin"> & { via?: string }) =>
-  `${e.workspace}\n${e.value.includes("@") ? e.value.toLowerCase() : e.value}\n${e.origin}${e.via === MEMORY_VIA ? "\nmemory" : ""}`;
+  `${e.workspace}\n${e.value.includes("@") ? e.value.toLowerCase() : e.value}\n${e.origin}${e.via === MEMORY_VIA ? "\nmemory" : e.via === CLIPBOARD_VIA ? "\nclipboard" : ""}`;
 
 /** A value worth carrying: not cut short on a card, long enough to mean something, or an amount. */
-function carryable(raw: unknown): string | undefined {
+export function carryable(raw: unknown): string | undefined {
   // A value cut short on a card ends in "…" (which NFKC would turn into "...").
   if (typeof raw !== "string" || raw.trimEnd().endsWith("…")) return undefined;
   const v = normalizeStain(raw);
@@ -179,6 +189,36 @@ export function carriedIn(list: readonly CarriedStain[], workspace: string, cont
   return mine.filter((e) => filled.some((t) => holdsValue(t, e.value)));
 }
 
+/** What the model can still read of a chat's tool results, newest first up to the history bound. */
+export function recentToolTexts(history: readonly ModelMessage[]): string[] {
+  const texts = toolResultTexts(history);
+  const picked: string[] = [];
+  let chars = 0;
+  for (let i = texts.length - 1; i >= 0 && chars < MAX_HISTORY_CHARS; i--) {
+    const t = texts[i];
+    if (t === undefined) continue;
+    picked.push(t);
+    chars += t.length;
+  }
+  return picked;
+}
+
+/** The person's own messages in a chat's history (their text, never a tool's result), newest first up to the history bound. */
+export function personTexts(history: readonly ModelMessage[]): string[] {
+  const picked: string[] = [];
+  let chars = 0;
+  for (let i = (history?.length ?? 0) - 1; i >= 0 && chars < MAX_HISTORY_CHARS; i--) {
+    const msg = history[i];
+    if (msg?.role !== "user") continue;
+    const parts = typeof msg.content === "string" ? [msg.content] : Array.isArray(msg.content) ? msg.content.flatMap((b) => (b?.type === "text" && typeof b.text === "string" ? [b.text] : [])) : [];
+    for (const t of parts) {
+      picked.push(t);
+      chars += t.length;
+    }
+  }
+  return picked;
+}
+
 /**
  * One task's view of the carried values: read once when the task starts, written through when the task writes a stained
  * value into Mini. Shared by a task's sub-agents (they share its stain table). Storage trouble keeps what this task learned
@@ -211,10 +251,11 @@ export class CarryBook {
 
   /**
    * Mark again, in the task's table, every carried value a tool's output holds (`fromMemory`: the output is what the agent's
-   * memory brought back, see `carriedIn`). Returns how many it found.
+   * memory brought back, see `carriedIn`). Returns how many it found. A value kept from a paste is not read back here: it
+   * marks only the person's own messages (`markPrompt`).
    */
   markIn(content: unknown, fromMemory = false): number {
-    const found = carriedIn(this.list, this.workspace, content, fromMemory);
+    const found = carriedIn(this.list.filter((e) => e.via !== CLIPBOARD_VIA), this.workspace, content, fromMemory);
     for (const e of found) this.table.recordCarried(e.origin, e.value, e.via);
     return found.length;
   }
@@ -224,16 +265,21 @@ export class CarryBook {
    * history bound), so a value an earlier turn read back from a note is marked in this turn too.
    */
   markHistory(history: readonly ModelMessage[]): number {
-    const texts = toolResultTexts(history);
-    const picked: string[] = [];
-    let chars = 0;
-    for (let i = texts.length - 1; i >= 0 && chars < MAX_HISTORY_CHARS; i--) {
-      const t = texts[i];
-      if (t === undefined) continue;
-      picked.push(t);
-      chars += t.length;
-    }
+    const picked = recentToolTexts(history);
     return picked.length ? this.markIn(picked) : 0;
+  }
+
+  /**
+   * Mark again the values the person pasted into the composer with the private clipboard flavour (round seventy-seven) that
+   * the person's own messages hold: this run's prompt and the earlier messages of its chat (`personTexts`). Only those
+   * values, only in this workspace, and only marks more. Returns how many it found.
+   */
+  markPrompt(texts: readonly string[]): number {
+    const filled = texts.filter((t) => t.trim());
+    if (!filled.length) return 0;
+    const found = carriedIn(this.list.filter((e) => e.via === CLIPBOARD_VIA), this.workspace, filled);
+    for (const e of found) this.table.recordCarried(e.origin, e.value, e.via);
+    return found.length;
   }
 
   /**

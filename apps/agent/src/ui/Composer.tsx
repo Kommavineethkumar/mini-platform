@@ -31,6 +31,7 @@ import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { PortholeCard, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
+import { stainFlavourOf } from "./copy";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -1262,6 +1263,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               // Stain (labs): pasted words are not typed words; a page's address pasted here is not washed as the person's own.
               const words = e.clipboardData?.getData("text/plain");
               if (words) c.noteHandedIn?.(words);
+              // Stain (labs, round seventy-seven): a copy out of the Agent that held marked values carries them, with their
+              // sites, in a private flavour; the values the pasted words hold stay marked "by way of the clipboard".
+              const flavour = words ? stainFlavourOf(e.clipboardData) : "";
+              if (words && flavour) c.noteClipboardStain?.(words, flavour);
               const files = imageFiles(e.clipboardData);
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.

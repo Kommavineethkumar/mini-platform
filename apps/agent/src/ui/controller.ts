@@ -54,7 +54,7 @@ import { notePanes } from "../core/customs-panes";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
-import { copyText } from "./copy";
+import { copyText, setStainClipSource } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { liveBoardOptions, requestBoard } from "../core/liveboard";
@@ -119,6 +119,8 @@ import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName,
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
+import { CLIPBOARD_VIA, STAIN_CARRY_KEY, cleanCarried, rememberCarried } from "../core/stain-carry";
+import { chatStainTable, clipFlavour, clipValues, readClipFlavour } from "../core/stain-clipboard";
 import { FILE_SWAP_MAX_BYTES, MAX_COPIES_ALL, NOTE_UNDO_MS, fileCopyOf, filesReadText, isFilesRevision, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
@@ -445,6 +447,8 @@ export class Controller {
     platform.stainWashes = (runId) => this.stainRecord(runId);
     platform.surfaceAction = (surfaceId, signal) => this.surfaceWaits.wait(surfaceId, signal);
     this.platform = platform;
+    // Stain (labs, round seventy-seven): a copy out of the Agent that holds marked values carries them in a private flavour.
+    this.stainClipOff = setStainClipSource((text) => this.stainClipFor(text));
     // Host storage where the SDK has it; `localStorage` only without (tests, the app run on its own).
     const stainKv = typeof (mini as { kv?: { get?: unknown } }).kv?.get === "function" ? platform.store : undefined;
     const local = pageStorage();
@@ -856,6 +860,7 @@ export class Controller {
     const released = Promise.all([drafts, this.unsent.close({ retain, until })]).then(() => undefined);
     clearTimeout(this.bindRetry);
     this.disposed = true;
+    this.stainClipOff?.();
     this.modelBarrier?.finish();
     this.modelBarrier = undefined;
     this.botsLoaded?.dispose();
@@ -2852,6 +2857,8 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    // Stain (labs): a paste's values are kept before the run that reads them starts (`noteClipboardStain`).
+    if (this.stainClipWrite) await this.stainClipWrite;
     const recoveryId = !opts.attachments || opts.fromDraft ? this.shownRec() : undefined;
     const recovery = recoveryId ? this.reviewedDrafts.get(recoveryId) : undefined;
     if (recovery && !opts.fromDraft) {
@@ -4023,6 +4030,47 @@ export class Controller {
     if (!t.trim()) return;
     const now = Date.now();
     this.stainHandedIn = [...this.stainHandedIn.filter((p) => now - p.at < WASH_KEEP_MS && p.text !== t), { text: t, at: now }].slice(-MAX_PASTED);
+  }
+
+  /** Takes the controller's flavour source off the copy helper (`setStainClipSource`). */
+  private stainClipOff?: () => void;
+  /** A paste's values still being written to the kept list; a send waits for it, so its run reads them. */
+  private stainClipWrite?: Promise<unknown>;
+
+  /**
+   * Stain (labs, round seventy-seven): the private clipboard flavour for text copied out of the Agent: the values the open
+   * chat's stain marks in it (read as a new run in that chat would start its table: the page text in its history, the
+   * values read back from Mini's apps and those pasted with the flavour), with their sites, never the text around them.
+   * Undefined at once with the lab off, so the copy is exactly as before.
+   */
+  private stainClipFor(text: string): Promise<string | undefined> | undefined {
+    if (!stainOn(this.mini.settings) || this.disposed) return undefined;
+    const history = this.state.conv?.history;
+    if (!history?.length || !String(text ?? "").trim()) return undefined;
+    const ws = this.mini.context?.workspace ?? "";
+    const now = Date.now();
+    return (async () => {
+      const carried = cleanCarried(await this.platform.store.get<unknown>(STAIN_CARRY_KEY).catch(() => undefined), now);
+      return clipFlavour(clipValues(chatStainTable(history, carried, ws), text));
+    })();
+  }
+
+  /**
+   * Stain (labs, round seventy-seven): a paste into the composer carried the private clipboard flavour. The values it names
+   * that the pasted words hold are kept as gone into the Clipboard for this workspace (./stain-carry.ts), so the run this
+   * message starts, and later runs of the chat, mark them again with their sites. Only marks more; nothing with the lab off.
+   */
+  noteClipboardStain(words: string, flavour: string): void {
+    if (!stainOn(this.mini.settings) || this.disposed) return;
+    const items = readClipFlavour(flavour, words);
+    if (!items.length) return;
+    const ws = this.mini.context?.workspace ?? "";
+    const now = Date.now();
+    const write = updateKv<unknown>(this.platform.store, STAIN_CARRY_KEY, (cur) => rememberCarried(cleanCarried(cur, now), items, CLIPBOARD_VIA, ws, now)).catch(() => undefined);
+    const mine = write.finally(() => {
+      if (this.stainClipWrite === mine) this.stainClipWrite = undefined;
+    });
+    this.stainClipWrite = mine;
   }
 
   /**
