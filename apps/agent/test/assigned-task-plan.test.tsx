@@ -59,6 +59,38 @@ const start = () => act(async () => {
   expect(b).toBeDefined(); b?.click();
 });
 
+it("retries private revision records without saving or publishing", async () => {
+  const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
+    taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),
+    reviewerId: "reviewer", workflowRevision: "workflow", reviewedRevision: seed.reviewedRevision,
+    feedbackRecordedAt: 1, path: "/fixture-plan" };
+  const portal = vi.fn();
+  const f = fixture(seed, portal);
+  const scope = [source.account, source.hostWorkspace, source.projectId, source.ownerId, source.taskId, source.admissionId,
+    source.originalResultId, source.reviewedRevision, source.feedbackRecordedAt];
+  const address = "assigned-plan-revision:" + createHash("sha256").update(JSON.stringify(scope)).digest("hex");
+  const publication = { id: "saved-revision", digest: "d".repeat(64), previewDigest: "e".repeat(64) };
+  f.journal.set(address + ":publication", publication);
+  const original = f.mini.kv.get;
+  let failed = false;
+  const read = vi.fn(((k: string) => {
+    if (k === address + ":publication" && !failed) { failed = true; return Promise.reject(new Error("Unavailable")); }
+    return original(k);
+  }) as typeof original);
+  f.mini.kv.get = read as typeof original;
+  await act(async () => render(h(AssignedPlanRevision, { mini: f.mini, source, current: () => true }), root));
+  await waitText("Mini could not read the private revision check.");
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  expect(button("Write revised plan")?.disabled).toBe(true);
+  const retry = need(button("Retry private revision check"), "retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(button("Check revision publication")?.disabled).toBe(false));
+  expect(read.mock.calls.filter(([k]) => k === address + ":publication")).toHaveLength(2);
+  expect(f.journal.get(address + ":publication")).toEqual(publication);
+  expect(portal).not.toHaveBeenCalled();
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
 it("requires a fresh private plan preview after editing just before Save", async () => {
   const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
     taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),

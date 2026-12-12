@@ -68,6 +68,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
   const [published,setPublished] = useState<PendingPublication>();
   const [decision,setDecision] = useState<Decision>();
   const [ready,setReady] = useState(false);
+  const [readFailed,setReadFailed] = useState(false);
   const [busy,setBusy] = useState(false);
   const [status,setStatus] = useState("");
   const active = useRef(true);
@@ -94,14 +95,26 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
       throw new Error("Invalid revision receipt check.");
     return record;
   };
+  const readChecks = async () => {
+    if (!here() || lock.current) return;
+    lock.current = true;
+    setReadFailed(false); setStatus("");
+    try {
+      const key = await address();
+      if (!here()) return;
+      const [record, confirmation] = await Promise.allSettled([load(key), loadPublication(`${key}:publication`)]);
+      if (!here()) return;
+      if (record.status !== "fulfilled" || confirmation.status !== "fulfilled") throw new Error("Private checks unreadable.");
+      setPending(record.value); setPublication(confirmation.value); setReady(true);
+    } catch {
+      if (here()) { setStatus("Mini could not read the private revision check."); setReadFailed(true); }
+    } finally {
+      lock.current = false;
+    }
+  };
   useEffect(() => {
     active.current = true;
-    void (async () => {
-      try {
-        const [record, confirmation] = await Promise.all([load(await address()),loadPublication(await publicationAddress())]);
-        if (here()) { setPending(record); setPublication(confirmation); setReady(true); }
-      } catch { if (here()) setStatus("Mini could not read the private revision check."); }
-    })();
+    void readChecks();
     return () => { active.current = false; };
   }, []);
   const reviewInput = (replacementDigest: string) => parent ? {
@@ -311,6 +324,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
 
   return <section aria-label={parent ? "Private version 3 draft" : "Private plan revision"}>
     {status && <p role="status">{status}</p>}
+    {readFailed && <Button size="sm" onClick={() => void readChecks()}>Retry private revision check</Button>}
     {published && <>
       <p role="status">{parent ? "Version 3 published for fresh review. The card did not move." :
         "Revised plan published for fresh review. The card did not move."}</p>
