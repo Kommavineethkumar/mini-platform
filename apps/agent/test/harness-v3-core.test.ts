@@ -153,6 +153,19 @@ describe("rewindFiles: conflict-checked restore", () => {
     expect(readable.invocations.some((i) => i.action === "editor.write.v1")).toBe(false);
   });
 
+  it("does not overwrite an unreadable file even after an explicit force choice", async () => {
+    const conv = chat("c", { checkpoints: [{ id: "k", runId: "r", label: "l", itemCount: 0, historyLength: 0, createdAt: 1,
+      files: [{ action: "editor.write.v1", app: "dev.mini.editor", path: "/x.md", existed: true, beforeContent: "before", afterContent: "after", at: 1 }] }] });
+    const p = new FakePlatform({ actions: editor(), invoke: (id) => {
+      if (id === "editor.read.v1") throw new Error("Fixture read failed");
+      return { status: "ok", output: {} };
+    } });
+    expect(await rewindFiles(p, conv, "k", { force: true })).toMatchObject({
+      restored: 0, skipped: 1, errors: [expect.stringContaining("Cannot verify")],
+    });
+    expect(p.invocations.some(i => i.action === "editor.write.v1")).toBe(false);
+  });
+
   it("reports legacy truncated copies and unknown checkpoints", async () => {
     const p = new FakePlatform({ actions: editor() });
     const conv = chat("c", { checkpoints: [{ id: "k", runId: "r", label: "l", itemCount: 0, historyLength: 0, createdAt: 1, files: [{ action: "editor.write.v1", app: "dev.mini.editor", path: "/x.md", existed: true, beforeContent: "abc…[99 more characters]", at: 1 }] }] });
