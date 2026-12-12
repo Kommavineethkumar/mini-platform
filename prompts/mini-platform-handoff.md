@@ -15641,7 +15641,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1808: Make the installed Workshop-to-Team Board action API rehearsal repeatable
 
-**Status:** Repository opt-in API regression verified on main (3bff8d4f4). Wrong artifact pins rejected before startup; exact two-user action test and existing Reader fixture compatibility passed. Rendered UI, client rejoin/restart, release and deployment remain separate.
+**Status:** Repository opt-in API regression verified on main (3bff8d4f4). Wrong artifact pins rejected before startup; exact two-user action test and existing Reader fixture compatibility passed. Same-profile teammate Host restart also verified through the opt-in API mode (15538e1db): installs, grants, task and comment persisted without replay. Rendered UI, sign-in re-enrollment, release and deployment remain separate.
 
 **Prompt:** Add an opt-in Workshop-to-Team Board action API test using the existing provider-disabled Host fixture and disposable Portal example. Pin the Host, Portal, Canvas and Team Board artifacts, create two invited members in separate profiles, and install both apps in their shared workspace through ordinary scoped review. Use exact installed app view tokens for the actions. Publish one decision with a follow-up assigned to the other member, then use their Team Board session to write one comment. A new view token and fresh reads should see exactly one decision, follow-up and comment, and the outsider profile must not be able to read the task or its comments. Do not install any unrelated app, connect a real account, contact a provider, use direct DB writes, or enable release updates. Abort on mismatched scope or artifact digest, and record only sanitized receipts.
 
@@ -15694,3 +15694,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Infer the local Map type while applying history changes before returning the immutable document view.
 
 **Verification:** 73 history tests and full Canvas TypeScript on the isolated correction.
+
+## Prompt 1815: Recover a tagged Canvas bot reply after a temporary read error
+
+**Status:** Verified on main (0a28969a7). Not deployed.
+
+**Prompt:** Keep waiting on the same acknowledged run within the existing deadline; stop if the board closes and never trigger it again.
+
+**Verification:** 67 focused Canvas tests and full TypeScript on the corrected history baseline.
+
+## Prompt 1816: Keep a Files draft visible when folder refresh fails
+
+**Status:** Verified on main (e16ca0ddf). Not deployed.
+
+**Prompt:** Do not replace an open draft with the missing-folder screen after a late failure; preserve the normal recovery after explicit discard.
+
+**Verification:** 76 Files tests and full TypeScript.
+
+## Prompt 1817: Ask before dropping unsaved Team Board milestone edits
+
+**Status:** Verified on main (100406a17). Not deployed.
+
+**Prompt:** Back, Close, or linked-task navigation should keep an unsaved draft until the person explicitly discards it.
+
+**Verification:** 47 focused Team Board tests, two opt-ins skipped, full TypeScript.
+
+## Prompt 1818: Keep the selected Browser project profile after a read error
+
+**Status:** Verified on main (755b22b5a). Not deployed.
+
+**Prompt:** Retain the last confirmed identity within the exact same scope; never use it in another workspace.
+
+**Verification:** 86 Browser tests and full TypeScript.
+
+## Prompt 1819: Do not launch Reader from a replaced Portal workspace review
+
+**Status:** Verified on main (e9995dd11). Not deployed.
+
+**Prompt:** Guard the Reader handoff and fallback excerpt by the original workspace; keep fresh review controls usable.
+
+**Verification:** 20 mocked Portal tests and focused TypeScript.
