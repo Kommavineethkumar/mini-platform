@@ -85,7 +85,8 @@ describe("agent actions on a real PDF", async () => {
     f.session.openPath = async (path) => {
       f.session.state = { ...f.state, path: String(path), status: "loading", generation: 2 };
       await Promise.resolve();
-      return f.session.state = { ...f.state, path: "replacement.pdf", generation: 3 };
+      f.session.state = { ...f.state, path: "replacement.pdf", generation: 3 };
+      return f.session.state;
     };
     await expect(f.h["reader.open.v1"]({ path: "requested.pdf", page: 1 })).rejects.toThrow(/open PDF changed/i);
     expect(f.calls).toEqual([]);
