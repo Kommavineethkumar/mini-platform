@@ -19,6 +19,7 @@ const fx = vi.hoisted(() => ({
   handled: [] as string[],
   calls: [] as { id: string; input: unknown }[],
   sent: [] as { intent: string; data: unknown }[],
+  opened: [] as unknown[],
 }));
 const kvHost = vi.hoisted(() => {
   const data = new Map<string, unknown>();
@@ -44,7 +45,7 @@ vi.mock("@mini/sdk", () => {
       context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "full-page" },
       on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
       handle: (id: string) => { fx.handled.push(id); return () => {}; },
-      ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); } },
+      ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); }, openView: (target: unknown) => { fx.opened.push(target); } },
       intents: { initial: () => null, send: async (req: { intent: string; data: unknown }) => { fx.sent.push(req); return { ok: true, handler: "dev.mini.browser/main" }; } },
       typed: () => ({ call: async (id: string, input: unknown) => {
         fx.calls.push({ id, input });
@@ -116,7 +117,7 @@ beforeAll(async () => {
 }, 30_000);
 beforeEach(async () => {
   kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
-  fx.toasts.length = 0; fx.sent.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
+  fx.toasts.length = 0; fx.sent.length = 0; fx.opened.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
   fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
   fx.disk.set("other.pdf", { bytes: synthPdf(2), mtime: 1000 });
   document.body.append(host);
@@ -203,7 +204,7 @@ it("cannot copy a citation from a dismissed More menu and copies once after reop
 
 it.each([
   ["Ask the Agent", "ask.agent"],
-  ["to Notes", "create.note"],
+  ["to Notes", "share.text"],
 ])("sends nothing from a dismissed Reader handoff (%s)", async (label, intent) => {
   await open(`${WORKSPACE}/papers/paper.pdf`);
   await more();
@@ -239,4 +240,25 @@ it.each(["Escape", "PDF switch"])("keeps the current PDF open after a stale Clos
 
   await press("Close PDF");
   expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
+});
+
+// Where a note saved from the Reader came from: "Save … to Notes" opens Notes' capture sheet naming the workspace PDF and the
+// page on screen, "Save PDF to Notes" offers the document itself, and "Kept about this PDF" opens Notes' panel for it.
+it("Save page to Notes hands Notes' capture sheet the page with the PDF's path and page", async () => {
+  await open("papers/paper.pdf");
+  await press("Save page to Notes");
+  expect(fx.sent).toEqual([{ intent: "share.text", data: { text: "Section 1 of the paper, with words of its own for page 1.", title: "paper", sourceTitle: "paper", app: "Reader", path: "papers/paper.pdf", page: 1 } }]);
+  // Nothing is saved until the person presses Save in Notes, so nothing claims it was.
+  expect(fx.toasts).toEqual([]);
+});
+
+it("Save PDF to Notes and Kept about this PDF open Notes' own views for the open document", async () => {
+  await open("papers/paper.pdf");
+  await press("Save PDF to Notes");
+  await press("Kept about this PDF");
+  expect(fx.opened).toEqual([
+    { app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "paper", path: "papers/paper.pdf", page: 1, app: "Reader", prefer: "bookmark" } } },
+    { app: "dev.mini.notes", view: "about", slot: "sidebar-panel", params: { path: "papers/paper.pdf", page: 1, title: "paper" } },
+  ]);
+  expect(fx.sent).toEqual([]);
 });
