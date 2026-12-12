@@ -330,7 +330,7 @@ describe("collecting the stream", () => {
 
   it("does not offer to insert a clipped diagram even when an oversized stream chunk starts with usable Mermaid", async () => {
     const heard: string[] = [];
-    const oversized = FLOW + "\n" + " ".repeat(MAX_SOURCE) + "\n  b --> missing";
+    const oversized = `${FLOW}\n${" ".repeat(MAX_SOURCE)}\n  b --> missing`;
     const reply = await readReply(stream([
       { type: "text", text: oversized }, { type: "done", stopReason: "end_turn" },
     ]), text => heard.push(text));
