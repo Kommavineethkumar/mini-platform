@@ -43,6 +43,7 @@ pub mod federation;
 pub mod gateway_proxy;
 pub mod global_scale;
 pub mod http;
+pub mod hyper_scale;
 pub mod joint_run;
 pub mod knowledge;
 pub mod mentions;
