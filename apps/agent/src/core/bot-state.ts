@@ -1,3 +1,4 @@
+import { HALLWAY, cleanRoom, type RoomTag } from "./memory/rooms";
 import type { BotMemoryDoc, BotMemoryEntry, KvStore } from "./types";
 
 const MAX_BOT_MEMORY_BYTES = 64 * 1024;
@@ -15,6 +16,32 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
+/** Customs (labs): the Room id a value keeps when its stored tag cannot be read. No run's Room is this, so it stays walled. */
+export const SEALED_BOTMEM_ROOM = "_unknown";
+
+/**
+ * Customs (labs), round sixty-one: an entry's Room tag as stored, cleaned (`core/customs-botmem.ts`). None, or the
+ * hallway's id, is shared; a tag that cannot be read keeps the value walled from every run in a Room or the hallway.
+ */
+function entryRoom(entry: Record<string, unknown>): Pick<BotMemoryEntry, "room" | "roomName"> {
+  if (entry.room === undefined || entry.room === null || entry.room === "") return {};
+  const r = cleanRoom({ id: entry.room, name: entry.roomName });
+  if (!r) return { room: SEALED_BOTMEM_ROOM };
+  if (r.id === HALLWAY) return {};
+  return { room: r.id, ...(r.name ? { roomName: r.name } : {}) };
+}
+
+/**
+ * The Room tag a written value takes. `undefined` keeps the tag the key already had (the person's edit, another caller,
+ * a run with the lab off): a value walled in a Room stays walled when someone changes it. `null` writes a shared value
+ * (a run in the hallway); a Room writes that Room's tag.
+ */
+function writeTag(prev: BotMemoryEntry | undefined, room: RoomTag | null | undefined): Pick<BotMemoryEntry, "room" | "roomName"> {
+  if (room === null) return {};
+  if (room === undefined) return prev?.room ? { room: prev.room, ...(prev.roomName ? { roomName: prev.roomName } : {}) } : {};
+  return entryRoom({ room: room.id, roomName: room.name });
+}
+
 /** Normalize a `bot-mem:<id>` document, migrating legacy `bot-state:<id>` keys transparently on read. */
 export async function readBotMemoryDoc(store: KvStore, conversationId: string, now = Date.now()): Promise<BotMemoryDoc> {
   const raw = await store.get<unknown>(botMemoryKey(conversationId));
@@ -26,7 +53,7 @@ export async function readBotMemoryDoc(store: KvStore, conversationId: string, n
       const ttlMs = typeof entry.ttlMs === "number" && entry.ttlMs > 0 ? entry.ttlMs : undefined;
       if (ttlMs && updatedAt > 0 && now - updatedAt > ttlMs) continue;
       const kind = entry.kind === "cursor" || entry.kind === "seen" || entry.kind === "summary" || entry.kind === "note" ? entry.kind : undefined;
-      keys[k] = { value: entry.value, updatedAt, ...(kind ? { kind } : {}), ...(ttlMs ? { ttlMs } : {}) };
+      keys[k] = { value: entry.value, updatedAt, ...(kind ? { kind } : {}), ...(ttlMs ? { ttlMs } : {}), ...entryRoom(entry) };
     }
     const seen: Record<string, string[]> = {};
     if (isPlainRecord(raw.seen)) {
@@ -89,7 +116,7 @@ export async function setBotMemoryEntry(
   conversationId: string,
   key: string,
   value: unknown,
-  opts: { kind?: BotMemoryEntry["kind"]; ttlMs?: number; now?: number } = {},
+  opts: { kind?: BotMemoryEntry["kind"]; ttlMs?: number; now?: number; room?: RoomTag | null } = {},
 ): Promise<BotMemoryDoc> {
   const cleanKey = key.trim();
   if (!cleanKey || cleanKey.length > 120) {
@@ -105,6 +132,7 @@ export async function setBotMemoryEntry(
       updatedAt: now,
       ...(opts.kind ? { kind: opts.kind } : doc.keys[cleanKey]?.kind ? { kind: doc.keys[cleanKey]!.kind } : {}),
       ...(opts.ttlMs && opts.ttlMs > 0 ? { ttlMs: opts.ttlMs } : {}),
+      ...writeTag(doc.keys[cleanKey], opts.room),
     };
   }
   doc.updatedAt = now;
@@ -117,13 +145,14 @@ export async function patchBotMemoryObject(
   conversationId: string,
   patch: Record<string, unknown>,
   now = Date.now(),
+  room?: RoomTag | null,
 ): Promise<BotMemoryDoc> {
   const doc = await readBotMemoryDoc(store, conversationId, now);
   for (const [rawKey, value] of Object.entries(patch)) {
     const k = rawKey.trim();
     if (!k || k.length > 120) continue;
     if (value === null || value === undefined) delete doc.keys[k];
-    else doc.keys[k] = { value, updatedAt: now, ...(doc.keys[k]?.kind ? { kind: doc.keys[k]!.kind } : {}) };
+    else doc.keys[k] = { value, updatedAt: now, ...(doc.keys[k]?.kind ? { kind: doc.keys[k]!.kind } : {}), ...writeTag(doc.keys[k], room) };
   }
   doc.updatedAt = now;
   await writeBotMemoryDoc(store, conversationId, doc);
