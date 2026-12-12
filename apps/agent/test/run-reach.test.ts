@@ -109,3 +109,15 @@ describe("receiptRows", () => {
     expect(Object.fromEntries(rows)).toMatchObject({ Started: "9:00", Changed: "Nothing", "Left Mini": "1 step", "Allowed for this task": "2 actions", "Not classified": "1 step" });
   });
 });
+
+it.each(["mini", "outside"] as const)("keeps an unconfirmed %s write out of the receipt's counts and reversible verdict", reach => {
+  const t = runReach([step({ action: reach === "mini" ? "notes.create.v1" : "mail.send.v1",
+    risk: reach === "mini" ? "write_local" : "send_publish", unsettled: true })]);
+  expect(t).toMatchObject({ mini: 0, outside: 0, unconfirmed: 1 });
+  expect(reachLine(t)).toContain("1 unconfirmed");
+  expect(runReversibility({ status: "done", checkpointId: "fixture" }, t)).toMatchObject({
+    label: "Can't tell", why: expect.stringContaining("not confirmed"),
+  });
+  const rows = Object.fromEntries(receiptRows({ started: "now", cost: "Free", tokens: "0 tokens", checkpoint: true, grants: 0, t }));
+  expect(rows[reach === "mini" ? "Changed" : "Left Mini"]).toBe("Not confirmed");
+});
