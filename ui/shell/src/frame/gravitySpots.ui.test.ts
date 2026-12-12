@@ -37,7 +37,7 @@ describe("reading where the Browser's kept spots are", () => {
   });
 
   it("drops the same message from any other app", () => {
-    frame("dev.mini.notes", "n").say(said);
+    frame("dev.mini.schedule", "s").say(said);
     frame("dev.example.other", "x").say(said);
     expect(placeMarks.value.size).toBe(0);
   });
@@ -69,6 +69,17 @@ describe("checking the message", () => {
 });
 
 describe("reading where the Editor's and the Reader's kept spots are", () => {
+  it("keeps Notes' word for its pinned notes apart from the others, and forgets it with the lab", () => {
+    frame("dev.mini.editor", "ed").say({ type: "gravity.spots", marks: [{ row: "n1", place: null, at: 0.75 }] });
+    frame("dev.mini.notes", "nt").say({ type: "gravity.spots", marks: [{ row: "n1", place: null, at: 0.25 }, { row: "n1", place: "p1", at: 1 }] });
+    expect([...placeMarks.value]).toEqual([
+      ["dev.mini.editor\u001en1\u001f", 0.75],
+      ["dev.mini.notes\u001en1\u001f", 0.25], ["dev.mini.notes\u001en1\u001fp1", 1],
+    ]);
+    labGravity.value = false;
+    expect(placeMarks.value.size).toBe(0);
+  });
+
   it("keeps each app's word apart, so one app's newest word never replaces another's", () => {
     frame("dev.mini.browser", "br").say(said);
     const ed = frame("dev.mini.editor", "ed");

@@ -55,7 +55,9 @@ const S = {
 
 /** Every registered part, by its region id. A region not listed here falls back to its nearest registered parent. */
 export const PARTS: Readonly<Record<string, Part>> = {
-  "shell.topband": { name: "Top bar", settings: [S.look, S.transparency, S.island, S.myLayout] },
+  // The whole top bar lists what shows in it first, as the hub's Top band panel does ("a band that is too busy"), then its look. The
+  // island's own row stays on the island, the part that draws it, so the bar keeps to six.
+  "shell.topband": { name: "Top bar", settings: [S.topbarSearch, S.topbarRelay, S.topbarVoice, S.look, S.transparency, S.myLayout] },
   "shell.topband.title": { name: "Title", settings: [S.textSize, S.appLooks] },
   "shell.topband.centre": { name: "Island", settings: [S.island, S.islandNotch, S.topbarVoice] },
   "shell.topband.status": { name: "Status", settings: [S.topbarAlerts, S.island] },

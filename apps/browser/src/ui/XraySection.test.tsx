@@ -45,6 +45,7 @@ vi.mock("../saveText", () => ({ saveText: (name: string, text: string) => { save
 const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote, xrayThreadsOn } = await import("./XraySection");
 const { xrayKept } = await import("../xrayKeepState");
 const { watchKept } = await import("../xrayWatchKept");
+const { loadsBefore } = await import("../xrayBefore");
 const mocked = (await import("../xrayCuts")) as unknown as { cuts: { value: unknown }; everywhere: { value: unknown } };
 
 let root: HTMLElement;
@@ -794,5 +795,59 @@ describe("X-ray Watch in site information", () => {
     await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
     await settle();
     expect(found(copied.texts.at(-1)), "nothing of it after Clear").not.toContain("Watched");
+  });
+});
+
+describe("X-ray, what your cut changed", () => {
+  const KB = 1024;
+  const open = async (props: Record<string, unknown>) => { await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1", address: "https://news.test/a#top", ...props }), root); }); await settle(); };
+  const reopen = async (props: Record<string, unknown> = {}) => { await act(async () => { render(null, root); }); await open(props); };
+  const first = () => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 1)] });
+    network.mockResolvedValue({ next: 2, complete: true, entries: [
+      { seq: 1, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 60 * KB },
+      { seq: 2, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 300 * KB },
+    ] });
+  };
+  const second = (since: number) => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since, complete: true, origins: [{ origin: "https://securepubads.g.doubleclick.net", count: 1, failed: 1, kinds: ["script"] }] });
+    network.mockResolvedValue({ next: 4, complete: true, entries: [
+      { seq: 3, url: "https://news.test/app.js", type: "script", ts: since + 10, bytes: 60 * KB },
+      { seq: 4, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: since + 20, failed: true },
+    ] });
+  };
+  beforeEach(() => { loadsBefore.value = {}; copied.texts = []; cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.paused = false; });
+  afterEach(() => { cutState.page = ""; cutState.sites = []; });
+
+  it("compares the page's next load with the one before the cut, and the report says the same", async () => {
+    first();
+    await open({});
+    expect(root.querySelector(".xray-saved"), "nothing to compare on the first load").toBeNull();
+    cutState.sites = ["doubleclick.net"];
+    second(200);
+    await reopen();
+    const box = found(root.querySelector(".xray-saved"));
+    expect(box.textContent).toContain("What your cut changed");
+    expect(found(box.querySelector(".xray-saved-line")).textContent).toBe("doubleclick.net sent 1 request, 300 kB on the load before your cut. This time it sent nothing. That's 300 kB less from them.");
+    expect(found(box.querySelector(".xray-saved-whole")).textContent).toBe("Whole page: 2 requests, 360 kB before; 1 request, 60 kB now.");
+    expect(box.textContent).not.toContain("t.js");
+    expect(box.textContent).not.toContain("/a");
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    expect(found(copied.texts.at(-1))).toContain("What your cut changed\ndoubleclick.net sent 1 request, 300 kB on the load before your cut.");
+  });
+
+  it("compares nothing for a read taken while the page was loading, another page, or with no new cut", async () => {
+    first();
+    await open({});
+    cutState.sites = ["doubleclick.net"];
+    second(200);
+    await reopen({ loading: true });
+    expect(root.querySelector(".xray-saved"), "still loading").toBeNull();
+    await reopen({ address: "https://news.test/b" });
+    expect(root.querySelector(".xray-saved"), "another page").toBeNull();
+    second(300);
+    await reopen({ address: "https://news.test/b" });
+    expect(root.querySelector(".xray-saved"), "same cuts as the load before").toBeNull();
   });
 });

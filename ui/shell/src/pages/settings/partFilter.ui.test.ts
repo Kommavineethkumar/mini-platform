@@ -78,8 +78,8 @@ it("Show all settings brings the whole list back and puts focus on the open sect
 
 it("Escape inside the list shows all settings", () => {
   draw(fromTopBar);
-  partRow("island").focus();
-  act(() => { partRow("island").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  partRow("transparency").focus();
+  act(() => { partRow("transparency").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   expect(group()).toBeNull();
   expect(navRows().length).toBeGreaterThan(10);
 });

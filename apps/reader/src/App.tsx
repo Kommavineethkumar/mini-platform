@@ -13,7 +13,7 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
-import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerPlace, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
+import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { usePlaces } from "./usePlaces";
 import { gravityLab } from "./placeLight";
 import { useGravityPlace } from "./placePane";
@@ -267,6 +267,10 @@ export function App() {
     const page = at?.page ?? st.page;
     return readerPlace({ path: st.path, page, block: blockOrdinal(st.model ?? st.preview, at?.blockId, page) }, docRefs.current, activeContext());
   }), []);
+  // Living seams (round seventy-two): on the person's press of "Quote into ..." the shell asks which paper and page a quote
+  // from here comes from (`seam.cite { place }`), so it lands as "Deep-sea vents, p. 12" rather than "From Reader". Only
+  // the shell sends it, only with the lab on; the answer is read from the PDF open here and nothing changes.
+  useEffect(() => mini.handle(SEAM_CITE, (input: unknown) => readerCite(input, docRefs.current, activeContext(), sameWorkspace, session.state)), []);
   useEffect(() => {
     void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});

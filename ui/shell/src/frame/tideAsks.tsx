@@ -23,6 +23,7 @@ import { getPages } from "../state/pages";
 import { appById, livePending, navigate, reviewRequestId } from "../state/store";
 import { TideCells } from "./tideCells";
 import { IslandAnswerButtons, islandAnswerOf } from "./tideIsland";
+import { askGoToFor, askGoToPress } from "./tideAskGoTo";
 import "./tideAsks.css";
 
 /** The most request rows the tray draws; the rest are counted, with a way to the Requests page. */
@@ -95,6 +96,9 @@ export function TideAsks({ asks, now, onLeave, headId }: { asks: readonly Approv
           const snoozeWords = snoozes ? snoozeLabel(now, r.expiresAt) : null;
           const away = snoozes && snoozeState(r.id, now) === "snoozed";
           const meta = askMeta(r, now, seen.reduced, seen.sub);
+          // Go to the pane the request came from, when it is on screen and not in front (frame/tideAskGoTo.ts). Only the
+          // press moves focus and closes the tray; the request keeps waiting here.
+          const go = askGoToFor(r, seen.inPlace && !seen.reduced);
           return (
             <li key={r.id} class="tide-ask" data-tide-ask={r.id} data-tide-answer={quick ? "" : undefined} aria-label={`Waiting for your answer: ${seen.text}`}>
               <span class="tide-ic"><Icon name={r.kind === "agent_connect" ? "link" : "agent"} size={14} /></span>
@@ -104,12 +108,13 @@ export function TideAsks({ asks, now, onLeave, headId }: { asks: readonly Approv
                 {quick && <TideCells line={quick.line} />}
               </span>
               <span class="tide-ask-acts">
+                {go && <Button size="sm" kind="ghost" class="tide-ask-goto" onClick={() => { if (askGoToPress(r.id)) onLeave(); }}>{go.label}</Button>}
                 {snoozeWords && !away && (
                   <Button size="sm" kind="ghost" title="Takes its notice away for a while. The request keeps waiting here."
                     onClick={() => { snoozeRequest(r.id, livePending.peek().map((x) => x.id), Date.now(), r.expiresAt); }}>{snoozeWords}</Button>
                 )}
                 {quick
-                  ? <IslandAnswerButtons r={r} answer={quick} place={place} />
+                  ? <IslandAnswerButtons r={r} answer={quick} place={place} go={!!go} />
                   : <Button size="sm" kind="primary" onClick={() => review(r.id)}>{r.kind === "question" ? "Answer" : "Review"}</Button>}
               </span>
             </li>

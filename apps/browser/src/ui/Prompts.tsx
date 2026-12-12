@@ -12,6 +12,8 @@ import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, a
 import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
 import { noteSystemYes, systemNoteFor } from "../askSystem";
+import { dialogFromFor } from "../askDialog";
+import { dialogFromLine } from "../core/askDialog";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
 import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
@@ -485,9 +487,14 @@ const DIALOG_WORDS: Record<DialogPrompt["dialog"], { title: (h: string) => strin
   beforeunload: { title: () => "Leave this page?", ok: "Leave page", cancel: "Stay on page" },
 };
 
-/** A page's alert, confirm, prompt or "leave this page?" question. The page waits for the answer. */
+/**
+ * A page's alert, confirm, prompt or "leave this page?" question. The page waits for the answer. Round seventy-two, with the Labs
+ * switch `labsAskWhere` on: a dialog on a tab the agent drives says which control the agent used just before it (askDialog.ts).
+ * A line only: the buttons and what the engine is told are unchanged.
+ */
 export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: string }) {
   const words = DIALOG_WORDS[prompt.dialog];
+  const from = prompt.agent ? dialogFromFor(prompt.requestId) : undefined;
   const [text, setText] = useState(prompt.defaultText);
   useOcclusion(true, "page-dialog");
   const send = async (accept: boolean) => {
@@ -498,6 +505,7 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
   return (
     <Dialog width={400} title={words.title(host || "This page")} sub={prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : undefined} onClose={() => void send(false)} label="Page message"
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
+      {from && <div class="br-dialog-from" data-known={"unknown" in from ? "no" : "yes"}><span class="br-dialog-from-ic"><Icon name="cursor" size={13} /></span><span>{dialogFromLine(from)}</span></div>}
       <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "var(--fs-body)", maxHeight: 240, overflow: "auto" }}>{message}</div>
       {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={setText} autoFocus onEnter={() => void send(true)} /></div>}
     </Dialog>

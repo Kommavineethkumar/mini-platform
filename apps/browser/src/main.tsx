@@ -25,6 +25,7 @@ import { startXrayCuts } from "./xrayCuts";
 import { startXrayKeep } from "./xrayKeep";
 import { startAskArm } from "./askArm";
 import { startAskEarly } from "./askEarly";
+import { startAskDialog } from "./askDialog";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startPdfLinks } from "./pdfLinks";
@@ -118,6 +119,7 @@ async function start() {
     startXrayKeep();
     startAskArm();
     startAskEarly({ run: (tabId, script) => evalIn(tabId, script), engine: (tabId, a) => anchorIn(tabId, a), urlOf: (tabId) => tabs.peek().tabs.find((t) => t.id === tabId)?.url });
+    startAskDialog((tabId) => tabs.peek().tabs.find((t) => t.id === tabId)?.private === true);
     startHighlightsLive();
     startDuplicate();
     startPdfLinks();

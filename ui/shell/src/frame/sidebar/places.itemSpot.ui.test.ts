@@ -26,7 +26,7 @@ vi.mock("../../state/sidebar", async () => {
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => ({ ok: true })) }));
 
 import { labGravity } from "../../state/labSignals";
-import { clearPlaceMarks, markOf, SPOTS_EDITOR_APP, SPOTS_READER_APP, setPlaceMarks } from "../../state/gravitySpots";
+import { clearPlaceMarks, markOf, SPOTS_EDITOR_APP, SPOTS_NOTES_APP, SPOTS_READER_APP, setPlaceMarks } from "../../state/gravitySpots";
 import { placesOf } from "../../state/places";
 import { sidebarCommand } from "./commands";
 import { PlacesSection } from "./Places";
@@ -57,7 +57,7 @@ describe("which Editor and Reader places get a mark", () => {
     expect(placesOf([file()]).map((p) => markOf(p))).toEqual([0.75, 0.9, null]);
   });
 
-  it("only the app's own word: not the Browser's, not another app's, not for Notes, a private row or a placeholder", () => {
+  it("only the app's own word: not the Browser's, not another app's (a note from the Editor's), not a private row or a placeholder", () => {
     setPlaceMarks(fileMarks); // the Browser's word for a row with the same id
     expect(placesOf([file()]).map((p) => markOf(p))).toEqual([null, null, null]);
     setPlaceMarks(fileMarks, SPOTS_READER_APP);
@@ -68,6 +68,14 @@ describe("which Editor and Reader places get a mark", () => {
     expect(markOf({ entry: file({ redacted: true }), more: null, spot: true, moved: false, away: false })).toBeNull();
     setPlaceMarks(fileMarks, "dev.example.other");
     expect(markOf({ entry: { ...file(), appId: "dev.example.other" }, more: null, spot: true, moved: false, away: false })).toBeNull();
+  });
+
+  it("a pinned note's kept spot and its other places from Notes' own word", () => {
+    const pinnedNote: SbEntry = { ...note, actions: [...(note.actions ?? []), { id: "place:p1", label: "Back to Queue notes, under Ring buffers" }, { id: "movedPlace:p2", label: "Forget the moved place Queue notes, near the end" }] };
+    setPlaceMarks([{ row: "src/util.ts", place: null, at: 0.4 }, { row: "src/util.ts", place: "p1", at: 0.8 }, { row: "src/util.ts", place: "p2", at: 1 }], SPOTS_NOTES_APP);
+    expect(placesOf([pinnedNote]).map((p) => markOf(p))).toEqual([0.4, 0.8, null]);
+    // Notes' word is not the Editor's, even for a row with the same id.
+    expect(placesOf([file()]).map((p) => markOf(p))).toEqual([null, null, null]);
   });
 
   it("a pinned PDF's kept spot from the Reader's word", () => {

@@ -28,8 +28,9 @@
 //
 // The Browser posts `gravity.spots`: for each place it keeps on a pinned tab, roughly how far down its page the spot is (a
 // share in twentieths, never the page's words or offsets; state/gravitySpotsMsg.ts), so the Places section can draw a small page
-// with the spot marked (state/gravitySpots.ts). The Editor and the Reader post the same for their pinned files and PDFs
-// (apps/editor/src/placeMarks.ts, apps/reader/src/placeMarks.ts). Read only from those three apps while the lab is on; each
+// with the spot marked (state/gravitySpots.ts). The Editor, the Reader and Notes post the same for their pinned files, PDFs and
+// notes (apps/editor/src/placeMarks.ts, apps/reader/src/placeMarks.ts, apps/notes/src/placeMarks.ts). Read only from those four
+// apps while the lab is on; each
 // app's newest word replaces its own last, and turning the lab off forgets it all.
 import { effect } from "@preact/signals";
 import { labGravity } from "../state/labSignals";
