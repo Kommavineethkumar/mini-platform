@@ -218,9 +218,9 @@ describe("Welcome and the opening steps", () => {
     await act(() => render(h(OnboardingPage,{ toast:vi.fn(),navigate:vi.fn(),openApp:vi.fn(),params:{} } as never),root));
     await settle();
     const notes = need<HTMLButtonElement>('[data-app="dev.mini.notes"]');
-    const skip = button("Skip")!;
+    const skip = button("Skip") as HTMLButtonElement;
     await act(() => { skip.click(); notes.click(); });
-    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!).apps).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}").apps).toEqual([]);
     expect(m.install).not.toHaveBeenCalled();
   });
 
@@ -307,10 +307,10 @@ describe("Done: install progress and review fallback", () => {
     await settle(60);
     expect(text()).toContain("Review permissions");
     const allow = need<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
-    const submit = button("Install and allow")!;
+    const submit = button("Install and allow") as HTMLButtonElement;
     expect(allow.checked).toBe(true);
     await act(() => {
-      if (outcome === "Not now") button("Not now")!.click();
+      if (outcome === "Not now") (button("Not now") as HTMLButtonElement).click();
       else allow.click();
       submit.click();
       if (outcome === "latest choice") submit.click();
@@ -341,7 +341,7 @@ describe("Done: install progress and review fallback", () => {
     expect(confirmed).toHaveBeenCalledTimes(1);
     const before = reads;
     refuse = false;
-    const retry = button("Retry app list")!;
+    const retry = button("Retry app list") as HTMLButtonElement;
     await act(() => { retry.click(); retry.click(); });
     await settle();
     expect(reads).toBe(before+1);

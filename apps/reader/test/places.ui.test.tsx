@@ -14,6 +14,7 @@ import { synthPdf } from "./synth-pdf";
 
 const fx = vi.hoisted(() => ({
   listeners: new Map<string, (data: never) => void>(),
+  workspace: "ws-a",
   disk: new Map<string, { bytes: Uint8Array; mtime: number }>(),
   toasts: [] as string[],
   handled: [] as string[],
@@ -42,7 +43,7 @@ vi.mock("@mini/sdk", () => {
   const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
   return {
     mini: {
-      context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "full-page" },
+      get context() { return { workspace: fx.workspace }; }, theme: "light", view: { params: {}, slot: "full-page" },
       on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
       handle: (id: string) => { fx.handled.push(id); return () => {}; },
       ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); } },
@@ -131,7 +132,7 @@ beforeAll(async () => {
   await (await openPdf(synthPdf([{ lines: ["Warm-up."] }]))).destroy();
 }, 30_000);
 beforeEach(async () => {
-  kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
+  fx.workspace = "ws-a"; kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
   fx.toasts.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
   stub.picked = null; stub.light.mockClear(); gravityLab.set(false);
   fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
@@ -177,6 +178,106 @@ it("pins the open PDF with its spot, and goes back to the page, the point and th
   expect(lastRows()).toEqual([]);
 }, 30_000);
 
+it("ignores an old PDF pin control as soon as its workspace changes", async () => {
+  await open("papers/paper.pdf");
+  await more();
+  const oldControl = must(item("Pin to the sidebar"));
+  await act(() => {
+    fx.workspace = "ws-b";
+    oldControl.click();
+  });
+  await flush();
+  expect(kept()).toBeUndefined();
+  expect(kvHost.data.has(`ws-b|${placesKey("ws-b")}`)).toBe(false);
+  expect(sidebar.set).not.toHaveBeenCalled();
+  expect(fx.toasts).toEqual([]);
+  fx.workspace = "ws-a";
+  await press("Pin to the sidebar");
+  expect(kept()?.pins).toMatchObject([{ path:"papers/paper.pdf" }]);
+});
+
+it.each(["saved after a workspace switch", "failed after opening a different PDF"])("does not show an old pin notice when the save %s", async (outcome) => {
+  await open("papers/paper.pdf");
+  const save = must(kvHost.set.getMockImplementation());
+  const calls = kvHost.set.mock.calls.length;
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => { finish = resolve; });
+  const success = outcome.startsWith("saved");
+  kvHost.set.mockImplementationOnce(async (...args) => {
+    await wait;
+    if (!success) throw new Error("Fixture pin write failed");
+    await save(...args);
+  });
+  try {
+    await press("Pin to the sidebar");
+    await vi.waitFor(() => expect(kvHost.set.mock.calls.length).toBe(calls + 1));
+    if (success) {
+      fx.workspace = "ws-b";
+      await act(() => { fx.listeners.get("context")?.({} as never); });
+    } else {
+      await open("other.pdf");
+      await vi.waitFor(() => expect(stub.props?.doc?.numPages).toBe(2));
+    }
+  } finally {
+    finish();
+    await flush();
+  }
+  expect(kept()?.pins.map((p) => p.path)).toEqual(success ? ["papers/paper.pdf"] : undefined);
+  expect(fx.toasts).toEqual([]);
+  expect(host.textContent).not.toContain("Fixture pin write failed");
+});
+
+it("coalesces repeated Pin clicks while saving and lets a later Unpin through", async () => {
+  await open("papers/paper.pdf");
+  await more();
+  const pin = must(item("Pin to the sidebar"));
+  const save = must(kvHost.set.getMockImplementation());
+  const calls = kvHost.set.mock.calls.length;
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => { finish = resolve; });
+  kvHost.set.mockImplementationOnce(async (...args) => { await wait; await save(...args); });
+  try {
+    await act(() => { pin.click(); pin.click(); });
+    await vi.waitFor(() => expect(kvHost.set.mock.calls.length).toBe(calls + 1));
+  } finally {
+    finish();
+    await flush();
+  }
+  expect(kvHost.set.mock.calls.length).toBe(calls + 1);
+  expect(fx.toasts.filter((n) => n.startsWith("Pinned "))).toHaveLength(1);
+  await press("Unpin from the sidebar");
+  expect(kept()?.pins).toEqual([]);
+  expect(kvHost.set.mock.calls.length).toBe(calls + 2);
+});
+
+it("does not replace a different PDF pin saved by another Reader pane", async () => {
+  await open("papers/paper.pdf");
+  const key = placesKey("ws-a");
+  const shared = kvHost as typeof kvHost & { compareExchange?: (k:string,expected:unknown,next:unknown,ws?:string) => Promise<boolean> };
+  const initial = must(kvHost.set.getMockImplementation());
+  const other = { path:"other.pdf", title:"Other", at:1 };
+  let raced = false;
+  const race = (k: string) => {
+    if (!raced && k===key) { raced=true; shared.data.set(`ws-a|${key}`,{ v:1,pins:[other] }); }
+  };
+  shared.set.mockClear().mockImplementation(async (k,v,ws) => { race(k); await initial(k,v,ws); });
+  const swap = vi.fn(async (k,expected,value,ws) => {
+    expect(ws).toBe("ws-a");
+    race(k);
+    if (JSON.stringify(shared.data.get(`${ws}|${k}`)) !== JSON.stringify(expected)) return false;
+    await initial(k,value,ws);
+    return true;
+  });
+  shared.compareExchange = swap;
+  try {
+    await press("Pin to the sidebar");
+    expect(kept()?.pins.map(p => p.path).sort()).toEqual(["other.pdf","papers/paper.pdf"]);
+    expect(swap).toHaveBeenCalledTimes(2);
+    expect(shared.set.mock.calls.filter(([k]) => k===key)).toEqual([]);
+    expect(lastRows().map(r => r.id).sort()).toEqual(["other.pdf","papers/paper.pdf"]);
+  } finally { delete shared.compareExchange; shared.set.mockImplementation(initial); }
+});
+
 it("goes back to the exact point in a pinned PDF that was not open, after it opens at its remembered page", async () => {
   await open("papers/paper.pdf");
   stub.at = { page: 2, y: 0.75 };
@@ -189,6 +290,25 @@ it("goes back to the exact point in a pinned PDF that was not open, after it ope
   expect(stub.props?.view.page).toBe(2);
   expect(fx.toasts.at(-1)).toMatch(/^Pinned /); // nothing to say when the spot is exact
 }, 30_000);
+
+it("keeps the current PDF open when a different PDF’s saved spot cannot be read", async () => {
+  await open("papers/paper.pdf");
+  stub.at = { page:2, y:0.75 };
+  await press("Pin to the sidebar");
+  await open("other.pdf");
+  const current = stub.props?.doc;
+  expect(current?.numPages).toBe(2);
+  kvHost.get.mockRejectedValueOnce(new Error("Fixture spot read failed"));
+  stub.scrollToPage.mockClear();
+  const args = { id:"papers/paper.pdf", action:"place" };
+  expect(await command("action",args)).toEqual({ done:false });
+  expect(stub.props?.doc).toBe(current);
+  expect(stub.scrollToPage).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Could not read the saved spot");
+  expect(await command("action",args)).toEqual({ done:true,found:"exact" });
+  expect(stub.props?.doc?.numPages).toBe(5);
+  expect(stub.scrollToPage).toHaveBeenLastCalledWith(2,{ y:0.75 });
+},30_000);
 
 it("says plainly when the PDF changed, and goes to the page that still holds the kept words", async () => {
   await open("papers/paper.pdf");

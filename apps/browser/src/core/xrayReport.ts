@@ -8,6 +8,7 @@ import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xraySummar
 import { ownerDetail, ownerNote, ownersLine, ownersOf } from "./xrayOwners";
 import { layerFigures, layersLine, type Layers } from "./xrayLayers";
 import { stoppedLine, type Stopped } from "./xrayStopped";
+import { watchReportLines, type ReportWatch } from "./xrayWatch";
 import type { StoredResult } from "../webview";
 
 export interface ReportCuts {
@@ -29,6 +30,8 @@ export interface ReportInput {
   cuts: ReportCuts;
   stops: Stopped;
   stored: StoredResult | null;
+  /** While Watch is on: what changed since the press and when each new site turned up (round sixty-five). */
+  watch?: ReportWatch | null;
 }
 
 /** The button and what it says when pressed. */
@@ -73,6 +76,8 @@ export function xrayReport(r: ReportInput): string {
     if (r.x.more > 0) out.push(`- and requests to ${r.x.more} more ${r.x.more === 1 ? "origin" : "origins"} the engine counted together`);
     if (!r.x.complete) out.push("This computer's engine may miss some requests.");
   }
+
+  if (r.watch) out.push("", ...watchReportLines(r.watch));
 
   if (r.layers) {
     out.push("", "Scripts by layer", layersLine(r.layers));

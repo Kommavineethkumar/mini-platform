@@ -354,7 +354,7 @@ describe("an unsent message whose outcome is unknown", () => {
 
   it("does not confuse a same-name replacement or unreadable catalog with the original queued route", async () => {
     const rec = { ...base, kind:"failed", dispatch:undefined, reviewedModelRoute:"first::same" };
-    const text = () => root.querySelector('[aria-label="Unsent messages"]')!.textContent;
+    const text = () => (root.querySelector('[aria-label="Unsent messages"]') as HTMLElement).textContent;
     await show(rec, { models: [{ id:"same", provider:"second" }], modelsLoaded:true });
     expect(text()).toContain("Originally queued with first::same. That model is unavailable.");
     await show(rec, { models: [{ id:"same", provider:"first" }], modelProviders:[{ id:"first", available:false }], modelsLoaded:true });
@@ -383,10 +383,10 @@ describe("an unsent message whose outcome is unknown", () => {
     await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
     const pick = root.querySelector<HTMLButtonElement>('button[aria-label^="Model: first::old"]');
     expect(pick?.textContent).toContain("unavailable");
-    await act(() => pick!.click());
+    await act(() => (pick as HTMLButtonElement).click());
     const replacement = [...root.querySelectorAll("button")].find(b => b.textContent?.includes("Replacement"));
     expect(replacement).toBeTruthy();
-    await act(() => replacement!.click());
+    await act(() => (replacement as HTMLButtonElement).click());
     expect(c.chooseRecoveredDraftModel).toHaveBeenCalledWith("second::new",review);
     expect(c.setModel).not.toHaveBeenCalled();
     expect(c.send).not.toHaveBeenCalled();

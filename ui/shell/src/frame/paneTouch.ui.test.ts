@@ -14,6 +14,8 @@ import { CORE, type ViewItem } from "../state/layout";
 import { PaneTouchMenuItem, PaneTouchMount, paneTouchFor, paneTouchLabel } from "./PaneTouch";
 import { PANE_TOUCH_SUB, PaneTouchSheet, paneAgentLine, type PaneTouchApi } from "./PaneTouchSheet";
 import { putBacksFor, resetPutBacksForTest } from "../pages/common/touchPutBack";
+import { askedPresses, resetAskedForTest } from "../pages/library/askFirstPutBack";
+import { AppAgentTouch } from "../pages/library/AppAgentTouch";
 
 const APP = "dev.mini.notes";
 const NOW = Date.now();
@@ -23,14 +25,14 @@ let root: HTMLElement;
 let savedApps: typeof apps.value;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  resetLabsForTest(); resetPutBacksForTest();
+  resetLabsForTest(); resetPutBacksForTest(); resetAskedForTest();
   savedApps = apps.peek();
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 }));
 });
 afterEach(() => {
   act(() => render(null, root)); root.remove();
   paneTouchFor.value = null; apps.value = savedApps;
-  vi.restoreAllMocks(); resetLabsForTest(); resetPutBacksForTest();
+  vi.restoreAllMocks(); vi.useRealTimers(); resetLabsForTest(); resetPutBacksForTest(); resetAskedForTest();
 });
 
 function must<T>(v: T | null | undefined): T { if (v == null) throw new Error("missing"); return v; }
@@ -57,7 +59,7 @@ const ledgerLine = (id: string, o: Partial<HostTrustLine> = {}): HostTrustLine =
 }) as HostTrustLine;
 
 /** A host that strikes and restores Trust lines like crates/mini-host/src/trust.rs, and refuses anything that grants. */
-function fakeHost(initial: Grant[], ledger: HostTrustLine[] | null = []) {
+function fakeHost(initial: Grant[], ledger: HostTrustLine[] | null = [], failOn?: string) {
   let grants = [...initial];
   const stones = new Map<string, Grant>();
   const calls: string[] = [];
@@ -70,13 +72,18 @@ function fakeHost(initial: Grant[], ledger: HostTrustLine[] | null = []) {
     trust: vi.fn(async () => (ledger ? { lines: ledger } : null)),
     revokeGrant: vi.fn(async (id: string) => { calls.push(`delete ${id}`); grants = grants.filter((g) => g.id !== id); }),
     revokeTrust: vi.fn(async (line: string) => {
+      if (line === failOn) throw new Error("The host said no.");
       calls.push(`strike ${line}`);
+      const l = ledger?.find((x) => x.id === line && x.status === "active");
+      if (l) { Object.assign(l, { status: "revoked", revokedAt: Date.now() }); return; }
       const g = grants.find((x) => `grant:${x.id}` === line && x.grantedBy === "request");
       if (!g) throw Object.assign(new Error("No such line."), { status: 404 });
       stones.set(line, g); grants = grants.filter((x) => x !== g);
     }),
     restoreTrust: vi.fn(async (line: string) => {
       calls.push(`restore ${line}`);
+      const l = ledger?.find((x) => x.id === line && x.status === "revoked");
+      if (l) { Object.assign(l, { status: "active", revokedAt: undefined }); return; }
       const g = stones.get(line);
       if (!g) throw Object.assign(new Error("There is no struck line to restore."), { status: 404 });
       stones.delete(line); grants = [...grants, g];
@@ -136,7 +143,7 @@ describe("the map over the pane", () => {
     expect(tile("host.pty").getAttribute("data-state")).toBe("dim");
     expect(root.querySelector("[data-testid=cmap-use-line],[data-testid=cmap-last]")).not.toBeNull();
     expect(must(root.querySelector("[data-testid=pane-touch-agents]")).textContent).toBe(
-      "Agent may run 1 of Notes' 2 actions without asking you first, from a yes you gave. You can take them back in the Library.");
+      "Agent may run 1 of Notes' 2 actions without asking you first, from a yes you gave.");
     expect(host.never).not.toHaveBeenCalled();
   });
 
@@ -207,5 +214,115 @@ describe("paneAgentLine", () => {
   it("says nobody may when no yes reaches the app, and nothing when the ledger is missing", () => {
     expect(paneAgentLine([ledgerLine("rule:r9", { action: "mail.send.v1" })], a, NOW)).toBe("No yes you gave lets an agent use Notes without asking.");
     expect(paneAgentLine(null, a, NOW)).toBeUndefined();
+  });
+});
+
+describe("Ask me first in Notes, from the sheet", () => {
+  beforeEach(() => { labTouch.value = true; });
+
+  // In use for Notes only; Claude Code's yes for all of Notes; an organisation's; a yes for every app's actions; another app's.
+  const LEDGER = () => [
+    ledgerLine("rule:r1"),
+    ledgerLine("rule:r2", { source: "guest", kind: "guest", action: "notes.*", who: { kind: "external", name: "Claude Code", id: "ag1" }, via: "mcp" } as Partial<HostTrustLine>),
+    ledgerLine("rule:r3", { source: "org", kind: "other", action: "notes.create.v1", locked: { orgId: "o1" }, revocable: "admin-only", expiresAt: null } as Partial<HostTrustLine>),
+    ledgerLine("rule:r4", { kind: "other", action: "*" }),
+    ledgerLine("rule:r5", { action: "mail.send.v1", kind: "send" }),
+  ];
+  const sheet = (host: ReturnType<typeof fakeHost>, notify = vi.fn()) => {
+    act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: host as unknown as PaneTouchApi, notify }), root));
+    return notify;
+  };
+  const press = () => must([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Ask me first in Notes"));
+  const undoBtn = () => must(root.querySelector<HTMLButtonElement>("[data-testid=pane-ask-first-done] button"));
+  const testid = (id: string) => root.querySelector(`[data-testid="${id}"]`);
+
+  it("offers the press, names what stays, and strikes nothing before it", async () => {
+    const host = fakeHost([], LEDGER());
+    sheet(host);
+    await flush();
+    expect(press().getAttribute("title")).toBe("Revoke 2 yeses so agents ask before they use Notes. Yeses for every app stay. You can undo it for 10 minutes.");
+    expect(testid("pane-ask-first-text")?.textContent).toBe("Agents keep working, and ask you before they use Notes.");
+    expect(testid("pane-ask-first-stay")?.textContent).toContain("Agent's yes for every app's actions (it reaches past Notes");
+    expect(testid("pane-ask-first-stay")?.textContent).toContain("set by your organisation");
+    expect(testid("pane-touch-agents")?.textContent).toContain("The press below takes back the ones that reach only Notes.");
+    expect(host.calls).toEqual([]);
+  });
+
+  it("strikes only Notes' own yeses, and one Undo kept after the sheet closes puts back exactly those, once", async () => {
+    const host = fakeHost([], LEDGER());
+    const notify = sheet(host);
+    await flush();
+    await act(async () => { press().click(); });
+    await flush();
+    expect(host.calls).toEqual(["strike rule:r1", "strike rule:r2"]);
+    expect(notify).toHaveBeenCalledWith("Agents will ask before they use Notes. 2 yeses revoked.", expect.objectContaining({ action: "Undo", ttl: 10_000 }));
+    expect(testid("pane-ask-first-done")?.textContent).toContain("You can undo this for 10 minutes, here or on the app's Library page.");
+    // Nothing left to strike here: the press goes, and the agents line now names only what stays.
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Ask me first in Notes")).toBe(false);
+    expect(testid("pane-touch-agents")?.textContent).toContain("You can take them back in the Library.");
+    // Close the sheet and open it again: the Undo is still there.
+    act(() => render(null, root));
+    sheet(host, notify);
+    await flush();
+    expect(testid("pane-ask-first-done")).not.toBeNull();
+    await act(async () => { undoBtn().click(); });
+    await flush();
+    expect(host.calls).toEqual(["strike rule:r1", "strike rule:r2", "restore rule:r1", "restore rule:r2"]);
+    expect(notify).toHaveBeenLastCalledWith("Put back 2 yeses. Agents can use Notes without asking again.");
+    expect(testid("pane-ask-first-done")).toBeNull();
+    // The toast's Undo is the same one, so it puts back nothing more.
+    const onAction = notify.mock.calls[0][1].onAction as () => void;
+    await act(async () => { onAction(); });
+    await flush();
+    expect(host.calls).toHaveLength(4);
+    expect(host.never).not.toHaveBeenCalled();
+  });
+
+  it("shows a press made in the sheet on the Library page, whose Undo is the same one", async () => {
+    const host = fakeHost([], LEDGER());
+    const notify = sheet(host);
+    await flush();
+    await act(async () => { press().click(); });
+    await flush();
+    act(() => render(null, root));
+    act(() => render(h(AppAgentTouch, { appId: APP, appName: "Notes", actions: ACTIONS, api: host as never, notify }), root));
+    await flush();
+    const done = must(testid("app-ask-first-done"));
+    expect(done.textContent).toContain("Agents will ask before they use Notes. 2 yeses revoked.");
+    await act(async () => { must(done.querySelector<HTMLButtonElement>("button")).click(); });
+    await flush();
+    expect(host.calls).toEqual(["strike rule:r1", "strike rule:r2", "restore rule:r1", "restore rule:r2"]);
+    expect(askedPresses.value).toEqual([]);
+  });
+
+  it("keeps what a failed press struck with its Undo, and says why it stopped", async () => {
+    const host = fakeHost([], LEDGER(), "rule:r2");
+    sheet(host);
+    await flush();
+    await act(async () => { press().click(); });
+    await flush();
+    expect(host.calls).toEqual(["strike rule:r1"]);
+    expect(root.textContent).toContain("The host said no.");
+    expect(testid("pane-ask-first-done")?.textContent).toContain("Agent will ask before it uses Notes. 1 yes revoked.");
+  });
+
+  it("drops the Undo after 10 minutes, and offers no press when no yes here can be struck", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const host = fakeHost([], LEDGER());
+    sheet(host);
+    await flush();
+    await act(async () => { press().click(); });
+    await flush();
+    await act(async () => { vi.advanceTimersByTime(10 * 60_000 + 10); });
+    await flush();
+    expect(testid("pane-ask-first-done")).toBeNull();
+    expect(testid("pane-ask-first")).toBeNull();
+    vi.useRealTimers();
+    act(() => render(null, root));
+    const only = LEDGER().filter((l) => l.id === "rule:r3" || l.id === "rule:r4");
+    sheet(fakeHost([], only));
+    await flush();
+    expect(testid("pane-ask-first")).toBeNull();
+    expect(testid("pane-touch-agents")?.textContent).toContain("You can take them back in the Library.");
   });
 });

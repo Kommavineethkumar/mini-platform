@@ -1,6 +1,6 @@
 // X-ray (Labs), Watch: each new read of the page's counts is compared with the read taken at the press.
 import { describe, expect, it } from "vitest";
-import { grewFor, watchBase, watchDelta, watchHeard, watchLine } from "./xrayWatch";
+import { afterWords, firstSeenOf, grewFor, noteFirstSeen, watchBase, watchClock, watchDelta, watchHeard, watchLine, watchMarkOf, watchReportLines } from "./xrayWatch";
 import type { Xray } from "./xray";
 
 const x = (sites: [string, number][]): Xray => ({ sites: sites.map(([site, count]) => ({ site, count, failed: 0, kinds: ["script"], origins: [] })), requests: sites.reduce((n, [, c]) => n + c, 0), more: 0, complete: true });
@@ -28,5 +28,54 @@ describe("X-ray watch", () => {
     expect(watchHeard(watchDelta(watchBase(x([["a.test", 1]]), 1), x([["a.test", 4]])))).toBe("");
     expect(watchHeard(watchDelta(base, x([["a.test", 2], ["b.test", 1]])))).toBe("New since you started watching: a.test and b.test.");
     expect(watchHeard(watchDelta(base, x([["a.test", 5], ["b.test", 4], ["c.test", 3], ["d.test", 2], ["e.test", 1]])))).toBe("New since you started watching: a.test, b.test, c.test and 2 more.");
+  });
+
+  it("notes when each new site first turned up, once, and keeps the same object when nothing is new", () => {
+    const base = watchBase(x([["a.test", 1]]), 1);
+    const s0 = {};
+    const s1 = noteFirstSeen(s0, watchDelta(base, x([["a.test", 1], ["b.test", 2]])), 4000);
+    expect(s1).toEqual({ "b.test": 4000 });
+    const s2 = noteFirstSeen(s1, watchDelta(base, x([["a.test", 1], ["b.test", 5], ["c.test", 1]])), 6000);
+    expect(s2).toEqual({ "b.test": 4000, "c.test": 6000 });
+    expect(noteFirstSeen(s2, watchDelta(base, x([["a.test", 3], ["b.test", 5], ["c.test", 1]])), 8000)).toBe(s2);
+    expect(firstSeenOf(s2, ["c.test", "b.test"])).toBe(4000);
+    expect(firstSeenOf(s2, ["a.test"])).toBeUndefined();
+  });
+
+  it("says how long in plain words and as a short clock", () => {
+    expect(afterWords(1000)).toBe("1 second");
+    expect(afterWords(4200)).toBe("4 seconds");
+    expect(afterWords(60_000)).toBe("1 minute");
+    expect(afterWords(72_000)).toBe("1 minute 12 seconds");
+    expect(afterWords(125_000)).toBe("2 minutes 5 seconds");
+    expect(watchClock(4000)).toBe("0:04");
+    expect(watchClock(72_400)).toBe("1:12");
+    expect(watchClock(-5)).toBe("0:00");
+  });
+
+  it("marks a new row with when it turned up, a busier one with +N, and nothing else", () => {
+    const base = watchBase(x([["a.test", 1]]), 1);
+    const d = watchDelta(base, x([["a.test", 4], ["b.test", 2]]));
+    const seen = { "b.test": 4000 };
+    expect(watchMarkOf(null, seen, ["b.test"])).toBeNull();
+    expect(watchMarkOf(d, seen, ["b.test"])).toEqual({ kind: "new", text: "new 0:04", title: "First reached about 4 seconds after you started watching", heard: "new, first reached about 4 seconds after you started watching" });
+    expect(watchMarkOf(d, {}, ["b.test"])?.text).toBe("new");
+    expect(watchMarkOf(d, seen, ["a.test"])).toEqual({ kind: "grew", text: "+3", title: "3 more requests since you started watching", heard: "3 more requests since you started watching" });
+    expect(watchMarkOf(d, seen, ["a.test", "b.test"])?.text).toBe("+5");
+    expect(watchMarkOf(watchDelta(base, x([["a.test", 1]])), seen, ["a.test"])).toBeNull();
+  });
+
+  it("gives the report's part: how long, what changed, new sites in the order they turned up, then busier ones", () => {
+    const base = watchBase(x([["doubleclick.net", 3], ["cdn.test", 1]]), 1);
+    const d = watchDelta(base, x([["doubleclick.net", 9], ["late.test", 1], ["hotjar.com", 4], ["cdn.test", 1]]));
+    const lines = watchReportLines({ forMs: 80_000, delta: d, seen: { "late.test": 30_000, "hotjar.com": 4000 }, restarted: false });
+    expect(lines[0]).toBe("Watching, for 1 minute 20 seconds");
+    expect(lines[1]).toBe("2 new sites and 11 more requests while watching.");
+    expect(lines[2]).toBe("New sites, in the order they turned up:");
+    expect(lines[3]).toMatch(/^- hotjar\.com \(Hotjar, [a-z ]+\): about 4 seconds in, 4 requests$/);
+    expect(lines[4]).toBe("- late.test: about 30 seconds in, 1 request");
+    expect(lines.slice(5)).toEqual(["More requests to sites it had already reached:", "- doubleclick.net (Google, ads): 6 more"]);
+    const quiet = watchReportLines({ forMs: 2000, delta: watchDelta(base, x([["doubleclick.net", 3]])), seen: {}, restarted: true });
+    expect(quiet).toEqual(["Watching, for 2 seconds since the page loaded again", "Nothing new while watching."]);
   });
 });

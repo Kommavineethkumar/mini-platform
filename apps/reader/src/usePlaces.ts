@@ -15,7 +15,7 @@ import type { ReaderSession } from "./session";
 import type { PageScrollerHandle } from "./view/PageScroller";
 import {
   MAX_MORE_PLACES, OpenedFrom, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, morePlaceStates, pinnable, placeIdOk, placeStateOf,
-  resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withoutPin, withoutSpot, withPin,
+  resolveSpot, restoreMorePlace, sameSpot, sidebarEntries, spotAt, spotNote, undoPin, updatePlaces, withoutPin, withoutSpot, withPin,
   type MorePlaceState, type PinStatus, type Places, type PdfSpot,
 } from "./place";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
@@ -64,6 +64,7 @@ export function usePlaces(d: PlacesDeps) {
   const pinsRef = useRef(pins); pinsRef.current = pins;
   /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
   const turn = useRef<Promise<unknown>>(Promise.resolve());
+  const pinChanges = useRef(new Set<string>());
   /** Only the newest sidebar publish is sent: an older one that finishes late is dropped. */
   const publishSeq = useRef(0);
   /** Kin: the other apps' rows PDFs were opened from this session, for the workspace they were opened in. */
@@ -116,10 +117,7 @@ export function usePlaces(d: PlacesDeps) {
     const ws = workspaceNow(), kv = kvApi();
     return inTurn(async () => {
       if (!kv || !ws) throw new Error("The Reader can't keep places here.");
-      const { places } = await loadPlaces(kv, ws);
-      if (workspaceNow() !== ws) throw new Error("The workspace changed. Try again.");
-      const next = change(places);
-      await savePlaces(kv, ws, next);
+      const next = await updatePlaces(kv, ws, () => workspaceNow() === ws, change);
       if (workspaceNow() !== ws) return next;
       setPins(infoOf(next));
       await publish(next, ws);
@@ -150,12 +148,21 @@ export function usePlaces(d: PlacesDeps) {
   const togglePin = async () => {
     const pdf = openPdf();
     if (!pdf) return;
+    const ws = workspaceNow(), { session } = deps.current, generation = session.state.generation;
+    const current = () => workspaceNow() === ws && deps.current.session === session && session.state.generation === generation;
+    const key = JSON.stringify([ws, pdf.path]);
+    if (pinChanges.current.has(key)) return;
     const was = pinsRef.current.has(pdf.path);
     const spot = was ? null : spotHere(pdf.path);
+    pinChanges.current.add(key);
     try {
       await changePlaces((p) => (was ? withoutPin(p, pdf.path) : withPin(p, pdf, spot)));
-      deps.current.tell(was ? `Unpinned ${pdf.title}` : `Pinned ${pdf.title} to the sidebar`);
-    } catch (e) { deps.current.problem(`Could not ${was ? "unpin" : "pin"} ${pdf.title}: ${explain(e)}`); }
+      if (current()) deps.current.tell(was ? `Unpinned ${pdf.title}` : `Pinned ${pdf.title} to the sidebar`);
+    } catch (e) {
+      if (current()) deps.current.problem(`Could not ${was ? "unpin" : "pin"} ${pdf.title}: ${explain(e)}`);
+    } finally {
+      pinChanges.current.delete(key);
+    }
   };
 
   /** Keep where the person is in the open pinned PDF `path` (More › Remember this spot, or the row's menu). */
@@ -200,16 +207,24 @@ export function usePlaces(d: PlacesDeps) {
    */
   const goBack = async (id: string, moreId?: string): Promise<unknown> => {
     const ws = workspaceNow(), kv = kvApi();
-    if (!await openPlace(id)) return { done: false };
     const { session } = deps.current;
-    const generation = session.state.generation;
+    const before = session.state.generation;
+    const current = (gen: number) => workspaceNow() === ws && deps.current.session === session && session.state.generation === gen;
     let spot: PdfSpot | undefined;
     try {
-      const pin = kv && ws ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.path === id) : undefined;
-      spot = moreId ? pin?.more?.find((m) => m.id === moreId)?.spot : pin?.spot;
-    } catch { spot = undefined; }
+      if (!kv || !ws) throw new Error("Saved places are unavailable.");
+      const pin = (await inTurn(() => loadPlaces(kv, ws))).places.pins.find(p => p.path === id);
+      spot = moreId ? pin?.more?.find(m => m.id === moreId)?.spot : pin?.spot;
+    } catch {
+      if (current(before)) deps.current.problem("Could not read the saved spot. Try again.");
+      return { done: false };
+    }
+    if (!current(before)) return { done: false };
+    const opening = openPlace(id);
+    const generation = session.state.generation;
+    if (!await opening || !current(generation)) return { done: false };
     const stamp = session.fileStamp();
-    if (session.state.generation !== generation || workspaceNow() !== ws || !stamp) return { done: false };
+    if (!stamp) return { done: false };
     if (!spot) {
       if (moreId) deps.current.tell("This place is no longer kept in this PDF.");
       return { done: true, found: "none" };
@@ -220,7 +235,7 @@ export function usePlaces(d: PlacesDeps) {
     // A changed document is looked through for the kept page's words, once its text is read (a long one is not waited for).
     if (changed && !model && !session.state.textless && spot.words) {
       model = await Promise.race([session.ensureModel(), sleep(WORDS_WAIT_MS).then(() => null)]);
-      if (session.state.generation !== generation) return { done: false };
+      if (!current(generation)) return { done: false };
     }
     const at = resolveSpot(spot, { ...stamp, pages }, model ? (n) => model?.pages[n - 1]?.text : null);
     const { view, sizing, setSizing } = deps.current;
@@ -231,7 +246,7 @@ export function usePlaces(d: PlacesDeps) {
         if (now.fit !== spot.fit || now.zoom !== spot.zoom) { setSizing({ fit: spot.fit, zoom: spot.zoom }); await frame(); await frame(); }
       }
       const h = await pageView(generation);
-      if (!h || session.state.generation !== generation) return { done: false };
+      if (!h || !current(generation)) return { done: false };
       h.scrollToPage(at.page, at.pos ?? { y: 0 });
       session.observe(at.page); // a jump's own scroll is not reported, as with a link
       // Gravity: the words pointed at as the spot was kept are lit for a moment, in the document as it was. It only shows.
