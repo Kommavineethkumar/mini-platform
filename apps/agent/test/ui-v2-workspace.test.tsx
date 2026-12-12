@@ -604,7 +604,7 @@ describe("6 · Inspector", () => {
   it("Run: the run's facts, its trace and its checkpoints", async () => {
     const { c, views } = await openOn();
     expect(c.state.inspectorOpen).toBe(true);
-    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context", "Issues", "Rules", "Health"]);
+    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Plan", "Changes", "Files", "Timeline", "Context", "Issues", "Rules", "Health"]);
     expect(tab("Run").getAttribute("aria-selected")).toBe("true");
     const body = pane().querySelector(".ag-inspector-body")!;
     expect(body.getAttribute("aria-label")).toBe("Run");
@@ -667,7 +667,7 @@ describe("6 · Inspector", () => {
     const { c } = await openOn();
     await click(tab("Context"));
     const body = (pane().querySelector(".ag-inspector-body") as HTMLElement);
-    expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1.0K of 10K tokens (10%)");
+    expect(body.querySelector(".ag-ctx-breakdown")!.textContent).toContain("1k of 10k tokens (10%)");
     expect(body.querySelector(".ag-ctx-bar")!.getAttribute("aria-label")).toBe("Instructions 10%, Tools 20%, Memory 5%, Pinned 5%, Messages 50%, Tool results 10%");
     expect([...body.querySelectorAll(".ag-ctx-legend li")].map((li) => li.getAttribute("data-part"))).toEqual(["system", "tools", "memory", "pinned", "history", "toolResults"]);
     expect(body.querySelector(".ag-pin-list")!.textContent).toContain("Ship date");
@@ -731,7 +731,7 @@ describe("6 · Inspector", () => {
     expect(root.textContent).toContain("Send a first message to pin context to this chat.");
     await act(async () => { await c.createBot("Orion"); });
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context", "Issues", "Rules", "Health", "Bot"]);
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Agents", "Plan", "Changes", "Files", "Timeline", "Context", "Issues", "Rules", "Health", "Bot"]);
     expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
     await click(btn("Open Bot Studio", root));
     expect(c.state.studioOpen).toBe(true);

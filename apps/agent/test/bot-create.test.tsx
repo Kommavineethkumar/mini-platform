@@ -2,6 +2,7 @@
 // Making a bot: one guided flow (Start, Identity, Behaviour, First words) with the real empty chat beside it as a live
 // preview. Only the name is required. A description can draft the fields with one model call, the instructions can
 // be written the same way, and a ready-made bot whose name is taken asks before it replaces anything.
+import { botLook } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +13,7 @@ import type { CompleteRequest, ModelChunk } from "../src/core/types";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import { BotStudioModal } from "../src/ui/BotStudio";
 import { BotCreate, BotCreateSheet } from "../src/ui/bots/Create";
-import { BOT_TEMPLATES } from "../src/ui/bots/draft";
+import { BOT_TEMPLATES, templateChoices, templateSeed } from "../src/ui/bots/draft";
 import { BotWelcome } from "../src/ui/bots/Thread";
 import { Chat } from "../src/ui/Chat";
 import { useCtl } from "../src/ui/common";
@@ -116,7 +117,7 @@ describe("the create flow", () => {
     expect(all('[role="tablist"][aria-label="Steps"] [role="tab"]').map((b) => b.textContent?.trim())).toEqual(["Start", "Identity", "Behaviour", "First words"]);
     expect(ctl<HTMLTextAreaElement>("Describe your bot").tagName).toBe("TEXTAREA");
     const radios = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]');
-    expect(radios).toHaveLength(BOT_TEMPLATES.length);
+    expect(radios).toHaveLength(templateChoices().length);
     expect(radios.every((r) => r.querySelector(".mini-bot"))).toBe(true);
     expect(radios.filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(1);
     expect(radios[0].getAttribute("aria-checked")).toBe("true"); // blank
@@ -246,10 +247,71 @@ describe("the create flow", () => {
     expect(await c.store.getConversation(made[0])).toMatchObject({ title: "Hawk", botRole: reviewer.role, botMode: reviewer.mode, botPersona: reviewer.persona, botAllowedActions: reviewer.scopes });
   });
 
+  it("gives the bot the face its template's row showed, and two bots from it stay two bots", async () => {
+    const { c, made } = await flow();
+    const hueOf = (el: Element | null | undefined) => (el as HTMLElement | null | undefined)?.style.getPropertyValue("--bot-h");
+    await click(one('[role="radio"][data-template="reviewer"]'));
+    const row = hueOf(one('[role="radio"][data-template="reviewer"] .mini-bot'));
+    expect(row).toBeTruthy();
+    expect(hueOf(preview()?.querySelector(".bot-welcome .mini-bot"))).toBe(row);
+    await step("Identity");
+    await click(button("Create bot"));
+    await settle(60);
+    const first = await c.store.getConversation(made[0] ?? "");
+    expect(first?.botIdentity?.look).toEqual({ seed: templateSeed("reviewer") });
+    if (!first) throw new Error("no bot");
+    await act(() => render(<BotWelcome s={c.state} conv={first} onSend={() => undefined} />, root));
+    expect(hueOf(one(".bot-welcome .mini-bot"))).toBe(row);
+    await act(() => render(null, root));
+    await flow(stub(), "reviewer").then(async (second) => {
+      await step("Identity");
+      await type("Bot name", "Second reviewer");
+      await click(button("Create bot"));
+      await settle(60);
+      const other = await second.c.store.getConversation(second.made[0] ?? "");
+      expect(other?.botIdentity?.look).toEqual({ seed: templateSeed("reviewer") });
+      expect(other?.id).toBeTruthy();
+      expect(other?.id).not.toBe(first.id);
+    });
+  });
+
+  it("keeps a face the person chose when the template changes, and blank keeps a random one", async () => {
+    const { c, made } = await flow();
+    const blank = preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot")?.style.getPropertyValue("--bot-h");
+    expect(blank).toBeTruthy();
+    await click(one('[role="radio"][data-template="reviewer"]'));
+    await step("Identity");
+    await type("Bot name", "Hawk");
+    await type("Avatar mark", "H");
+    await click(button("Shuffle"));
+    const chosen = preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot")?.getAttribute("style");
+    await step("Start");
+    await click(one('[role="radio"][data-template="morning"]'));
+    expect(preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot")?.getAttribute("style")).toBe(chosen);
+    await step("Identity");
+    await click(button("Create bot"));
+    await settle(60);
+    const look = (await c.store.getConversation(made[0] ?? ""))?.botIdentity?.look;
+    expect(look?.glyph).toBe("H");
+    expect(look?.seed).toBeTruthy();
+    expect(look?.seed?.startsWith("tpl:")).toBe(false);
+  });
+
+  it("draws a blank bot from a seed of its own, not the Blank row's", async () => {
+    const { c, made } = await flow();
+    await step("Identity");
+    await type("Bot name", "Scout");
+    await click(button("Create bot"));
+    await settle(60);
+    const seed = (await c.store.getConversation(made[0] ?? ""))?.botIdentity?.look?.seed;
+    expect(seed).toBeTruthy();
+    expect(seed).not.toBe(templateSeed(BOT_TEMPLATES[0]?.id ?? ""));
+  });
+
   it("opens on the template it was asked for", async () => {
     await flow(stub(), "reviewer");
     expect(one('[role="radio"][data-template="reviewer"]')?.getAttribute("aria-checked")).toBe("true");
-    expect(preview()?.querySelector(".bot-welcome-name")?.textContent).toBe("Code Reviewer");
+    expect(preview()?.querySelector(".bot-welcome-name")?.textContent).toBe("Code reviewer");
   });
 
   it("puts a chosen picture in the preview and on the bot", async () => {
@@ -408,7 +470,10 @@ describe("write the instructions for me", () => {
 });
 
 describe("a ready-made bot", () => {
-  const first = BOT_ARCHETYPES[0];
+  // The first archetype the template list offers under its own name (Morning briefing's name is the blueprint's there).
+  const listed = BOT_ARCHETYPES.find((a) => templateChoices().some((t) => t.id === `archetype:${a.slug}`));
+  if (!listed) throw new Error("no archetype listed under its own name");
+  const first = listed;
   const pick = () => click(one(`[role="radio"][data-template="archetype:${first.slug}"]`));
 
   it("comes with its triggers and test cases", async () => {
@@ -536,10 +601,10 @@ describe("where a bot is made", () => {
     expect(one(".bs-main .bot-create")).toBeTruthy();
     expect(chosen()).toBe("reviewer");
     await step("Identity");
-    expect(ctl("Bot name").value).toBe("Code Reviewer");
+    expect(ctl("Bot name").value).toBe("Code reviewer");
     await click(button("Create bot"));
     await settle(60);
-    expect(bots(c).map((b) => b.title)).toEqual(["Code Reviewer"]);
+    expect(bots(c).map((b) => b.title)).toEqual(["Code reviewer"]);
     expect(c.state.studioBotId).toBe(bots(c)[0]?.id);
     expect(all('.bs-tabs [role="tab"]')).toHaveLength(6);
   });
@@ -570,5 +635,49 @@ describe("where a bot is made", () => {
     const made = await c.store.getConversation(c.state.studioBotId ?? "");
     expect(made).toMatchObject({ bot: true, title: a.title });
     expect(made?.botTriggers ?? []).toHaveLength(a.triggers?.length ?? 0);
+  });
+});
+
+describe("the templates to start from", () => {
+  it("draws each as the bot it makes: the orb drawn from the template's seed, adding no text", async () => {
+    await flow();
+    const radios = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]');
+    expect(radios).toHaveLength(templateChoices().length);
+    radios.forEach((r, i) => {
+      const t = templateChoices()[i];
+      const face = r.querySelector<HTMLElement>(".mini-bot");
+      expect(face?.className).toBe("mini-bot ag-orb");
+      expect(face?.hasAttribute("data-plain")).toBe(false);
+      expect(face?.style.getPropertyValue("--bot-h")).toBe(String(botLook(templateSeed(t?.id ?? "")).hue));
+      expect(face?.textContent ?? "").toBe("");
+      expect(r.querySelector("b")?.textContent).toBe(t?.title);
+    });
+  });
+
+  it("lists each template name once (Morning briefing is a blueprint and an archetype), and the one the draft is on in its place", async () => {
+    await flow();
+    const titles = () => all('[role="radiogroup"][aria-label="Start from"] [role="radio"] b').map((b) => b.textContent?.trim().toLowerCase());
+    expect(titles().filter((t) => t === "morning briefing")).toHaveLength(1);
+    expect(new Set(titles()).size).toBe(titles().length);
+    await act(() => render(null, root));
+    await flow(stub(), "archetype:morning-briefing");
+    const row = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]').filter((r) => r.querySelector("b")?.textContent === "Morning briefing");
+    expect(row.map((r) => [r.getAttribute("data-template"), r.getAttribute("aria-checked")])).toEqual([["archetype:morning-briefing", "true"]]);
+  });
+
+  it("gives the live preview the template's orb, kept while the name is typed, until a new look is chosen", async () => {
+    await flow(stub(), "reviewer");
+    const orb = () => preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot");
+    const hue = () => orb()?.style.getPropertyValue("--bot-h");
+    const row = one<HTMLElement>('[role="radio"][data-template="reviewer"] .mini-bot')?.style.getPropertyValue("--bot-h");
+    expect(orb()?.className).toBe("mini-bot ag-orb");
+    expect(hue()).toBe(row);
+    expect(hue()).toBe(String(botLook(templateSeed("reviewer")).hue));
+    await step("Identity");
+    await type("Bot name", "hawkeye");
+    expect(hue()).toBe(row);
+    expect(orb()?.style.getPropertyValue("--ag-bot-letter")).toBe("");
+    await type("Bot name", "");
+    expect(hue()).toBe(row);
   });
 });

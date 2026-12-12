@@ -312,6 +312,17 @@ async function settleResumedBot(p: AgentPlatform, store: AgentStore, original: R
   }
 }
 
+/**
+ * The last moment a run is known to have been alive: its owner's last heartbeat or the latest step time, whichever is
+ * later, and never before it started.
+ */
+export function lastAlive(run: Pick<Run, "startedAt" | "steps" | "resume">): number {
+  let at = run.startedAt;
+  if (run.resume) at = Math.max(at, run.resume.heartbeatAt);
+  for (const step of run.steps) at = Math.max(at, step.endedAt ?? step.startedAt);
+  return at;
+}
+
 /** Fence a stale generation using the exact record observed, never a fresh heartbeat. */
 export async function findInterruptedRuns(store: AgentStore, now = Date.now()): Promise<Run[]> {
   const cas = store.kv.compareExchange?.bind(store.kv);
@@ -358,7 +369,9 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
       }
       if (summary.status !== run.status) await store.refreshRunIndex(run.id);
       if (now - run.resume.heartbeatAt <= OWNER_TIMEOUT_MS) continue;
-      const next: Run = { ...run, status: "interrupted", reason: "interrupted", resume: { ...run.resume, generation: run.resume.generation + 1 } };
+      // The run ended when its owner was last seen, not when the loss was noticed: the silence after it is not run time.
+      // Its steps keep their state: resuming reads a step still waiting on a request, and discarding says how each was left.
+      const next: Run = { ...run, status: "interrupted", reason: "interrupted", endedAt: lastAlive(run), resume: { ...run.resume, generation: run.resume.generation + 1 } };
       if (!await cas(K.run(run.id), run, next)) continue;
       await publishStatus(store, next);
       interrupted.push(next);
@@ -426,7 +439,7 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   const reviewed = await reconcileProvider(p, { ...run, resume: run.resume }, input.signal);
   // Stop during read-only preparation must not consume the recoverable checkpoint.
   if (input.signal?.aborted) return stoppedBeforeClaim();
-  const next: Run = { ...reviewed, status: "running", reason: undefined, endedAt: undefined, resume: { ...reviewed.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now() } };
+  const next: Run = { ...reviewed, status: "running", reason: undefined, endedAt: undefined, resume: { ...reviewed.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now(), ownerView: input.options?.ownerView } };
   if (!await cas(K.run(runId), run, next)) throw new Error("Another owner already took this run.");
   try {
     await publishStatus(store, next);
@@ -443,7 +456,7 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   } catch (error) {
     const current = await store.getRun(runId);
     if (current?.resume?.ownerId === OWNER_ID && current.resume.generation === next.resume!.generation && (current.status === "running" || current.status === "waiting")) {
-      const interrupted: Run = { ...current, status: "interrupted", reason: "interrupted", resume: { ...current.resume, generation: current.resume.generation + 1 } };
+      const interrupted: Run = { ...current, status: "interrupted", reason: "interrupted", endedAt: Date.now(), resume: { ...current.resume, generation: current.resume.generation + 1 } };
       if (await cas(K.run(runId), current, interrupted)) await publishStatus(store, interrupted);
     }
     throw error;

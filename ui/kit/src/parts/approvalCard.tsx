@@ -252,7 +252,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
       data-variant={variant} data-decided={decided} role="group" aria-labelledby={`${id}-t`}
       aria-describedby={because && !compact ? `${id}-b` : undefined} aria-busy={busy ? "true" : undefined} onKeyDown={onKeyDown}>
       <header class="mini-approval-head">
-        <span class="mini-approval-badge"><span class="mini-approval-who">{WHO_WORD[who]}</span><span aria-hidden="true"> · </span>{source}</span>
+        <span class="mini-approval-badge"><span class="mini-approval-who">{WHO_WORD[who]}</span>{source.trim().toLowerCase() !== WHO_WORD[who].toLowerCase() && <><span aria-hidden="true"> · </span>{source}</>}</span>
         <span class="mini-approval-risk" data-risk={risk}>{riskLabel ?? RISK_WORD[risk]}</span>
         {expires && (expiresAt
           ? <time class="mini-approval-expires" dateTime={expiresAt} aria-hidden="true">{expires}</time>

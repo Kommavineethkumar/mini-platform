@@ -5,6 +5,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { ChangeSet } from "../core/change-set";
 import type { Conversation, Step, TodoItem, TodoStatus } from "../core/types";
 import type { Controller, UiState } from "./controller";
+import { tookWords } from "./agents/family";
 
 export function useCtl(c: Controller): UiState {
   const [, force] = useState(0);
@@ -190,7 +191,21 @@ export function toast(c: Pick<Controller, "mini">, text: string) {
   }
 }
 
+/**
+ * How long something took, in the one family every duration in the chat, the panel and the inspector reads in: "under 1s",
+ * "9s", "1m 05s", "1h 02m". The same words as the Agents list (`tookWords`), so a run and its sub-agents never disagree.
+ * Nothing for a length that is not one.
+ */
 export function dur(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  return tookWords(ms);
+}
+
+/**
+ * A length of time to the tenth of a second ("340 ms", "9.5 s", "2 min 3 s"), for a trace or timing table where the
+ * difference between steps inside a second matters. Not for the conversation: there durations read as `dur`.
+ */
+export function preciseDur(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return "";
   if (ms < 1000) return `${Math.round(ms)} ms`;
   if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s`;
@@ -198,8 +213,14 @@ export function dur(ms: number): string {
   return `${m} min ${Math.round((ms % 60_000) / 1000)} s`;
 }
 
+/**
+ * A token count as people read it everywhere in the Agent: "850", "1.2k", "18k". One helper, always a lowercase "k", so
+ * a sub-agent's card, the run's foot and the Agents list never disagree ("3.2K" beside "7.7k"); a whole thousand drops
+ * its ".0" ("1k", not "1.0k").
+ */
 export function kTokens(n: number): string {
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1)}K` : String(n);
+  if (n < 1000) return String(n);
+  return `${(n / 1000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, "")}k`;
 }
 
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : kind === "image" ? "eye" : "file");

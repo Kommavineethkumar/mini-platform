@@ -148,11 +148,21 @@ export interface ChildRunHooks {
 
 const FINISHED = "Status: finished.";
 
-/** A report as one display line. A plain "finished" says nothing a done step does not, so it is left out. */
+/**
+ * A report as one display line of at most `max` characters. A plain "finished" says nothing a done step does not, so it
+ * is left out. A longer line is cut on a whole word and ends in "…" (the mark counts toward `max`), never mid-word.
+ */
 export function reportSummary(report: string, max: number): string {
   const body = report.startsWith(`${FINISHED}\n`) ? report.slice(FINISHED.length) : report;
   // The note about a read-only child is for the parent model; the person reading the step sees what the child said.
-  return body.replace(READ_ONLY_CHILD, "").replace(/\s+/g, " ").trim().slice(0, max);
+  const line = body.replace(READ_ONLY_CHILD, "").replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  if (max < 1) return "";
+  // Room for the mark; the cut falls on the last space inside it (or mid-word only when the first word alone is longer).
+  const room = line.slice(0, max - 1);
+  const space = room.lastIndexOf(" ");
+  const kept = (space > 0 ? room.slice(0, space) : room).replace(/[\s,;:]+$/, "");
+  return `${kept}…`;
 }
 
 /**

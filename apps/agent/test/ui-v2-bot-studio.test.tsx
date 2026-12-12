@@ -115,7 +115,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     // A bot that has never run is in the neutral colour, and says so in the words the chat header uses.
     expect([...root.querySelectorAll(".bs-bot .bs-dot")].map((d) => [d.className.trim(), d.getAttribute("aria-label")])).toEqual([["bs-dot", "No runs yet"], ["bs-dot", "No runs yet"]]);
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));
-    expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest", "Code Reviewer", "PR & Test Watchdog", "Docs Maintainer", "Custom Bot"]);
+    expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning briefing", "Board triage", "Repo and build watcher", "Research digest", "Code reviewer", "PR and test watchdog", "Docs maintainer", "Custom bot"]);
     expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]);
     expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
     expect(panel("overview").hidden).toBe(false);
@@ -143,11 +143,11 @@ describe("Bot Studio v2: master-detail shell", () => {
     await step("Behaviour");
     expect(field("Role").value).toBe("Code reviewer");
     await step("Identity");
-    expect(byLabel<HTMLInputElement>("Bot name")!.value).toBe("Code Reviewer");
+    expect(byLabel<HTMLInputElement>("Bot name")!.value).toBe("Code reviewer");
     const previewHue = root.querySelector<HTMLElement>('[aria-label="Preview"] .mini-bot')?.style.getPropertyValue("--bot-h");
     await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.studioBotId).toBe(c.state.conv!.id);
-    expect(stored(data, c.state.conv!.id)).toMatchObject({ bot: true, title: "Code Reviewer", botMode: "read", botPersona: "skeptical", botAllowedActions: ["files.*", "editor.*"] });
+    expect(stored(data, c.state.conv!.id)).toMatchObject({ bot: true, title: "Code reviewer", botMode: "read", botPersona: "skeptical", botAllowedActions: ["files.*", "editor.*"] });
     // the template's tagline, first words and starters are the new bot's own
     const identity = ALL_BLUEPRINTS.find((b) => b.id === "reviewer")?.identity;
     expect(identity?.greeting).toBeTruthy();

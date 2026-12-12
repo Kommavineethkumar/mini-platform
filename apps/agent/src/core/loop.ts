@@ -2420,7 +2420,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       }
       step.status = "ok";
       const report = (sub.text || `(${spec.virtual === "handoff" ? "The bot" : "The sub-agent"} ended without a report.)`).slice(0, MAX_REPORT_CHARS);
-      step.summary = `${workSteps(sub.run)} steps · ${reportSummary(report, 80)}`;
+      const worked = workSteps(sub.run);
+      step.summary = `${worked} ${worked === 1 ? "step" : "steps"} · ${reportSummary(report, 80)}`;
       step.output = storable({ report: report.slice(0, 4000) });
       deliver(step.id, sub.run.id, spec, sub.run.status, report);
       await saveRun();
@@ -2756,7 +2757,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     step.endedAt = now();
     step.status = signal?.aborted ? "stopped" : ok > 0 ? "ok" : "error";
     step.tokens = children.reduce<Usage>((u, c) => (c.tokens ? addUsage(u, c.tokens) : u), { inputTokens: 0, outputTokens: 0 });
-    step.summary = `${ok} of ${reports.length} sub-agents done`;
+    // What happened, each outcome by its own name ("3 done · 1 failed"): a failed or stopped child is never folded into a count of the done.
+    const failed = reports.filter((r) => r.status === "error").length;
+    const ended = [[ok, "done"], [failed, "failed"], [reports.length - ok - failed, "stopped"]] as const;
+    step.summary = ended.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(" · ");
     step.output = storable({ reports: reports.map((r) => ({ id: r.id, status: r.status, report: r.report.slice(0, 1500) })) }, 8000);
     if (step.status === "error") step.error = "Every sub-agent failed.";
     await saveRun();

@@ -10,7 +10,7 @@ import { botLook } from "@mini/kit";
 import { Chat } from "../src/ui/Chat";
 import { Composer, ensembleText } from "../src/ui/parts";
 import { Controller, REMOTE_PROMPT_EVENT, STREAM_NOTIFY_MS } from "../src/ui/controller";
-import { BOT_TEMPLATES } from "../src/ui/bots/draft";
+import { templateChoices } from "../src/ui/bots/draft";
 import { BLUEPRINTS, LOCK_QUIET_MS, accessLine, configOf, quietLine, recoveryView, routinesFor, whenText } from "../src/ui/bot";
 import { LIVE_POLL_MAX_MS, LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible } from "../src/ui/livesync";
 
@@ -104,12 +104,12 @@ describe("Bot Studio: blueprints", () => {
     expect(sheet.getAttribute("aria-label")).toBe("New bot");
     const cards = () => [...sheet.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]')];
     const card = (id: string) => sheet.querySelector<HTMLElement>(`[role="radio"][data-template="${id}"]`)!;
-    expect(cards().map((b) => b.querySelector("b")?.textContent)).toEqual(BOT_TEMPLATES.map((t) => t.title));
-    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest"]);
+    expect(cards().map((b) => b.querySelector("b")?.textContent)).toEqual(templateChoices().map((t) => t.title));
+    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning briefing", "Board triage", "Repo and build watcher", "Research digest"]);
     expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Blank");
     await act(() => { card("morning").click(); });
     await step("Identity");
-    expect(field("Bot name").value).toBe("Morning Briefing");
+    expect(field("Bot name").value).toBe("Morning briefing");
     await step("Behaviour");
     expect(field("Role").value).toBe("Daily briefing writer");
     expect(field<HTMLTextAreaElement>("Instructions").value).toContain("briefing");
@@ -121,7 +121,7 @@ describe("Bot Studio: blueprints", () => {
     // arrow keys move through the templates like a radio group
     await step("Start");
     await act(() => { card("morning").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
-    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Board Triage");
+    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Board triage");
     await step("Behaviour");
     expect(field("Role").value).toBe("Team Board triager");
     await step("Start");

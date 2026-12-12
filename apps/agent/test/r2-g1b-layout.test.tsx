@@ -108,10 +108,57 @@ describe("create flow styling", () => {
 
 describe("inspector", () => {
   it("fits the five section tabs in the 320px panel and keeps the open tab in view when the row scrolls (Context was cut to 'Conte')", () => {
-    expect(rule(".ag-insp-tabs .mini-tabs")).toContain("gap: var(--sp-3)");
+    // Run, "Agents · 1" with its dot, Plan, Changes and Files come to about 258px at this gap; the row is 269px.
+    expect(rule(".ag-insp-tabs .mini-tabs")).toContain("gap: var(--sp-25)");
     const src = readFileSync("src/ui/Inspector.tsx", "utf8");
     expect(src).toContain("function InspectorTabs");
     expect(src).toContain("scrollIntoView");
+  });
+
+  it("draws no stub of a tab the row's edge cuts (Files read as a faded 'File', or 'F' beside the Agents dot)", async () => {
+    // The mask is opaque to the last whole tab and clear from where the cut one begins, measured per edge.
+    expect(rule('.ag-insp-tabrow[data-cut="end"] .mini-tabs')).toContain("linear-gradient(to right, black calc(100% - var(--ag-tabs-end-full)), transparent calc(100% - var(--ag-tabs-end-cut)))");
+    expect(rule('.ag-insp-tabrow[data-cut="start"] .mini-tabs')).toContain("linear-gradient(to left, black calc(100% - var(--ag-tabs-start-full)), transparent calc(100% - var(--ag-tabs-start-cut)))");
+    expect(rule('.ag-insp-tabrow[data-cut="both"] .mini-tabs')).toContain("transparent var(--ag-tabs-start-cut), black var(--ag-tabs-start-full), black calc(100% - var(--ag-tabs-end-full)), transparent calc(100% - var(--ag-tabs-end-cut))");
+    const { tabRowCuts } = await import("../src/ui/Inspector");
+    // Five tabs, gap 10: the 269px row shows them all whole; the sixth starts past the edge, so nothing is cut.
+    const row = ([[0, 25], [35, 77], [122, 28], [160, 56], [226, 32], [268, 60], [338, 54]] as const).map(([left, width]) => ({ left, width }));
+    expect(tabRowCuts(0, 269, row)).toEqual({ startCut: 0, startFull: 0, endCut: 1, endFull: 11 });
+    // Narrower: the edge cuts Files 20px in, so it is not drawn at all (clear from its start); Changes ends whole.
+    expect(tabRowCuts(0, 246, row)).toEqual({ startCut: 0, startFull: 0, endCut: 20, endFull: 30 });
+    // Scrolled to the end: Changes is cut by the start edge and hidden; Files is the first one drawn.
+    expect(tabRowCuts(200, 192, row)).toEqual({ startCut: 16, startFull: 26, endCut: 0, endFull: 0 });
+    // Everything fits: no cut at either edge.
+    expect(tabRowCuts(0, 400, row)).toEqual({ startCut: 0, startFull: 0, endCut: 0, endFull: 0 });
+  });
+
+  it("shows the overflow chevron only on an edge that cuts a tab, beside the last whole tab, and runs the underline the full width", async () => {
+    const { tabRowCuts, tabRowMore, TAB_CUE_ROOM } = await import("../src/ui/Inspector");
+    const row = [[0, 25], [35, 77], [122, 28], [160, 56], [226, 32], [268, 60], [338, 54]].map(([left = 0, width = 0]) => ({ left, width }));
+    const five = row.slice(0, 5);
+    // Every tab whole: no cue on either side, and nothing reserved for one.
+    expect(tabRowMore(0, 269, five)).toBe("");
+    expect(tabRowMore(0, 258, five)).toBe("");
+    expect(tabRowCuts(0, 269, five, TAB_CUE_ROOM)).toEqual({ startCut: 0, startFull: 0, endCut: 0, endFull: 0 });
+    // One more tab starting 1px inside the edge: the end cuts it, Files stays whole with the cue's room after it.
+    expect(tabRowMore(0, 269, row)).toBe("end");
+    expect(tabRowCuts(0, 269, row, TAB_CUE_ROOM)).toEqual({ startCut: 0, startFull: 0, endCut: 1, endFull: 11 });
+    // Too little room past the last whole tab for the cue: that tab is hidden too, so the cue never covers a tab.
+    expect(tabRowCuts(0, 264, row, TAB_CUE_ROOM)).toEqual({ startCut: 0, startFull: 0, endCut: 38, endFull: 48 });
+    expect(tabRowMore(200, 192, row)).toBe("start");
+    expect(tabRowMore(100, 150, row)).toBe("both");
+    // The cue is laid over the row (absolute), next to the last whole tab, so it takes no width and the row never jumps.
+    const end = rule('.ag-insp-tabrow:is([data-cut="end"], [data-cut="both"])::after');
+    expect(end).toContain("left: calc(100% - var(--ag-tabs-end-full) + var(--sp-1))");
+    expect(rule(".ag-insp-tabrow::before, .ag-insp-tabrow::after")).toContain("position: absolute");
+    expect(rule(".ag-insp-tabrow")).toContain("position: relative");
+    // The underline is the row's own box, not the masked tab list, so it reaches the row's end.
+    expect(rule(".ag-insp-tabs")).toContain("box-shadow: inset 0 calc(-1 * var(--bw)) 0 var(--hair)");
+    expect(rule(".ag-insp-tabs .mini-tabs")).toContain("box-shadow: none");
+    // The kit's own fade (its 2px-slack data-more-x) is off here: one measure drives the mask and the cue.
+    expect(rule(".ag-insp-tabs .mini-tabs[data-more-x]")).toContain("mask-image: none");
+    const src = readFileSync("src/ui/Inspector.tsx", "utf8");
+    expect(src).toContain("row.dataset.cut = more");
   });
 });
 describe("step rows", () => {

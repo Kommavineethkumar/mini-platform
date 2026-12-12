@@ -1,0 +1,42 @@
+{
+  "consoleErrors": {
+    "hero-wide": [],
+    "hero-narrow": [],
+    "chat-wide": [
+      "HTTP 502 POST /api/v1/cap/model/complete",
+      "Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+      "HTTP 502 POST /api/v1/cap/model/complete",
+      "Failed to load resource: the server responded with a status of 502 (Bad Gateway)",
+      "HTTP 502 POST /api/v1/cap/model/complete",
+      "Failed to load resource: the server responded with a status of 502 (Bad Gateway)"
+    ],
+    "chat-narrow": [],
+    "chat-midrun-narrow": [],
+    "panel-panel": [],
+    "panel-strip-wide": [],
+    "panel-strip-narrow": [],
+    "panel-narrow": [],
+    "handoff-panel": [],
+    "handoff-chat-wide": [],
+    "handoff-chat-narrow": [],
+    "handoff-narrow": [],
+    "subwait-wide": [],
+    "subwait-panel": [],
+    "bots-wide": [],
+    "bots-narrow": [],
+    "bots-panel": [],
+    "nightcrew-wide": [],
+    "nightcrew-narrow": []
+  },
+  "problems": [],
+  "notes": [
+    "chat wide, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}",
+    "chat narrow, mid-run, its own run: {\"stop\":\"Stop\",\"disabled\":false,\"then\":\"Send: choose steer or queue\",\"note\":null}",
+    "panel, mid-run, the activity line: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.pn-act-t num\",\"pressable\":true}",
+    "panel, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}",
+    "panel strip asked the shell for: {\"view\":\"main\",\"slot\":\"full-page\",\"params\":{\"conversationId\":\"conv_mxl18ohv9forwb\",\"agents\":\"1\",\"agentRun\":\"run_mxl1905t7km43k\"},\"mini\":1,\"type\":\"openView\"}",
+    "full view wide on the panel's live run: {\"stop\":\"Stop\",\"disabled\":false,\"then\":\"Send\",\"note\":\"This task is running in the side panel. Send once it ends, or stop it.\"}",
+    "full view narrow on the panel's live run: {\"stop\":\"Stop\",\"disabled\":false,\"then\":\"Send\",\"note\":\"This task is running in the side panel. Send once it ends, or stop it.\"}"
+  ],
+  "modelCalls": 45
+}

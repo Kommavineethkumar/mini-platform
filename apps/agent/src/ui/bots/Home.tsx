@@ -1,20 +1,23 @@
 // The Bots page: every bot as a card (its avatar in the state it is in now, its name, its line, what it is doing in
 // words and the last thing it said), the ones that need the person first; a card opens that bot's chat. Under the
 // cards, the templates a new bot can start from. With no bot yet it says what a bot is, and offers to make one.
-import { BotAvatar, Button, Empty, Skeleton } from "@mini/kit";
+import { Button, Empty, Skeleton } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
-import { BotFace } from "../BotFace";
+import { BotFace, BotLookFace } from "../BotFace";
 import type { Controller, UiState } from "../controller";
 import { errText, loadBots } from "./actions";
-import { BOT_TEMPLATES, templateSeed } from "./draft";
+import { templateChoices, templateSeed } from "./draft";
 import { botRoster, recentBots } from "./roster";
 
 /** What a bot is, in one sentence, for someone who has none. */
 const WHAT_A_BOT_IS = "A bot is an assistant with its own name, instructions and limits that you can chat with, and that can also work on a schedule or when something happens.";
 
-/** The templates a new bot can start from; starting blank is the New bot button. */
-const TEMPLATES = BOT_TEMPLATES.filter((t) => t.kind !== "blank");
+/**
+ * The templates a new bot can start from, each name once; starting blank is the New bot button. Each row's face is the
+ * one the bot it makes starts with: the orb drawn from the template's seed, which a bot made from it keeps (draft.ts).
+ */
+const TEMPLATES = templateChoices().filter((t) => t.kind !== "blank");
 
 interface Loaded { bots?: Conversation[]; error?: string }
 
@@ -86,7 +89,7 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
           <div class="bots-template-grid">
             {TEMPLATES.map((t) => (
               <button key={t.id} type="button" class="bots-template" data-template={t.id} aria-haspopup="dialog" onClick={() => onNew(t.id)}>
-                <BotAvatar seed={templateSeed(t.id)} size="md" />
+                <BotLookFace look={{ seed: templateSeed(t.id) }} size="md" />
                 <span class="bots-template-text">
                   <b>{t.title}</b>
                   <span>{t.tagline}</span>

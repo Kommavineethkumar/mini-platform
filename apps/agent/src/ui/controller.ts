@@ -41,7 +41,7 @@ import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
-import { MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
@@ -71,7 +71,7 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, tit
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
 import { stableStringify } from "../core/stall";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -130,7 +130,7 @@ import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, remem
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
-import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
+import { foreignLiveRun, foreignRunWords, usageLast7Days, type ForeignRun, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 
 export * from "./uiState";
 
@@ -624,6 +624,15 @@ export class Controller {
     });
   }
 
+  /**
+   * The kind of view this controller runs in, as runs record it (`RunOwnerView`): the side panel, or the full view (the
+   * default view, as main.tsx reads it). Other views (Tasks, Run, Night crew…) are not named: another view says "another view".
+   */
+  private get ownerView(): RunOwnerView | undefined {
+    const id = this.init.view?.id;
+    return id === "panel" ? "panel" : id === undefined || id === "main" ? "main" : undefined;
+  }
+
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
   private runOptions(conversationId?: string, reviewedModelRoute?: string) {
     const conv = conversationId
@@ -667,6 +676,8 @@ export class Controller {
       // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
       context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom(), ...this.customsCrossed(conversationId) },
       origin: "ui" as const,
+      // Which view runs it, kept on the run's checkpoint: another view showing the chat names it ("in the side panel").
+      ...(this.ownerView ? { ownerView: this.ownerView } : {}),
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: this.state.interactionMode,
       ...(fallback ? { fallbackModel: fallback } : {}),
@@ -1532,11 +1543,11 @@ export class Controller {
         const studio = (args.params as { studio?: unknown } | undefined)?.studio === true;
         const launch = parseLaunch(args.params);
         if (typeof id === "string" && id) {
-          void this.open(id).catch(() => false).then((shown) => {
+          void this.open(id, undefined, { fresh: true }).catch(() => false).then((shown) => {
             if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
-            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); }
+            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
         } else if (parseReplayRunLaunch(args.params)) {
@@ -1599,7 +1610,11 @@ export class Controller {
     this.chatCache.set(id, { conv, runs: chatRuns, failedSend, at: Date.now() });
   }
 
-  async open(id: string | undefined, isCurrent = () => true): Promise<boolean> {
+  /**
+   * `fresh`: read the chat from storage even when a copy is cached. A hand-off from another view does, so the chat is
+   * only shown (and the hand-off applied) after a real read, and a chat the person moved to meanwhile is left alone.
+   */
+  async open(id: string | undefined, isCurrent = () => true, opts: { fresh?: boolean } = {}): Promise<boolean> {
     if (!isCurrent()) return false;
     if (!id) {
       this.newChat();
@@ -1610,7 +1625,7 @@ export class Controller {
     const gen = this.failedSendGen;
     const sameBot = this.state.conv?.id === id;
     const summary = this.state.convs.find((c) => c.id === id);
-    const cached = !sameBot ? this.chatCache.get(id) : undefined;
+    const cached = !sameBot && !opts.fresh ? this.chatCache.get(id) : undefined;
     if (
       cached &&
       summary &&
@@ -3060,6 +3075,14 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
+    // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
+    // steer or queue behind it, and the store refuses a second run while it goes ("This chat already has a running
+    // task."). The message is not sent and stays in the composer; a bot's chat keeps its journal's own path.
+    const foreign = this.foreignRun();
+    if (foreign) {
+      this.set({ error: foreignRunWords(foreign.ownerView).refused });
+      return false;
+    }
     if (!this.state.modelsLoaded) {
       // Sent while the model list is still loading: wait for it rather than claim no model is set up. If the person
       // switched chats meanwhile, the message is not sent into the other one; it stays in the composer it was typed in.
@@ -5328,6 +5351,36 @@ export class Controller {
     });
   }
 
+  /**
+   * The open chat's run when another view owns it and this view has no session running there (`foreignLiveRun`). A run
+   * this view runs itself, under any of its sessions, is never foreign. Not for a bot's chat: its messages go through
+   * its journal, which its run reads whichever view runs it.
+   */
+  foreignRun(): ForeignRun | undefined {
+    if (this.state.conv?.bot) return undefined;
+    const f = foreignLiveRun(this.state);
+    return f && !this.sessionByRun(f.runId) ? f : undefined;
+  }
+
+  /**
+   * Stop the open chat's run wherever it runs: this view's own session (`stop`), or, when another view owns it, through
+   * the cross-view stop flag that view's live sync acts on (`requestStop`). A run whose owner stopped reporting is not
+   * asked: nobody would act on it, and Mini marks it interrupted at its next look.
+   */
+  async stopOpenRun(): Promise<void> {
+    if (this.state.session.running) { this.stop(); return; }
+    const f = this.foreignRun();
+    if (!f || f.stale) return;
+    this.set({ foreignStop: f.runId });
+    try {
+      await this.requestStop(f.runId);
+    } catch (e) {
+      this.set({ foreignStop: undefined, error: `Could not ask the other view to stop the task: ${errMessage(e)}` });
+      return;
+    }
+    this.wake();
+  }
+
   // ---------------------------------------------------------------- v2: modes, plans and reviews
 
   private goalWorkspaceScope() {
@@ -7504,6 +7557,29 @@ export class Controller {
     // Asking for another tab of an open inspector shows that tab instead of closing it.
     const next = open ?? (tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
     this.set({ inspectorOpen: next, ...(tab ? { inspectorTab: tab } : {}) });
+  }
+
+  /** Open the inspector on the Agents tab: the open run's sub-agents, or (with a focus) one of a run's opened in place. */
+  openAgents(focus?: AgentFocus) {
+    this.set({ inspectorOpen: true, inspectorTab: "agents", agentFocus: focus });
+  }
+
+  /**
+   * Opened from the side panel's sub-agent strip or its "sub-agents used" card (view params `conversationId` and
+   * `agents: "1"`, with `agentRun` and `agentId`; core/launch.ts): the inspector's Agents tab of the open chat, at that
+   * run's list or at that sub-agent. Only the view moves. The panel view has no inspector and ignores it. False when
+   * the params are not this hand-off, or are for a chat that is not the open one.
+   */
+  async applyAgentsParams(params: unknown): Promise<boolean> {
+    const l = parseAgentsLaunch(params);
+    if (!l || this.init.view?.id === "panel") return false;
+    const chat = this.state.conv?.id;
+    if (!chat || chat !== (params as { conversationId?: unknown }).conversationId) return false;
+    // An earlier run of the chat may not be in hand yet: the Agents tab lists the run it is pointed at only once it is.
+    if (l.runId) await this.loadRun(l.runId).catch(() => undefined);
+    if (this.disposed || this.state.conv?.id !== chat) return false;
+    this.openAgents(l.runId ? { runId: l.runId, ...(l.id ? { id: l.id } : {}) } : undefined);
+    return true;
   }
 
   /** Open Bot Studio on a bot (or, without one, on a new bot's builder). */

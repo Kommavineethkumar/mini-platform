@@ -7,7 +7,7 @@ import { createGoal } from "../src/core/goal";
 import { admitTriggerIdempotency, checkTriggerIdempotency, claimTriggerIdempotency } from "../src/core/bot-engine";
 import { RunSlots } from "../src/core/control";
 import { AgentSession, runTurn } from "../src/core/loop";
-import { discardInterruptedRun, findInterruptedRuns, resumeRun } from "../src/core/resume";
+import { discardInterruptedRun, findInterruptedRuns, lastAlive, resumeRun } from "../src/core/resume";
 import { AgentStore, K, MemoryKv, runSummary } from "../src/core/store";
 import type { ContentBlock, Conversation, Run, RunOptions } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -965,3 +965,49 @@ it.skipIf(!process.env.MINI_P774_HOST)("reopens older Agent history and lets onl
     await fixture.close();
   }
 }, 30_000);
+
+describe("the end an interrupted run records", () => {
+  it("is the last moment the run was seen alive, not when the loss was noticed", async () => {
+    const { runId, before, store } = await interrupted("intent");
+    const run = await store.getRun(runId);
+    if (!run?.endedAt || !before.resume) throw new Error("No end recorded");
+    expect(run.status).toBe("interrupted");
+    expect(run.endedAt).toBe(lastAlive(before));
+    expect(run.endedAt).toBeGreaterThanOrEqual(before.resume.heartbeatAt);
+    expect(run.endedAt).toBeLessThan(before.resume.heartbeatAt + 30_001);
+    // Steps keep their state for resume and discard to read.
+    expect(run.steps.map((step) => step.status)).toEqual(before.steps.map((step) => step.status));
+  });
+
+  it("is not the time of the sweep when the owner went quiet long ago", async () => {
+    const { p, runId, before } = await interrupted("intent");
+    const store = new AgentStore(p.store);
+    const heartbeatAt = before.startedAt + 12_000;
+    if (!before.resume) throw new Error("No resume recorded");
+    const quiet: Run = { ...before, status: "running", endedAt: undefined, steps: before.steps.map((step) => ({ ...step, startedAt: before.startedAt + 1000, endedAt: before.startedAt + 2000 })), resume: { ...before.resume, heartbeatAt } };
+    await p.store.set(K.run(runId), quiet);
+    await store.saveRun(quiet);
+    const sweep = heartbeatAt + 3_600_000;
+    const found = await findInterruptedRuns(store, sweep);
+    expect(found.map((run) => run.id)).toEqual([runId]);
+    expect(found[0]?.endedAt).toBe(heartbeatAt);
+    expect((await store.getRun(runId))?.endedAt).toBe(heartbeatAt);
+  });
+
+  it("takes the latest step, heartbeat or start, whichever is later", () => {
+    const base = { startedAt: 1000, steps: [] as Run["steps"], resume: undefined };
+    expect(lastAlive(base)).toBe(1000);
+    const step = (startedAt: number, endedAt?: number): Run["steps"][number] => ({ id: `s${startedAt}`, kind: "tool", title: "Step", status: endedAt ? "ok" : "waiting", startedAt, ...(endedAt ? { endedAt } : {}) });
+    expect(lastAlive({ ...base, steps: [step(2000, 3000), step(4000)] })).toBe(4000);
+    const resume = { heartbeatAt: 9000 } as Run["resume"];
+    expect(lastAlive({ ...base, steps: [step(2000, 3000)], resume })).toBe(9000);
+  });
+
+  it("is cleared when the run is resumed", async () => {
+    const { p, runId } = await interrupted("intent");
+    const seen: (number | undefined)[] = [];
+    const result = await resumeRun(p, runId, { onRun: (run) => { seen.push(run.endedAt); } });
+    expect(seen[0]).toBeUndefined();
+    expect(result.run.status).toBe("done");
+  });
+});

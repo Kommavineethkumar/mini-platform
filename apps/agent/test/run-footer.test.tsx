@@ -29,18 +29,20 @@ const show = async (run: Run, runs: Record<string, Run> = {}) => {
 it("leads the footer with the steps, the time and nothing changed", async () => {
   await show({ ...base, status: "done", endedAt: 4300 });
   const foot = root.querySelector(".run-foot");
-  expect(foot?.querySelector(".run-summary")?.textContent).toBe("4 steps · 3.3 s · nothing changed on your Mac");
-  expect(foot?.textContent).toContain("1.2K in / 300 out");
+  expect(foot?.querySelector(".run-summary")?.textContent).toBe("4 steps · 3s · nothing changed on your Mac");
+  expect(foot?.textContent).toContain("1.2k in / 300 out");
   expect(foot?.textContent).toContain("sonnet");
+  // Tokens and model are the facts' tooltip and stay in the text a screen reader reads.
+  expect(foot?.querySelector(".run-facts")?.getAttribute("title")).toContain("1.2k in / 300 out");
   // The time is said once.
-  expect(foot?.textContent?.match(/3\.3 s/g)).toHaveLength(1);
+  expect(foot?.textContent?.match(/\b3s\b/g)).toHaveLength(1);
 });
 
 it("says what a run changed, counting its sub-task's record", async () => {
   const sub = { ...base, id: "sub", steps: [step("m", { action: "mail.send.v1", risk: "send_publish" })], status: "done" } as Run;
   await show({ ...base, status: "done", endedAt: 2000, files: [{ action: "notes.create.v1", app: "dev.mini.notes", id: "n1", existed: false, at: 0 }],
     steps: [step("w", { action: "notes.create.v1", risk: "write_local" }), step("t", { action: "browser.open.v1", risk: "write_local" }), step("s", { virtual: "delegate", subRunId: "sub" })] }, { sub });
-  expect(root.querySelector(".run-summary")?.textContent).toBe("3 steps · 1.0 s · 1 file written, 1 tab opened, 1 message sent");
+  expect(root.querySelector(".run-summary")?.textContent).toBe("3 steps · 1s · 1 note written, 1 tab opened, 1 message sent");
 });
 
 it("has no footer while the run is going", async () => {

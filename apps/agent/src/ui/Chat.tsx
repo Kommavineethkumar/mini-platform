@@ -1,6 +1,6 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { AgentBarDryRun } from "./BarDryRun";
-import { Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
+import { Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
@@ -8,6 +8,7 @@ import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
 import { UNSAVED_MOVE_NOTE } from "../core/worktree";
 import type { ChatFilter, Controller, UiState } from "./controller";
+import { foreignRunWords } from "./uiState";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
@@ -34,6 +35,9 @@ import { replayLocked } from "./replayModel";
 import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { Rewind } from "./RunReceipt";
+import { AgentsStrip } from "./agents/AgentsStrip";
+import { AgentViewContext } from "./agents/view";
+import { shownRunStatus } from "./childRequests";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
@@ -194,6 +198,59 @@ function useWide(min: number) {
   return wide;
 }
 
+/** At this width of the chat's column and below, the header keeps its essentials and puts the rest under More. */
+export const HEADER_COMPACT_MAX = 520;
+
+/**
+ * Whether the chat's column is narrow enough that the header's buttons would wrap to a second row (a phone, a third-width
+ * pane): measured on the column itself, since the chat list and the inspector take their share of the window. Where the
+ * column cannot be measured (no layout), the window's width stands in.
+ */
+function useCompactBar(el: { current: HTMLElement | null }): boolean {
+  const [compact, setCompact] = useState(() => window.innerWidth <= HEADER_COMPACT_MAX);
+  useLayoutEffect(() => {
+    const node = el.current;
+    const measure = () => setCompact((node?.clientWidth || window.innerWidth) <= HEADER_COMPACT_MAX);
+    measure();
+    if (!node || typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, []);
+  return compact;
+}
+
+/** One entry of the header's More menu: what a button of the wide bar does, under the same name. */
+export interface BarItem { icon: string; label: string; onPick: () => void; on?: boolean; disabled?: boolean; sep?: boolean }
+
+const MORE_WIDTH = 240;
+
+/** The header's More button at a narrow width: the bar's other buttons as a menu (the kit's Popover), each under its own name. */
+export function HeaderMore({ items, color }: { items: readonly BarItem[]; color?: string | undefined }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  if (!items.length) return null;
+  return (
+    <>
+      <IconButton icon="more" label="More" haspopup="menu" expanded={!!at} color={color}
+        onClick={(e) => {
+          const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          setAt(at ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4 });
+        }} />
+      {at && (
+        <Popover x={at.x} y={at.y} width={MORE_WIDTH} label="More" onClose={() => setAt(null)}>
+          {items.map((it) => [
+            it.sep ? <MenuSep key={`sep-${it.label}`} /> : null,
+            <MenuItem key={it.label} icon={it.icon} check={it.on} disabled={it.disabled} onClick={() => { setAt(null); it.onPick(); }}>{it.label}</MenuItem>,
+          ])}
+        </Popover>
+      )}
+    </>
+  );
+}
+
 /** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. */
 function useStickToBottom(dep: unknown) {
   const el = useRef<HTMLDivElement | null>(null);
@@ -320,7 +377,8 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
   const sess = s.sessions[cv.id];
-  const live = sess?.running ? (sess.waiting ? "waiting-slot" : (s.runs[sess.runId ?? ""]?.status ?? "running")) : cv.lastStatus;
+  // A run held only on a sub-agent that waits on the person needs you (`shownRunStatus`), as its chat's pill says.
+  const live = sess?.running ? (sess.waiting ? "waiting-slot" : (shownRunStatus(s, s.runs[sess.runId ?? ""]) ?? "running")) : cv.lastStatus;
   const [label, cls] = live === "waiting-slot" ? ["Queued", "working"] : LIST_STATUS[live ?? ""] ?? ["", ""];
   const current = s.conv?.id === cv.id;
   const unread = !!cv.unread && !current;
@@ -668,6 +726,11 @@ export function Chat({ c }: { c: Controller }) {
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const carryingRun = liveRun ?? currentRun;
+  const foreign = !s.session.running && typeof c.foreignRun === "function" ? c.foreignRun() : undefined;
+  // The top pill: the run's own status, or "Waiting for you" while it only waits on a sub-agent held on the person.
+  const pillStatus = shownRunStatus(s, liveRun ?? currentRun);
+  // A sub-agent's card opens it in the Agents list beside the thread, where there is one (the chat page).
+  const viewAgent = typeof c.openAgents === "function" && page === "chat" ? (runId: string, id: string) => c.openAgents({ runId, id }) : undefined;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
   const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
   useScrollEdges(scroll, tick);
@@ -743,17 +806,37 @@ export function Chat({ c }: { c: Controller }) {
   });
   const laterIdx = scrubbing?.laterFrom && conv ? conv.items.findIndex((x) => x.id === scrubbing.laterFrom) : -1;
   const later = (i: number) => replayLaterProps(laterIdx >= 0 && i >= laterIdx);
+  // A narrow column (a phone, a third-width pane): the header keeps the list toggle, the run's state, Stop, Following, More
+  // and New chat on one row, and the other buttons go under More, each under its own name. It never wraps over the thread.
+  const mainRef = useRef<HTMLElement>(null);
+  const compact = useCompactBar(mainRef);
+  const togglePage = (p: "tasks" | "playbooks" | "bots" | "mail" | "work") => setPage(page === p ? "chat" : p);
+  const moreItems: BarItem[] = compact ? [
+    ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
+    { icon: "book", label: "Playbooks", on: page === "playbooks", onPick: () => togglePage("playbooks") },
+    { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
+    { icon: "mail", label: "Bot mail", on: page === "mail", onPick: () => togglePage("mail") },
+    { icon: "kanban", label: "Bot work", on: page === "work", onPick: () => togglePage("work") },
+    ...(v2 ? [{ icon: "search", label: "Command palette", sep: true, on: !!s.paletteOpen, onPick: () => c.togglePalette() }] : []),
+    ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
+    { icon: "gear", label: "Appearance", on: lookOpen, onPick: () => setLookOpen((v) => !v) },
+    ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: s.checkpointsOpen ? "Hide checkpoints" : "Checkpoints: rewind to a turn, or add a checkpoint", on: !!s.checkpointsOpen, onPick: () => c.toggleCheckpoints() }] : []),
+    ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
+    ...(currentRun ? [{ icon: "history", label: "Open run inspector", onPick: () => openRun(c, currentRun.id) }] : []),
+    ...(v2 ? [{ icon: "info", label: "Inspector", on: !!s.inspectorOpen, onPick: () => c.toggleInspector() }] : []),
+    { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
+  ] : [];
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
       {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
       {listOpen && !drawer && <ColumnResizer mini={c.mini} col="list" />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
-      <main class={`ag-main${hero ? (art ? " ag-hero" : " ag-hero ag-plain") : page === "chat" && art ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
+      <main ref={mainRef} class={`ag-main${hero ? (art ? " ag-hero" : " ag-hero ag-plain") : page === "chat" && art ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
         {page === "chat" && art && <DitherBackdrop variant={hero ? "hero" : "thread"} />}
         {lookOpen && <LookPanel mini={c.mini} onClose={closeLook} />}
         {asideOpen && page === "chat" && conv && <SideChat key={conv.id} c={c} onClose={closeAside} />}
-        <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
+        <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}${compact ? " ag-topbar-compact" : ""}`} data-mini-region="header" data-mini-region-label="Header">
           <span class="ag-list-toggle">
             <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
             {!listOpen && waiting.needs + waiting.unread > 0 && (
@@ -767,7 +850,7 @@ export function Chat({ c }: { c: Controller }) {
               <span class="title">{title}</span>
             </>
           )}
-          {page === "chat" && (liveRun ?? currentRun) && (liveRun ?? currentRun)!.status !== "done" && <StatusPill status={(liveRun ?? currentRun)!.status} />}
+          {page === "chat" && pillStatus && pillStatus !== "done" && <StatusPill status={pillStatus} />}
           {page === "chat" && (imode !== "act" || activeBranch || conv?.forkOf || conv?.worktree) && (
             <span class="ag-topbar-badges">
               {imode !== "act" && <Pill kind="agent" icon={IMODE_INFO[imode].icon}>{IMODE_INFO[imode].label} mode</Pill>}
@@ -789,20 +872,36 @@ export function Chat({ c }: { c: Controller }) {
               <span class="ag-follow-word">{s.followRemote !== false ? "Following" : "Follow"}</span>
             </Button>
           )}
-          {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
-          <IconButton icon="book" label="Playbooks" active={page === "playbooks"} pressed={page === "playbooks"} color={onArt} onClick={() => setPage(page === "playbooks" ? "chat" : "playbooks")} />
-          <IconButton icon="agent" label="Bots" active={page === "bots"} pressed={page === "bots"} color={onArt} onClick={() => setPage(page === "bots" ? "chat" : "bots")} />
-          <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />
-          <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
-          {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
-          {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
-          {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
-          <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
-          {page === "chat" && conv && checkpoints && <CheckpointsControl open={!!s.checkpointsOpen} color={onArt} onToggle={() => c.toggleCheckpoints()} />}
-          {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
-          {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
-          {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
-          <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
+          {!compact && <>
+            {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
+            <IconButton icon="book" label="Playbooks" active={page === "playbooks"} pressed={page === "playbooks"} color={onArt} onClick={() => setPage(page === "playbooks" ? "chat" : "playbooks")} />
+            <IconButton icon="agent" label="Bots" active={page === "bots"} pressed={page === "bots"} color={onArt} onClick={() => setPage(page === "bots" ? "chat" : "bots")} />
+            <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />
+            <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
+          </>}
+          {/* Narrow, Stop is a square button like the rest (its name is still "Stop"), so the bar holds one row. */}
+          {page === "chat" && s.session.running && (compact
+            ? <IconButton icon="stop" label="Stop" color={onArt} onClick={() => c.stop()} />
+            : <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>)}
+          {/* The open chat's run is another view's (started in the side panel): Stop reaches it through that view. */}
+          {page === "chat" && foreign && !foreign.stale && (compact
+            ? <IconButton icon="stop" label={s.foreignStop === foreign.runId ? "Stopping…" : "Stop"} title={foreignRunWords(foreign.ownerView).stopTitle} disabled={s.foreignStop === foreign.runId} color={onArt} onClick={() => void c.stopOpenRun()} />
+            : (
+              <Button size="sm" icon="stop" title={foreignRunWords(foreign.ownerView).stopTitle} disabled={s.foreignStop === foreign.runId} onClick={() => void c.stopOpenRun()}>
+                {s.foreignStop === foreign.runId ? "Stopping…" : "Stop"}
+              </Button>
+            ))}
+          {!compact && <>
+            {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
+            {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
+            <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
+            {page === "chat" && conv && checkpoints && <CheckpointsControl open={!!s.checkpointsOpen} color={onArt} onToggle={() => c.toggleCheckpoints()} />}
+            {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
+            {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
+            {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
+            <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
+          </>}
+          {compact && <HeaderMore items={moreItems} color={onArt} />}
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
         {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
@@ -828,6 +927,7 @@ export function Chat({ c }: { c: Controller }) {
           ) : noModels && !conv ? (
             <NoModels c={c} />
           ) : !conv ? null : (
+            <AgentViewContext.Provider value={viewAgent}>
             <ZoomRegion level={zoom.level} onLevel={zoom.setLevel} condenser={zoom.condenser} label="Replies" target={scroller} class="ag-zoom">
             <div class="ag-thread" aria-live="polite">
               {zoom.condenser && conv.items.some((it) => it.kind === "run") && (
@@ -867,6 +967,7 @@ export function Chat({ c }: { c: Controller }) {
               {s.contextReview && s.contextReview.convId === conv.id && <RunSummaryCard review={s.contextReview} />}
             </div>
             </ZoomRegion>
+            </AgentViewContext.Provider>
           )}
         </div>
         </div>
@@ -874,6 +975,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
         {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
+        {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}

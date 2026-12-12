@@ -1,0 +1,248 @@
+/* Sub-agents: their faces, the Agents list and the strip above the composer. Colours and type come from the kit tokens. */
+
+/* Faces overlapped in a stack: each ringed in the ground so they read apart. (Before the tile rules: a bot in a stack stays round.) */
+.ag-face-stack { display: inline-flex; align-items: center; flex: none; }
+.ag-face-stack > * + * { margin-left: calc(var(--sp-1) * -1); }
+.ag-face-stack > :is(.ag-face, .mini-bot) { box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)); border-radius: var(--r-sm); }
+.ag-face-stack > .mini-bot { border-radius: var(--r-round); }
+.ag-face-more { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
+
+/* One tone for a sub-agent's tile (one flat fill at every size, below). In light it is the kit's deep tone (--bot-deep-l
+   .58): the role's mark, white in both themes (--on-badge: ink on a coloured fill, never recomputed from the accent),
+   holds about 4.3:1 on it; the kit's base (.74) is the highlight. In dark it is the kit's own base (--bot-mid-l .6, about
+   3.9:1 for white), with the kit's light tone (.8) as the highlight: the deep tone (.42) turned yellow and orange hues
+   olive and brown there. Lightness only, from the kit's own tokens; chroma and hue stay the face's (--bot-art-c,
+   --bot-h). Computed where the theme sets the kit's tones, so a face inside reads plain numbers. */
+:root { --ag-bot-tone-l: var(--bot-deep-l); --ag-bot-tone-lite-l: var(--bot-mid-l); }
+.dark { --ag-bot-tone-l: var(--bot-mid-l); --ag-bot-tone-lite-l: var(--bot-lite-l); }
+
+/* A sub-agent's face: the kit's avatar squared off into a tile, with the role's mark on top (a bot working as a
+   sub-agent keeps its round face, data-shape="round", and wears only the state dot). */
+.ag-face, .nc-face { position: relative; display: inline-flex; flex: none; vertical-align: middle; }
+.ag-face[data-shape="tile"] .mini-bot { --bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l); }
+.ag-face[data-shape="tile"] .mini-bot, .ag-face[data-shape="tile"] .mini-bot-art { border-radius: var(--r-sm); }
+
+/* A bot's face is the kit's orb (BotFace.tsx, .ag-orb): three soft shapes from the bot's seed over its hue, round, where
+   a sub-agent's helper is a square tile. The same seed draws the same orb on every surface and at every size.
+   In dark the orb's deep shape is lifted halfway to the base (.42 to .51): at the kit's .42 yellow and orange hues
+   went brown and olive. Computed where the theme sets the kit's tones, like the tile's tone above. */
+:root { --ag-orb-deep-l: var(--bot-deep-l); --ag-orb-rim: color-mix(in oklch, var(--ink) 14%, transparent); }
+.dark { --ag-orb-deep-l: calc((var(--bot-deep-l) + var(--bot-mid-l)) / 2); --ag-orb-rim: transparent; }
+.mini-bot.ag-orb { --bot-deep-l: var(--ag-orb-deep-l); }
+/* Up to 24px the kit draws one flat disc. A bot's small face is the same orb with fewer details: the seed's deep and
+   light shapes at their places (BotFace.tsx writes them: smallOrbVars), without the small accent, so a 16px chip is
+   the bot's orb at a glance and not a dot of colour. A chosen glyph or picture is not [data-solid] and keeps its disc. */
+.mini-bot.ag-orb[data-solid] .mini-bot-art {
+  background:
+    radial-gradient(circle at var(--b2x, 30%) var(--b2y, 30%), oklch(var(--bot-lite-l) var(--bot-art-c) calc(var(--bot-h, 250) + var(--b2h, 0))), transparent var(--b2r, 50%)),
+    radial-gradient(circle at var(--b1x, 70%) var(--b1y, 70%), oklch(var(--bot-deep-l) var(--bot-art-c) calc(var(--bot-h, 250) + var(--b1h, 0))), transparent var(--b1r, 60%)),
+    oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250));
+}
+/* A soft light from the top left turns the disc into a sphere at every size, in both themes (white, --on-badge, is the
+   light in both); in light a faint rim at its foot keeps a pale orb off a pale ground. Not on a glyph's pale disc or a
+   picture. */
+.mini-bot.ag-orb:is([data-solid], :not([data-plain])) .mini-bot-art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 34% 26%, color-mix(in oklch, var(--on-badge) 42%, transparent), transparent 46%); box-shadow: inset 0 -1px 0 var(--ag-orb-rim); pointer-events: none; }
+@media (forced-colors: active) { .mini-bot.ag-orb .mini-bot-art::after { display: none; } }
+/* Larger tiles round their corners more. */
+.ag-face[data-shape="tile"][data-size="md"] .mini-bot, .ag-face[data-shape="tile"][data-size="md"] .mini-bot-art { border-radius: var(--r-md); }
+.ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot, .ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot-art { border-radius: var(--r-xl); }
+/* One state mark at every size: the kit's ring and badge are hidden here and the dot below says the state. The
+   artwork neither steps back for the hidden ring nor pulses while thinking (the dot says it). */
+:is(.ag-face, .nc-face) :is(.mini-bot-ring, .mini-bot-badge) { display: none; }
+:is(.ag-face, .nc-face) .mini-bot[data-ring] .mini-bot-art { transform: none; animation: none; }
+/* A tile is one flat colour at every size: the kit draws its three soft shapes from 28px up, which made a large tile
+   a different (and for some hues muddy) thing from its small one. The fill is the kit's own for a flat disc, in the
+   tile's tone above. A bot keeps its orb (.ag-orb). */
+.ag-face[data-shape="tile"] .mini-bot:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
+.ag-face-mark { position: absolute; inset: 0; display: grid; place-items: center; color: var(--on-badge); pointer-events: none; }
+.ag-face:has(.mini-bot[data-state="paused"]) .ag-face-mark { opacity: .7; }
+/* The state dot: on the corner, about a third of the face, ringed in the surface so it reads apart from the tile.
+   The dot itself is the surface's colour and holds a pip of the state's colour. Each state has its own shape as well
+   as its colour, so none rests on colour alone:
+     working    a plain pip in the agent colour that breathes by its size;
+     needs-you  larger and still, in the same agent colour (the kit's needs-you ring and badge, and the "Waiting for
+                you" pill's ink, are the agent colour too), with a halo ring outside the surface ring: a ringed dot;
+     trouble    a diamond in the danger colour (the kit's alert badge);
+     paused     a muted pip;  thinking (queued)  hollow.
+   Nothing is drawn for a face at rest. */
+.ag-face-state { position: absolute; right: calc(var(--sp-05) * -1); bottom: calc(var(--sp-05) * -1); box-sizing: border-box; width: 36%; height: 36%; min-width: var(--sp-15); min-height: var(--sp-15); border-radius: var(--r-round); background: var(--bot-ground, var(--ground-solid)); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)); pointer-events: none; }
+.ag-face-pip { position: absolute; inset: 0; border-radius: var(--r-round); background: var(--agent); }
+/* On a round face the box's corner is outside the disc: the dot sits in, on the disc's edge. */
+.ag-face[data-shape="round"] .ag-face-state { right: 0; bottom: 0; }
+:is(.ag-face:is([data-size="md"], [data-size="lg"], [data-size="xl"], [data-size="hero"]), .nc-face[data-size="md"]) .ag-face-state { width: 32%; height: 32%; box-shadow: 0 0 0 var(--sp-05) var(--bot-ground, var(--ground-solid)); }
+.ag-face-state[data-state="needs-you"] { width: 44%; height: 44%; max-width: var(--sp-3); max-height: var(--sp-3); min-width: var(--sp-2); min-height: var(--sp-2); box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-05) var(--agent); }
+.ag-face:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .ag-face-state[data-state="needs-you"] { width: 28%; height: 28%; box-shadow: 0 0 0 var(--sp-05) var(--bot-ground, var(--ground-solid)), 0 0 0 var(--sp-1) var(--agent); }
+.ag-face-state[data-state="trouble"] { border-radius: 0; transform: rotate(45deg) scale(.85); }
+.ag-face-state[data-state="trouble"] .ag-face-pip { border-radius: 0; background: var(--danger); }
+.ag-face-state[data-state="paused"] .ag-face-pip { background: var(--muted); }
+.ag-face-state[data-state="thinking"] { border: 1px solid var(--agent); }
+.ag-face-state[data-state="thinking"] .ag-face-pip { display: none; }
+/* At chip size (16 and 20px) a dot sitting in on the disc's edge covered the foot of the role's mark:
+   there it is smaller and pushed out to the corner, on round faces and tiles alike, its ground ring keeping it apart. */
+:is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state { right: calc(var(--sp-05) * -1); bottom: calc(var(--sp-05) * -1); width: 30%; height: 30%; }
+/* On a face of 28px and below (xs 16, sm 20, md 28) the needs-you dot is only a little larger than the working pip
+   there (6 to 9px): a 6px dot with a one-pixel ground ring and a one-pixel halo, 10px across in all, on the corner
+   where the working dot sits (in on the edge of a round face). Its halo and stillness tell it apart, not its size
+   (at md the 28% dot and its 4px halo came to 16px, a quarter of the face and twice the working dot). The rings are
+   the plain needs-you rule's; larger faces keep their wider ringed dot above. */
+:is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"], [data-size="md"]) .ag-face-state[data-state="needs-you"] { width: var(--sp-15); height: var(--sp-15); min-width: var(--sp-15); min-height: var(--sp-15); max-width: var(--sp-15); max-height: var(--sp-15); }
+/* On a face of 20px and below (xs 16, sm 20) even that ringed dot came to about 60% of the face. There the needs-you
+   dot is a 5px dot with only its one-pixel ground ring and no halo, a touch under the working pip there (6px): it
+   reads as that pip, still. Its stillness and the words beside the face ("Waiting for you", "needs your approval") tell it apart. The 28px
+   face keeps the 6px dot, ring and halo above. */
+:is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] { width: 5px; height: 5px; min-width: 5px; min-height: 5px; max-width: 5px; max-height: 5px; box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)); }
+
+/* The attention dot beside the strip's count (and on the inspector's Agents tab, Inspector.tsx) while someone waits on
+   the person: the needs-you colour at the small dot's size, a plain 6px dot with no ring, beside words that say it. */
+.ag-attn-dot { flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--agent); }
+
+
+/* The Agents list (inspector): a tree of rows, each a button that opens the sub-agent in place. */
+.ag-agents { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+/* The summary ends where the rows' state and time end: a row's text stands in by its button's side padding
+   (.ag-agent-open, --sp-15), so the head stands in by the same at its end. */
+.ag-agents-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding-inline-end: var(--sp-15); }
+.ag-agents-sum { color: var(--muted); font-size: var(--fs-meta); }
+.ag-agents-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.ag-agents-list > li { min-width: 0; }
+/* What a sub-agent started hangs under it on a line down from its face. */
+.ag-agents-list .ag-agents-list { margin: var(--sp-05) 0 0 var(--sp-4); padding-left: var(--sp-2); border-left: 1px solid var(--hair2); }
+.ag-agent-row { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--c-row-r, var(--r-sm)); }
+.ag-agent-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.ag-agent-row:focus-within { background: var(--hover); }
+.ag-agent-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ag-agent-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ag-agent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ag-agent-l1 { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.ag-agent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+/* The name as the header of a sub-agent opened in place (.ag-agent-who, below). */
+.ag-agent-who .ag-agent-name { flex: none; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+/* The state and the time: one group at the line's end, never narrower than the action that takes its place on hover. */
+.ag-agent-end { flex: none; display: inline-flex; align-items: baseline; justify-content: flex-end; gap: var(--sp-15); min-width: var(--sp-6); }
+.ag-agent-state, .ag-agent-time { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.ag-agent-time { font-variant-numeric: tabular-nums; }
+/* A going row reads as the prominent one: its name in full ink and semibold, its state and time in the agent colour. */
+.ag-agent-row[data-going] .ag-agent-name { color: var(--ink); font-weight: var(--fw-semibold); }
+.ag-agent-row[data-going] :is(.ag-agent-state, .ag-agent-time) { color: var(--agent-ink); }
+.ag-agent-row:is([data-state="failed"], [data-state="lost"]) .ag-agent-state { color: var(--danger-ink); }
+/* Waiting on the person: the same agent ink as working (the kit's needs-you colour, and the pill's), told apart by its
+   words, its weight and its face's ringed dot rather than by a second, near orange. */
+.ag-agent-row[data-state="waiting"]:not([data-queued]) .ag-agent-state { font-weight: var(--fw-semibold); }
+.ag-agent-l2 { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-agent-row[data-state="failed"] .ag-agent-l2 { color: var(--danger-ink); }
+/* Stop and the trace. On every row, going or not, they take no room, so the state and the time end on one edge down
+   the list and the text runs to the row's end: with the pointer or the keyboard on the row (they stay in the tab order
+   while unseen) they take the place of the state and the time at the end of the first line, which are hidden whole, so
+   no word is ever cut by them. They are as tall as that line and centred on it; the second line is untouched. */
+.ag-agent-acts { position: absolute; top: var(--sp-15); right: var(--sp-1); height: var(--sp-5); display: flex; align-items: center; gap: var(--sp-05); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+@supports (height: 1lh) { .ag-agent-acts { height: 1lh; } }
+.ag-agent-row:is(:hover, :focus-within) .ag-agent-acts { opacity: 1; pointer-events: auto; }
+.ag-agent-row:has(.ag-agent-acts):is(:hover, :focus-within) .ag-agent-end { visibility: hidden; }
+/* No pointer to hover with: the actions are always there, in the row's flow, and the state stays. */
+@media (hover: none) {
+  .ag-agent-acts { position: static; height: auto; flex: none; padding-right: var(--sp-1); opacity: 1; pointer-events: auto; }
+  .ag-agent-row:has(.ag-agent-acts):is(:hover, :focus-within) .ag-agent-end { visibility: visible; }
+}
+
+/* One sub-agent opened in place. */
+.ag-agent-detail { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.ag-agent-back { display: flex; margin-left: calc(var(--sp-15) * -1); }
+.ag-agent-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.ag-agent-crumb { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.ag-agent-who { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.ag-agent-pills { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); }
+/* The task as it was given, in full: a quiet quote, no box: one hairline at its start and the secondary ink, like the
+   steps under it, which are no card either. */
+.ag-agent-task { padding: 0 0 0 var(--sp-25); border-inline-start: var(--bw) solid var(--hair2); color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag-agent-note { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
+.ag-agent-note[data-tone="danger"] { color: var(--danger-ink); }
+/* The labels' column has one width (a longer label still widens it), so the values stand at one x whether the label
+   is "Working for" or "Took". A value is read as words: the kit's .num tabular figures spaced the model's hyphens out. */
+.ag-agent-facts { margin: 0; display: grid; grid-template-columns: minmax(max-content, calc(var(--sp-12) + var(--sp-8))) 1fr; column-gap: var(--sp-3); row-gap: var(--sp-1); }
+.ag-agent-facts > div { display: contents; }
+.ag-agent-facts dt { color: var(--muted); }
+.ag-agent-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: normal; letter-spacing: normal; }
+.ag-agent-detail-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); }
+/* Led by the ghost Open trace (no Stop before it), the row is pulled back by the button's side padding, so its icon
+   stands on the facts' left edge. */
+.ag-agent-detail-acts[data-lead="trace"] { margin-inline-start: calc(var(--sp-2) * -1); }
+.ag-agent-sec { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+/* The opened sub-agent's steps sit in a narrow column: a step's title comes first. Its action id gets a smaller share
+   than elsewhere (agent.css gives it up to 45%), and none at all where the column is narrow; the trace keeps it. */
+.ag-agent-steps { min-width: 0; container-type: inline-size; }
+/* No card around them: the plain list of the chat's steps (the kit's .steps box undone). */
+.steps.ag-agent-steps { padding: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.ag-agent-steps .step .a { max-width: 30%; }
+@container (max-width: 22rem) { .ag-agent-steps .step .a { display: none; } }
+.ag-agent-none { color: var(--muted); }
+.ag-agent-reply { min-width: 0; overflow-wrap: anywhere; }
+.ag-agents-earlier { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
+
+/* The strip above the composer: who is working for this run. */
+/* Its sides are the thread column's: the composer's own on a wide window (agent.css: .composer-wrap) and in the side
+   panel; under 720px the thread's text stands --sp-35 in (agent.css: .ag-thread) while the composer box stands
+   --sp-25 in, and the faces line up with the text above them. A small gap above keeps the thread off it. */
+.ag-strip-wrap { flex: none; padding: var(--sp-15) var(--sp-6) var(--sp-15); }
+.ag-panel .ag-strip-wrap { padding: var(--sp-15) var(--sp-25) var(--sp-15); }
+@media (max-width: 719px) { .ag-strip-wrap { padding: var(--sp-15) var(--sp-35) var(--sp-15); } }
+.ag-strip { max-width: 760px; margin: 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; font-size: var(--fs-meta); }
+.ag-strip-open, .ag-strip-chip { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; border: 0; font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+/* The button is pulled back by its own side padding, so the faces (not its hover fill) stand on the composer's edge. */
+.ag-strip-open { margin-left: calc(var(--sp-15) * -1); padding: var(--sp-1) var(--sp-15); border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); }
+.ag-strip-open:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+.ag-strip-open:active { background: var(--press); }
+.ag-strip-chips { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+.ag-strip-chip { padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--ink); max-width: 100%; }
+.ag-strip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-strip-state, .ag-strip-time, .ag-strip-more { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ag-strip-chip[data-state="waiting"] .ag-strip-state { color: var(--agent-ink); font-weight: var(--fw-semibold); }
+/* A chip under the pointer or pressed changes its fill only, never its words' colour (a text tint stayed on the last
+   chip pressed while the pointer rested there, so one chip read orange beside a grey one). The keyboard's ring is
+   :focus-visible's alone; a plain :focus draws nothing. */
+.ag-strip-chip { position: relative; }
+.ag-strip-chip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--hover); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.ag-strip-chip:hover::after { opacity: 1; }
+.ag-strip-chip:active::after { background: var(--press); opacity: 1; }
+:is(.ag-strip-open, .ag-strip-chip):focus:not(:focus-visible) { outline: none; }
+:is(.ag-strip-open, .ag-strip-chip):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* A sub-agent on its card in the transcript: its face, then who it is. */
+/* One line at every width: face, name, role, state and time, then the actions at its end (agent.css: .sub-acts). The
+   name gives way first (its ellipsis), then the role; state and time keep their words. Each piece is as tall as an
+   action (--hit-sm) and centred on it, so when the actions wrap (agent.css) the head line stays the top line. */
+.sub-head { display: flex; align-items: flex-start; gap: var(--sp-15); min-width: 0; font-size: var(--fs-meta); }
+.sub-head > :is(.sub-name, .sub-role, .sub-state, .run-clock) { min-width: 0; line-height: var(--hit-sm); white-space: nowrap; }
+.sub-head > :is(.sub-name, .sub-role) { overflow: hidden; text-overflow: ellipsis; }
+.sub-head > .sub-role { flex-shrink: 2; }
+.sub-head > .run-clock { flex: none; }
+.sub-head > .ag-face[data-size="xs"] { margin-block: calc((var(--hit-sm) - var(--sp-4)) / 2); }
+.sub-head > svg { align-self: center; flex: none; }
+.sub-name { font-weight: var(--fw-semibold); }
+
+/* Working: only two things move on sub-agent surfaces, the pip in the state dot of a working face and the title of a
+   running step of an opened sub-agent (never the steps of other views, which keep their own rules). Names never
+   pulse. The pip stays fully opaque and breathes by size (an opacity pulse faded it too far to see); the step's title
+   pulses by opacity. Opacity and transform only; off when motion is reduced. */
+@keyframes ag-working { 50% { opacity: .45; } }
+@keyframes ag-pip { 50% { transform: scale(.8); } }
+.ag-agent-steps .step.running .t { animation: ag-working var(--dur-loop-slow) var(--ease-in-out) infinite; }
+.ag-face-state[data-state="working"] .ag-face-pip { animation: ag-pip var(--dur-loop) var(--ease-in-out) infinite; }
+:root[data-motion="reduced"] :is(.ag-agent-steps .step.running .t, .ag-face-state[data-state="working"] .ag-face-pip) { animation: none; }
+:root[data-motion="reduced"] .ag-agent-acts, :root[data-motion="reduced"] .ag-strip-chip::after { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.ag-agent-steps .step.running .t, .ag-face-state[data-state="working"] .ag-face-pip) { animation: none; }
+  :root:not([data-motion="full"]) .ag-agent-acts, :root:not([data-motion="full"]) .ag-strip-chip::after { transition: none; }
+}
+@media (forced-colors: active) {
+  .ag-agent-open:focus-visible, :is(.ag-strip-open, .ag-strip-chip):focus-visible { outline-color: Highlight; }
+  .ag-strip-chip { border: 1px solid CanvasText; }
+  .ag-face-state { forced-color-adjust: none; background: Canvas; border: 1px solid Canvas; box-shadow: none; }
+  .ag-face-pip { forced-color-adjust: none; background: CanvasText; }
+  .ag-face-state[data-state="trouble"] .ag-face-pip { background: Highlight; }
+  .ag-face-state[data-state="thinking"] { border-color: CanvasText; }
+  .ag-face-state[data-state="needs-you"], .ag-attn-dot { forced-color-adjust: none; background: CanvasText; outline: 1px solid CanvasText; outline-offset: 1px; box-shadow: none; }
+  :is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state[data-state="needs-you"] { box-shadow: none; }
+}
+
+/* A request shown in the thread, a sub-agent's (.child-ask) or the run's own (.own-ask): who asks, then the card. */
+.child-ask, .own-ask { display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-1) 0; }

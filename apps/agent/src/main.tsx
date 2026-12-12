@@ -4,6 +4,8 @@ import { PALETTE_SKILL, PALETTE_SKILLS, skillNameOf, skillsForPalette } from "./
 import { mini } from "@mini/sdk";
 import "./ui/agent.css";
 import "./ui/look.css";
+import "./ui/agents/agents.css";
+import "./ui/panel.css";
 import { render } from "preact";
 import { Chat } from "./ui/Chat";
 import { hasLaunch, parseLaunch } from "./core/launch";
@@ -149,6 +151,8 @@ async function boot() {
   c.applyReplayParams(init.view?.params);
   // Replay (labs): opened from a rewind tick in the Trust ledger, at that run's chat and turn. It only looks.
   void c.openReplayRun(init.view?.params);
+  // Opened from the side panel's sub-agent strip or card: the inspector's Agents tab, over that chat. The panel has none.
+  if (view !== "panel") void c.applyAgentsParams(init.view?.params);
   // Opened to manage a bot (Stream's companions): its Bot Studio, over its chat.
   if (params.studio === true && params.conversationId && c.state.conv?.id === params.conversationId && c.state.conv.bot) c.openBotStudio(params.conversationId);
   // Opened from a memory row on Notes' shelf (`kept.items`, view param `memory`): the Memory sheet, at that note.

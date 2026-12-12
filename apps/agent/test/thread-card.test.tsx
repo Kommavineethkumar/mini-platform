@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Run, Step } from "../src/core/types";
-import { RequestCard } from "../src/ui/AskCard";
+import { REQUEST_NOTE, RequestCard, sameAsTitle } from "../src/ui/AskCard";
 import { Controller } from "../src/ui/controller";
 import { SECRET_HIDDEN, agentIdOf, fetchThreadCard, threadCardOf } from "../src/ui/threadCard";
 
@@ -169,6 +169,28 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(value("What")).toBe("Send mail · accounts");
     expect(value("Undo")).toContain("Can't be undone");
     expect(buttons()).toEqual(["Review"]);
+  });
+
+  it("leaves out a What row that only repeats the title, and says in plain words where else the request is", async () => {
+    await setup(() => request(hostCard({ title: "Create a note", kind: "change", risk: "low", riskClass: "write_local", what: { text: "Create a note", source: "mini" } }), { risk: "low" }));
+    expect(card().querySelector(".mini-approval-title")?.textContent).toBe("Create a note");
+    expect(cell("What")).toBeUndefined();
+    expect(value("Where")).toBe("Mail · accounts@northwind.example");
+    expect(card().querySelector(".mini-approval-risk")?.textContent).toBe("Changes in Mini");
+    expect(card().dataset.risk).toBe("low");
+    const note = card().querySelector(".mini-approval-note")?.textContent;
+    expect(note).toBe(REQUEST_NOTE);
+    expect(note).toBe("This is also in Requests. You allow or deny it in the review.");
+    expect(note).not.toMatch(/island/i);
+  });
+
+  it("keeps a What row with words of its own, or a second line the title lacks", () => {
+    expect(sameAsTitle("Create a note", "Create a note")).toBe(true);
+    expect(sameAsTitle(" create a  note ", "Create a note")).toBe(true);
+    expect(sameAsTitle({ text: "Create a note" }, "Create a note")).toBe(true);
+    expect(sameAsTitle({ text: "Create a note", sub: "“call the plumber”" }, "Create a note")).toBe(false);
+    expect(sameAsTitle("Send 1 email, 86 words", "Send an email")).toBe(false);
+    expect(sameAsTitle(undefined, "Create a note")).toBe(false);
   });
 
   it("shows the Agent ID quietly above its note, read-only, and still offers Review only (Labs)", async () => {

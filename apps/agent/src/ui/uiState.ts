@@ -5,7 +5,7 @@ import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
 import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
-import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
+import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunOwnerView, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
 import type { IssueView } from "../core/run-health-view";
@@ -14,6 +14,7 @@ import type { NoModelReason } from "../core/background-model";
 import type { BackgroundModelView } from "./backgroundWords";
 import type { SkillDraft } from "../core/skillDraft";
 import type { BotRoutine, BotStatus } from "./bot";
+import { OWNER_TIMEOUT_MS } from "../core/resume";
 
 export type { FollowUp, Queued, SessionState };
 
@@ -258,8 +259,10 @@ export interface SearchHit {
 export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
 export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
-/** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
-export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "issues" | "bot";
+/** The inspector's tabs: the open run, the sub-agents it started, the plan, changed files, what is in the context, the open bot. */
+export type InspectorTab = "run" | "agents" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "issues" | "bot";
+/** A sub-agent picked out for the Agents tab: the run that started the family, and the piece opened in it. */
+export interface AgentFocus { runId: string; id?: string }
 /** Bot Studio's tabs. */
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
@@ -324,6 +327,8 @@ export interface UiState {
   runs: Record<string, Run>;
   /** The open chat's session (or the new chat's). */
   session: SessionState;
+  /** The run another view owns that this view asked to stop (`Controller.stopOpenRun`): its Stop reads "Stopping…" until it ends. */
+  foreignStop?: string;
   /** Every session that is running or waiting, by chat id (H3: several run at once). */
   sessions: Record<string, SessionState>;
   /** The limit on runs at once, how many go now, how many wait. */
@@ -493,6 +498,8 @@ export interface UiState {
   shortcutsOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: InspectorTab;
+  /** What the Agents tab shows: the run whose sub-agents are listed, and the one opened in place (absent: the list). */
+  agentFocus?: AgentFocus;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
   /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
@@ -549,6 +556,73 @@ export interface ContextMeter {
   breakdown?: ContextBreakdown;
 }
 
+/**
+ * The open chat's run when another view owns it: started in the side panel (or another window, or by Remote's headless
+ * worker) and still going, while this view has no session of its own running in that chat. The pill and the thread
+ * already follow it through the live sync; the composer and the toolbar use this to show it as running, with a Stop
+ * that goes to its owner (`Controller.requestStop`, the cross-view stop flag), rather than the idle "new message" state.
+ * `stale`: its owner has not reported for longer than an owner is given (`OWNER_TIMEOUT_MS`): the view that ran it is
+ * gone, nobody would act on a stop, and Mini marks it interrupted at its next look.
+ */
+export interface ForeignRun {
+  runId: string; status: "running" | "waiting"; stale: boolean;
+  /** The kind of view that runs it (`runOwnerView`), so the composer can name it. Absent: not known ("another view"). */
+  ownerView?: RunOwnerView;
+}
+
+/**
+ * Which kind of view owns `run` now, as far as its record says. The owner that wrote the current generation names its
+ * view on the checkpoint (`resume.ownerView`); a first owner (generation 0) said it in the options it saved there
+ * (`resume.options.ownerView`), and Remote's headless worker by its origin. A later generation that did not say is not
+ * known: the first owner's word is not taken for a view that took the run over since.
+ */
+export function runOwnerView(run: Run | undefined): RunOwnerView | undefined {
+  if (!run) return undefined;
+  const point = run.resume;
+  if (!point) return run.origin === "worker" ? "worker" : undefined;
+  if (point.ownerView) return point.ownerView;
+  if (point.generation !== 0) return undefined;
+  return point.options?.ownerView ?? (point.options?.origin === "worker" || run.origin === "worker" ? "worker" : undefined);
+}
+
+/**
+ * What the composer, the toolbar and a refused send say about a run another view owns, naming that view when its record
+ * says which (`ForeignRun.ownerView`): the side panel, the full view, or the background (Remote's worker, no view), else
+ * "another view". Sentence case; the four states keep their meaning whatever the place.
+ */
+export function foreignRunWords(view: RunOwnerView | undefined) {
+  const where = view === "panel" ? "in the side panel" : view === "main" ? "in the full view" : view === "worker" ? "in the background" : "in another view";
+  const owner = view === "panel" ? "the side panel" : view === "main" ? "the full view" : view === "worker" ? "the background run" : "the other view";
+  return {
+    running: `This task is running ${where}. Send once it ends, or stop it.`,
+    waiting: view === "worker"
+      ? "This task is running in the background and is waiting for you. Send once it ends, or stop it."
+      : `This task is waiting for you ${where}. Send once it ends, or stop it.`,
+    stopping: view === "worker"
+      ? "Asked the background run to stop this task. It ends at its next step."
+      : `Asked ${owner} to stop this task. It ends at that view’s next look.`,
+    stale: view === "worker"
+      ? "The background run of this task stopped responding. Mini marks it interrupted shortly; then you can resume it or send again."
+      : `${view ? `${owner.charAt(0).toUpperCase()}${owner.slice(1)}` : "The view"} that ran this task stopped responding. Mini marks it interrupted shortly; then you can resume it or send again.`,
+    sendTitle: `This task is running ${where}. Send once it ends, or stop it first`,
+    stopTitle: `Stop the task running ${where}`,
+    stoppingTitle: view === "worker" ? "Stopping… the background run ends the task at its next step" : `Stopping… ${owner} ends the task at its next look`,
+    refused: `This task is running ${where}. Wait for it to finish, or stop it, then send.`,
+  };
+}
+
+export function foreignLiveRun(s: Pick<UiState, "conv" | "runs" | "session"> & { sessions?: UiState["sessions"] }, now = Date.now()): ForeignRun | undefined {
+  const conv = s.conv;
+  const runId = conv?.lastRunId;
+  if (!conv || !runId) return undefined;
+  if (s.session?.running || s.sessions?.[conv.id]?.running) return undefined;
+  const run = s.runs?.[runId];
+  const status = run ? run.status : conv.lastStatus;
+  if (status !== "running" && status !== "waiting") return undefined;
+  const beat = run?.resume?.heartbeatAt;
+  const ownerView = runOwnerView(run);
+  return { runId, status, stale: beat !== undefined && now - beat > OWNER_TIMEOUT_MS, ...(ownerView ? { ownerView } : {}) };
+}
 
 const dayKey = (ms: number) => {
   const d = new Date(ms);

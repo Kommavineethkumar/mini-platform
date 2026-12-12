@@ -4,13 +4,14 @@ import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
 import { runTrace } from "./trace-export";
 import { downloadText } from "./export";
-import { ChildJobCards } from "./parts";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
-import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
+import { Button, Dialog, Icon, IconButton, LinkButton, Pill, Tabs, ago } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run } from "../core/types";
+import { runEnd } from "./run/summary";
 import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
 import { DECISION_WORDS, healthOf, rulesThatMatched } from "./inspectorTabs";
 import { ledgerParams, markWords, useTrustMarks } from "./trustMark";
@@ -27,11 +28,13 @@ import { TaskGraphCard } from "./TaskGraphCard";
 import { GraphProgressPreview } from "./GraphProgressPreview";
 import { SavedAgentProgress } from "./SavedAgentProgress";
 import { IssuesTab } from "./IssuesTab";
+import { AgentsPanel } from "./agents/AgentsPanel";
+import { agentsTabLabel, agentsTabWaiting, familyCounts, runFamily } from "./agents/family";
 import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], error: ["Failed", "danger"] };
+const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
 const IMODE = { act: "Act", plan: "Plan", review: "Review" } as const;
 
 const empty = (text: string) => <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
@@ -55,13 +58,15 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
   const [label, kind] = RUN_STATUS[run.status] ?? [run.status, "neutral"];
   const tools = run.steps.filter((x) => x.kind === "tool");
   const t = run.tokens;
+  // The footer's own end for a run that is over, so the two never tell different times.
+  const ended = run.status === "running" || run.status === "waiting" ? undefined : runEnd(run);
   const rows: [string, string][] = [
     ["Mode", `${IMODE[run.interactionMode ?? "act"]} · ${run.mode}`],
     ["Model", run.model ?? "—"],
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
     ["Cost", costLabel(run.cost, run.costBudgetUsd)],
-    ["Time", run.endedAt ? dur(run.endedAt - run.startedAt) : `started ${ago(run.startedAt)}`],
+    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${ago(run.startedAt)}`],
   ];
   const cps = (conv?.checkpoints ?? []).slice().reverse();
   const restore = async (id: string) => {
@@ -687,13 +692,87 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
   </div>)}</section>;
 }
 
-/** The section tabs. A row that is wider than the panel scrolls; the open tab is kept in view so it never sits cut off at the edge. */
-function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; label: string }[]; tab: InspectorTab; onChange: (t: InspectorTab) => void }) {
+/** Which edges of a tab row have a tab past them, from the tabs' own boxes: "" when every tab fits whole. Only a tab the
+ *  edge actually cuts (or one wholly past it) counts, so a row whose tabs all fit never shows the overflow cue. */
+export function tabRowMore(scrollLeft: number, width: number, tabs: readonly { left: number; width: number }[]): "" | "start" | "end" | "both" {
+  const start = tabs.some((t) => t.left < scrollLeft - 0.5);
+  const end = tabs.some((t) => t.left + t.width > scrollLeft + width + 0.5);
+  return start && end ? "both" : start ? "start" : end ? "end" : "";
+}
+
+/** The room the overflow chevron takes beside the last whole tab on a cut edge: its gap (--sp-1) and its 6px box. */
+export const TAB_CUE_ROOM = 10;
+
+/** Where a scrolled tab row is cut, in px in from each edge of its box: `*Cut` is where the first tab cut by that edge
+ *  begins (0 when no tab crosses it), `*Full` where the last whole tab before it ends. The row is drawn up to `*Full`
+ *  and not at all past `*Cut` (agent.css, .ag-insp-tabs), so every tab it shows is whole: no stub of a cut label.
+ *  On an edge that cuts a tab, `reserve` px at that edge are kept for the overflow chevron, which is drawn in the blank
+ *  past the last whole tab (so it never takes width from the row, and the row never changes size when it comes). */
+export function tabRowCuts(scrollLeft: number, width: number, tabs: readonly { left: number; width: number }[], reserve = 0): { startCut: number; startFull: number; endCut: number; endFull: number } {
+  const start = scrollLeft, end = scrollLeft + width;
+  const more = tabRowMore(scrollLeft, width, tabs);
+  const endAt = more === "end" || more === "both" ? end - reserve : end;
+  const startAt = more === "start" || more === "both" ? start + reserve : start;
+  let endCut = 0, endFull = 0, startCut = 0, startFull = 0;
+  const after = tabs.findIndex((t) => t.left + t.width > endAt + 0.5);
+  const t = tabs[after];
+  if (t) {
+    const prev = tabs[after - 1];
+    endCut = Math.max(0, end - t.left);
+    endFull = Math.max(endCut, end - (prev ? prev.left + prev.width : start));
+  }
+  let before = -1;
+  tabs.forEach((x, i) => { if (x.left < startAt - 0.5) before = i; });
+  const u = tabs[before];
+  if (u) {
+    const next = tabs[before + 1];
+    startCut = Math.max(0, u.left + u.width - start);
+    startFull = Math.max(startCut, (next ? next.left : end) - start);
+  }
+  return { startCut, startFull, endCut, endFull };
+}
+
+/** The section tabs. A row that is wider than the panel scrolls; the open tab is kept in view so it never sits cut off
+ *  at the edge, and a tab the edge cuts is not drawn (its stub read as a cut word: "File", "F"). */
+function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; label: ComponentChildren }[]; tab: InspectorTab; onChange: (t: InspectorTab) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }); }, [tab]);
+  const measure = () => {
+    const row = ref.current?.parentElement;
+    const list = ref.current?.querySelector<HTMLElement>(".mini-tabs");
+    if (!list || !row) return;
+    const boxes = Array.from(list.querySelectorAll<HTMLElement>(':scope > [role="tab"]'), (b) => ({ left: b.offsetLeft, width: b.offsetWidth }));
+    // One measure decides both the mask and the chevron, from the tabs' boxes: the chevron shows only on an edge that
+    // really cuts a tab, and with every tab whole the row and its underline run the full width with no cue.
+    const more = tabRowMore(list.scrollLeft, list.clientWidth, boxes);
+    const cuts = tabRowCuts(list.scrollLeft, list.clientWidth, boxes, TAB_CUE_ROOM);
+    if (more) row.dataset.cut = more;
+    else delete row.dataset.cut;
+    row.style.setProperty("--ag-tabs-start-cut", `${cuts.startCut}px`);
+    row.style.setProperty("--ag-tabs-start-full", `${cuts.startFull}px`);
+    row.style.setProperty("--ag-tabs-end-cut", `${cuts.endCut}px`);
+    row.style.setProperty("--ag-tabs-end-full", `${cuts.endFull}px`);
+  };
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }); measure(); }, [tab]);
+  // Labels change (the Agents count, its dot), so the cut is measured again on every render, on scroll and on resize.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const list = ref.current?.querySelector<HTMLElement>(".mini-tabs");
+    if (!list) return;
+    list.addEventListener("scroll", measure, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : undefined;
+    ro?.observe(list);
+    for (const b of list.querySelectorAll<HTMLElement>(':scope > [role="tab"]')) ro?.observe(b);
+    return () => { list.removeEventListener("scroll", measure); ro?.disconnect(); };
+  }, [tabs.length]);
+  // `.ag-insp-tabrow` draws a quiet chevron on a side with a cut tab past it (agent.css, from `data-cut` measured above),
+  // in the blank just past the last whole tab: the cut tab is not drawn, so without it nothing said there were more. It
+  // is drawn by CSS, so it is neither read nor focused; the arrow keys already move through every tab. With every tab
+  // whole there is no chevron, and as it is laid over the row, it never takes room from the tabs.
   return (
-    <div ref={ref} class="ag-insp-tabs" style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
-      <Tabs label="Inspector sections" items={tabs} value={tab} onChange={onChange} />
+    <div class="ag-insp-tabrow">
+      <div ref={ref} class="ag-insp-tabs" style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
+        <Tabs label="Inspector sections" items={tabs} value={tab} onChange={onChange} />
+      </div>
     </div>
   );
 }
@@ -710,8 +789,20 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // The tab is there whenever the controller has run health, on or off: the off tab carries the Clear action.
   const hasHealth = typeof c.healthOn === "function";
   const open = s.health?.on === false ? 0 : (s.health?.issues.filter((i) => i.group === "open").length ?? 0);
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  // The Agents tab lists the sub-agents of the run a card or chip pointed at (a run of this chat), else the open run's.
+  const pointed = s.agentFocus ? s.runs[s.agentFocus.runId] : undefined;
+  const agentsRun = pointed && pointed.conversationId === conv?.id ? pointed : run;
+  // The tab counts the rows the list shows (the run it lists); who waits on you is a dot beside the count, said aloud.
+  const agentCounts = familyCounts(runFamily(s, agentsRun, Date.now()));
+  const agentsName = agentsTabLabel(agentCounts);
+  const agentsWaiting = agentsTabWaiting(agentCounts);
+  const agentsLabel = agentsWaiting
+    ? <>{agentsName}<span class="ag-attn-dot ag-tab-attn" data-attn="" aria-hidden="true" style={{ display: "inline-block", verticalAlign: "middle", marginInlineStart: "var(--sp-15)" }} /><span class="visually-hidden">{`, ${agentsWaiting}`}</span></>
+    : agentsName;
+  const tabs: { value: InspectorTab; label: ComponentChildren; name?: string }[] = [{ value: "run", label: "Run" }, { value: "agents", label: agentsLabel, name: agentsWaiting ? `${agentsName}, ${agentsWaiting}` : agentsName }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
+  const openTab = tabs.find((t) => t.value === tab);
+  const panelName = openTab?.name ?? (typeof openTab?.label === "string" ? openTab.label : "Inspector content");
   const visitId = visit.current;
   const close = () => { visit.current++; c.toggleInspector(false); };
   const scope = checkpointScope(c);
@@ -737,9 +828,19 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
           <InspectorTabs tabs={tabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <IconButton icon="x" size={13} label="Close inspector" onClick={close} />
         </div>
-        <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
+        <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={panelName}>
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
-          {tab === "run" ? <><RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /><ChildJobCards run={run} c={c} /></> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
+          {tab === "run" ? <RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /> : tab === "agents" ? (
+            <>
+              {agentsRun && run && agentsRun.id !== run.id && (
+                <div class="ag-agents-earlier" role="note">
+                  <span>Sub-agents of an earlier run.</span>
+                  <LinkButton onClick={() => c.set({ agentFocus: undefined })}>Show the latest run</LinkButton>
+                </div>
+              )}
+              <AgentsPanel key={agentsRun?.id} c={c} s={s} run={agentsRun} />
+            </>
+          ) : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
             // One place for what changed: the repository as git sees it (staged, unstaged, against the base), then the edits of this run.
             <>
               {c.mini.git ? <ChangesPane c={c} s={s} /> : null}

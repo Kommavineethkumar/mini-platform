@@ -93,7 +93,8 @@ describe("where a bot's profile opens from", () => {
   it("opens from the avatar and name beside the bot's turn", async () => {
     const { c } = await setup();
     await act(async () => { await c.send("Hello"); });
-    await settle(60);
+    // The turn is drawn once the run's item lands, which takes longer under load than any fixed wait: poll for it.
+    for (let i = 0; i < 100 && !one("button.bot-turn"); i++) await settle(30);
     const who = one<HTMLButtonElement>("button.bot-turn");
     expect(who?.textContent?.trim()).toBe("Scout");
     await click(who);

@@ -25,8 +25,8 @@ describe("Agent elapsed time", () => {
     vi.useFakeTimers();
     vi.setSystemTime(15_000);
     render(<LiveDur from={5_000} live />, root);
-    expect(root.textContent).toBe("0:10");
+    expect(root.textContent).toBe("10s");
     render(<LiveDur from={5_000} to={8_000} live={false} />, root);
-    expect(root.textContent).toBe("0:03");
+    expect(root.textContent).toBe("3s");
   });
 });

@@ -196,7 +196,7 @@ describe("the sub-task card", () => {
   it("says a piece is working while the run that started it is going", async () => {
     await card({ status: "running", endedAt: undefined, resume: { heartbeatAt: Date.now() } as Run["resume"] });
     expect(one(".sub-card")?.textContent).toContain("Working");
-    expect(text(".sub-card button")).toContain("Cancel child");
+    expect(text(".sub-card button")).toContain("Cancel sub-agent");
   });
 
   it("says a piece is lost when the run that started it ended and it never reported back", async () => {
@@ -204,7 +204,7 @@ describe("the sub-task card", () => {
     expect(one(".sub-card")?.textContent).not.toContain("Working");
     expect(one(".sub-card")?.textContent).toContain("Lost");
     expect(one(".sub-card .sub-lost")?.textContent).toBe("The run that started it ended before it reported back.");
-    expect(text(".sub-card button")).not.toContain("Cancel child");
+    expect(text(".sub-card button")).not.toContain("Cancel sub-agent");
     expect(text(".sub-card button")).toContain("Open trace");
   });
 });

@@ -123,7 +123,35 @@ function useSwappedInput(c: Controller, requestId: string | undefined, rev: numb
  * What and Where lines and the Undo glyph, from the host's card when the request has one, then Review. The shell decides,
  * never this pane: the only button is Review, which opens the shell's dialog over this pane (`request.review`).
  */
-export function RequestCard({ step, c, runId }: { step: Step; c: Controller; runId?: string }) {
+/**
+ * Who asks, as the card's badge names it after "Agent": a sub-agent's name (`source`), a bot's in its own chat, else
+ * "Agent" again, because the kit's badge always prints a name after the who-word.
+ */
+export function requestSource(c: Pick<Controller, "state"> | undefined, source?: string): string {
+  const named = source?.trim();
+  if (named) return named;
+  const conv = (c?.state as Controller["state"] | undefined)?.conv;
+  return conv?.bot ? conv.title.trim() || "This bot" : "Agent";
+}
+
+/** The line under a request card: where else it is waiting, and where it is answered. */
+export const REQUEST_NOTE = "This is also in Requests. You allow or deny it in the review.";
+
+/**
+ * Whether a What cell only says the card's title again ("What: Create a note" under "Create a note"): such a row is left
+ * out. A cell with a second line of its own (what the call carries) is kept.
+ */
+export function sameAsTitle(cell: ApprovalCell, title: string): boolean {
+  const norm = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().toLowerCase() : undefined);
+  if (typeof cell === "object" && cell !== null && !Array.isArray(cell) && "text" in cell && !("props" in cell)) {
+    const parts = cell as { text: unknown; sub?: unknown };
+    if (parts.sub != null && parts.sub !== false && parts.sub !== "") return false;
+    return norm(parts.text) !== undefined && norm(parts.text) === norm(title);
+  }
+  return norm(cell) !== undefined && norm(cell) === norm(title);
+}
+
+export function RequestCard({ step, c, runId, source }: { step: Step; c: Controller; runId?: string; /** Who asks, for a sub-agent's request. */ source?: string }) {
   // Stain (labs): a swap rewrote the waiting call on the host, so the card and the preview are read again from the host;
   // until that read is back the step's own (now old) input is not shown.
   const swaps = step.request && typeof (c as Partial<Controller>).stainSwapsOf === "function" ? c.stainSwapsOf(step.request).length : 0;
@@ -214,12 +242,13 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
   const expires = expiresIn(step.requestExpiresAt);
   const riskClass = card?.riskClass ?? step.risk;
   const title = card?.title ?? step.title.split(" · ")[0];
+  const whatCell: ApprovalCell = card ? card.what.text : hint ? { text: step.title, sub: hint } : step.title;
   return (
     <div class="req-thread req-card">
-      <ApprovalCard class="req" variant="compact" who="agent" source="Agent" title={title}
+      <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
-        what={card ? card.what.text : hint ? { text: step.title, sub: hint } : step.title} where={card ? card.where.text : where}
+        what={sameAsTitle(whatCell, title) ? undefined : whatCell} where={card ? card.where.text : where}
         undo={card ? card.undo.text : undo.text} undoState={card ? card.undo.state : undo.state}
         expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
         attrs={{ "data-card": card ? "host" : "step" }}
@@ -230,7 +259,7 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
               <span class="sr-only">Agent ID: </span>{card.agentId.text}
             </span>
           )}
-          Mini asked you in Requests and the island. You allow or deny it in the review.
+          {REQUEST_NOTE}
         </>}
         actions={canSteer && !said ? <>
           <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steering)}>Deny & steer…</Button>

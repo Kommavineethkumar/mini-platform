@@ -1,14 +1,15 @@
 // @vitest-environment happy-dom
 // Labs: The night crew in a real DOM, with the engine's real `runTurn` on a fake platform. Nothing runs until Run the night
 // is pressed; the standup lists what needs you first; Stop ends every colleague at once; the board is kept on this device.
+import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runTurn } from "../src/core/engine-entry";
-import { BOARD_KEY, readBoard } from "../src/core/nightcrew";
+import { BOARD_KEY, BUDGET_MAX, BUDGET_MIN, readBoard, type CrewBoard, type CrewCard } from "../src/core/nightcrew";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
-import { NightCrew } from "../src/ui/NightCrew";
+import { NightCrew, budgetPercent, cardWhy, crewTokens, standupHeadline } from "../src/ui/NightCrew";
 import type { NightCrewHost } from "../src/ui/nightCrewDesk";
 import { FakePlatform, action, done, text } from "./fake";
 
@@ -51,18 +52,33 @@ describe("Labs: The night crew view", () => {
     await act(() => render(<NightCrew host={hostFor(p)} view={view} />, root));
     await until(() => !!root.querySelector(".nc-page h2"), "the board");
     expect(button("Run the night")?.disabled).toBe(true);
-    expect(root.textContent).toContain("The board is empty");
+    // The empty board stands in the same four columns as every other state, so adding the first card moves nothing; it
+    // says so once, quietly, under Queue.
+    expect([...root.querySelectorAll(".nc-board > .nc-col")].map((c) => c.getAttribute("aria-label"))).toEqual(["Queue", "Working", "Done", "Needs you"]);
+    expect([...root.querySelectorAll(".nc-board .nc-none")].map((n) => n.textContent)).toEqual(["Nothing queued yet."]);
+    expect(must(root.querySelector(".nc-col.is-queue")).textContent).toContain("Nothing queued yet.");
+    expect(root.textContent).not.toContain("The board is empty");
+    // The budget slider is the kit's themed range, its track filled up to the value.
+    const slider = must(root.querySelector<HTMLInputElement>("#nc-budget"));
+    expect(slider.classList.contains("mini-range")).toBe(true);
+    expect(slider.style.getPropertyValue("--p")).toBe(`${budgetPercent(Number(slider.value))}%`);
     await addTask("Compare three Lisbon venues");
     await addTask("Write the invite for 12 people");
-    expect(root.querySelectorAll(".nc-col.queue .nc-card")).toHaveLength(2);
-    expect(root.textContent).toContain("Wren · Wren will take it.");
+    expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(2);
+    // A queued card names its colleague in its picker only; the line under the title says what happens next.
+    expect(root.textContent).toContain("Waits for the night to run.");
+    expect(root.textContent).not.toContain("Wren will take it.");
+    expect(root.textContent).not.toContain("Wren · Wren");
+    // The four columns stand before the night too, Working included, so no track changes width when it runs.
+    expect([...root.querySelectorAll(".nc-board > .nc-col")].map((c) => c.getAttribute("aria-label"))).toEqual(["Queue", "Working", "Done", "Needs you"]);
     // Nothing ran while tasks were added.
     expect(p.requests).toHaveLength(0);
     expect(button("Run the night")?.disabled).toBe(false);
     await act(() => must(button("Run the night")).click());
-    await until(() => !!button("Run the night") && root.querySelectorAll(".nc-col.done .nc-card").length === 2, "the night to end");
+    await until(() => !!button("Run the night") && root.querySelectorAll(".nc-col.is-done .nc-card").length === 2, "the night to end");
     const paper = must(root.querySelector(".nc-paper"));
-    expect(paper.textContent).toContain("Overnight: 2 done, 2 need you.");
+    // Both cards that need you came from the two done tasks: they are said as of them, not as two more.
+    expect(paper.textContent).toContain("Overnight: 2 done · 2 of them need you.");
     const needs = [...paper.querySelectorAll(".nc-needs li")].map((li) => li.textContent);
     expect(needs[0]).toContain("Hold A for the 12th?");
     expect(needs[1]).toContain("Read the draft: Write the invite for 12 people");
@@ -76,6 +92,12 @@ describe("Labs: The night crew view", () => {
     // A card's chat opens beside the board.
     await act(() => (paper.querySelector(".nc-link") as HTMLButtonElement).click());
     expect(opened).toHaveLength(1);
+    // Every secondary link is the one quiet link, on the cards and in the column header alike.
+    const links = [...root.querySelectorAll<HTMLButtonElement>(".nc-board .nc-link")].map((b) => b.textContent);
+    expect(links).toEqual(expect.arrayContaining(["Clear", "Open its chat", "Queue again"]));
+    expect(root.querySelector(".nc-board .btn.ghost")).toBeNull();
+    expect([...root.querySelectorAll(".nc-col")].map((c) => c.getAttribute("aria-label"))).toEqual(["Queue", "Working", "Done", "Needs you"]);
+    expect(must(root.querySelector(".nc-col.is-working")).textContent).toContain("Nobody is on a card.");
   });
 
   it("Stop the night ends every colleague at once and puts their cards back in the queue", async () => {
@@ -89,15 +111,22 @@ describe("Labs: The night crew view", () => {
     await addTask("Find train times");
     await addTask("Total the budget");
     await act(() => must(button("Run the night")).click());
-    await until(() => root.querySelectorAll(".nc-col.working .nc-card").length === 2, "both to work");
+    await until(() => root.querySelectorAll(".nc-col.is-working .nc-card").length === 2, "both to work");
+    // The standup says it runs once, in its headline.
+    const running = must(root.querySelector(".nc-paper")).textContent ?? "";
+    expect(running).toContain("Running: 0 done so far, 0 need you.");
+    expect(running).not.toContain("The night is still running.");
+    // The headline already says nobody needs the person: the sentence that says it again is left out.
+    expect(running).not.toContain("Nothing is waiting on you.");
     // While it runs, who is on duty and the budget cannot change.
     expect([...root.querySelectorAll<HTMLInputElement>(".nc-member input[type=checkbox]")].every((i) => i.disabled)).toBe(true);
     expect(must(root.querySelector<HTMLInputElement>("#nc-budget")).disabled).toBe(true);
     await act(() => must(button("Stop the night")).click());
     release();
     await until(() => !!button("Run the night"), "the night to stop");
-    expect(root.querySelectorAll(".nc-col.queue .nc-card")).toHaveLength(2);
+    expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(2);
     expect(must(root.querySelector(".nc-paper")).textContent).toContain("You stopped the night early.");
+    expect(must(root.querySelector(".nc-paper")).textContent).not.toContain("Nothing is waiting on you.");
   });
 
   it("the lab turned off while the night runs stops every colleague at once, and nothing can be started or changed until it is on again", async () => {
@@ -113,7 +142,7 @@ describe("Labs: The night crew view", () => {
     await until(() => !!root.querySelector(".nc-page h2"), "the board");
     await addTask("Find train times");
     await act(() => must(button("Run the night")).click());
-    await until(() => root.querySelectorAll(".nc-col.working .nc-card").length === 1, "the card to be worked on");
+    await until(() => root.querySelectorAll(".nc-col.is-working .nc-card").length === 1, "the card to be worked on");
     const before = p.requests.length;
     on = false;
     await act(() => { for (const fn of watchers) fn(); });
@@ -128,8 +157,8 @@ describe("Labs: The night crew view", () => {
     on = true;
     await act(() => { for (const fn of watchers) fn(); });
     await until(() => !!button("Run the night"), "the board again");
-    expect(root.querySelectorAll(".nc-col.queue .nc-card")).toHaveLength(1);
-    expect(root.querySelectorAll(".nc-col.working .nc-card")).toHaveLength(0);
+    expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(1);
+    expect(root.querySelectorAll(".nc-col.is-working .nc-card")).toHaveLength(0);
     const after = p.requests.length;
     await act(() => new Promise((r) => setTimeout(r, 30)));
     expect(p.requests.length).toBe(after);
@@ -241,5 +270,52 @@ describe("Labs: The night crew in the Agent", () => {
       expect(base.origin).toBe("ui");
       expect(typeof (await host.runTurn())).toBe("function");
     } finally { c.dispose(); }
+  });
+});
+
+describe("Labs: the night crew's words", () => {
+  const card = (id: string, state: CrewCard["state"], more: Partial<CrewCard> = {}): CrewCard => ({ id, title: id, member: "wren", state, kind: "task", createdAt: 0, night: 1, ...more });
+  const board = (cards: CrewCard[], endedAt?: number): CrewBoard => ({ v: 1, budget: 300_000, offDuty: [], cards, night: { n: 1, startedAt: 0, ...(endedAt ? { endedAt } : {}), budget: 300_000, share: 100_000, spent: {}, on: ["wren"] } });
+
+  it("says a card's colleague once", () => {
+    expect(cardWhy("Wren", undefined)).toBe("Wren will take it.");
+    // Beside the picker that names who takes it, the line does not name them again.
+    expect(cardWhy("Wren", undefined, true)).toBe("Waits for the night to run.");
+    expect(cardWhy("Wren", "Back in the queue for the next night.", true)).toBe("Back in the queue for the next night.");
+    expect(cardWhy("Wren", "Wren is on it.")).toBe("Wren is on it.");
+    expect(cardWhy("Wren", "Stopped by you before it finished.")).toBe("Wren · Stopped by you before it finished.");
+  });
+
+  it("counts so far while the night runs, and a draft from a done task as one of them once it ended", () => {
+    const cards = [card("a", "done"), card("b", "done"), card("c", "done"), card("r", "need", { kind: "review", from: "c" })];
+    expect(standupHeadline(board(cards))).toBe("Running: 3 done so far, 1 needs you.");
+    expect(standupHeadline(board(cards, 5))).toBe("Overnight: 3 done · 1 of them needs you.");
+    expect(standupHeadline(board([...cards, card("q", "need")], 5))).toBe("Overnight: 3 done · 1 of them needs you · 1 more needs you.");
+    expect(standupHeadline(board([card("a", "done")], 5))).toBe("Overnight: 1 done · nothing needs you.");
+  });
+
+  it("rounds tokens one way, so the crew's lines add up to the total", () => {
+    expect(crewTokens(7_700)).toBe("7.7k");
+    expect(crewTokens(23_100)).toBe("23k");
+    expect(crewTokens(400)).toBe("400");
+  });
+
+  it("places the budget on its slider from the bottom of the range to the top", () => {
+    expect(budgetPercent(BUDGET_MIN)).toBe(0);
+    expect(budgetPercent(BUDGET_MAX)).toBe(100);
+    expect(budgetPercent(BUDGET_MAX * 10)).toBe(100);
+    expect(budgetPercent(0)).toBe(0);
+  });
+});
+
+describe("Labs: the night crew's styles", () => {
+  const css = readFileSync("src/ui/agent.css", "utf8");
+  it("sizes every board and standup link one way, at the meta size", () => {
+    const sizes = [...css.matchAll(/^([^{}\n]*\.nc-(?:link|more)[^{}\n]*)\{([^}]*)\}/gm)].flatMap((m) => [...m[2].matchAll(/font-size:\s*([^;]+);/g)].map((f) => `${m[1].trim()} ${f[1]}`));
+    expect(sizes).toEqual([".nc-more, .nc-link var(--fs-meta)"]);
+  });
+  it("leaves the budget slider's track and thumb to the kit's themed range", () => {
+    expect(css).toMatch(/\.nc-ctl \.mini-range \{/);
+    expect(css).not.toMatch(/\.nc-ctl input\[type="range"\]/);
   });
 });

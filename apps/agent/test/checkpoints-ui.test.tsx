@@ -54,6 +54,72 @@ it("does not undo receipt files after Keep changes, and confirms a fresh review 
   }
 });
 
+it("names a run's notes as notes in the receipt, its Undo question and its labels, set as the run footer is", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => opts?.dryRun
+    ? { restored: 0, errors: [], steps: [{ path: "n1", op: "restore" }] }
+    : { restored: 1, errors: [] });
+  const controller = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const note = (id: string): FileSnapshot => ({ action: "notes.create.v1", app: "notes", id, existed: false, at: 1 });
+  const mount = async (files: FileSnapshot[]) => {
+    const checkpoint = { id: `receipt-${files.length}`, runId: "fixture", label: "Notes fixture", itemCount: 0, historyLength: 0, createdAt: 0, files };
+    await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
+  };
+  const button = (name: string) => [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  try {
+    await mount([note("n1")]);
+    const row = el.querySelector(".ag-rewind-row");
+    // "1 note · Undo · Review": the dots are drawn, not read; Undo and Review are the footer's quiet links.
+    expect(row?.textContent).toBe("1 note·Undo·Review");
+    expect([...(row?.querySelectorAll('[aria-hidden="true"]') ?? [])].map(d => d.textContent)).toEqual(["·", "·"]);
+    for (const name of ["Undo", "Review"]) expect(button(name)?.className).toMatch(/mini-linkbtn-muted/);
+    expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this turn's changes to 1 note: Notes fixture");
+    await act(() => button("Undo")?.click());
+    await vi.waitFor(() => expect(el.textContent).toContain("Put this note back to before this turn?"));
+    expect(el.textContent).not.toMatch(/file/);
+    await act(() => button("Yes, undo")?.click());
+    await vi.waitFor(() => expect(el.textContent).toContain("Put back 1 note."));
+    // Two notes, then a file and a note: the same words as the receipt.
+    await act(() => render(null, el));
+    await mount([note("n1"), note("n2")]);
+    expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this turn's changes to 2 notes: Notes fixture");
+    await act(() => button("Undo")?.click());
+    await vi.waitFor(() => expect(el.textContent).toContain("Put these 2 notes back to before this turn?"));
+    await act(() => render(null, el));
+    await mount([note("n1"), { action: "editor.write.v1", app: "editor", path: "a.txt", existed: true, beforeContent: "", afterContent: "x", at: 2 }]);
+    expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this turn's changes to 1 file and 1 note: Notes fixture");
+    await act(() => button("Undo")?.click());
+    await vi.waitFor(() => expect(el.textContent).toContain("Put the 1 file and 1 note back to before this turn?"));
+  } finally {
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
+it("names notes as notes in the Review panel's partial restore, as the receipt does", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => opts?.dryRun
+    ? { restored: 0, errors: [], steps: [{ path: "n1", op: "restore", action: "notes.create.v1" }], conflicts: [{ path: "n2", reason: "modified_since_run" }] }
+    : { restored: 1, errors: [] });
+  const controller = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const note = (id: string): FileSnapshot => ({ action: "notes.create.v1", app: "notes", id, existed: false, at: 1 });
+  const checkpoint = { id: "receipt-notes-review", runId: "fixture", label: "Notes review", itemCount: 0, historyLength: 0, createdAt: 0, files: [note("n1"), note("n2")] };
+  try {
+    await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
+    await act(() => must(el.querySelector<HTMLButtonElement>('button[aria-label^="Review what undoing"]'), "review").click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("1 note was changed after this run and is left alone"));
+    const restoreButton = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Restore files");
+    await act(() => restoreButton?.click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Put back 1 note."));
+    expect(document.body.textContent).not.toContain("Put back 1 file");
+  } finally {
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
 it("does not restore files from a dismissed Agent receipt review", async () => {
   const el = document.createElement("div");
   document.body.append(el);
