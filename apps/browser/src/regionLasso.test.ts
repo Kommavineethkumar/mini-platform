@@ -18,10 +18,12 @@ describe("lasso a region, live (BRW-22)", () => {
     crop: vi.fn(async () => cut as typeof cut | null),
     ask: vi.fn(async () => ({ ok: true })),
     copyImage: vi.fn(async () => true),
+    readText: vi.fn(async (): Promise<unknown> => "Ferry times\nDeparts 09:40"),
+    saveToNotes: vi.fn(),
     note: vi.fn(), fail: vi.fn(),
   };
   const setTab = (extra: Record<string, unknown> = {}) => { S.tabs.value = { tabs: [{ id: "t1", url: "https://harbourline.example/ferry", title: "Ferry", private: false, lastActive: 1, ...extra } as never], groups: [], activeId: "t1", rev: 0 }; };
-  beforeEach(() => { for (const f of Object.values(deps)) f.mockClear(); deps.capture.mockImplementation(async () => page); deps.crop.mockImplementation(async () => cut); R.cancelRegionLasso(); setTab(); });
+  beforeEach(() => { for (const f of Object.values(deps)) f.mockClear(); deps.capture.mockImplementation(async () => page); deps.crop.mockImplementation(async () => cut); deps.readText.mockImplementation(async () => "Ferry times\nDeparts 09:40"); R.cancelRegionLasso(); setTab(); });
 
   it("pictures the page first, then cuts out the dragged part and offers it", async () => {
     expect(await R.startRegionLasso("t1", deps)).toBe(true);
@@ -79,6 +81,46 @@ describe("lasso a region, live (BRW-22)", () => {
     await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
     setTab({ url: "https://harbourline.example/other" });
     R.dropStaleRegion();
+    expect(R.regionLasso.value).toBeNull();
+  });
+
+  const picked = async () => { await R.startRegionLasso("t1", deps); await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps); };
+
+  it("Save text to Notes reads the text inside the region and opens Notes' sheet with it, citing the page and the tab", async () => {
+    await picked();
+    await R.saveRegionText(deps);
+    expect(deps.readText).toHaveBeenCalledWith("t1", { x: 0.12, y: 0.38, w: 0.62, h: 0.34 });
+    expect(R.regionLasso.value).toBeNull();
+    expect(deps.saveToNotes).toHaveBeenCalledWith({
+      capture: { url: "https://harbourline.example/ferry", title: "Ferry", selection: "Ferry times\nDeparts 09:40", app: "Browser", prefer: "clip" },
+      kinFrom: "t1", kinPage: "https://harbourline.example/ferry",
+    });
+  });
+
+  it("a region with no text keeps the card and says Notes keeps text; nothing is saved", async () => {
+    await picked();
+    deps.readText.mockResolvedValueOnce("  \n ");
+    await R.saveRegionText(deps);
+    expect(deps.saveToNotes).not.toHaveBeenCalled();
+    expect(R.regionLasso.value).toMatchObject({ phase: "picked", notice: "This area has no text to keep. Notes keeps text." });
+    // The page could not be read (a preview of another site): said as such, still nothing saved.
+    deps.readText.mockRejectedValueOnce(new Error("cross-origin"));
+    await R.saveRegionText(deps);
+    expect(R.regionLasso.value).toMatchObject({ phase: "picked", notice: "Couldn't read the text in that part of the page." });
+    expect(deps.saveToNotes).not.toHaveBeenCalled();
+  });
+
+  it("never reads or hands over a page that became private or the agent's, or moved on, while reading", async () => {
+    await picked();
+    setTab({ private: true });
+    await R.saveRegionText(deps);
+    expect(deps.readText).not.toHaveBeenCalled();
+    expect(R.regionLasso.value).toBeNull();
+    setTab();
+    await picked();
+    deps.readText.mockImplementationOnce(async () => { setTab({ agent: true }); return "secret"; });
+    await R.saveRegionText(deps);
+    expect(deps.saveToNotes).not.toHaveBeenCalled();
     expect(R.regionLasso.value).toBeNull();
   });
 });
