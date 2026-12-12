@@ -15,6 +15,9 @@ import { ASK_MARK_ATTR, HOST_CSS, MARK_CSS, MARK_NO_CSS, MARK_STRIKE, markGlyph,
 /** The id a settled-as-before mark is kept under on the page (the same attribute as a yes's mark, so a clear of all takes it too). */
 export const beforeMarkId = (requestId: string): string => `before:${requestId}`;
 
+/** Round sixty-eight: the most controls the page is searched through for one by name; a page with more is not searched. */
+export const BEFORE_NAME_SCAN = 2000;
+
 /** The controls a press can raise a request from, as the card's page-script guess has them. */
 const CONTROLS = "button,a[href],input,select,summary,label,[role=button],[role=link],[role=menuitem],[role=switch],[role=checkbox],[role=tab]";
 
@@ -37,6 +40,12 @@ export interface BeforeMarkArgs {
   decision: "allow" | "deny";
   /** The box (viewport CSS px) of the control the engine's page layer says was pressed; absent for the page-script guess. */
   at?: { x: number; y: number; w: number; h: number };
+  /**
+   * Round sixty-eight: the name that control had when it was found (AskAnchor `name`). With `at`, when nothing at that box matches
+   * any more (the page scrolled while the card waited, or laid itself out again before the answer), the control is found again by
+   * this name: first under the box's middle, then as the one control on the page with it. Never a second guess past that.
+   */
+  name?: string;
   /** Round fifty-seven: glyph paths to draw in place of the permissions' (a pop-up's pop-out glyph on the control that opened it). */
   glyphs?: readonly string[];
   /** Round fifty-seven: the quiet grey chip without the strike, for a mark that says what happened rather than an answer. */
@@ -57,8 +66,9 @@ export function beforeMarkScript(a: BeforeMarkArgs): string {
   const paths = a.glyphs?.length ? a.glyphs.slice(0, 3) : (a.perms.length ? a.perms : ["allowed"]).slice(0, 3).map(markGlyph);
   const no = a.decision === "deny";
   const at = a.at && [a.at.x, a.at.y, a.at.w, a.at.h].every((n) => Number.isFinite(n)) && a.at.w > 0 && a.at.h > 0 ? a.at : null;
+  const name = at && typeof a.name === "string" ? a.name.replace(/\s+/g, " ").trim().slice(0, 200) : "";
   return `(function(){
-var ID=${lit(beforeMarkId(a.requestId))},WANT=${lit(normaliseOrigin(a.origin))},MARK=${lit(ASK_MARK_ATTR)},PATHS=${lit(paths)},NO=${no ? "true" : "false"},GREY=${no || a.quiet ? "true" : "false"},AT=${lit(at)},SLACK=${BEFORE_BOX_SLACK},C=${lit(CONTROLS)};
+var ID=${lit(beforeMarkId(a.requestId))},WANT=${lit(normaliseOrigin(a.origin))},MARK=${lit(ASK_MARK_ATTR)},PATHS=${lit(paths)},NO=${no ? "true" : "false"},GREY=${no || a.quiet ? "true" : "false"},AT=${lit(at)},NAME=${lit(name)},SCAN=${BEFORE_NAME_SCAN},SLACK=${BEFORE_BOX_SLACK},C=${lit(CONTROLS)};
 var prev=document.querySelectorAll('['+MARK+']');for(var j=0;j<prev.length;j++)if(prev[j].getAttribute(MARK)===ID)prev[j].remove();
 if(!WANT||WANT!==location.origin)return{drawn:false};
 var pick=function(n){return n&&n.closest&&n!==document.body&&n!==document.documentElement?n.closest(C):null;};
@@ -67,6 +77,22 @@ var el=null;
 if(AT){
   var hit=document.elementFromPoint?pick(document.elementFromPoint(AT.x+AT.w/2,AT.y+AT.h/2)):null;
   if(hit){var b=box(hit);if(Math.abs(b.x-AT.x)<=SLACK&&Math.abs(b.y-AT.y)<=SLACK&&Math.abs(b.w-AT.w)<=SLACK&&Math.abs(b.h-AT.h)<=SLACK)el=hit;}
+  if(!el&&NAME){
+    var fold=function(t){return String(t||'').replace(/\\s+/g,' ').trim().toLowerCase();};
+    var nameOf=function(n){var t=(n.getAttribute('type')||'').toLowerCase(),tag=n.tagName;var own=tag==='INPUT'?(t==='button'||t==='submit'||t==='reset'?n.value:''):tag==='SELECT'?'':n.innerText||n.textContent;return String(n.getAttribute('aria-label')||own||n.getAttribute('title')||'').replace(/\\s+/g,' ').trim().slice(0,200);};
+    var want=fold(NAME),cut=want.slice(-1)==='\\u2026';
+    if(cut)want=want.slice(0,-1).replace(/[\\s,.:;-]+$/,'');
+    var same=function(n){var f=fold(nameOf(n));return !!want&&(cut?f.indexOf(want)===0:f===want);};
+    var shown=function(n){var r=box(n);return r.w>0&&r.h>0;};
+    var stack=[];
+    try{stack=document.elementsFromPoint?document.elementsFromPoint(AT.x+AT.w/2,AT.y+AT.h/2):[document.elementFromPoint(AT.x+AT.w/2,AT.y+AT.h/2)];}catch(e){stack=[];}
+    for(var s=0;s<stack.length&&!el;s++){var c=pick(stack[s]);if(c&&shown(c)&&same(c))el=c;}
+    if(!el){
+      var all=document.querySelectorAll(C),one=null,n=0;
+      if(all.length<=SCAN)for(var q=0;q<all.length&&n<2;q++){if(shown(all[q])&&same(all[q])){one=all[q];n++;}}
+      if(n===1)el=one;
+    }
+  }
 }else{
   var ua=navigator.userActivation;
   if(!ua||ua.isActive){

@@ -96,7 +96,7 @@ function leaveNoMark(id: string, k: KeptMark, yes: PageYes, perms: string[], don
   done();
   const req = `no:${id}`;
   lasting.set(id, { by: "page", run, markId: beforeMarkId(req), yes });
-  quiet(run(beforeMarkScript({ requestId: req, origin: yes.origin, perms, decision: "deny", at: k.anchor.box })));
+  quiet(run(beforeMarkScript({ requestId: req, origin: yes.origin, perms, decision: "deny", at: k.anchor.box, name: k.anchor.name })));
 }
 
 function dropMark(id: string, m: LastingMark) {

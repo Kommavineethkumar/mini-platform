@@ -60,7 +60,7 @@ export async function markDownloadButton(tab: DownloadTab, rowId: string, anchor
   if (!downloadButtonHolds(downloadFroms.peek(), m)) return false;
   let raw: unknown;
   try {
-    raw = await run(tab.id, beforeMarkScript({ requestId: downloadButtonRequest(rowId), origin, perms: [], decision: "allow", glyphs: [DOWNLOAD_GLYPH], quiet: true, at: anchor.box }));
+    raw = await run(tab.id, beforeMarkScript({ requestId: downloadButtonRequest(rowId), origin, perms: [], decision: "allow", glyphs: [DOWNLOAD_GLYPH], quiet: true, at: anchor.box, name: anchor.name }));
   } catch { return false; }
   if (!beforeMarkDrawn(raw)) return false;
   // One chip per control: a second download from the same button takes the first one's place.

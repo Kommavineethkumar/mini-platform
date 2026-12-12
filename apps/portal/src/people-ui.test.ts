@@ -129,7 +129,7 @@ describe("person sheet", () => {
   });
 
   it("saves only a finished title from the Portal person sheet", async () => {
-    const saved = await mount(session("cal", "member"), people[2]!);
+    const saved = await mount(session("cal", "member"), people[2] as Person);
     const field = input("Title");
     const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Earlier draft title"));

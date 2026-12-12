@@ -9,8 +9,13 @@
 // Every seam a crossing went over (round forty-eight): a crossing between panes that are not neighbours (the left and right
 // columns of three, or a dock under the first column and the pane in the second or third) went over each divider between
 // their columns, so it is drawn on each of them, and each ledger lists it by both ends ("Link dropped from Browser into
-// Notes"). Before, such a crossing was drawn on no seam and only Settings › Labs had it. A divider beside an empty slot is
-// still not drawn: nothing sits on that side to cross from.
+// Notes"). Before, such a crossing was drawn on no seam and only Settings › Labs had it.
+//
+// Across an empty slot (round sixty-eight): a split with an empty slot between two panes (Browser, an empty middle, Notes)
+// used to draw a crossing between them on no seam at all, because each divider it went over had nothing on one side. An
+// empty slot holds no pane, so it is passed through: the crossing is drawn on each divider between the two panes, as for
+// panes further apart, and such a divider names the nearest pane on each side (`gap`). A divider with no pane on one side
+// at all (an empty slot at the window's edge) still draws nothing: nothing could cross it.
 import type { SeamPlace } from "@mini/types/seam";
 import { contentsLine, type Seam, type SeamApproval, type SeamContent, type SeamEnd, type SeamKind, type SeamPair } from "./seams";
 
@@ -38,6 +43,11 @@ export interface DividerSeam {
   rights?: string[];
   /** How many of `count` went over it between panes further apart than its two neighbours. */
   far?: number;
+  /**
+   * One of its two neighbouring slots is empty (round sixty-eight): `left` and `right` are then the nearest panes on each
+   * side, and every crossing on it went over the empty slot, so its rows name both ends.
+   */
+  gap?: true;
 }
 
 /** The pane an end lands on, or null when it is not on screen or (app only) more than one pane shows its app. */
@@ -66,6 +76,15 @@ export function dividerSeams(pairs: readonly SeamPair[], slots: readonly (ShownP
     if (i >= 0) return i;
     return dockFirst && dockFirst.id === id ? 0.5 : null;
   };
+  // The nearest pane on each side of divider `i`, passing empty slots; the first column's dock stands for it when it is empty.
+  const leftOf = (i: number): ShownPane | null => {
+    for (let j = i; j >= 0; j--) { const p = slots[j]; if (p) return p; }
+    return dockFirst;
+  };
+  const rightOf = (i: number): ShownPane | null => {
+    for (let j = i + 1; j < slots.length; j++) { const p = slots[j]; if (p) return p; }
+    return null;
+  };
   const by = new Map<number, DividerSeam>();
   const sides = new Map<number, { l: Set<string>; r: Set<string> }>();
   for (const p of pairs) {
@@ -79,10 +98,14 @@ export function dividerSeams(pairs: readonly SeamPair[], slots: readonly (ShownP
     const [lo, hi] = forward ? [ca, cb] : [cb, ca];
     const [lp, rp] = forward ? [ra, rb] : [rb, ra];
     for (let i = lo; i < hi; i++) {
-      const l = slots[i], r = slots[i + 1];
+      const l = leftOf(i), r = rightOf(i);
       if (!l || !r) continue;
       let d = by.get(i);
-      if (!d) { d = { index: i, left: l.id, right: r.id, count: 0, ltr: 0, rtl: 0, lastAt: p.lastAt, kinds: {}, contents: {}, lefts: [], rights: [], far: 0 }; by.set(i, d); }
+      if (!d) {
+        d = { index: i, left: l.id, right: r.id, count: 0, ltr: 0, rtl: 0, lastAt: p.lastAt, kinds: {}, contents: {}, lefts: [], rights: [], far: 0 };
+        if (!slots[i] || !slots[i + 1]) d.gap = true;
+        by.set(i, d);
+      }
       let side = sides.get(i);
       if (!side) { side = { l: new Set(), r: new Set() }; sides.set(i, side); }
       d.count += p.count;
@@ -115,8 +138,8 @@ export function ledgerLine(d: DividerSeam, leftName: string, rightName: string, 
   return `${seamEnds(d, leftName, rightName)}: ${contentsLine(d)}, last at ${time}`;
 }
 
-/** Whether something crossed divider `d` between panes further apart than its two neighbours. */
-export const crossedFar = (d: Pick<DividerSeam, "far">): boolean => (d.far ?? 0) > 0;
+/** Whether something crossed divider `d` between panes further apart than its two neighbours, or over an empty slot beside it. */
+export const crossedFar = (d: Pick<DividerSeam, "far" | "gap">): boolean => !!d.gap || (d.far ?? 0) > 0;
 
 /**
  * "Browser and Editor → Notes": every pane that crossed divider `d`, by side, with an arrow each way something crossed.
@@ -444,7 +467,8 @@ export function dockNames(dock: { id: string; name: string }, above: readonly { 
 //
 // The hub: "drag glow needs a pointer". While a pane's frame has a drag under way (seamsCrossed.ts `seamDragFrom`), the
 // seams a drop from it could cross glow softly: the dividers beside it and, when it borders the dock's top edge, that edge.
-// A divider beside an empty slot does not glow: a drop there opens no pane on the other side, so nothing would cross.
+// A divider beside an empty slot does not glow for a drop into that slot: a drop there opens no pane, so nothing would
+// cross. It does glow when a pane lies beyond the empty slot (round sixty-eight), since a drop into that pane is drawn on it.
 //
 // Round sixty-six, the glow on far seams: since round forty-eight a drop into a pane further away is drawn on every divider
 // it went over (`dividerSeams`), so the glow now lights those too, the same way: from the left column of three, both
@@ -478,7 +502,8 @@ export function seamReach(from: string | null, slots: readonly (ShownPane | null
     if (dockFirst && dockFirst.id !== from) targets.push(0);
     for (const t of targets) {
       const [lo, hi] = t < col ? [t, col] : [col, t];
-      for (let i = lo; i < hi; i++) if (slots[i] && slots[i + 1]) lit.add(i);
+      // Both ends are panes, so every divider between them is crossed, empty slots between included.
+      for (let i = lo; i < hi; i++) lit.add(i);
     }
   }
   const dividers = [...lit].sort((x, y) => x - y);

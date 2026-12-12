@@ -290,6 +290,17 @@ export interface UiState {
    * under the chat until dismissed; `n` tells one take-back's note from the next.
    */
   replayLeash?: { convId: string; shortened: number; touched: number; lines: string[]; n: number };
+  /**
+   * Replay (labs): a branch of the chat `convId` a rewind set aside, laid out read only without switching to it
+   * (core/replay-peek.ts). `runId` is the run it was opened for (the Trust ledger's); `runs` are the branch's runs, read
+   * for the look only. Shown above the chat until closed; nothing changes until the person presses Switch.
+   */
+  replayPeek?: { convId: string; branchId: string; runId?: string; runs: Record<string, import("../core/types").Run>; n: number };
+  /**
+   * Replay (labs): the person switched to a set-aside branch from the look. Switch back goes to `from` while the chat is
+   * still on `to` with `items` items (no message sent, no other switch).
+   */
+  replayPeekBack?: { convId: string; from: string; fromLabel: string; to: string; toLabel: string; items: number; n: number };
   /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
   checkpointsOpen?: boolean;
   /** The open context review, if any (Prompt 35). */
