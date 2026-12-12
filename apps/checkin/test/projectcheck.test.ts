@@ -472,7 +472,8 @@ describe("reconnect", () => {
     const at = nextWindow(fx.check.schedule, now.t);
     now.t = at + 1_000;
     const { run } = await runCheck(fx.env, { checkId: fx.check.id, scheduledFor: at });
-    expect(run?.status).toBe("awaiting_approval");
+    if (!run) throw new Error("Expected a scheduled run before approval");
+    expect(run.status).toBe("awaiting_approval");
     const request = fx.env.client.request;
     let arrived!: () => void, resume!: () => void;
     const reading = new Promise<void>(r => { arrived = r; });
@@ -481,7 +482,7 @@ describe("reconnect", () => {
       if (args[1] === "projects/prj_1/check-digests/audience") { arrived(); await held; }
       return request(...args);
     };
-    const approval = approveRun(fx.env, { checkId: fx.check.id, period: run!.period, reviewedScopeHash: run!.scopeHash }, { kind: "user" });
+    const approval = approveRun(fx.env, { checkId: fx.check.id, period: run.period, reviewedScopeHash: run.scopeHash }, { kind: "user" });
     await reading;
     try { await setPaused(fx.env, fx.check.id, true); } finally { resume(); }
     await expect(approval).rejects.toMatchObject({ code: "approval_stale" });

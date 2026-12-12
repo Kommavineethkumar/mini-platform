@@ -109,12 +109,16 @@ describe("the review notes list", () => {
     const h = await show(queue({}));
     await click(byLabel("Edit comment on src/a.ts line 2"));
     await type("Edit comment", "discard this edit");
-    const stale = byText("Save")!;
-    await act(() => { byText("Cancel")!.click(); stale.click(); });
+    const stale = byText("Save");
+    const cancel = byText("Cancel");
+    if (!stale || !cancel) throw new Error("Expected Save and Cancel on the first edit");
+    await act(() => { cancel.click(); stale.click(); });
     expect(h.onEdit).not.toHaveBeenCalled();
     await click(byLabel("Edit comment on src/a.ts line 2"));
     await type("Edit comment", "keep this edit");
-    await act(() => { const save = byText("Save")!; save.click(); save.click(); });
+    const save = byText("Save");
+    if (!save) throw new Error("Expected Save on the fresh edit");
+    await act(() => { save.click(); save.click(); });
     expect(h.onEdit).toHaveBeenCalledExactlyOnceWith("n1", "keep this edit");
   });
 
