@@ -189,3 +189,30 @@ describe("a corrupt or oversized saved value", () => {
     expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(["ok"]);
   });
 });
+
+it("opens the Start page after a restart when the last visible tab was snoozed", async () => {
+  const { S, mini } = await start();
+  const now = Date.now();
+  const until = now + 60_000;
+  await S.dispatch({ type: "open", id: "later", url: "https://fixture.example/later", now });
+  await S.dispatch({ type: "snooze", id: "later", now, until });
+  expect(S.tabs.value.activeId).toBeNull();
+  const saved = await mini.kv.get<{ activeId: string | null }>(KV.tabs);
+  expect(saved?.activeId).toBeNull();
+  const after = await start();
+  expect(after.S.activeTab.value).toBeNull();
+  expect(after.S.tabs.value.tabs).toMatchObject([{ id: "later", snoozedUntil: until }]);
+});
+
+it("does not restore a snoozed tab selected in an older session or focus hint", async () => {
+  const { S, mini } = await start();
+  const now = Date.now();
+  const until = now + 60_000;
+  await S.dispatch({ type: "open", id: "later", url: "https://fixture.example/later", now });
+  await S.dispatch({ type: "snooze", id: "later", now, until });
+  await mini.kv.set(KV.tabs, { ...S.tabs.value, activeId: "later" });
+  await mini.kv.set(KV.focus, { tabId: "later" });
+  const after = await start();
+  expect(after.S.activeTab.value).toBeNull();
+  expect(after.S.tabs.value.tabs).toMatchObject([{ id: "later", snoozedUntil: until }]);
+});
