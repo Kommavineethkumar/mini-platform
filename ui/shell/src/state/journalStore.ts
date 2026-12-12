@@ -5,7 +5,6 @@
 // written 600 ms after the last change and followed across windows with the `storage` event; the device preferences
 // (Keep my entries, how long kept entries last) in `localStorage["mini.journal.prefs.v1"]`. Nothing is sent anywhere.
 import { batch, computed, effect, signal } from "@preact/signals";
-import { api } from "../api/client";
 import { announce } from "./announce";
 import {
   KEEP_LADDER, asItWasPlan, clearJournal, entryColumns, dissolve, draft, draftAgain, emptyJournal, keepEntry, noteText, notThis, parseJournal, parsePrefs, redoPane, sameArrangement, serializeJournal,
@@ -29,7 +28,8 @@ export const SETTLE_MS = 1500;
 export const SAVE_DELAY = 600;
 export const UNDO_MS = 10_000;
 export const NOTES_APP = "dev.mini.notes";
-export const NOTE_CREATE = "notes.create.v1";
+/** Notes' "Save to Notes" sheet (apps/notes/manifest.json view `capture`). */
+export const CAPTURE_VIEW = "capture";
 
 const local = typeof localStorage === "undefined" ? undefined : localStorage;
 export const journalKey = (ws: string) => `${JOURNAL_KEY}.${ws || "default"}`;
@@ -291,8 +291,9 @@ async function copy(text: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 /**
- * Into a note: the entry quoted with its links. Into the Notes app when it is installed (its own "Create a note" action,
- * which stays on this device); otherwise copied as text to paste anywhere.
+ * Into a note: the entry quoted with its links. Into the Notes app when it is installed: its "Save to Notes" sheet opens with
+ * the entry (view `capture`), where the person picks a new or existing note and presses Save, as with every other "Save to
+ * Notes"; nothing is saved before that. Otherwise copied as text to paste anywhere.
  */
 export async function entryIntoNote(id: string): Promise<"note" | "pending" | "copied" | "failed"> {
   const e = entryOf(id);
@@ -301,11 +302,9 @@ export async function entryIntoNote(id: string): Promise<"note" | "pending" | "c
   const text = noteText(e, clock);
   const notes = appById.peek().get(NOTES_APP);
   if (notes && notes.enabled !== false) {
-    try {
-      const r = await api.invoke({ action: NOTE_CREATE, input: { text } });
-      if (r.status === "ok") { toast(`Added the ${clock(e.at)} entry to Notes as a quote, with its links.`, { icon: "check" }); return "note"; }
-      if (r.status === "pending") { toast("Notes is waiting for your approval.", { icon: "shield" }); return "pending"; }
-    } catch { /* fall through to a copy */ }
+    // `quoted`: the entry is already a quote with its links under it, kept as it is.
+    const capture = { title: `What was on screen at ${clock(e.at)}`, selection: text, quoted: true, app: "Journal" };
+    if (openView({ appId: NOTES_APP, viewId: CAPTURE_VIEW, slot: "pane", params: { capture } }) !== null) return "note";
   }
   if (await copy(text)) { toast(`Copied the ${clock(e.at)} entry with its links. Paste it into a note.`, { icon: "copy" }); return "copied"; }
   toast("Mini could not copy that entry.", { icon: "warn" });
