@@ -85,18 +85,19 @@ describe("Shell AppFrame performance regression guards", () => {
     await client.api.bootstrap().catch(() => null);
     vi.spyOn(client.api, "appToken").mockResolvedValue({ token: "tok_perf_1", expiresAt: Date.now() + 86_400_000, entryUrl: ENTRY } as never);
 
-    root = document.createElement("div");
-    document.body.appendChild(root);
+    const container = document.body.appendChild(document.createElement("div"));
+    root = container;
     await act(async () => {
-      render(h(AppFrame, { item: { id: "v_bundle_1", appId: APP.id, viewId: "main", slot: "pane" }, app: APP, layered: true }), root as HTMLElement);
+      render(h(AppFrame, { item: { id: "v_bundle_1", appId: APP.id, viewId: "main", slot: "pane" }, app: APP, layered: true }), container);
     });
-    const iframe = root.querySelector("iframe")!;
-    const win = iframe.contentWindow as unknown as object;
-    const posted = postedByWin.get(win)!;
+    const win = container.querySelector("iframe")?.contentWindow;
+    if (!win) throw new Error("AppFrame did not mount an iframe window");
+    const posted = postedByWin.get(win);
+    if (!posted) throw new Error("Missing AppFrame message log");
 
     window.dispatchEvent(new MessageEvent("message", {
       data: { mini: 1, type: "hello", doc: "doc_b1", bundle: 1 },
-      source: win as unknown as MessageEventSource,
+      source: win,
       origin: "null",
     }));
     await settle();
@@ -118,26 +119,26 @@ describe("Shell AppFrame performance regression guards", () => {
       .mockImplementationOnce(() => new Promise((r) => { resolveSecondToken = r; }) as never);
 
     // First open populates grant cache:
-    root = document.createElement("div");
-    document.body.appendChild(root);
+    const container = document.body.appendChild(document.createElement("div"));
+    root = container;
     await act(async () => {
-      render(h(AppFrame, { item: { id: "v_open_1", appId: APP.id, viewId: "main", slot: "pane" }, app: APP, layered: true }), root as HTMLElement);
+      render(h(AppFrame, { item: { id: "v_open_1", appId: APP.id, viewId: "main", slot: "pane" }, app: APP, layered: true }), container);
     });
     await settle();
-    expect(root.querySelector("iframe")!.getAttribute("src")).toContain(ENTRY);
+    expect(container.querySelector("iframe")?.getAttribute("src")).toContain(ENTRY);
 
     // Close and reopen: second open MUST set iframe.src synchronously at t=0ms BEFORE the second token resolves!
-    await act(async () => { render(null, root!); });
+    await act(async () => { render(null, container); });
     await act(async () => {
-      render(h(AppFrame, { item: { id: "v_open_2", appId: APP.id, viewId: "main", slot: "pane" }, app: APP, layered: true }), root as HTMLElement);
+      render(h(AppFrame, { item: { id: "v_open_2", appId: APP.id, viewId: "main", slot: "pane" }, app: APP, layered: true }), container);
     });
-    const reopenSrc = root.querySelector("iframe")!.getAttribute("src");
+    const reopenSrc = container.querySelector("iframe")?.getAttribute("src");
     expect(reopenSrc).not.toBeNull();
     expect(reopenSrc).toContain(ENTRY);
 
     resolveSecondToken({ token: "tok_2", expiresAt: Date.now() + 86_400_000, entryUrl: "/_grant/g_new/apps/dev.perf.app/1.0.0~sha123456/ui/index.html" });
     await settle();
     // Must keep the stable cached URL (never reload iframe onto a second URL!)
-    expect(root.querySelector("iframe")!.getAttribute("src")).toContain(ENTRY);
+    expect(container.querySelector("iframe")?.getAttribute("src")).toContain(ENTRY);
   });
 });

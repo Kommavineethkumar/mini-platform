@@ -39,17 +39,11 @@ const ICON_BASE_STYLE: JSX.CSSProperties = { flex: "none" };
 function parseIconNodes(markup: string): ComponentChildren | null {
   const nodes: ComponentChildren[] = [];
   let matched = 0;
-  ICON_TAG_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = ICON_TAG_RE.exec(markup)) !== null) {
-    matched += m[0].length;
-    const tag = m[1]!;
-    const attrStr = m[2] ?? "";
+  for (const [element, tag, attrStr] of markup.matchAll(ICON_TAG_RE)) {
+    matched += element.length;
     const props: Record<string, string> = {};
-    ICON_ATTR_RE.lastIndex = 0;
-    let a: RegExpExecArray | null;
-    while ((a = ICON_ATTR_RE.exec(attrStr)) !== null) {
-      props[a[1]!] = a[2]!;
+    for (const [, key, value] of attrStr.matchAll(ICON_ATTR_RE)) {
+      props[key] = value;
     }
     nodes.push(h(tag, props));
   }
@@ -57,7 +51,8 @@ function parseIconNodes(markup: string): ComponentChildren | null {
 }
 
 function iconNodes(markup: string): ComponentChildren | null {
-  if (ICON_NODE_CACHE.has(markup)) return ICON_NODE_CACHE.get(markup)!;
+  const cached = ICON_NODE_CACHE.get(markup);
+  if (cached !== undefined) return cached;
   const parsed = parseIconNodes(markup);
   if (parsed !== null) ICON_NODE_CACHE.set(markup, parsed);
   return parsed;
