@@ -479,6 +479,34 @@ it("saves the current Focus preset fields before the controls repaint", async ()
   await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.title).toBe("Design review"));
 });
 
+it("saves only a finished custom preset name", async () => {
+  await mount();
+  const input = need(host.querySelector<HTMLInputElement>(".custom-row input[placeholder]"), "preset name");
+  const minutes = need(host.querySelector<HTMLInputElement>(".custom-row input[type=number]"), "preset minutes");
+  const save = need(host.querySelector<HTMLButtonElement>(".custom-row button"), "save preset");
+  const saves = () => mocks.inputs.filter(x => x.name === "focus.presets.save.v1");
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "執";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    minutes.value = "45";
+    minutes.dispatchEvent(new Event("input", { bubbles: true }));
+    save.click();
+  });
+  expect(saves()).toEqual([]);
+  await act(() => {
+    input.value = "執筆時間";
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    save.click();
+    save.click();
+  });
+  expect(saves()).toEqual([{ name: "focus.presets.save.v1", input: {
+    presets: [{ title: "Deep work", minutes: 50 }, { title: "執筆時間", minutes: 45 }],
+    expectedPresets: [{ title: "Deep work", minutes: 50 }], expectedWorkspace: "local:one",
+  } }]);
+  await vi.waitFor(() => expect(host.querySelector(".setup .cta")?.textContent).toContain("Start 45m focus"));
+});
+
 it("keeps the next custom preset draft after an earlier save finishes", async () => {
   let finish!: () => void;
   const held = new Promise<void>(resolve => { finish = resolve; });
