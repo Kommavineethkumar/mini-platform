@@ -457,3 +457,28 @@ it("keeps a refused width edit for an explicit retry without retrying on blur", 
   expect(width.value).toBe("100");
   expect(el.textContent).not.toContain("Width: Could not save.");
 });
+
+it("keeps a refused shape label until Retry or Escape", async () => {
+  const onWrite = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true).mockReturnValueOnce(false);
+  const { el } = mount({ selection: [T], onWrite });
+  const field = input(el, "Text");
+  const retry = () => [...el.querySelectorAll("button")].find(b => b.textContent === "Retry text edit");
+  await typeIn(field, "Review label");
+  await blur(field);
+  expect(field.value).toBe("Review label");
+  expect(retry()).toBeDefined();
+  expect(onWrite).toHaveBeenCalledExactlyOnceWith([{ op: "update", id: T, patch: { text: "Review label" } }]);
+  await blur(field);
+  expect(onWrite).toHaveBeenCalledTimes(1);
+  await act(() => retry()?.click());
+  expect(onWrite).toHaveBeenCalledTimes(2);
+  expect(onWrite).toHaveBeenLastCalledWith([{ op: "update", id: T, patch: { text: "Review label" } }]);
+  expect(retry()).toBeUndefined();
+  await typeIn(field, "Discard me");
+  await blur(field);
+  expect(retry()).toBeDefined();
+  await key(field, "Escape");
+  expect(field.value).toBe("Good morning");
+  expect(retry()).toBeUndefined();
+  expect(onWrite).toHaveBeenCalledTimes(3);
+});

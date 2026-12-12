@@ -95,7 +95,17 @@ export function ReviewPanel(p: ReviewPanelProps) {
         {known && known.kind !== "frame" && (
           <Section title={known.kind === "text" ? "Text" : "Label"}>
             <TextEdit key={`${oneId}:${known.text ?? ""}`} value={known.text ?? ""} disabled={p.readOnly}
-              onCommit={(t) => { if (!canCommit()) return; const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
+              onCancel={() => setProblem(null)}
+              onCommit={(t) => {
+                if (!canCommit()) return;
+                const r = textPatch(t);
+                if ("problem" in r) { setProblem(r.problem); return; }
+                const ops = patchOps(p.doc, editable, r.patch);
+                setProblem(null);
+                if (!ops.length || p.onWrite(ops)) return true;
+                setProblem("Could not save this text. Your edit is still here.");
+                return false;
+              }} />
           </Section>
         )}
         {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
@@ -191,29 +201,49 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
   );
 }
 
-function TextEdit(p: { value: string; disabled: boolean; onCommit(text: string): void }) {
+function TextEdit(p: { value: string; disabled: boolean; onCancel(): void; onCommit(text: string): boolean | void }) {
   const [text, setText] = useState(p.value);
+  const [refused, setRefused] = useState<string>();
+  const attempted = useRef<{ text: string; accepted: boolean }>();
+  const field = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  return (
+  const reset = () => {
+    attempted.current = undefined;
+    setRefused(undefined);
+    setText(p.value);
+    if (field.current) field.current.value = p.value;
+    p.onCancel();
+  };
+  const commit = (now: string, retry = false) => {
+    if (p.disabled || composing.current) return;
+    if (!now.trim()) { reset(); return; }
+    if (now === p.value || (attempted.current?.text === now && (!retry || attempted.current.accepted))) return;
+    const result = p.onCommit(now);
+    if (result === undefined) return;
+    attempted.current = { text: now, accepted: result };
+    setRefused(result ? undefined : now);
+  };
+  return (<>
     <label class="chat-input">
-      <textarea rows={3} aria-label="Text" value={text} disabled={p.disabled}
-        onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)}
+      <textarea rows={3} aria-label="Text" ref={field} value={text} disabled={p.disabled}
+        onInput={(e) => {
+          const now = e.currentTarget.value;
+          setText(now);
+          if (attempted.current?.text !== now) { attempted.current = undefined; setRefused(undefined); }
+        }}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(e) => {
           if (e.key !== "Escape" || p.disabled || composing.current || e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
-          e.currentTarget.value = p.value;
-          setText(p.value);
+          reset();
         }}
-        onBlur={(e) => {
-          if (p.disabled || composing.current) return;
-          const now = (e.currentTarget as HTMLTextAreaElement).value;
-          if (!now.trim()) setText(p.value);
-          else if (now !== p.value) p.onCommit(now);
-        }} />
+        onBlur={(e) => commit(e.currentTarget.value)} />
     </label>
-  );
+    {refused !== undefined && <Button size="sm" disabled={p.disabled} onClick={() => {
+      if (attempted.current?.text === refused && field.current?.value === refused) commit(refused, true);
+    }}>Retry text edit</Button>}
+  </>);
 }
 
 const ROUTES: { value: Route; label: string }[] = [{ value: "elbow", label: "Elbow" }, { value: "straight", label: "Straight" }];
