@@ -386,6 +386,24 @@ describe("history and bookmark writes", () => {
     expect(stored_urls()).toEqual(["https://a.example/"]);
   });
 
+  it.each(["all", "range"])("clears a visit even if its save is still in flight (%s)", async (scope) => {
+    const view = await frame("a");
+    let clearing: Promise<unknown> | undefined;
+    beforeWrite = async (_, key) => {
+      if (key !== KV.history) return;
+      beforeWrite = undefined;
+      clearing = scope === "all" ? view.clearHistory() : view.clearHistorySince(0);
+      // Let any competing clear reach storage before the original write completes.
+      await new Promise(resolve => setTimeout(resolve, 0));
+    };
+    view.noteVisit(tab, "https://a.example/", "A");
+    await view.flushHistory();
+    expect(clearing).toBeDefined();
+    await clearing;
+    expect(storage.get(KV.history)).toEqual([]);
+    expect(view.history.value).toEqual([]);
+  });
+
   it.each(["all", "range"])("never retries a visit cleared during a failed write (%s)", async (scope) => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const view = await frame("a");

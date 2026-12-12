@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",
+    "lucide-static": "^1.91.0",
     "typescript": "5.9.3",
     "vitest": "3.2.7"
   }

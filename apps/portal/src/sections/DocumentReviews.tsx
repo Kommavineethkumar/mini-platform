@@ -23,10 +23,13 @@ function ProjectReviews({ projectId, workspace }: { projectId: string; workspace
     active.current = next;
     setOpen(next);
   };
-  if (list.data === null || (list.data && list.data.length === 0)) return null;
+  const cachedEmpty = list.data !== undefined && !list.data?.length;
+  // A previous empty result does not mean there are still no reviews after a failed refresh.
+  if (cachedEmpty && !list.error) return null;
+  const visible = cachedEmpty ? { ...list, data: undefined } : list;
   return (
     <Section title="Document reviews">
-      <Async res={list} rows={2}>
+      <Async res={visible} rows={2}>
         {(rows) => (
           <ul class="portal-list" aria-label="Document reviews">
             {(rows ?? []).map((r) => (

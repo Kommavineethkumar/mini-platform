@@ -899,6 +899,8 @@ export function Main() {
       {/* A local address dropdown opens downward. Keep every tab and the plus button above it. */}
       {showStrip && <TabStrip />}
       {!hosted.on && !onlyElement && <div class="br-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
+        {/* The loading line rides the bar's bottom edge and takes no room. Hosted, the shell's band draws it instead. */}
+        {web && <ActiveLoadBar key={tab?.id} />}
         {!narrow && <>
           <IconButton icon="left" label="Back" onClick={() => tab && control(tab.id, "back").catch(toastErr)} disabled={!web || info?.canBack === false} />
           <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web || info?.canForward === false} />
@@ -962,7 +964,6 @@ export function Main() {
 
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
-        {web && !onlyElement && <ActiveLoadBar key={tab?.id} />}
         <div class="br-page" ref={setContainer}>
           {mode.value === "iframe" && tabs.value.tabs.filter((t) => iframeSrc.value[t.id] && !t.sleeping && !t.snoozedUntil).map((t) => (
             <iframe key={t.id} ref={frameRef(t.id)} title={titleOf(t)} src={iframeSrc.value[t.id]} onLoad={() => onFrameLoad(t.id)}

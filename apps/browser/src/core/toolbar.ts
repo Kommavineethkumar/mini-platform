@@ -1,5 +1,6 @@
 // What the Browser tells the shell's top band about itself (docs/design/browser-chrome-in-topbar.md). Pure: the state and the menu are
 // built from plain inputs, so the same facts that drew the in-pane bar draw the band's, and a test can pin them.
+import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } from "@mini/types/toolbar";
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
@@ -111,7 +112,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.bookmarked) bookmark.active = true;
   if (!i.web) bookmark.disabled = true;
   list.push(bookmark);
-  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: "band" };
+  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: i.downloadsBusy || i.downloadsUnseen ? "band" : "menu" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   list.push(downloads);
   const reader: ToolbarItem = { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: i.reader === "off" ? "menu" : "band", shortcut: "Mod+Shift+R" };
@@ -204,6 +205,8 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   };
   if (i.tabId !== undefined) state.tabId = i.tabId;
   if (i.engineBadge) state.engine = i.engineBadge;
+  const title = blank ? "" : i.title.trim().slice(0, TOOLBAR_LIMITS.text);
+  if (title && title !== state.text && title !== i.url) state.title = title;
   if (i.hosted) state.hosted = true;
   if (i.hostedTabs) state.hostedTabs = true;
   if (i.tabStrip) state.tabStrip = i.tabStrip;

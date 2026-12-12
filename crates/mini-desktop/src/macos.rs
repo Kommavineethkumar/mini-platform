@@ -1416,7 +1416,7 @@ pub fn frame_of(wk: &WKWebView) -> (Bounds, bool) {
 /// What a snapshot is for, which decides its encoding and its size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SnapFormat {
-    /// The dimmed stand-in the shell stretches over a page: JPEG, one pixel per point.
+    /// The stand-in the shell shows in place of a page: JPEG, at the view's own pixels (long side capped).
     Jpeg,
     /// The page as it is on screen, for `capture`: PNG, at the view's own pixels.
     Png,
@@ -1424,14 +1424,21 @@ pub enum SnapFormat {
     Thumbnail,
 }
 
+/// The longest side, in pixels, of the stand-in a Retina window gets. 4096 keeps a 1500×1000-point page at 2x
+/// (3000×2000) and a 2048-point window at 2x whole, and stops a huge or 3x window from costing a second to encode.
+pub(crate) const STAND_IN_MAX_PIXELS: f64 = 4096.0;
+
 /// WebKit multiplies snapshotWidth (points) by the window's backing scale. Never enlarge a narrow pane.
-fn snapshot_width(format: SnapFormat, width: f64, scale: f64) -> Option<f64> {
-    if !width.is_finite() || width < 1.0 || !scale.is_finite() || scale < 1.0 {
+/// `size` is the view's size in points. `None` means "take the default snapshot": the view's own pixels.
+fn snapshot_width(format: SnapFormat, size: (f64, f64), scale: f64) -> Option<f64> {
+    let (width, height) = size;
+    if !width.is_finite() || width < 1.0 || !height.is_finite() || height < 1.0 || !scale.is_finite() || scale < 1.0 {
         return None;
     }
     let pixels = match format {
         SnapFormat::Png => return None,
-        SnapFormat::Jpeg => width,
+        // The view's own backing pixels, the long side capped so a very large window stays fast.
+        SnapFormat::Jpeg => (width * scale).min(width * STAND_IN_MAX_PIXELS / width.max(height)),
         SnapFormat::Thumbnail => 200.0,
     };
     let points = (pixels / scale).max(1.0);
@@ -1463,7 +1470,8 @@ pub fn snapshot(wk: &WKWebView, format: SnapFormat, done: SnapDone) {
     });
     let config = MainThreadMarker::new().and_then(|mtm| {
         let scale = wk.window().map_or(1.0, |w| w.backingScaleFactor());
-        let width = snapshot_width(format, wk.bounds().size.width, scale)?;
+        let size = wk.bounds().size;
+        let width = snapshot_width(format, (size.width, size.height), scale)?;
         let config = unsafe { WKSnapshotConfiguration::new(mtm) };
         unsafe { config.setSnapshotWidth(Some(&NSNumber::new_f64(width))) };
         Some(config)
@@ -1875,13 +1883,81 @@ mod tests {
     #[test]
     fn thumbnail_size_is_in_pixels_without_shrinking_normal_screenshots() {
         use SnapFormat::{Jpeg, Png, Thumbnail};
-        assert_eq!(snapshot_width(Thumbnail, 1280.0, 2.0), Some(100.0));
-        assert_eq!(snapshot_width(Thumbnail, 1280.0, 1.0), Some(200.0));
-        assert_eq!(snapshot_width(Thumbnail, 80.0, 2.0), None);
-        assert_eq!(snapshot_width(Thumbnail, 0.0, 2.0), None);
-        assert_eq!(snapshot_width(Png, 1280.0, 2.0), None);
-        assert_eq!(snapshot_width(Jpeg, 1280.0, 2.0), Some(640.0));
-        assert_eq!(snapshot_width(Jpeg, 1280.0, 1.0), None);
+        let page = (1280.0, 800.0);
+        assert_eq!(snapshot_width(Thumbnail, page, 2.0), Some(100.0));
+        assert_eq!(snapshot_width(Thumbnail, page, 1.0), Some(200.0));
+        assert_eq!(snapshot_width(Thumbnail, (80.0, 80.0), 2.0), None);
+        assert_eq!(snapshot_width(Thumbnail, (0.0, 800.0), 2.0), None);
+        assert_eq!(snapshot_width(Png, page, 2.0), None);
+        // The stand-in is the view's own pixels, so the default snapshot already is that: no width to ask for.
+        assert_eq!(snapshot_width(Jpeg, page, 1.0), None);
+        assert_eq!(snapshot_width(Jpeg, page, 2.0), None);
+        assert_eq!(snapshot_width(Jpeg, page, 3.0), None);
+        assert_eq!(snapshot_width(Jpeg, (0.0, 800.0), 2.0), None);
+        assert_eq!(snapshot_width(Jpeg, (1280.0, f64::NAN), 2.0), None);
+        assert_eq!(snapshot_width(Jpeg, page, 0.5), None);
+    }
+
+    #[test]
+    fn the_stand_in_is_the_views_own_pixels_with_the_long_side_capped() {
+        use SnapFormat::Jpeg;
+        let near = |got: Option<f64>, want: f64| assert!(got.is_some_and(|g| (g - want).abs() < 1e-6), "{got:?} vs {want}");
+        // 1x, 2x, 3x: a page that fits the cap is taken as it is (the default snapshot is the view's own pixels).
+        assert_eq!(snapshot_width(Jpeg, (1500.0, 1000.0), 1.0), None);
+        assert_eq!(snapshot_width(Jpeg, (1500.0, 1000.0), 2.0), None, "3000x2000 px is under the cap");
+        // A 3x display: 4500x3000 px is over it, so ask WebKit for 4096 px wide = 4096/3 points.
+        near(snapshot_width(Jpeg, (1500.0, 1000.0), 3.0), 4096.0 / 3.0);
+        // A big 2x window: 2400 points wide is 4800 px; 4096 px / 2 = 2048 points.
+        near(snapshot_width(Jpeg, (2400.0, 1500.0), 2.0), 2048.0);
+        // Exactly the cap is not shrunk.
+        assert_eq!(snapshot_width(Jpeg, (2048.0, 1000.0), 2.0), None);
+        // The long side counts, not the width: a tall pane scales its width by 4096 / height.
+        assert_eq!(snapshot_width(Jpeg, (1000.0, 2000.0), 2.0), None, "4000 px tall is under the cap");
+        near(snapshot_width(Jpeg, (1000.0, 2400.0), 2.0), 1000.0 * 4096.0 / 2400.0 / 2.0);
+        // PNG (capture) and the thumbnail keep their own rules, whatever the size.
+        assert_eq!(snapshot_width(SnapFormat::Png, (2400.0, 1500.0), 3.0), None);
+        near(snapshot_width(SnapFormat::Thumbnail, (2400.0, 1500.0), 3.0), 200.0 / 3.0);
+    }
+
+    /// `cargo test -p mini-desktop --lib stand_in_encode_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a timing, not a pass/fail"]
+    fn stand_in_encode_cost() {
+        use base64::Engine as _;
+        for (w, h) in [(1500u16, 1000u16), (3000, 2000), (4096, 2731)] {
+            let cg = snapshot_cg_image(&webkit_like_image(w, h)).unwrap();
+            let mut ms = Vec::new();
+            let mut len = 0;
+            for _ in 0..7 {
+                let t = std::time::Instant::now();
+                let b64 = objc2::rc::autoreleasepool(|_| cg_base64(&cg, SnapFormat::Jpeg)).unwrap();
+                ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                len = b64.len();
+                assert_eq!(jpeg_dimensions(&b64), Some((u32::from(w), u32::from(h))));
+            }
+            ms.sort_by(f64::total_cmp);
+            println!("{w}x{h} px @ {}: median {:.1} ms (min {:.1}, max {:.1}), {} KiB base64", crate::occlusion::JPEG_QUALITY, ms[3], ms[0], ms[6], len / 1024);
+            // The same pixels at a higher quality, to see what a raise would cost.
+            let rep: Retained<NSBitmapImageRep> = unsafe { msg_send![NSBitmapImageRep::alloc(), initWithCGImage: cg.0.as_ptr()] };
+            for q in [0.9, 0.95] {
+                let mut ms = Vec::new();
+                for _ in 0..7 {
+                    let t = std::time::Instant::now();
+                    let n = objc2::rc::autoreleasepool(|_| {
+                        let quality = objc2_foundation::NSNumber::new_f64(q);
+                        let value: &AnyObject = &quality;
+                        let key = unsafe { objc2_app_kit::NSImageCompressionFactor };
+                        let props = NSDictionary::from_slices(&[key], &[value]);
+                        let data = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &props) }.unwrap();
+                        base64::engine::general_purpose::STANDARD.encode(data.to_vec()).len()
+                    });
+                    ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                    len = n;
+                }
+                ms.sort_by(f64::total_cmp);
+                println!("{w}x{h} px @ {q}: median {:.1} ms, {} KiB base64", ms[3], len / 1024);
+            }
+        }
     }
 
     #[test]

@@ -15993,6 +15993,10 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Read-only pilot implementation:** Reserve the dedicated Canvas reader view from ordinary view open, Search and restore before declaring it in any package. Build a neutral first-party reader under the existing Canvas entry, disabled by default and reachable only through a deliberate team-link selection. Resolve the recipient with their ordinary authenticated project read and bind a disposable reader to the exact installed app and project without changing the active workspace, applying templates, or entering the editable Canvas startup. Deliver only to the current reader document over a dedicated private handshake. No automatic board writes or comments. Verify the future view cannot open in old Shell versions, the legacy Canvas view behaves unchanged, and a replacement reader document cannot receive a prior request. Repackage under a new version only after those gates pass; verify exact package/catalog/installed bytes and an actual isolated desktop browser or WebView flow. Keep anchored commenting separate until the exact frame can be validated alongside the ordinary authorized comment write.
 
+**Installed Canvas API-only evidence:** Two distinct ordinary invited members installed the same first-party, workspace-scoped Canvas 0.3.0 package from a pinned catalog in one disposable Portal. One authorized author committed one synthetic frame. Separate project-bound app view tokens read the exact frame, author, revision and current room generation through the ordinary API; both restore epochs matched. Both users stayed in their workspace and the recipient made zero board writes. This does not prove the link, viewer, clipboard, anchored comment, native UI or a release. Receipt fingerprint: `f5970edafe8b7d92`. The separate in-memory bundle comparison retained byte-identical board CSS, but ordinary startup discovers it after a dynamic import; keep the boot change off until comparable installed timing and reader behavior are verified.
+
+**Shell companion preview (inactive):** The read-only presentation is on main (`1acb74d0b`), not wired to Search or runtime. With injected mock reads, it displays bounded plain-text details for one explicitly chosen frame, drops late responses after close or a changed selection, and checks account, project, frame and revision. Eighty-one focused checks and scoped TypeScript passed. Next, evaluate a default-off, unlocked in-window Search pilot with a narrow real read adapter, without changing ordinary Canvas startup. The caller must invalidate the selection on lock/session/install/context changes and keep the locator out of generic Search, layout, and telemetry. No token issuance, clipboard or board action is wired. The rendered share-link flow, sender Copy and anchored comment remain open.
+
 ## Prompt 1852: Keep unsent Team Board replies when closing a task
 
 **Status:** Verified on main (1df03b317). Not deployed.
@@ -16800,3 +16804,59 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish a failed storage read from a confirmed missing chat. An explicit retry can reopen only the same trace step; do not write state or open anything on failure.
 
 **Verification:** The old Replay misreported a transient failure while correctly reporting a truly missing chat. All 43 Replay tests and full Agent TypeScript passed after the fix.
+
+## Prompt 1953: Keep a teammate’s reviewer update when saving Team Board settings
+
+**Status:** Verified on main (768c4882c). Not deployed.
+
+**Prompt:** Skip untouched workflow settings when saving a column edit. If the confirmed workflow changes while a local workflow draft is open, keep that draft but do not submit the older reviewer.
+
+**Verification:** Both regression cases failed before the fix; 57 focused tests and strict Team Board TypeScript passed. Two live opt-ins were skipped; no Portal write or server compare-and-swap claim.
+
+## Prompt 1954: Protect a newer copied address from a delayed Reader link
+
+**Status:** Verified on main (093436e9e). Not deployed.
+
+**Prompt:** Keep clipboard fallback and feedback tied to the latest accepted link. A delayed web-link failure must not overwrite an email address copied afterward, and completed stale copies must not show feedback.
+
+**Verification:** Three mock regressions failed before the fix; all 155 focused Reader tests and full TypeScript passed. No actual clipboard was changed; an OS write already started cannot be canceled.
+
+## Prompt 1955: Show Retry when an empty Portal Document Reviews list fails to refresh
+
+**Status:** Verified on main (c185116ba). Not deployed.
+
+**Prompt:** Keep genuinely empty or unsupported results hidden, but reveal the read error if a subsequent refresh fails. Retry only the original project read and do not call Reader fallback.
+
+**Verification:** Both cached-empty and cached-unsupported scenarios reproduced the missing error before the fix. Sixteen rendered mock tests and Portal TypeScript passed; no live requests.
+
+## Prompt 1956: Make Agent Quick Undo restore only the files named in confirmation
+
+**Status:** Verified on main (a226cd074). Not deployed.
+
+**Prompt:** Carry forward only the exact approved file/action pairs. Recheck each approved file before acting, and leave any excluded file alone even if it later becomes eligible.
+
+**Verification:** The regression reproduced an extra fake-file write; 68 focused tests and full Agent TypeScript passed after scoping the action. No live file or provider changed.
+
+## Prompt 1957: Keep an untouched Browser address field current after redirect
+
+**Status:** Verified on main (db176dee0). Not deployed.
+
+**Prompt:** Update an untouched focused field when the same tab redirects, but preserve user edits, focus, and composition instead of replacing the draft. Leave click-away behavior unchanged.
+
+**Verification:** The stale untouched value reproduced before the fix; the edited-field control remained intact. Forty Omnibox tests and refreshed full Browser TypeScript passed. No native test.
+
+## Prompt 1958: Let Files retry a temporary preview read failure
+
+**Status:** Verified on main (c66800f65). Not deployed.
+
+**Prompt:** Reserve binary preview for the Host’s genuine UTF-8 decode refusal. Return other read failures to the existing Retry control for the same file.
+
+**Verification:** The actual worker-backed preview wrongly claimed the timed-out file was binary before the fix. Retry opened the same synthetic file; all 130 focused tests and Files TypeScript passed.
+
+## Prompt 1959: Keep a new Team Board Inbox draft after an older channel leave completes
+
+**Status:** Verified on main (03c84ff33). Not deployed.
+
+**Prompt:** Refresh the channel list when a leave confirms, but clear the conversation only if it is still the conversation that was left. Keep a newer conversation and its unsent draft untouched.
+
+**Verification:** The mounted test reproduced loss of the newer composer. After the latest Kit and SDK recheck, 56 focused tests and strict TypeScript passed; two live opt-ins were skipped.

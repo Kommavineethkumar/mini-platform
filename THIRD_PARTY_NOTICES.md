@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 436 components that ship in Mini's downloads: 393 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 437 components that ship in Mini's downloads: 393 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 3 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -28,10 +28,11 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | BSD-2-Clause | 1 | 0 | 0 | 1 |
 | BSL-1.0 | 1 | 0 | 0 | 1 |
 | CC0-1.0 | 1 | 0 | 0 | 1 |
+| ISC AND MIT | 0 | 0 | 1 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
 | bzip2-1.0.6 | 1 | 0 | 0 | 1 |
-| **Total** | 393 | 39 | 4 | 436 |
+| **Total** | 393 | 39 | 5 | 437 |
 
 ## Components under file-level copyleft
 
@@ -43,7 +44,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-391 components, 8 versions of the text.
+392 components, 8 versions of the text.
 
 #### MIT text 1 of 8
 
@@ -107,6 +108,7 @@ Applies to:
 * @xterm/addon-web-links 0.12.0 - Copyright (c) 2017, The xterm.js authors (https://github.com/xtermjs/xterm.js)
 * @xterm/addon-webgl 0.19.0 - Copyright (c) 2018, The xterm.js authors (https://github.com/xtermjs/xterm.js)
 * @xterm/xterm 6.0.0 - Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js); Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com); Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
+* Lucide icons 1.91.0 [tools/icons/LICENSE-Feather.txt] - Copyright (c) 2013-present Cole Bemis
 * aead 0.6.1 - Copyright (c) 2019-2026 The RustCrypto Project Developers; Copyright (c) 2019 MobileCoin, LLC
 * aes 0.9.4 - Copyright (c) 2018-2024 The RustCrypto Project Developers; Copyright (c) 2018 Artyom Pavlov
 * aes-gcm 0.11.1 - Copyright (c) 2019-2026 The RustCrypto Project Developers
@@ -1095,9 +1097,30 @@ Applies to:
 
 ### ISC
 
-2 components, 2 versions of the text.
+3 components, 2 versions of the text.
 
 #### ISC text 1 of 2
+
+```text
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+Applies to:
+
+* Lucide icons 1.91.0 [tools/icons/LICENSE-Lucide.txt] - Copyright (c) 2026 Lucide Icons and Contributors
+* ring 0.17.14 [LICENSE-other-bits] - Copyright 2015-2025 Brian Smith.
+
+#### ISC text 2 of 2
 
 ```text
 Except as otherwise noted, this project is licensed under the following
@@ -1124,26 +1147,6 @@ third-party/chromium/LICENSE.
 Applies to:
 
 * rustls-webpki 0.103.16
-
-#### ISC text 2 of 2
-
-```text
-Permission to use, copy, modify, and/or distribute this software for any
-purpose with or without fee is hereby granted, provided that the above
-copyright notice and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
-WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
-MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
-SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
-WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
-OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
-CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-```
-
-Applies to:
-
-* ring 0.17.14 [LICENSE-other-bits] - Copyright 2015-2025 Brian Smith.
 
 ### Zlib
 
@@ -2847,6 +2850,7 @@ Applies to:
 
 ## Bundled native code
 
+* **Lucide icons** 1.91.0, ISC AND MIT. Comes with Outline glyph path data generated into ui/kit/src/icons.ts from the lucide-static dev dependency of ui/kit (ISC); the glyphs Lucide derives from Feather are MIT (Cole Bemis). ISC for Lucide; MIT for the glyphs derived from Feather. Both ask that the copyright notice and permission notice stay with copies: they are reproduced here.
 * **SQLite** 3.54.1, LicenseRef-PublicDomain-SQLite. Comes with libsqlite3-sys (rusqlite feature `bundled`). Public domain. No notice is required; the blessing is reproduced because it is the only text the authors give.
 * **WebView2 loader (static library)** from webview2-com-sys 0.39.1 (windows only), BSD-3-Clause. Comes with webview2-com-sys (links WebView2LoaderStatic.lib from Microsoft's WebView2 SDK). Text reproduced from the standard form; confirm against the SDK's LICENSE.txt (see docs/LICENSING.md, checklist).
 
@@ -3303,6 +3307,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | w3c-keyname | 2.2.8 | JavaScript | MIT | MIT | all |
 | Google Sans | 14.000 | Font | OFL-1.1 | OFL-1.1 | all |
 | Google Sans Code | 7.001 | Font | OFL-1.1 | OFL-1.1 | all |
+| Lucide icons | 1.91.0 | Native | ISC AND MIT | ISC AND MIT | all |
 | SQLite | 3.54.1 | Native | LicenseRef-PublicDomain-SQLite | LicenseRef-PublicDomain-SQLite | all |
 | WebView2 loader (static library) | from webview2-com-sys 0.39.1 | Native | BSD-3-Clause | BSD-3-Clause | windows |
 
@@ -3312,5 +3317,5 @@ Every component, with the licence it declares. Packages are listed by name and v
   * **Google Sans** 14.000, OFL-1.1 (Copyright 2025 The Google Sans Project Authors (https://github.com/googlefonts/googlesans)): Variable Latin text font in ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
   * **Google Sans Code** 7.001, OFL-1.1 (Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)): Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
 * Any other text (characters outside those fonts, or a font that does not load) uses the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.
-* The Mini icon, tray icons, store images and the interface icons are drawn for Mini (`assets/brand/build_icons.py` and `ui/kit/src/icons.ts`). They are Mini's own work, not third-party material, and are not covered by the licences above.
+* The Mini icon, tray icons and store images are drawn for Mini (`assets/brand/build_icons.py`). They are Mini's own work, not third-party material, and are not covered by the licences above. The interface icons in `ui/kit/src/icons.ts` are the exception: they are generated from Lucide (ISC, with some glyphs from Feather, MIT) and listed above with their notices.
 * Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.

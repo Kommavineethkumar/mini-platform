@@ -389,6 +389,38 @@ describe("makeFollower", () => {
     expect(d.openUrl).toHaveBeenCalledTimes(1);
   });
 
+  it("does not replace an address just copied with a delayed fallback for an older web link", async () => {
+    const clock = { t: 0 };
+    let answer: (r: SendResult) => void = () => { throw new Error("web link was not sent"); };
+    const d = deps({ send: () => new Promise<SendResult>((resolve) => { answer = resolve; }), clock });
+    const follow = makeFollower(d);
+    const old = follow({ kind: "url", url: URL_ });
+    await follow({ kind: "mail", address: "a@example.com" });
+    clock.t = SEND_HOLD_MS - 1;
+    answer({ ok: false, status: "none" });
+    await old;
+    expect(d.copy).toHaveBeenCalledExactlyOnceWith("a@example.com");
+    expect(d.toast).toHaveBeenCalledExactlyOnceWith(ADDRESS_COPIED);
+    expect(d.notice).not.toHaveBeenCalled();
+  });
+
+  it.each(["copied", "denied"])("ignores older clipboard feedback after a newer address was copied (%s)", async (olderResult) => {
+    const d = deps({ send: async () => ({ ok: false, status: "none" }) });
+    let finish: () => void = () => { throw new Error("missing older clipboard write"); };
+    d.copy.mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
+      finish = () => olderResult === "copied" ? resolve() : reject(new Error("synthetic clipboard refusal"));
+    }));
+    const follow = makeFollower(d);
+    const old = follow({ kind: "url", url: URL_ });
+    await vi.waitFor(() => expect(d.copy).toHaveBeenCalledExactlyOnceWith(URL_));
+    await follow({ kind: "mail", address: "a@example.com" });
+    finish();
+    await old;
+    expect(d.copy.mock.calls).toEqual([[URL_], ["a@example.com"]]);
+    expect(d.toast).toHaveBeenCalledExactlyOnceWith(ADDRESS_COPIED);
+    expect(d.notice).not.toHaveBeenCalled();
+  });
+
   it("drops a second web link inside the hold window and sends one at the window's end or later", async () => {
     expect(SEND_HOLD_MS).toBe(10_000);
     const clock = { t: 1_000 };

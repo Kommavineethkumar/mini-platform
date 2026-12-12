@@ -159,7 +159,7 @@ function TopbarControls({ focusMode, others, relayInMenu }: { focusMode: boolean
   return (
     <span class="tb-ctl nodrag">
       <button type="button" class="ib tb-controls" data-testid="topbar-controls" aria-label="Controls" aria-haspopup="menu" aria-expanded={!!at} title="Controls: presenting, Do Not Disturb, windows" onClick={(e) => open(e as unknown as MouseEvent)}>
-        <Icon name="more" size={15} />
+        <Icon name="more" size={18} />
         {live && <span class="tb-ctl-dot" aria-hidden="true" />}
         {others > 0 && !live && <span class="tb-act-n num" aria-hidden="true">{others > 9 ? "9+" : others}</span>}
       </button>
@@ -207,7 +207,7 @@ function EditLayoutButton() {
       <button type="button" class="ib tb-edit nodrag" data-mini-edit-keep="" aria-label={label} aria-pressed={isEditing.value}
         aria-keyshortcuts={isMacKeys ? "Meta+Shift+E" : "Control+Shift+E"} {...anchor} onClick={toggleEditMode}
         style={isEditing.value ? { background: "color-mix(in srgb, var(--guide) 12%, transparent)", color: "var(--guide)" } : undefined}>
-        <EdIcon name="layout" size={15} />
+        <EdIcon name="layout" size={18} />
       </button>
       {tip}
     </>
@@ -315,7 +315,7 @@ export function TopBand() {
     <header ref={headerRef} class="topband" data-mini-region="shell.topband" data-mini-region-label="Top bar" onMouseDown={windowDrag} aria-label="Window" data-voice={voiceUp ? "up" : undefined} aria-hidden={covered || voiceUp ? "true" : undefined} {...({ inert: covered || voiceUp } as object)}>
       {/* No box under Classic (display: contents); Liquid Glass makes it the band's leading capsule (liquid.css). */}
       <div class="tb-lead" data-glass="" data-glass-id="band-lead" data-glass-depth="1">
-        <IconButton icon="sidebar" label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
+        <IconButton icon="sidebar" size={18} label={sidebarMode.value === "full" ? "Hide sidebar" : "Show sidebar"} expanded={sidebarMode.value === "hidden" ? sidebarSheet.value : undefined} onClick={(e) => { toggleSidebar(); slowUse("sidebar", anchorOf(e.currentTarget as Element)); }} />
         {/* Rooms on a tablet (labs.tabletrooms): the Rooms sheet's way in, only in the tablet mode. */}
         <TabletRoomsButton />
         {bv ? (
@@ -370,7 +370,7 @@ export function TopBand() {
       {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}
       <EditLayoutButton />
       <TopbarControls focusMode={focusMode} others={others} relayInMenu={relayInMenu} />
-      <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent-mark, var(--agent))" active={agentOpen} onClick={toggleAgentPanel} />
+      <IconButton icon="agent" size={18} label={agentOpen ? "Close agent panel" : "Open agent panel"} color={agentOpen ? "var(--agent-mark, var(--agent))" : "var(--card-ink-muted, var(--muted))"} active={agentOpen} onClick={toggleAgentPanel} />
       </div>
       <IslandCard />
       <WindowCaption />

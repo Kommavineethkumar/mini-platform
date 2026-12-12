@@ -98,6 +98,18 @@ const NATIVE = [
     body: "Redistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * The name of Microsoft Corporation, or the names of its contributors\nmay not be used to endorse or promote products derived from this\nsoftware without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
     note: "Text reproduced from the standard form; confirm against the SDK's LICENSE.txt (see docs/LICENSING.md, checklist).",
   },
+  // Icons. The UI kit's icon set is generated (tools/icons/generate.mjs) from Lucide, and part of Lucide derives from Feather.
+  // Only the path data is copied into ui/kit/src/icons.ts; both licence texts are kept beside the generator and reproduced here.
+  {
+    name: "Lucide icons", ecosystem: "native", source: "icons", license: "ISC AND MIT",
+    via: "Outline glyph path data generated into ui/kit/src/icons.ts from the lucide-static dev dependency of ui/kit (ISC); the glyphs Lucide derives from Feather are MIT (Cole Bemis)",
+    platforms: ["linux", "macos", "windows"], usedBy: ["ui/kit"],
+    version: () => (readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8").match(/^ {2}lucide-static@(\d[^\s:]*):/m) ?? [])[1] ?? "?",
+    homepage: "https://lucide.dev",
+    repository: "https://github.com/lucide-icons/lucide",
+    iconFiles: [["tools/icons/LICENSE-Lucide.txt", "ISC"], ["tools/icons/LICENSE-Feather.txt", "MIT"]],
+    note: "ISC for Lucide; MIT for the glyphs derived from Feather. Both ask that the copyright notice and permission notice stay with copies: they are reproduced here.",
+  },
   // Fonts. The UI kit and relay web client each ship a copy of the same Latin variable fonts.
   // Each entry is audited: the licence must be one POLICY.fonts accepts,
   // Every licence copy must match the wording reproduced in the notices with its copyright line, and every file in
@@ -580,6 +592,13 @@ export function build() {
       c.files.push({ rel: "(public-domain dedication in sqlite3.c)", id: null, text: n.text, nested: false, dedicated: n.license });
     } else if (n.body) {
       c.files.push({ rel: "(licence of the vendored SDK)", id: "BSD-3-Clause", text: [...n.copyright, "", n.body].join("\n"), nested: false });
+    } else if (n.iconFiles) {
+      for (const [file, id] of n.iconFiles) {
+        let text;
+        try { text = normText(readFileSync(join(ROOT, file), "utf8")); } catch { problems.push(`icons ${n.name}: its licence file ${file} is missing`); continue; }
+        if (detect(text) !== id) problems.push(`icons ${n.name}: ${file} reads as ${detect(text) ?? "an unknown licence"}, not ${id}`);
+        c.files.push({ rel: file, id, text, nested: false });
+      }
     } else if (n.licenceFiles) {
       // A font: an accepted font licence, its text beside the font, and the font files that were audited.
       if (!POLICY.fonts.includes(n.license)) problems.push(`font ${n.name}: licence "${n.license}" is not accepted for fonts (POLICY.fonts)`);
@@ -756,7 +775,7 @@ function renderMarkdown(model) {
     for (const c of fonts) L.push(`  * **${c.name}** ${c.version}, ${c.declared}${c.holders.length ? ` (${c.holders.join("; ")})` : ""}: ${c.via}. ${c.note}`);
     L.push("* Any other text (characters outside those fonts, or a font that does not load) uses the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.");
   } else L.push("* Mini bundles no font files. The interface asks for the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.");
-  L.push("* The Mini icon, tray icons, store images and the interface icons are drawn for Mini (`assets/brand/build_icons.py` and `ui/kit/src/icons.ts`). They are Mini's own work, not third-party material, and are not covered by the licences above.");
+  L.push("* The Mini icon, tray icons and store images are drawn for Mini (`assets/brand/build_icons.py`). They are Mini's own work, not third-party material, and are not covered by the licences above. The interface icons in `ui/kit/src/icons.ts` are the exception: they are generated from Lucide (ISC, with some glyphs from Feather, MIT) and listed above with their notices.");
   L.push(`* Vendored third-party source files in the repository: ${vendored.files?.length ? vendored.files.map((h) => h.file).join(", ") : "none found"}.`);
   L.push("");
   return L.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";

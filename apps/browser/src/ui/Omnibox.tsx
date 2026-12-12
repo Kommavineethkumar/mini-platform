@@ -1,6 +1,6 @@
 import { TAB_SEARCH_PREFIX } from "@mini/types/toolbar";
 import { historyFor } from "../core/identity";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chip, Icon, Kbd, ListRow } from "@mini/kit";
 import { completion, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, securityOf } from "../core/url";
@@ -120,6 +120,13 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   // Focus swaps the short display text for the full address. A select() made inside the focus handler runs against the old, shorter
   // value and collapses to the caret once the new one renders, so typing would append to the URL. Select again after that render.
   const selectAfterFocus = useRef(false);
+  // A redirect can change the same tab's address after focus, but it has no claim on text the person started typing.
+  const initialAddress = blank ? "" : url;
+  useLayoutEffect(() => {
+    if (!focused || draft !== "initial" || composingText || text === initialAddress) return;
+    selectAfterFocus.current = document.activeElement === input.current;
+    setText(initialAddress);
+  }, [focused, draft, composingText, text, initialAddress]);
   const blurTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
     const region = box.current;

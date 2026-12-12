@@ -1,15 +1,22 @@
 /* The Browser's bar in the top band (frame/BrowserBand.tsx). The band is 48 px and the island sits in its middle, so the left group
    (navigation + address pill) and the right group (page items, tabs, more) each get what is free beside the island (useBandRooms). */
+/* Inks come from the card (the page's own colour sets --card-ink / --card-ink-muted); without a card they are the shell's. */
+.bb-left, .bb-right { --bb-ink: var(--card-ink, var(--ink)); --bb-ink-muted: var(--card-ink-muted, var(--muted)); }
+/* Chrome icons: 18 px glyphs in 28 px hit areas. Every chrome icon rests in muted ink and goes to full ink on hover or when it is the active one;
+   disabled controls use the shared opacity. */
+.bb-left .ib, .bb-right .ib { width: 28px; height: 28px; color: var(--bb-ink-muted); }
+.bb-left .ib:disabled, .bb-right .ib:disabled { opacity: var(--op-disabled); color: var(--bb-ink); cursor: default; }
+.bb-left .ib:hover:not(:disabled), .bb-right .ib:hover:not(:disabled) { color: var(--bb-ink); }
 .bb-left, .bb-right { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; -webkit-app-region: no-drag; }
 .bb-left { flex: 0 1 auto; margin-left: var(--sp-05); }
 .bb-right { flex: none; }
 
 /* The domain pill: what the page is, never the whole address. Pressing it (or ⌘L) opens the address field. */
-.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--c-field-r, var(--r-md)); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2);
+.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--c-field-r, var(--r-md)); background: transparent; box-shadow: none; color: var(--bb-ink);
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.bb-pill:hover, .bb-pill.open { background: var(--fill2, var(--fill)); box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); color: var(--ink); }
-.bb-pill.private { background: var(--private-wash, var(--fill)); box-shadow: inset 0 0 0 1px var(--private, var(--hair)); }
-.bb-pill.agent { box-shadow: inset 0 0 0 1px var(--agent-line, var(--hair)); }
+/* Flat at rest: the field is text on the strip. No fill at rest or on hover: the pointer becomes a text cursor and the title goes to full ink. A fill appears only while it is open. Keyboard focus keeps its outline. */
+.bb-pill.open { background: color-mix(in srgb, var(--bb-ink) 8%, transparent); }
+.bb-pill:hover .bb-title { color: var(--bb-ink); }
 /* Engine as a lens (the Browser's Labs switch): the pill wears the ring its address field wears while the band carries the bar.
    Peer hues, so each reads in light, dark and high contrast: green built-in, blue WebKit, orange Chromium. The private and agent
    outlines stay inside the ring, so the ring never hides who holds the tab. */
@@ -17,8 +24,6 @@
 .bb-pill.lens-webkit { --bb-lens: var(--peer-1); }
 .bb-pill.lens-chromium { --bb-lens: var(--peer-0); }
 .bb-pill.lens, .bb-pill.lens:hover, .bb-pill.lens.open { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens); }
-.bb-pill.lens.private { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--private, var(--hair)); }
-.bb-pill.lens.agent { box-shadow: 0 0 0 var(--bw-strong, 2px) var(--bb-lens), inset 0 0 0 1px var(--agent-line, var(--hair)); }
 /* The ring is drawn outside the pill, so it never covers the address or the mark: the pill's left margin already leaves it room,
    and on the right it takes its own (the change chip sits only a 2 px gap away). Forced colours drop shadows, so there the ring
    is an outline in the system's text colour; the engine's name on the mark still says which. */
@@ -26,12 +31,15 @@
 @media (forced-colors: active) { .bb-pill.lens { outline: var(--bw-strong, 2px) solid CanvasText; } }
 .bb-pill button { border: 0; background: transparent; color: inherit; font: inherit; cursor: text; }
 .bb-lock { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 24px; height: 24px; margin-left: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-sm); cursor: default !important; color: var(--muted); }
-.bb-lock:hover { background: var(--hover); color: var(--ink); }
+.bb-lock:hover { background: var(--hover); }
 .bb-lock.sec-insecure { color: var(--warn-ink); }
 .bb-text { display: flex; align-items: center; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; height: 100%; padding: 0 9px 0 7px; font-size: var(--fs-sm); text-align: left; }
-.bb-pill .bb-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bb-pill .bb-t.ph { color: var(--faint, var(--muted)); }
-.bb-ic { display: inline-flex; flex: none; color: var(--muted); }
+.bb-pill .bb-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bb-pill .bb-t.ph { flex: 1 1 auto; color: var(--bb-ink-muted); }
+/* Host, then a 1 px rule, then the page's title in muted ink; the title gives way first. */
+.bb-rule { flex: none; width: 1px; height: 14px; background: color-mix(in srgb, var(--bb-ink) 22%, transparent); }
+.bb-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bb-ink-muted); }
+.bb-ic { display: inline-flex; flex: none; color: var(--bb-ink-muted); }
 .bb-tag { flex: none; }
 /* The pill wears the address button's ring, for the keyboard only (a press with the mouse opens the address field instead); the lock
    inside it rings on its own, so the two can be told apart. */

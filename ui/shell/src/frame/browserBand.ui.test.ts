@@ -479,12 +479,36 @@ it("keeps the address in place and exposes Stop until loading finishes", () => {
   const pill = must(q(".bb-pill"));
   expect(pill.getAttribute("aria-busy")).toBe("true");
   expect(pill.querySelector(".mini-spin")).toBeNull();
-  expect(pill.querySelector(".bb-lock svg")).not.toBeNull();
+  expect(pill.querySelector(".bb-lock")).toBeNull();
   expect(q('[aria-label="Stop loading"]')).not.toBeNull();
   publish("b1");
   expect(q(".bb-pill")).toBe(pill);
   expect(pill.getAttribute("aria-busy")).toBe("false");
   expect(q('[aria-label="Reload"]')).not.toBeNull();
+});
+
+it("draws the lock only as a not-secure warning, and the title after the host with a rule", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ title: "Pull request 18" }));
+  // D83: a secure page shows no lock; the lock is only the not-secure warning.
+  expect(q(".bb-lock")).toBeNull();
+  expect(must(q(".bb-pill .bb-t")).textContent).toBe("github.com");
+  expect(must(q(".bb-pill .bb-title")).textContent).toBe("Pull request 18");
+  expect(q(".bb-pill .bb-rule")).not.toBeNull();
+  publish("b1", state({ security: "insecure" }));
+  expect(q(".bb-pill .bb-lock.sec-insecure svg")).not.toBeNull();
+  expect(q(".bb-pill .bb-title")).toBeNull();
+});
+
+it("control budget: at rest the band keeps at most six controls around the address, the rest wait in More", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const controls = [...root.querySelectorAll<HTMLElement>(".bb-left button, .bb-right button")].filter((b) => !b.closest(".bb-pill"));
+  const names = controls.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "");
+  expect(names).toEqual(["Back", "Forward", "Reload", "Bookmark this page", "More"]);
+  expect(controls.length).toBeLessThanOrEqual(6);
+  expect(q(".bb-pill")).not.toBeNull();
+  expect(controls.some((b) => /^More/.test(b.getAttribute("aria-label") ?? ""))).toBe(true);
 });
 
 it("⌘L from the app opens the address field", () => {

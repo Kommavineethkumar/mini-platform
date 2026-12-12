@@ -287,7 +287,11 @@ export default defineWorker<FilesActions>({
       const { content } = await readWire(ctx, path);
       await noteRecent(ctx, path, size, meta.mtime ?? Date.now());
       return { path, size, preview: previewOf(path, content, size, maxBytes), revision: contentHash(content) };
-    } catch {
+    } catch (error) {
+      const failure = error as { code?: unknown; message?: unknown } | null;
+      // A decode refusal is file information. A failed I/O operation must still be shown as a failed read with Retry.
+      if ((failure?.code && failure.code !== "invalid_input") ||
+          typeof failure?.message !== "string" || !/file is not valid UTF-8 text\b/i.test(failure.message)) throw error;
       return { path, size, preview: { kind: "binary", size, summary: `Binary or unreadable file · ${formatBytes(size)}` } };
     }
   },

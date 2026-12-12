@@ -370,6 +370,24 @@ describe("Files actions", () => {
     expect((await worker["files.bookmark.list.v1"](undefined, ctx)).bookmarks).toEqual(["src"]);
     expect((await worker["files.bookmark.remove.v1"]({ path: "src" }, ctx)).bookmarks).toEqual([]);
   });
+  it.each([
+    ["invalid_input", 'file is not valid UTF-8 text; read it with encoding "base64"', true],
+    ["invalid_input", "that path is not a file", false],
+    ["forbidden", "Permission denied", false],
+    ["not_found", "file not found", false],
+  ] as const)("distinguishes host decode refusals from other read failures (%s: %s)", async (code, message, binary) => {
+    const { ctx } = fakeCtx({ "sample.dat": "fixture" });
+    const cap = ctx.cap.bind(ctx);
+    const failure = Object.assign(new Error(message), { code });
+    ctx.cap = async (capability, op, args) => {
+      if (capability === "host.fs" && op === "read") throw failure;
+      return cap(capability, op, args);
+    };
+    const result = worker["files.read.v1"]({ path: "sample.dat" }, ctx);
+    if (binary) await expect(result).resolves.toMatchObject({ preview: { kind: "binary" } });
+    else await expect(result).rejects.toBe(failure);
+  });
+
   it("shows an image whose bytes are not valid text as an image, and other unreadable files as binary", async () => {
     const { ctx, files, unreadable } = fakeCtx();
     files.set("pic.png", { content: "x", kind: "file", mtime: 1 }); unreadable.add("pic.png");

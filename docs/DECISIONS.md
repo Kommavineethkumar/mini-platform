@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-13: The address bar sits inside the card (see `docs/design/browser-chrome-in-topbar.md` § 10)
+
+The Browser's bar in the top band stops looking like a control and reads as part of the page's card: a flat address field, quiet icons, and inks that follow the card.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D83 | The address field is text on the strip | At rest the field has no fill and no ring: the host, then a 1 px rule, then the page's title in muted ink. There is no fill at rest or on hover: on hover the pointer becomes a text cursor and the title goes from muted to full ink; a fill appears only while the field is open, and keyboard focus keeps its outline. The lock shows only as a not-secure warning; a secure page shows no lock. Back, Forward, Reload and the page items draw at 18 px in 28 px hit areas; every chrome icon rests in muted ink and goes to full ink on hover or while it is the active one. Disabled controls use the shared opacity. Inks are `--card-ink` and `--card-ink-muted` (the shell's `--ink` and `--muted` when there is no card). The toolbar state gains two optional fields, `title` (up to 200 characters) and `color` (hex or `rgb()`/`hsl()` up to 64 characters, anything else dropped). The Browser sets `title` now; `color` is for the next step, which tints the card from the page. Control budget: at rest the band keeps Back, Forward, Reload, Bookmark and More around the field (the tab chip is the sixth); Downloads moves into More and comes back to the band only while a download runs or an unseen one waits, and zoom, reader and changes chips show only while live. The agent button is muted ink at rest and takes the agent colour only while its panel is open. Exceptions to the 18 px rule: the tab-count chip (13 px) and the page-item status glyphs (15 px) are text-sized parts of a chip and keep their size. | The band's geometry rules do not change (drag room, collapse widths, island clearance); the 28 px hit area was already what the fit counts. The title gives way before the host when the field is narrow, and shows only from 220 px. Apps that never send the new fields look the same as before, minus the box and the lock. |
+
 ## 2026-12-11: The live board (see `docs/superpowers/specs/2026-12-11-live-board-design.md`, `docs/CONTRACT.md` § 5 "The live board")
 
 The Agent draws a task as a flow on a Canvas board while it works, and people edit the board. These are the calls that matter to whoever changes it next.

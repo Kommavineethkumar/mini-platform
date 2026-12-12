@@ -22,7 +22,8 @@ pub enum NativeCmd {
     /// generation when the command was queued; any adoption since (even one back to `view_instance`) refuses it.
     Owned { id: String, app_id: String, view_instance: String, gen: u64, command: Box<NativeCmd> },
     Navigate { id: String, url: String },
-    SetBounds { id: String, bounds: Bounds },
+    /// `radius`: bottom-corner radius in shell CSS px (macOS rounds the page's two bottom corners; elsewhere ignored).
+    SetBounds { id: String, bounds: Bounds, radius: f64 },
     SetMuted { id: String, muted: bool },
     /// `setBlocked` (BRW-20): third-party hosts the page may not load from; empty lifts the block.
     SetBlocked { id: String, hosts: Vec<String> },
@@ -301,8 +302,8 @@ impl Core {
                 Ok(json!({ "ok": true, "muted": muted }))
             }
             Op::SetBlocked { id, hosts } => self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetBlocked { id: id.clone(), hosts }).await,
-            Op::SetBounds { id, bounds } => {
-                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetBounds { id: id.clone(), bounds }).await?;
+            Op::SetBounds { id, bounds, radius } => {
+                self.send_owned(&id, &app, caller_instance(&call.args)?, NativeCmd::SetBounds { id: id.clone(), bounds, radius }).await?;
                 Ok(json!({}))
             }
             Op::Show { id } => {
@@ -580,7 +581,7 @@ mod tests {
                     NativeCmd::SetMuted { id, muted } => format!("muted {id} {muted}"),
                     NativeCmd::SetBlocked { id, hosts } => format!("blocked {id} {}", hosts.join(",")),
                     NativeCmd::UpdateInspectorTitle { page_id, title } => format!("inspector-title {page_id} {title}"),
-                    NativeCmd::SetBounds { id, bounds } => format!("bounds {id} {},{},{},{}", bounds.x, bounds.y, bounds.w, bounds.h),
+                    NativeCmd::SetBounds { id, bounds, radius } => format!("bounds {id} {},{},{},{} r{radius}", bounds.x, bounds.y, bounds.w, bounds.h),
                     NativeCmd::SetVisible { id, visible } => format!("visible {id} {visible}"),
                     NativeCmd::Back { id } => format!("back {id}"),
                     NativeCmd::Forward { id } => format!("forward {id}"),
@@ -1080,7 +1081,7 @@ mod tests {
         let stale = [
             queued(NativeCmd::Close { id: id.clone() }),
             queued(NativeCmd::SetVisible { id: id.clone(), visible: false }),
-            queued(NativeCmd::SetBounds { id: id.clone(), bounds: Bounds { x: 0.0, y: 0.0, w: 10.0, h: 10.0 } }),
+            queued(NativeCmd::SetBounds { id: id.clone(), bounds: Bounds { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, radius: 0.0 }),
         ];
         let before = mock.seen().len();
         let adopted = run(&cap, app_call("a", "adopt", json!({"id": id, "instance": "pane_b"}))).await.unwrap();

@@ -975,7 +975,7 @@ fn bench_ten_billion_users_global() {
     // - 500,000 multinational teams (16..=64 Super-Regions, chunked 256-bit overflow slab)
     for s in 0..total_scopes as u32 {
         if (s as usize) < multinational_scopes {
-            let shift = (s & 31) as u32;
+            let shift = s & 31;
             let w0 = 0x000F_000F_000F_000Fu64.rotate_left(shift);
             let w1 = if (s & 1) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
             let w2 = if (s & 3) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };

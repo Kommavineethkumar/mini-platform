@@ -814,6 +814,39 @@ it("does not treat native Started navigated events without loading: false as loa
   expect(tab("a").engine).toBe("system");
 });
 
+it("keeps the original engine if its native page cannot be hidden", async () => {
+  useEngines("system");
+  await open("a", "https://a.example/");
+  await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+  wv.create.mockResolvedValueOnce({ id: "candidate", loading: true, kind: "offscreen" });
+  wv.hide.mockRejectedValue(new Error("host offline"));
+  try {
+    await P.reopenTab("a", { engine: chr.id });
+    expect(wv.close).toHaveBeenCalledWith("candidate");
+    expect(wv.close).not.toHaveBeenCalledWith("wv1");
+    expect(wv.show).not.toHaveBeenCalledWith("candidate");
+    expect(P.pages.value.a).toMatchObject({ wvId: "wv1", engine: "system" });
+  } finally { wv.hide.mockResolvedValue({}); }
+});
+
+it("discards an engine switch if the original tab closes during its hide", async () => {
+  useEngines("system");
+  await open("a", "https://a.example/");
+  await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+  wv.create.mockResolvedValueOnce({ id: "candidate", loading: true, kind: "offscreen" });
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  wv.hide.mockImplementationOnce(async () => { await pending; return {}; });
+  const switching = P.reopenTab("a", { engine: chr.id });
+  try {
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
+    await P.closePage("a");
+  } finally { finish(); }
+  await switching;
+  expect(wv.close).toHaveBeenCalledWith("candidate");
+  expect(P.pages.value.a).toBeUndefined();
+});
+
 it("does not persist destination engine when loadError is queued during hide/mute replay", async () => {
   useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
   await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
