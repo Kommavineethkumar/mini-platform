@@ -15846,3 +15846,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Hold the exact workspace request after an unconfirmed withdrawal. Use a read-only check and distinguish pending from terminal outcomes.
 
 **Verification:** 72 focused Portal tests and TypeScript passed. No real requests changed.
+
+## Prompt 1834: Keep private Notes drafts visible after delayed reads
+
+**Status:** Verified on main (5628012c4). Not deployed.
+
+**Prompt:** Only the newest read can refresh Kept drafts; an older empty reply cannot hide work just saved on-device.
+
+**Verification:** 68 Notes tests passed, four opt-ins skipped, and TypeScript passed. No teammate disclosure or shared write.
+
+## Prompt 1835: Do nothing when a Browser tab is dropped on itself
+
+**Status:** Verified on main (8a8805489). Not deployed.
+
+**Prompt:** End drag feedback on self-drop without selecting or moving the tab; ordinary drop and pane movement still work.
+
+**Verification:** 37 focused Browser tests and TypeScript passed after the tab ownership fix.
+
+## Prompt 1836: Keep Reader preferences changed during startup
+
+**Status:** Verified on main (35cdcc90e). Not deployed.
+
+**Prompt:** Merge touched keys over asynchronously loaded preferences and persist only the keys the user changed.
+
+**Verification:** 110 Reader tests and TypeScript passed; older settings do not overwrite the latest edit.
+
+## Prompt 1837: Do not overwrite teammates’ unrelated project changes
+
+**Status:** Verified on main (cef833e71). Not deployed.
+
+**Prompt:** Submit only changed project fields instead of posting an outdated full form.
+
+**Verification:** 12 Portal mocks and focused TypeScript passed; one opt-in skipped.
+
+## Prompt 1838: Capture Check-ins only after sign-off is confirmed
+
+**Status:** Verified on main (1fcecd6a8). Not deployed.
+
+**Prompt:** Wait for the pending sign-off before allowing release snapshot capture, so the snapshot reports the confirmed reviewer.
+
+**Verification:** 65 Check-ins UI tests and TypeScript passed.
