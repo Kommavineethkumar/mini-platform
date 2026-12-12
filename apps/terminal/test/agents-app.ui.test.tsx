@@ -13,6 +13,7 @@ const fixture = vi.hoisted(() => ({
   kv: {} as Record<string, unknown>,
   agentCommandsRead: undefined as Promise<unknown> | undefined,
   agentCommandsWrite: vi.fn(async (_value: unknown) => {}),
+  profileWrite: vi.fn(async (_value: Record<string, unknown>[]) => {}),
   on: new Map<string, (payload: never) => void>(),
   panes: new Set<string>(),
   list: vi.fn(),
@@ -31,7 +32,8 @@ vi.mock("@mini/sdk", () => ({
     handle: () => () => {},
     onActive: (notify: (value: boolean) => void) => { notify(true); return () => {}; },
     pty: { snapshot: vi.fn(), rename: vi.fn(), spawn: fixture.spawn, list: fixture.list, kill: vi.fn(), update: fixture.update },
-    kv: { get: async (key: string) => key === "agent-commands/v1" && fixture.agentCommandsRead ? fixture.agentCommandsRead : fixture.kv[key], set: async (key: string, value: unknown) => { if (key === "agent-commands/v1") await fixture.agentCommandsWrite(value); }, delete: async () => {} },
+    kv: { get: async (key: string) => key === "agent-commands/v1" && fixture.agentCommandsRead ? fixture.agentCommandsRead : fixture.kv[key], set: async (key: string, value: unknown) => { if (key === "agent-commands/v1") await fixture.agentCommandsWrite(value);
+      if (key === "profiles/v1") await fixture.profileWrite(value as Record<string, unknown>[]); }, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: vi.fn() },
     activities: { trigger: fixture.trigger },
     sidebar: { set: fixture.sidebar, on: () => () => {} },
@@ -79,6 +81,7 @@ afterEach(async () => {
   fixture.kv = {};
   fixture.agentCommandsRead = undefined;
   fixture.agentCommandsWrite.mockReset();
+  fixture.profileWrite.mockReset();
   for (const f of [fixture.list, fixture.spawn, fixture.update, fixture.trigger, fixture.sidebar, fixture.toast]) f.mockClear();
 });
 
@@ -327,6 +330,28 @@ it("keeps an unconfirmed agent command save open and applies it only after a suc
   expect(fixture.agentCommandsWrite).toHaveBeenCalledTimes(2);
   expect(fixture.update).toHaveBeenCalledExactlyOnceWith("one", { agentPatterns: [{ pattern: "new-agent", agent: null }] });
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull());
+});
+
+it("recovers a Terminal profile save when the reply was lost after the exact write", async () => {
+  const initial = { id: "fixture", name: "Original profile", shell: "", args: ["fixture arg"], cwd: "", env: { FIXTURE: "value" }, scheme: "" };
+  fixture.kv["profiles/v1"] = [initial];
+  fixture.profileWrite.mockImplementationOnce(async value => {
+    fixture.kv["profiles/v1"] = value.map(p => ({ ...Object.fromEntries(Object.entries(p).reverse()) }));
+    throw new Error("Fixture lost the save reply");
+  });
+  await start([shell("one")]);
+  await act(() => labelled("New tab from a profile").click());
+  await act(() => labelled("Manage profiles…").click());
+  await vi.waitFor(() => expect(document.querySelector(".plist")?.textContent).toContain("Original profile"));
+  await act(() => labelled("Edit").click());
+  const name = must(document.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]'), "profile name");
+  await act(() => { name.value = "Saved profile"; name.dispatchEvent(new Event("input", { bubbles: true })); labelled("Keep").click(); });
+  await act(() => labelled("Save").click());
+  await vi.waitFor(() => expect(document.querySelector(".plist")).toBeNull());
+  expect(fixture.profileWrite).toHaveBeenCalledExactlyOnceWith([{ ...initial, name: "Saved profile" }]);
+  await act(() => labelled("New tab from a profile").click());
+  expect(labelled("Saved profile")).toBeTruthy();
+  expect(fixture.spawn).not.toHaveBeenCalled();
 });
 
 it("recovers a recorded agent command save without writing again after a lost reply", async () => {

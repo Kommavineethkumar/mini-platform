@@ -690,7 +690,17 @@ export function App() {
   };
   const saveSnippets = (next: Snippet[]) => { setSnippets(next); void kvSet(SNIPPETS_KEY, next); };
   const saveProfiles = async (next: Profile[]) => {
-    await mini.kv.set(PROFILES_KEY, next);
+    try {
+      await mini.kv.set(PROFILES_KEY, next);
+    } catch (error) {
+      const saved = await mini.kv.get<unknown>(PROFILES_KEY).catch(() => undefined);
+      // Storage may reorder object keys; the profile list and argument order must still match exactly.
+      const ordered = (value: unknown) => JSON.stringify(value, (_key, node) =>
+        node && typeof node === "object" && !Array.isArray(node)
+          ? Object.fromEntries(Object.keys(node).sort().map(key => [key, node[key]]))
+          : node);
+      if (!Array.isArray(saved) || saved.length !== next.length || ordered(saved) !== ordered(next)) throw error;
+    }
     setProfiles(readProfiles(next));
   };
 
