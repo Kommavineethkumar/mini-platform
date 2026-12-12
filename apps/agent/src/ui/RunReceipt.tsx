@@ -21,13 +21,14 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   const steps = plan?.steps ?? [];
   const changed = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run");
   const other = (plan?.conflicts ?? []).length - changed.length;
-  const doable = steps.filter((x) => x.op !== "skip").length + (force ? changed.length : 0);
+  const reviewed = plan?.reviewedFiles ?? [];
+  const doable = steps.filter((x) => x.op !== "skip").length + (force ? reviewed.length : 0);
   const run = async () => {
     if (!active() || !plan || locked || !doable || flight.current) return;
     flight.current = true;
     setBusy(true);
     try {
-      const r = await c.restoreCheckpointFiles(cp.id, force ? { force: true } : {});
+      const r = await c.restoreCheckpointFiles(cp.id, force ? { reviewed } : {});
       setNote(r.errors.length ? `Put back ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.");
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
@@ -52,7 +53,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
               <span>{changed.length} file{changed.length === 1 ? " was" : "s were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
             </div>
           )}
-          {changed.length > 0 && <Checkbox checked={force} onChange={(on) => setForce(on)} label="Overwrite the files changed since" />}
+          {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => setForce(on)} label="Overwrite the files changed since" />}
           {other > 0 && <div class="muted">{other} file{other === 1 ? "" : "s"} cannot be put back here.</div>}
         </>
       )}
