@@ -16497,7 +16497,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1915: Preserve unsaved Team Board notes across one teammate’s reconnect
 
-**Status:** Planned. Existing mounted tests inject a reconnect, and the installed suite has a shared Portal outage test; neither proves this one-client installed flow. A narrower SDK/API test can verify independent event interruption and field merge without proving UI draft retention.
+**Status:** Narrower SDK/API rehearsal passed twice (matching receipt SHA-256 `fa6cc6da87872e6390d1471255890a7f77fd4920b40a07b80cd98ae98ba873ef`). One fixture client closed only its SDK event socket; its teammate kept writing. After reconnect, no passive task write occurred and one explicit Notes edit preserved the teammate's changes on the exact task. Both fresh reads matched, and the same-title decoy was untouched. This does not prove in-memory draft preservation, automatic UI refresh, or a Host-to-Portal outage. Installed UI acceptance remains open.
 
 **Prompt:** Use two separate disposable installed Mini profiles with ordinary invited teammates in the same shared project. In the first, open an exact task and type unsaved notes. Interrupt only that client’s link, keeping the second online. From the second client, edit the same task’s title and blocker. Reconnect the first client without reopening its task sheet, confirm the updated title and blocker and the unchanged unsaved notes, and confirm that reconnection caused no task write. Then explicitly Save the notes once. Verify the exact task has both sets of edits, both teammates agree on readback, and a same-titled task in another project is unchanged.
 
@@ -16510,3 +16510,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Resolve text and embedded bookmarks independently while preserving current-document guards and bookmark priority when the outline becomes available.
 
 **Verification:** 111 focused Reader tests and TypeScript passed. No native PDF test.
+
+## Prompt 1917: Align Terminal history highlighting with Unicode text
+
+**Status:** Verified on main (8c981cbf0). Not deployed.
+
+**Prompt:** Map offsets back to the original display string when case folding expands a character. Preserve match and insertion behavior.
+
+**Verification:** 12 Terminal tests and strict TypeScript passed. No command ran.
+
+## Prompt 1918: Do not use a bare Files filename as its extension
+
+**Status:** Verified on main (8ebadd629). Not deployed.
+
+**Prompt:** Only select specialized previews from real basename suffixes. Extensionless readable files such as pdf, png, json, and csv render as text.
+
+**Verification:** 124 Files tests and TypeScript passed. Mocked files only.
+
+## Prompt 1919: Do not stop Browser thumbnails after intermittent failures
+
+**Status:** Verified on main (94dfc8525). Not deployed.
+
+**Prompt:** Reset the failure streak when the current thumbnail is saved. Keep the existing no-support and consecutive-failure cutoff.
+
+**Verification:** 30 Browser tests and TypeScript passed. No actual sites captured.
