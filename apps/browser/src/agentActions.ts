@@ -249,7 +249,7 @@ async function checkUrlAction(input: { url?: string; newTab?: boolean; tabId?: s
   return {
     ok: true, tabId: nav.tabId, url: t?.url ?? nav.url, title: t?.title ?? nav.title, settled,
     consoleErrors: log ? errors : null, failedRequests: failed ? failedRequests : null, screenshot: shot,
-    ...(missing.length ? { missing } : {}),
+    ...(missing.length ? { missing: missing.sort() } : {}),
     injection, untrusted: untrustedEnvelope(hostOf(nav.url) || "the page", ["title", "consoleErrors", "failedRequests"], injection),
     ...(notes.length ? { notes } : {}),
   };
