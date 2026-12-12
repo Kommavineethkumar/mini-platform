@@ -4759,8 +4759,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "01a976da1fdb2902d3ed2abe5805cb2a6ab6e381e63efe80032ed87a153a7a3d",
-    "size": 536525,
+    "sha256": "b5167b893b49fe3a8e5d0ebae4e556070cb451c038d3e6d5c4961a0a893de371",
+    "size": 538014,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6579,7 +6579,7 @@
         {
           "id": "browser.bookmarks.list.v1",
           "title": "List bookmarks",
-          "description": "Lists bookmarks and their folders.",
+          "description": "Lists bookmarks and their folders. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
           "input": {
             "type": "object",
             "properties": {}
@@ -12232,8 +12232,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.5.0",
-    "sha256": "c690a9c639de6dcc1990ae8e367807db455d39dbb565f5b96cc33cbd19ab526c",
-    "size": 282542,
+    "sha256": "066449d55dd393c84aa89df2fff261f0636db11955d95ef7ea81ba2b92ed6dfe",
+    "size": 284972,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -12269,7 +12269,8 @@
             "sidebar-panel",
             "dock"
           ],
-          "default": "pane"
+          "default": "pane",
+          "unlisted": true
         },
         {
           "id": "about",
@@ -12278,7 +12279,8 @@
             "sidebar-panel",
             "pane"
           ],
-          "default": "sidebar-panel"
+          "default": "sidebar-panel",
+          "unlisted": true
         }
       ],
       "actions": [
@@ -13158,8 +13160,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "55b837ddf623d31edf2ee9a11a0e341da37ae4bb1535667a9bea3d97ed17bf5f",
-    "size": 568071,
+    "sha256": "2b7c4b9bd7479fa7e2f6691acc629503037ba27a6c8e87b5151c566f72e54e25",
+    "size": 568068,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -13630,8 +13632,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "d04d5c879f3e600b31708aa4a4a1cf4193ee00849a40653abbb9b2be9250172a",
-    "size": 731943,
+    "sha256": "07d88087ab517789bd631784043b229b46c4718ca9c16f1c1f1cdc085f7f6d96",
+    "size": 732020,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -13664,7 +13666,7 @@
         {
           "id": "reader.library.list.v1",
           "title": "List recent PDFs",
-          "description": "The PDFs opened in the Reader, newest first, with the page where the person stopped.",
+          "description": "The PDFs opened in the Reader, newest first, with the page where the person stopped. For the Reader itself and the person; another app or an agent run gets an empty list.",
           "input": {
             "type": "object",
             "properties": {
