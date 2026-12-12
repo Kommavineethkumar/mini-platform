@@ -15886,3 +15886,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Wait for the pending sign-off before allowing release snapshot capture, so the snapshot reports the confirmed reviewer.
 
 **Verification:** 65 Check-ins UI tests and TypeScript passed.
+
+## Prompt 1839: Refresh Files after unsaved edits are cleared
+
+**Status:** Verified on main (49be386b6). Not deployed.
+
+**Prompt:** Remember one folder watcher event while an edit is dirty and quietly refresh the same folder once clean without interrupting navigation.
+
+**Verification:** 76 Files tests and TypeScript passed.
+
+## Prompt 1840: Keep accepted steering messages while changing Agent task control
+
+**Status:** Verified on main (c97f9af17). Not deployed.
+
+**Prompt:** Preserve queued steering when Pause, Resume, Take over, or Hand back writes the same task control, including overlapping writes.
+
+**Verification:** 115 focused Agent tests and TypeScript passed, including the four controls and one concurrent-write case. No provider called.
+
+## Prompt 1841: Do not attach old workspace evidence after Project Search switches
+
+**Status:** Verified on main (047fef5d3). Not deployed.
+
+**Prompt:** If the workspace changes during handoff recheck, stop before opening Agent. A fresh request in the original context still works.
+
+**Verification:** 11 focused Portal tests and TypeScript passed; optional cross-app fixture not run.
+
+## Prompt 1842: Keep Editor text typed during a pending disk reload
+
+**Status:** Verified on main (5002b974f). Not deployed.
+
+**Prompt:** Bind a discard-and-reload action to the draft and saved baseline reviewed at the time. Preserve later edits until the user explicitly discards again.
+
+**Verification:** 53 Editor tests and TypeScript passed.
+
+## Prompt 1843: Keep the selected Browser tab when @tabs results reorder
+
+**Status:** Verified on main (976590bae). Not deployed.
+
+**Prompt:** Track keyboard selection by tab identity rather than its old position. If that tab disappears, leave the search editable.
+
+**Verification:** 84 Browser tests and TypeScript passed, using the in-pane address UI fixture.
