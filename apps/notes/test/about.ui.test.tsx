@@ -14,8 +14,10 @@ const PAGE_SECTIONS = [
   { id: "site", title: "From this site", total: 9, notes: [row("n_4", "Issue 4", "clip", "an issue")] },
 ] as AboutSection[];
 
+/** Notes' own sections, with no other app answering `kept.items` (test/kept.ui.test.tsx has those). */
+const only = (sections: unknown[]) => async (_s: unknown, onKept?: (groups: unknown[], settled: boolean) => void) => { onKept?.([], true); return sections; };
 const sources = vi.hoisted(() => ({
-  lookupAbout: vi.fn(async (_s: unknown) => [] as unknown[]),
+  lookupAbout: vi.fn(async (_s: unknown, _onKept?: (groups: unknown[], settled: boolean) => void) => [] as unknown[]),
   createJot: vi.fn(async (_input: Record<string, unknown>, _ws?: string) => ({})),
 }));
 const sdk = vi.hoisted(() => ({
@@ -38,7 +40,7 @@ document.body.append(host);
 beforeEach(() => {
   vi.clearAllMocks(); sdk.listeners.clear();
   sdk.params = { url: README, title: "Mini README" };
-  sources.lookupAbout.mockResolvedValue(PAGE_SECTIONS);
+  sources.lookupAbout.mockImplementation(only(PAGE_SECTIONS));
   sources.createJot.mockResolvedValue({});
 });
 afterEach(() => { render(null, host); vi.useRealTimers(); });
@@ -110,7 +112,7 @@ describe("the panel for a web page", () => {
   });
 
   it("says what would show here when nothing is kept yet, and still offers the field", async () => {
-    sources.lookupAbout.mockResolvedValue([]);
+    sources.lookupAbout.mockImplementation(only([]));
     await mount();
     expect(text(".mini-empty .et")).toEqual(["Nothing kept about this page yet"]);
     expect(text(".mini-empty .es")).toEqual(["Clips you save from this page, notes that cite it and other things kept from this site show here."]);
@@ -195,7 +197,7 @@ describe("jotting a note", () => {
 describe("what the panel is about", () => {
   it("is an Agent chat only when Mini's shell stamped who opened it", async () => {
     sdk.params = { kinFrom: { id: "c_ring", appId: "dev.mini.agent" }, title: "Ring buffers" };
-    sources.lookupAbout.mockResolvedValue([{ id: "made", title: "Notes this chat made", total: 1, notes: [row("n_9", "Ring buffer summary", "note", "Head and tail")] }]);
+    sources.lookupAbout.mockImplementation(only([{ id: "made", title: "Notes this chat made", total: 1, notes: [row("n_9", "Ring buffer summary", "note", "Head and tail")] }]));
     await mount();
     expect(text(".about-card .t")).toEqual(["Ring buffers"]);
     expect(text(".about-card .d")).toEqual(["Agent chat"]);
@@ -221,7 +223,7 @@ describe("what the panel is about", () => {
 
   it("is a document by its name, with its path and page", async () => {
     sdk.params = { path: "/home/ada/papers/ring.pdf", page: 3 };
-    sources.lookupAbout.mockResolvedValue([]);
+    sources.lookupAbout.mockImplementation(only([]));
     await mount();
     expect(text(".about-card .t")).toEqual(["ring.pdf"]);
     expect(text(".about-card .d")).toEqual(["/home/ada/papers/ring.pdf, page 3"]);
@@ -239,7 +241,7 @@ describe("what the panel is about", () => {
     await mount();
     expect(host.querySelectorAll("button.item")).toHaveLength(4);
     let answer!: (s: unknown[]) => void;
-    sources.lookupAbout.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    sources.lookupAbout.mockImplementationOnce((_s, onKept) => new Promise((r) => { answer = (v) => { onKept?.([], true); r(v); }; }));
     await act(async () => { said("command")({ name: "view.params", args: { url: "https://example.com/post", title: "A post" } }); });
     await tick();
     expect(text(".about-card .t")).toEqual(["A post"]);
@@ -257,7 +259,7 @@ describe("what the panel is about", () => {
     let slow!: (s: unknown[]) => void;
     sources.lookupAbout.mockImplementationOnce(() => new Promise((r) => { slow = r; }));
     await mount();
-    sources.lookupAbout.mockResolvedValueOnce([]);
+    sources.lookupAbout.mockImplementationOnce(only([]));
     await act(async () => { said("command")({ name: "view.params", args: { url: "https://example.com/post", title: "A post" } }); });
     await tick();
     await act(async () => { slow(PAGE_SECTIONS); });

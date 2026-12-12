@@ -1,5 +1,6 @@
 // "Kept about this": Notes' panel beside another app (view `about`, in the `sidebar-panel` slot). It names the thing in
-// front of the person, lists what is already kept about it, and takes a jotted note that links back to it.
+// front of the person, lists what is already kept about it (Notes' own sections at once, then other apps' sections as
+// those apps answer: `kept.items`, kept/), and takes a jotted note that links back to it.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { BusyButton, Button, Empty, ErrorNote, Icon, Skeleton, TextArea, useDelayed } from "@mini/kit";
 import { mini } from "@mini/sdk";
@@ -9,12 +10,27 @@ import type { NoteView } from "../core";
 import { jotInput, jotSaved, subjectDetail, type AboutRow, type AboutSection, type AboutSubject } from "./match";
 import { viewSubject } from "./source";
 import { createJot, lookupAbout } from "./sources";
+import type { KeptItem } from "@mini/sdk/kept";
+import type { KeptGroup } from "../kept/about";
+import { KeptGroups } from "../kept/KeptGroups";
+import { keptClient } from "../kept/host";
 import "./about.css";
 
 export const ABOUT_VIEW = "about";
 export const ABOUT_TITLE = "Kept about this";
 /** A jotted note is a few lines: long enough for a thought, far under a note's own limit. */
 export const JOT_MAX = 20_000;
+
+/** `fresh` answers over `old` ones by app; an app not seen before goes last (the settled answer puts it in its place). */
+function mergeGroups(old: readonly KeptGroup[], fresh: readonly KeptGroup[]): KeptGroup[] {
+  const by = new Map(old.map((g) => [g.provider.appId, g]));
+  for (const g of fresh) by.set(g.provider.appId, g);
+  const order = [...old, ...fresh].map((g) => g.provider.appId);
+  return [...new Set(order)].flatMap((id) => by.get(id) ?? []);
+}
+
+/** Where Mini serves app icons from, or "" when not hosted. */
+const hostUrl = (): string => { try { return mini.hostUrl ?? ""; } catch { return ""; } };
 
 const SUBJECT_ICON: Readonly<Record<AboutSubject["kind"], string>> = { page: "globe", chat: "agent", document: "file" };
 
@@ -29,10 +45,13 @@ export const EMPTY_WORDS: Readonly<Record<AboutSubject["kind"], { title: string;
 const asNote = (r: AboutRow): NoteView & { snippet: string } => ({ ...r, text: "" });
 
 type Loaded = { for: AboutSubject; sections: AboutSection[] } | null;
+/** Other apps' groups for a subject, and whether every app has answered (or run out of time). */
+type Kept = { for: AboutSubject; groups: KeptGroup[]; settled: boolean } | null;
 
 export function AboutPanel() {
   const [subject, setSubject] = useState<AboutSubject | null>(() => viewSubject(mini.view?.params));
   const [loaded, setLoaded] = useState<Loaded>(null);
+  const [kept, setKept] = useState<Kept>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState("");
@@ -50,8 +69,14 @@ export function AboutPanel() {
     if (!s) return;
     const mine = ++asked.current;
     setLoading(true);
+    // Other apps answer through `onKept`, each as it comes in; an answer for an older lookup is dropped.
+    const onKept = (groups: KeptGroup[], settled: boolean) => {
+      if (mine !== asked.current) return;
+      // Asked again about the same subject: rows already up stay until their app answers again, so nothing flickers.
+      setKept((was) => ({ for: s, groups: settled || was?.for !== s ? groups : mergeGroups(was.groups, groups), settled }));
+    };
     try {
-      const sections = await lookupAbout(s);
+      const sections = await lookupAbout(s, onKept);
       if (mine !== asked.current) return;
       setLoaded({ for: s, sections }); setError(null);
     } catch (e) {
@@ -63,7 +88,7 @@ export function AboutPanel() {
   }, []);
 
   // A new subject: what was listed for the last one goes at once, so one page's notes never sit under another's name.
-  useEffect(() => { setLoaded(null); setError(null); setSaid(""); setJotError(null); void load(); }, [subject]);
+  useEffect(() => { setLoaded(null); setKept(null); setError(null); setSaid(""); setJotError(null); void load(); }, [subject]);
 
   useEffect(() => {
     // The app beside the panel asks again (another page, another chat): `command view.params` (CONTRACT § 5).
@@ -74,7 +99,7 @@ export function AboutPanel() {
     });
     // Notes change while the panel is out of sight (a clip saved from the page beside it): ask again on the way back.
     const offVis = mini.on("visibility", (v) => { if (v) void load(); });
-    const offCtx = mini.on("context", () => { setLoaded(null); void load(); });
+    const offCtx = mini.on("context", () => { keptClient().forget(); setLoaded(null); setKept(null); void load(); });
     const onFocus = () => { void load(); };
     window.addEventListener("focus", onFocus);
     return () => { offParams(); offVis(); offCtx(); window.removeEventListener("focus", onFocus); };
@@ -84,6 +109,11 @@ export function AboutPanel() {
 
   const open = useCallback((note: NoteView) => {
     mini.ui.openView({ view: "main", params: { noteId: note.id } });
+  }, []);
+
+  // Another app's row opens in that app's own view: the app Notes asked, never one named in its answer.
+  const openKept = useCallback((group: KeptGroup, item: KeptItem) => {
+    mini.ui.openView({ app: group.provider.appId, view: item.open.view, ...(item.open.params ? { params: item.open.params } : {}) });
   }, []);
 
   // Arrow keys walk the rows across sections; Home and End go to the first and the last. Each row is a Tab stop too.
@@ -133,6 +163,9 @@ export function AboutPanel() {
   }
 
   const sections = loaded?.for === subject ? loaded.sections : null;
+  const others = kept?.for === subject ? kept.groups : [];
+  // "Nothing kept" waits for the other apps too (each is time-boxed), so it does not flash before their rows arrive.
+  const nothing = !!sections && !sections.length && !others.length && kept?.for === subject && kept.settled;
   const words = EMPTY_WORDS[subject.kind];
   return (
     <div class="notes about mini-root">
@@ -149,7 +182,7 @@ export function AboutPanel() {
       <div class="about-body" ref={body} aria-busy={loading && !sections ? "true" : undefined}>
         {error && <div class="about-error"><ErrorNote error={error} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
         {!sections && !error && slow && <div class="about-wait" role="status" aria-label="Looking in Notes"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>}
-        {sections && !sections.length && !error && <Empty icon="note" title={words.title} sub={words.sub} />}
+        {nothing && !error && <Empty icon="note" title={words.title} sub={words.sub} />}
         {sections?.map((sec) => (
           <section key={sec.id} class="about-sec" aria-labelledby={`about-${sec.id}`}>
             <h3 id={`about-${sec.id}`} class="cap">{sec.title} <span class="num">{sec.total}</span></h3>
@@ -157,6 +190,7 @@ export function AboutPanel() {
             {sec.total > sec.notes.length && <p class="about-more">{`and ${sec.total - sec.notes.length} more`}</p>}
           </section>
         ))}
+        {(sections || error) && <KeptGroups groups={others} hostUrl={hostUrl()} onOpen={openKept} />}
       </div>
       <form class="about-foot" onSubmit={(e) => { e.preventDefault(); void save(); }}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }}>

@@ -860,6 +860,14 @@
       "id": "shell.sidebar",
       "reason": "Show your pinned and recently edited notes in Mini's sidebar",
       "privacy": "private"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Show what your other apps keep about a page or chat beside your notes, in Kept about this. Read only, nothing is copied into Notes",
+      "actions": [
+        "*.kept.list.v1",
+        "*.kept.about.v1"
+      ]
     }
   ],
   "settings": [
@@ -878,5 +886,12 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.1-beta.2"
+  "minHost": "0.1.1-beta.2",
+  "consumes": [
+    {
+      "id": "kept.items",
+      "range": "^1.0.0",
+      "optional": true
+    }
+  ]
 }
