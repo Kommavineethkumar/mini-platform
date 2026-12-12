@@ -349,7 +349,8 @@ export function reorder(doc: Doc, tree: Tree, ids: ShapeId[], side: "front" | "b
   for (const id of sorted) {
     const parent = t.parents.get(id)!;
     const pos = edgePos(scratch, t, parent, side);
-    const op: DocOp = { op: "update", id, patch: { parent: { id: parent, pos } } };
+    // The displayed root can stand in for a frame not yet present. A stack-order change must not reparent the shape.
+    const op: DocOp = { op: "update", id, patch: { parent: { id: scratch.get(id)!.parent.id, pos } } };
     ops.push(op);
     scratch = applyOp(scratch, op);
     t = buildTree(scratch);
