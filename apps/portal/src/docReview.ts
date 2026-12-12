@@ -13,7 +13,7 @@ export interface ReviewNote {
   replies: { id: string; body: string; author: { name: string }; cites: { text: string } }[];
 }
 export interface ReviewListing { id: string; title: string; latestRevision: number; comments: number; onOlderRevisions: number }
-export interface ReviewDetail { review: { id: string; title: string; latestRevision: number }; comments: ReviewNote[] }
+export interface ReviewDetail { review: { id: string; projectId: string; title: string; latestRevision: number }; comments: ReviewNote[] }
 export interface RevisionText { review: { id: string; projectId: string }; revision: { revision: number; fileName: string }; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[] }
 
 export interface SendResult { ok: boolean; status?: string }

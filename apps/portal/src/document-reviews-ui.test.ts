@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
@@ -15,7 +15,7 @@ vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orMissing: async (p: Promise<unknown>) => p,
   documentReviews: async () => [{ id: "drv_1", title: "Vendor plan", latestRevision: 2, comments: 0, onOlderRevisions: 0 }],
-  documentReview: async () => ({ review: { id: "drv_1", title: "Vendor plan", latestRevision: 2 }, comments: [] }),
+  documentReview: async () => ({ review: { ...world.detail, title: "Vendor plan", latestRevision: 2 }, comments: [] }),
   documentRevisionText: async () => {
     world.fallbackReads++;
     return { review: { id: world.fallback.id, projectId: world.fallback.projectId }, revision: { revision: 2, fileName: "plan.pdf" }, textLayer: true, pages: [{ page: world.fallback.page, text: "Launch plan. Budget revised.", hasText: true }] };
@@ -23,7 +23,7 @@ vi.mock("./portal", async (orig) => ({
 }));
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
+afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
 
 async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
@@ -66,6 +66,18 @@ it.each([
   await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain(message));
   expect(root.textContent).not.toContain("Launch plan. Budget revised.");
   expect(root.textContent).not.toContain("it looks like a scan");
+});
+
+it.each([{ id: "different", projectId: "p1" }, { id: "drv_1", projectId: "different" }])("refuses notes from a different review or project (%o)", async fixture => {
+  world.detail = fixture;
+  const { DocumentReviews } = await import("./sections/DocumentReviews");
+  await act(async () => { render(h(DocumentReviews, { projectId: "p1" }), root); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Vendor plan"));
+  await act(async () => { root.querySelector<HTMLButtonElement>("button.portal-rowbtn")?.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal returned a different document review"));
+  expect(root.textContent).not.toContain("No notes yet.");
+  expect(root.textContent).not.toContain("Open in Reader");
+  expect(world.sent).toEqual([]);
 });
 
 it("opens a document review once and does not fetch text while Reader is waiting for approval", async () => {

@@ -46,7 +46,11 @@ function ProjectReviews({ projectId }: { projectId: string }) {
 }
 
 function ReviewNotes({ id, projectId, isOpen }: { id: string; projectId: string; isOpen(): boolean }) {
-  const detail = useResource(() => api.documentReview(id), [id]);
+  const detail = useResource(async () => {
+    const result = await api.documentReview(id);
+    if (result.review?.id !== id || result.review.projectId !== projectId) throw new Error("Portal returned a different document review.");
+    return result;
+  }, [id, projectId]);
   const [fallback, setFallback] = useState<{ revision: number; view: ReturnType<typeof fallbackFor> } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
