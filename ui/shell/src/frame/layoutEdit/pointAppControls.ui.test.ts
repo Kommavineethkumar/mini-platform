@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { markReady, registerFrame } from "../bridge";
-import { apps, contexts, layout, route } from "../../state/store";
+import { apps, contexts, layout, route, toasts } from "../../state/store";
 import { emptyLayout } from "../../state/layout";
 import { labPoint, labPointLive, resetLabsForTest } from "../../state/labs";
 import { api } from "../../api/client";
@@ -321,6 +321,48 @@ describe("Undo checks what is saved now", () => {
     expect(saveMock).toHaveBeenCalledTimes(1);
     expect(stored.sort).toBe("title");
     expect(must(panel.querySelector("[data-point-note]")).textContent).toBe("Could not undo Sort notes by in Notes. Nothing changed.");
+  });
+});
+
+describe("Undo after the panel closes", () => {
+  const pickSort = async (panel: HTMLElement, v: string) => {
+    const sel = must(panel.querySelector<HTMLSelectElement>('[data-point-setting="sort"] select'));
+    sel.value = v;
+    act(() => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+  };
+  const notice = () => toasts.value.filter((t) => t.text.startsWith("Changed from pointing")).at(-1);
+
+  it("Escape keeps the change and leaves a notice whose Undo saves the value before, only on the press", async () => {
+    toasts.value = [];
+    const panel = await openAppPart(NOTES);
+    await pickSort(panel, "title");
+    key("Escape");
+    expect(pointPhase.value).toBe("pointing");
+    expect(stored.sort).toBe("title");
+    const t = must(notice());
+    expect(t.text).toBe("Changed from pointing: Sort notes by.");
+    expect(t.action).toBe("Undo");
+    await flush();
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    act(() => { must(t.onAction)(); });
+    await flush();
+    expect(saveMock).toHaveBeenCalledTimes(2);
+    expect(saveMock).toHaveBeenLastCalledWith(NOTES, { sort: "recent" });
+    expect(stored.sort).toBe("recent");
+  });
+
+  it("a value changed in the app's settings since is left as it is, and the notice says so", async () => {
+    toasts.value = [];
+    const panel = await openAppPart(NOTES);
+    await pickSort(panel, "title");
+    key("Escape");
+    stored.sort = "created";
+    act(() => { must(must(notice()).onAction)(); });
+    await flush();
+    expect(saveMock).toHaveBeenCalledTimes(1);
+    expect(stored.sort).toBe("created");
+    expect(toasts.value.at(-1)?.text).toBe("Left Sort notes by as it is now.");
   });
 });
 

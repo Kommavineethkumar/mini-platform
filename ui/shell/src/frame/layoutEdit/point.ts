@@ -11,6 +11,7 @@ import { captureControl, controlFor, optionLabel } from "./pointControls";
 import { boxOf, labelOf, parentRegion, regionIdOf, regionOf, shellRegions } from "./shellRegions";
 import { handleCentrally } from "../bridge";
 import { endFrameProbe, heldFramePart, holdFramePart, releaseFramePart, takeFrameList, takeFramePart } from "./pointFrame";
+import { keepPointUndo } from "./pointKeep";
 import { pointPartRows, type AppSettingsSection } from "@mini/types/pointParts";
 
 export type PointPhase = "off" | "pointing" | "open";
@@ -48,7 +49,7 @@ export function stopPointing(): void {
   endFrameProbe();
   pointPhase.value = "off";
   pointTarget.value = null;
-  pointUndo.value = [];
+  handOffUndo();
   pointVia.value = "palette";
   backTo = null;
 }
@@ -76,7 +77,7 @@ export function openPart(el: HTMLElement): void {
   holdFramePart(el);
   pointTarget.value = el;
   pointPhase.value = "open";
-  pointUndo.value = [];
+  handOffUndo();
 }
 
 /**
@@ -92,7 +93,19 @@ export function closePart(): void {
   }
   if (pointPhase.peek() === "open") pointPhase.value = "pointing";
   releaseFramePart();
+  handOffUndo();
+}
+
+/**
+ * The panel's changes outlive the panel: when it closes (Escape, a press outside, Open in Settings, leaving pointing, switching away)
+ * with changes made, a notice offers Undo for all of them for a few seconds (pointKeep.ts). Each step still puts its value back only
+ * while it is what the panel set, so a later change made anywhere else is left as it is.
+ */
+function handOffUndo(): void {
+  const steps = pointUndo.peek();
+  if (!steps.length) return;
   pointUndo.value = [];
+  keepPointUndo(steps);
 }
 
 /** One change made in the open panel: what Undo puts back. */
@@ -103,8 +116,8 @@ export interface PointChange {
   title: string;
   /** The value before, in the control's words. */
   was: string;
-  /** Put the value before back. A promise says later whether it did (false: it was left, and the step said why). */
-  restore: (() => void) | (() => Promise<boolean>);
+  /** Put the value before back. False, now or from a promise, when it was left as it is (and the step said why). */
+  restore: () => void | boolean | Promise<boolean>;
 }
 
 /** The open panel's changes, oldest first. Cleared when the panel closes or another part opens. */
@@ -122,10 +135,33 @@ export function changePartSetting(s: PartSetting, v: string): void {
   if (v === cur || !c.options().some((o) => o.value === v)) return;
   const key = `${s.section}/${s.row}`;
   const stack = pointUndo.peek();
-  if (stack.at(-1)?.key !== key) pointUndo.value = [...stack, { key, title: s.title, was: optionLabel(c, cur), restore: captureControl(c) }];
+  const top = stack.at(-1);
+  const set = top?.key === key ? shellSet.get(top) : undefined;
+  if (set) set.now = v;
+  else {
+    const mine = { now: v };
+    const back = captureControl(c);
+    // Put back only while the row holds what the panel set (or still the value before, while a theme sweep has not landed): a change
+    // made since in Settings, by the system or synced from another device is left as it is.
+    const restore = (): boolean => {
+      const here = c.get();
+      if (here !== mine.now && here !== cur) {
+        announce(`${s.title} was changed somewhere else since, so Undo left it at ${optionLabel(c, here)}.`, { key: "point" });
+        return false;
+      }
+      back();
+      return true;
+    };
+    const step: PointChange = { key, title: s.title, was: optionLabel(c, cur), restore };
+    shellSet.set(step, mine);
+    pointUndo.value = [...stack, step];
+  }
   c.set(v);
   announce(`${s.title}: ${optionLabel(c, v)}.`, { key: "point" });
 }
+
+/** For each shell row's Undo step, the value the panel set last on that row. */
+const shellSet = new WeakMap<PointChange, { now: string }>();
 
 /** Undo the open panel's last change. False when there is nothing to undo. */
 export function undoPointChange(): boolean {
@@ -136,7 +172,7 @@ export function undoPointChange(): boolean {
   const done = last.restore();
   const said = () => announce(`Undid ${last.title}. Back to ${last.was}.`, { key: "point" });
   if (done instanceof Promise) void done.then((ok) => { if (ok) said(); });
-  else said();
+  else if (done !== false) said();
   return true;
 }
 
