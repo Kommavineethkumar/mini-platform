@@ -25,6 +25,7 @@ body { background: var(--ground); overflow: hidden; }
 .ag-head .crumb { color: var(--muted); display: inline-flex; align-items: center; gap: var(--sp-15); }
 .ag-head .title { font-weight: var(--fw-semibold); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+.ag-thread-pane { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-35); }
 .ag-panel .ag-thread { padding: var(--sp-35) var(--sp-3) 18px; gap: var(--sp-3); }
@@ -1147,7 +1148,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-head.hosted { border-bottom: 0; }
 /* The artwork is dark in both themes, so its accent is the dark theme's coral, a step lighter for small glyphs. */
 .ag-hero { --on-art: var(--art-ink); --on-art-2: rgba(243,244,238,.76); --on-art-coral: color-mix(in srgb, var(--art-coral) 80%, var(--art-white)); }
-.ag-hero .ag-scroll { display: none; }
+.ag-hero .ag-thread-pane { display: none; }
 /* The card and the chips are smoked glass: thin enough in the dark theme that the forest tints them. */
 .ag-hero { --hero-glass: var(--ns-glass); --hero-glass-filter: var(--ns-glass-filter); --hero-chip: var(--ns-glass-pill); --hero-rim: var(--ns-glass-border); --hero-top: var(--highlight); }
 .dark .ag-hero { --hero-glass: rgba(10,12,9,.48); --hero-glass-filter: blur(32px) saturate(1.55); --hero-chip: rgba(10,12,9,.52); --hero-rim: rgba(255,255,255,.09); --hero-top: rgba(255,255,255,.08); }
