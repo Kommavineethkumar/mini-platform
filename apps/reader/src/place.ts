@@ -216,12 +216,13 @@ export function withoutPin(places: Places, path: string, now = Date.now()): Plac
 /** Was a place given up by Unpin that `undoPin` can still bring back for `path`. */
 export function canUndoPin(places: Places, path: string, now = Date.now()): boolean {
   const g = places.given;
-  if (!g || g.pin.path !== path || places.pins.some((p) => p.path === path)) return false;
+  // Unlike an explicit new pin, Undo must not evict a different place when the freed slot was filled.
+  if (!g || g.pin.path !== path || places.pins.length >= MAX_PINS || places.pins.some((p) => p.path === path)) return false;
   const age = now - g.at;
   return age >= 0 && age <= PLACE_UNDO_MS;
 }
 
-/** Undo Unpin: `path` pinned again with the spot and more places it had, only within PLACE_UNDO_MS and while nothing pinned it since. Null otherwise. */
+/** Undo Unpin: `path` pinned again with the spot and more places it had, only within PLACE_UNDO_MS while there is room and nothing pinned it since. Null otherwise. */
 export function undoPin(places: Places, path: string, now = Date.now()): Places | null {
   if (!canUndoPin(places, path, now) || !places.given) return null;
   return withPins(places, [...places.pins, places.given.pin], null);

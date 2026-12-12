@@ -57,6 +57,22 @@ describe("pins", () => {
     expect(must(withoutSpot(p, "a.pdf").pins[0]).spot).toBeUndefined();
     expect(withoutPin(p, "a.pdf").pins).toEqual([]);
   });
+  it("does not lose another saved spot when undoing an unpin after the last slot has been filled", () => {
+    const oldest = { path: "oldest.pdf", title: "Oldest" };
+    const removed = { path: "removed.pdf", title: "Removed" };
+    const replacement = { path: "replacement.pdf", title: "Replacement" };
+    let full = withPin(empty, oldest, spot(), 1);
+    for (let i = 0; i < MAX_PINS - 2; i++) full = withPin(full, { path: `d/${i}.pdf`, title: "" }, null, i + 2);
+    full = withPin(full, removed, spot(), 70);
+    const unpinned = withoutPin(full, removed.path, 71);
+    expect(undoPin(unpinned, removed.path, 72)?.pins).toEqual(full.pins);
+    const refilled = withPin(unpinned, replacement, spot({ page: 8 }), 73);
+    expect(refilled.pins).toHaveLength(MAX_PINS);
+    const restored = undoPin(refilled, removed.path, 74);
+    expect((restored ?? refilled).pins.find(pin => pin.path === oldest.path)?.spot).toEqual(spot());
+    expect(restored).toBeNull();
+    expect(canUndoPin(refilled, removed.path, 74)).toBe(false);
+  });
   it("keeps at most MAX_PINS, the oldest going first, and refuses a path that can't be a sidebar row", () => {
     let p = empty;
     for (let i = 0; i <= MAX_PINS; i++) p = withPin(p, { path: `d/${i}.pdf`, title: "" }, null, i);
