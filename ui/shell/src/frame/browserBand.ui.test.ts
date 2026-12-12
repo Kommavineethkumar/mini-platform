@@ -739,6 +739,18 @@ it.each(["nativeClick", "windowBlur"] as const)("closes the hosted address panel
   expect(must(q<HTMLInputElement>('[data-testid="band-address"] input')).value).toBe(state().url);
 });
 
+it("marks a blank as edited once without sending the address draft", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ tabId: "blank", url: "mini://newtab" }));
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  for (const value of ["x", "xy"]) {
+    act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  }
+  await tick();
+  expect(calls("toolbar.item").map(c => c.args)).toEqual([{ id: "addressEdited", tabId: "blank" }]);
+});
+
 it("discards a hosted address draft when another tab with the same URL becomes active", async () => {
   show({ mode: 1, items: [web] });
   publish("b1", state({ tabId: "tab-one" }));
