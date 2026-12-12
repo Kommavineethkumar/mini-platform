@@ -234,9 +234,20 @@ const loadForgotten = (tabId: string, load: number | undefined): boolean => load
 export async function forgetKeptPage(tabId: string): Promise<boolean> {
   const tab = current(tabId);
   if (!lookAgainOn.peek() || !tab || tab.private || tab.agent) return false;
-  const url = normalisePageUrl(tab.url);
+  return forgetKeptPageAt(tab.url, tab.profile);
+}
+
+/**
+ * Forget what Mini kept of one page in one profile (`profile` undefined or "" is the personal one), with its chips, offer, marks
+ * and notes, and stop the waiting, running and leaving reads of every tab in this view showing that page in that profile, as
+ * `forgetKeptPage` does for the tab in front. For History's per-row forget (src/lookAgainHistory.ts), which acts on a page that
+ * may not be open at all. Only on the person's own press; nothing with the switch off. Answers whether a kept copy was forgotten.
+ */
+export async function forgetKeptPageAt(pageUrl: string, pageProfile?: string): Promise<boolean> {
+  if (!lookAgainOn.peek()) return false;
+  const url = normalisePageUrl(pageUrl);
   if (!url) return false;
-  const profile = tab.profile;
+  const profile = pageProfile || undefined;
   for (const t of tabs.peek().tabs) {
     if (t.private || t.agent || normalisePageUrl(t.url) !== url || (t.profile ?? "") !== (profile ?? "")) continue;
     clearTimeout(timers.get(t.id));
