@@ -579,6 +579,13 @@ export function App() {
       await api.restore(target.id, review);
       closeSpentConfirmation();
       if (!current(view, list)) return;
+      // The confirmation discarded the old draft, not edits started while the worker was restoring the file.
+      if (dirtyRef.current || fileTextComposing()) {
+        restoreComparison.current = null;
+        setDiffText("");
+        setSaveError("The checkpoint was restored on disk. Your newer draft is still open.");
+        return;
+      }
       await openFile(target.path, true);
       if (!current(view + 1, list)) return;
       await loadCheckpointList(target.path, () => current(view + 1, list + 1));

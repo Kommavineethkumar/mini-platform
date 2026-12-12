@@ -799,6 +799,37 @@ it("will not confirm an old Files checkpoint after the preview changes", async (
   expect(apiMocks.diff.mock.calls).toHaveLength(diffCalls);
 });
 
+it("keeps new edits to the same file while its confirmed checkpoint restore finishes", async () => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  let finish: (result: Awaited<ReturnType<typeof apiMocks.restore>>) => void = () => { throw new Error("missing restore"); };
+  apiMocks.restore.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const beforeRestore = apiMocks.restore.mock.calls.length;
+  const press = async (button: HTMLButtonElement | null | undefined) => {
+    if (!button) throw new Error("missing Files control");
+    await act(async () => { button.click(); });
+  };
+  const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const edit = async (value: string) => {
+    await press(button("Edit"));
+    const area = host.querySelector<HTMLTextAreaElement>("textarea");
+    if (!area) throw new Error("missing editor");
+    await act(() => { area.value = value; area.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  await mount();
+  await edit("Discarded draft");
+  await press(host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]'));
+  await press(host.querySelector(".checkpoint-card")?.querySelectorAll("button")[1]);
+  await press(button("Restore file"));
+  await press(button("Discard changes"));
+  expect(apiMocks.restore.mock.calls.slice(beforeRestore)).toEqual([["cp_a", { path: "README.md", currentHash: "reviewed-cp_a" }]]);
+  const reads = apiMocks.read.mock.calls.length;
+  await edit("New draft made while restoring");
+  await act(async () => { finish({ restored: true, path: "README.md", checkpointId: "cp_a" }); });
+  expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("New draft made while restoring");
+  expect(host.textContent).toContain("The checkpoint was restored on disk. Your newer draft is still open.");
+  expect(apiMocks.read.mock.calls).toHaveLength(reads);
+});
+
 it("leaves the newer Files preview alone after an older checkpoint restore finishes", async () => {
   apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
   let finish!: (result: Awaited<ReturnType<typeof apiMocks.restore>>) => void;
