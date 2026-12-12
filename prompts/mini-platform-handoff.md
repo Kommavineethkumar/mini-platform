@@ -16826,3 +16826,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep genuinely empty or unsupported results hidden, but reveal the read error if a subsequent refresh fails. Retry only the original project read and do not call Reader fallback.
 
 **Verification:** Both cached-empty and cached-unsupported scenarios reproduced the missing error before the fix. Sixteen rendered mock tests and Portal TypeScript passed; no live requests.
+
+## Prompt 1956: Make Agent Quick Undo restore only the files named in confirmation
+
+**Status:** Verified on main (a226cd074). Not deployed.
+
+**Prompt:** Carry forward only the exact approved file/action pairs. Recheck each approved file before acting, and leave any excluded file alone even if it later becomes eligible.
+
+**Verification:** The regression reproduced an extra fake-file write; 68 focused tests and full Agent TypeScript passed after scoping the action. No live file or provider changed.
