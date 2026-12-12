@@ -13,7 +13,7 @@ import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { NoteRow } from "../NoteRow";
 import type { PurgeChoice, Ref, Sel } from "./types";
 
-type Hits = { query: string; list: SearchHit[]; error?: string };
+type Hits = { query: string; kind: NoteKind | null; list: SearchHit[]; error?: string };
 type Shown = NoteView & { snippet?: string };
 type Peer = CollabRoomState<Note, NotesArrangement, NotesRoom>["peers"][number];
 

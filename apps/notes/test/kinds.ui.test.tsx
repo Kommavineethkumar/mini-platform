@@ -17,7 +17,7 @@ const MIXED = [PLAN, IDEA, CLIP_WORK, CLIP_HOME, RECIPE];
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => [] as any[]),
-  search: vi.fn(async () => [] as any[]),
+  search: vi.fn(async (_query: string, _kind?: string) => [] as any[]),
   create: vi.fn(),
   update: vi.fn(async (_id: string, _patch: { text?: string; pinned?: boolean; kind?: string }, _ws?: string) => ({}) as any),
   remove: vi.fn(),
@@ -131,8 +131,40 @@ describe("the kind filter", () => {
       await act(async () => { vi.advanceTimersByTime(200); });
       await tick();
     } finally { vi.useRealTimers(); }
-    expect(apiMocks.search).toHaveBeenCalledWith("saved");
+    expect(apiMocks.search).toHaveBeenCalledWith("saved", "clip");
     expect(titles()).toEqual(["Article"]);
+  });
+
+  /** A search as the stores answer it: the matches of the kind asked for (every kind when none is), best first, 100 at most. */
+  const searchLike = (ranked: Row[]) => async (_query: string, kind?: string) =>
+    ranked.filter((n) => !kind || (n.kind ?? "note") === kind).slice(0, 100).map((n) => ({ ...n, snippet: n.text }));
+  const search = async () => { await act(async () => { vi.advanceTimersByTime(200); }); await tick(); };
+
+  it("asks the search for the kind, so a clip ranked behind 150 matching plain notes is still found", async () => {
+    const plain = Array.from({ length: 150 }, (_, i) => note(`p_${i}`, `Plain ${i}\nsaved`, 9_000 - i));
+    library = [...plain, CLIP_WORK];
+    apiMocks.search.mockImplementation(searchLike(library));
+    sdk.params = { query: "saved", kind: "clip" };
+    vi.useFakeTimers();
+    try {
+      await mount();
+      await search();
+      expect(apiMocks.search.mock.calls).toEqual([["saved", "clip"]]);
+      expect(titles()).toEqual(["Article"]);
+
+      // Another kind is another question: it is asked again, and the earlier kind's answer is not shown for it meanwhile.
+      await click(kindChip("Notes"));
+      expect(titles()).toEqual([]);
+      await search();
+      expect(apiMocks.search).toHaveBeenLastCalledWith("saved", "note");
+      expect(titles()).toHaveLength(100);
+
+      // Every kind: asked with no kind at all.
+      await click(kindChip("All"));
+      await search();
+      expect(apiMocks.search.mock.calls.at(-1)).toEqual(["saved"]);
+      expect(titles()).toHaveLength(100);
+    } finally { vi.useRealTimers(); }
   });
 });
 

@@ -413,6 +413,83 @@ describe("Notes in a team workspace", () => {
   });
 });
 
+describe("A note's kind in a team workspace", () => {
+  const kindButton = () => [...host.querySelectorAll<HTMLButtonElement>(".editor .bar button")].find((b) => /Change kind/.test(b.getAttribute("aria-label") ?? ""));
+  const menuItem = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="Change kind"] [role="menuitem"]')].find((m) => m.textContent === name);
+  const pick = async (name: string) => { await click(kindButton()); await click(menuItem(name)); };
+
+  it("changes a shared note's kind for everyone, and a plain note keeps no `kind` key", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", { ...note("n_a", "Article"), kind: "clip" });
+    await asha.update("n_b", note("n_b", "Plain", false, 2));
+    await mount(teamScope("member"));
+    await click([...host.querySelectorAll(".item")].find((r) => r.querySelector(".title")?.textContent === "Article"));
+    expect(kindButton()!.textContent).toBe("Clip");
+    expect(kindButton()!.disabled).toBe(false);
+
+    await pick("Bookmark");
+    expect(asha.get("n_a")?.value.kind).toBe("bookmark");
+    expect(asha.get("n_a")?.value.text).toBe("Article");
+    expect(kindButton()!.textContent).toBe("Bookmark");
+
+    await pick("Note");
+    expect("kind" in asha.get("n_a")!.value).toBe(false);
+    expect(kindButton()!.getAttribute("aria-label")).toBe("Change kind");
+
+    // a plain note can be given a kind here too
+    await click([...host.querySelectorAll(".item")].find((r) => r.querySelector(".title")?.textContent === "Plain"));
+    expect(kindButton()!.disabled).toBe(false);
+    await pick("Recipe");
+    expect(asha.get("n_b")?.value.kind).toBe("recipe");
+    expect(mocks.api.update).not.toHaveBeenCalled();
+  });
+
+  it("a teammate's change of kind shows on the open note, and is no conflict with my unsaved text", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Base note\nmy edit";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", { ...asha.get("n_a")!.value, kind: "transcript" });
+    await tick();
+    expect(byText("Keep mine")).toBeUndefined();
+    expect(textarea().value).toBe("Base note\nmy edit");
+    expect(kindButton()!.textContent).toBe("Transcript");
+
+    // my save is made on their version: my text, their kind
+    await act(async () => { textarea().dispatchEvent(new Event("blur")); });
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("Base note\nmy edit"));
+    expect(asha.get("n_a")?.value.kind).toBe("transcript");
+    expect(byText("Keep mine")).toBeUndefined();
+    expect(kindButton()!.textContent).toBe("Transcript");
+  });
+
+  it("a viewer sees the kind but cannot change it; in their personal copy they can, and the team's stays", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", { ...note("n_a", "Article"), kind: "clip" });
+    await mount(teamScope("viewer"));
+    await click(host.querySelector(".item"));
+    expect(kindButton()!.textContent).toBe("Clip");
+    expect(kindButton()!.disabled).toBe(true);
+
+    const sent = net.log.length;
+    await click(host.querySelector(".collab-pill"));
+    await click(byText("Switch to my personal copy"));
+    await click(host.querySelector(".item"));
+    // the copy starts with the team's kinds
+    expect(kindButton()!.textContent).toBe("Clip");
+    expect(kindButton()!.disabled).toBe(false);
+    await pick("Notebook");
+    expect(kindButton()!.textContent).toBe("Notebook");
+    expect(net.log.length).toBe(sent);
+    expect(asha.get("n_a")?.value.kind).toBe("clip");
+  });
+});
+
 describe("Notes for a view-only role", () => {
   for (const role of ["viewer", "guest"] as const) {
     it(`${role}: shows the note, marks the editor read-only and sends nothing`, async () => {

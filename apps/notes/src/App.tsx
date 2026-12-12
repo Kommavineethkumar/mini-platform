@@ -76,8 +76,8 @@ export function App() {
   const [sel, setSel] = useState<Sel>({ kind: "none" });
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
-  /** The answer to a search, with the exact query it answers: it is shown only while the box still holds that query. */
-  const [hits, setHits] = useState<{ query: string; list: SearchHit[]; error?: string } | null>(null);
+  /** The answer to a search, with the exact query and kind filter it answers: it is shown only while the box and the filter still hold them. */
+  const [hits, setHits] = useState<{ query: string; kind: NoteKind | null; list: SearchHit[]; error?: string } | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const retryableSearch = useRef<NonNullable<typeof hits>>();
   const [save, setSave] = useState<SaveState>("idle");
@@ -466,22 +466,24 @@ export function App() {
   // ---- search (through notes.search.v1)
   useEffect(() => {
     if (!query.trim()) { setHits(null); return; }
-    // This query's own earlier answer stays up while a save re-runs it; any other query's answer goes.
-    setHits((cur) => (cur?.query === query && !cur.error ? cur : null));
+    // This query's own earlier answer stays up while a save re-runs it; any other query's answer goes, and so does one
+    // asked for another kind: the best 100 of every kind need not hold the best 100 of this one.
+    setHits((cur) => (cur?.query === query && cur.kind === kind && !cur.error ? cur : null));
     let live = true;
     const from = store.current, ws = workspace.current;
     const stillHere = () => live && from === store.current && ws === workspace.current && ws === mini.context?.workspace;
     const t = setTimeout(() => {
-      from.search(query).then((list) => { if (stillHere()) setHits({ query, list }); })
+      // The kind filter goes with the query, so the store takes its best 100 among notes of that kind.
+      (kind ? from.search(query, kind) : from.search(query)).then((list) => { if (stillHere()) setHits({ query, kind, list }); })
         .catch((e) => {
           if (!stillHere()) return;
-          const failure = { query, list: [], error: explain(e) };
+          const failure = { query, kind, list: [], error: explain(e) };
           retryableSearch.current = failure;
           setHits(failure);
         });
     }, 160);
     return () => { live = false; retryableSearch.current = undefined; clearTimeout(t); };
-  }, [query, notes, searchAttempt]);
+  }, [query, kind, notes, searchAttempt]);
 
   // ---- navigation
   /** Open note `id` from the live notes here. `kin`: asked for from a thread (kinOpen.ts), so a miss says so in its words. */
@@ -759,7 +761,7 @@ export function App() {
     return tag && !all.some((t) => t.tag === tag) ? [{ tag, count: 0 }, ...all] : all;
   }, [notes, tag]);
   const shown: (NoteView & { snippet?: string })[] | null = useMemo(() => {
-    const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query ? hits.list : null) : notes;
+    const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query && hits.kind === kind ? hits.list : null) : notes;
     // Trash is not filtered. In the notes, the #tag and the kind apply together, to the search's answer as to the list.
     if (!base || inTrash || (!tag && !kind)) return base;
     return base.filter((n) => (!tag || hasTag(n, tag)) && (!kind || kindOf(n) === kind));

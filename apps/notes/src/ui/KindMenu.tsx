@@ -7,7 +7,7 @@ import { KIND_ICON, KIND_LABEL } from "../kinds";
 
 export const CHANGE_KIND = "Change kind";
 
-/** `onChange` saves the kind (App.tsx `changeKind`). `fixed`: why the kind cannot be changed here (a shared room), if it cannot. */
+/** `onChange` saves the kind (App.tsx `changeKind`). `fixed`: why the kind cannot be changed here (a view-only role), if it cannot. */
 export function KindMenu({ current, disabled, fixed, onChange }: { current: NoteView | undefined; disabled: boolean; fixed?: string; onChange: (kind: NoteKind) => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   if (!current) return null;
