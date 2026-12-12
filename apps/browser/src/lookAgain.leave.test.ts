@@ -185,3 +185,144 @@ describe("reading again on leaving", () => {
     expect(p.evaluate).toHaveBeenCalledTimes(1);
   });
 });
+
+/** A live page whose readings carry its document's own mark (`doc`), as LOOK_FETCH_SCRIPT answers; `hold` keeps the next reading back. */
+function docPage(url = URL1) {
+  const page = { paragraphs: 3, url, doc: "1000.5" };
+  let held: { go: () => void } | null = null;
+  const evaluate = vi.fn(async (_s: string) => {
+    if (held) await new Promise<void>((go) => { held = { go }; });
+    return { url: page.url, html: article(page.paragraphs), doc: page.doc };
+  });
+  return { page, evaluate, hold: () => { held = { go: () => {} }; }, release: () => { const h = held; held = null; h?.go(); } };
+}
+
+describe("reading again on leaving for good (address bar, Back, Forward, Reload, a link, closing)", () => {
+  const goTo = (url: string, tabsLeft?: Tab[]) => {
+    tabs.value = { ...tabs.value, tabs: tabsLeft ?? tabs.value.tabs.map((t) => (t.id === "t1" ? { ...t, url } : t)), rev: tabs.value.rev + 1 };
+  };
+
+  it("keeps what the page showed as the person navigates away, even once the tab shows the new address", async () => {
+    const p = docPage();
+    await load(p as unknown as ReturnType<typeof livePage>);
+    p.page.paragraphs = 5;
+    p.hold();
+    const going = L.readOnGoing("t1");
+    goTo("https://news.example/next"); // the address bar already shows where the tab is going
+    p.release();
+    expect(await going).toBe(true);
+    expect(await kept()).toBe(5);
+  });
+
+  it("is not held back by the 15 second limit on switching tabs", async () => {
+    const p = docPage();
+    await load(p as unknown as ReturnType<typeof livePage>);
+    p.page.paragraphs = 4;
+    front("t2"); await flush();
+    front("t1"); await flush();
+    expect(await kept()).toBe(4);
+    await vi.advanceTimersByTimeAsync(L.GOING_EVERY_MS);
+    p.page.paragraphs = 6;
+    expect(await L.readOnGoing("t1")).toBe(true);
+    expect(await kept()).toBe(6);
+  });
+
+  it("never takes a reading of another document: a reload's new page at the same address, or the next page", async () => {
+    const p = docPage();
+    await load(p as unknown as ReturnType<typeof livePage>);
+    p.page.paragraphs = 5;
+    p.page.doc = "2000.25"; // the reload's new document answered first
+    expect(await L.readOnGoing("t1")).toBe(false);
+    expect(await kept()).toBe(3);
+    await vi.advanceTimersByTimeAsync(L.GOING_EVERY_MS);
+    p.page.doc = "1000.5";
+    p.page.url = "https://news.example/next";
+    expect(await L.readOnGoing("t1")).toBe(false);
+    expect(await kept()).toBe(3);
+  });
+
+  it("keeps nothing once another load was heard while it read", async () => {
+    const p = docPage();
+    await load(p as unknown as ReturnType<typeof livePage>);
+    p.page.paragraphs = 5;
+    p.hold();
+    const going = L.readOnGoing("t1");
+    L.noteLoaded("t1", docPage().evaluate, 10_000);
+    p.release();
+    expect(await going).toBe(false);
+    expect(await kept()).toBe(3);
+  });
+
+  it("reads nothing for a tab behind, with the Browser behind, or from an engine that gives no document mark", async () => {
+    const p = docPage();
+    await load(p as unknown as ReturnType<typeof livePage>);
+    p.page.paragraphs = 5;
+    // A tab behind: it was read when it was left, and what came in since was never seen.
+    tabs.value = { ...tabs.value, activeId: "t2", rev: tabs.value.rev + 1 };
+    await flush();
+    await vi.advanceTimersByTimeAsync(L.LEAVE_EVERY_MS);
+    const calls = p.evaluate.mock.calls.length;
+    expect(await L.readOnGoing("t1")).toBe(false);
+    expect(p.evaluate.mock.calls.length).toBe(calls);
+    // The Browser behind.
+    tabs.value = { ...tabs.value, activeId: "t1", rev: tabs.value.rev + 1 };
+    await flush();
+    handlers.visibility?.(false);
+    await flush();
+    const before = p.evaluate.mock.calls.length;
+    p.page.paragraphs = 7;
+    await vi.advanceTimersByTimeAsync(L.LEAVE_EVERY_MS);
+    expect(await L.readOnGoing("t1")).toBe(false);
+    expect(p.evaluate.mock.calls.length).toBe(before);
+    handlers.visibility?.(true);
+    // An engine that gives no document mark: nothing is read on leaving for good.
+    const plain = livePage();
+    await load(plain);
+    plain.page.paragraphs = 6;
+    expect(await L.readOnGoing("t1")).toBe(false);
+    expect(plain.evaluate).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a closing tab's page before it goes, and waits at most GOING_WAIT_MS for it", async () => {
+    const p = docPage();
+    await load(p as unknown as ReturnType<typeof livePage>);
+    p.page.paragraphs = 5;
+    p.hold();
+    let done = false;
+    const closing = L.readBeforeClose("t1").then(() => { done = true; });
+    goTo("", [tab({ id: "t2", url: "https://other.example/" })]); // the tab leaves the strip while its page is read
+    p.release();
+    await closing;
+    expect(done).toBe(true);
+    expect(await kept()).toBe(5);
+
+    // A page that never answers does not hold the close up.
+    tabs.value = { ...tabs.value, tabs: [tab(), tab({ id: "t2", url: "https://other.example/" })], activeId: "t1", rev: tabs.value.rev + 1 };
+    const q = docPage();
+    await load(q as unknown as ReturnType<typeof livePage>);
+    q.evaluate.mockImplementation(() => new Promise(() => {}));
+    let over = false;
+    void L.readBeforeClose("t1").then(() => { over = true; });
+    await vi.advanceTimersByTimeAsync(L.GOING_WAIT_MS - 1);
+    expect(over).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(over).toBe(true);
+  });
+
+  it("does nothing with the switch off or for a private tab", async () => {
+    const p = docPage();
+    await load(p as unknown as ReturnType<typeof livePage>);
+    settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: false };
+    await flush();
+    expect(await L.readOnGoing("t1")).toBe(false);
+    expect(p.evaluate).toHaveBeenCalledTimes(1);
+    settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: true };
+    await flush();
+    tabs.value = { ...tabs.value, tabs: [tab({ private: true }), tab({ id: "t2", url: "https://other.example/" })], activeId: "t1" };
+    const q = docPage();
+    L.noteLoaded("t1", q.evaluate, 10);
+    await flush();
+    expect(await L.readOnGoing("t1")).toBe(false);
+    expect(q.evaluate).not.toHaveBeenCalled();
+  });
+});
