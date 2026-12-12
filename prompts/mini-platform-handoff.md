@@ -17174,3 +17174,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retry the list read in the existing picker or when reopening after a failure. A healthy reopen reuses the list. Retrying does not attach, fire, or write anything.
 
 **Verification:** 628fb9d4f; two intended regressions and 50 focused tests, with full Canvas TypeScript on the latest scoped inputs. No native or real bot actions.
+
+## Prompt 1999: Browser close controls follow tab ownership
+
+**Status:** Verified on main (2b0e89759). Not deployed.
+
+**Prompt:** Ignore Close and middle-click from an old pane when a tab has already moved. Current controls still close normally.
+
+**Verification:** 2b0e89759; two intended reds, 31 focused rendered tests and full Browser TypeScript passed. No native test.
+
+## Prompt 2000: Portal branding refresh preserves unrelated unsaved fields
+
+**Status:** Verified on main (585a464b8). Not deployed.
+
+**Prompt:** Keep an edited name when an unrelated saved colour changes in the same account and organisation. A new saved name or account change still takes precedence.
+
+**Verification:** 585a464b8; reproduced lost unsaved name, four synthetic tests and strict scoped Portal TypeScript passed. No live writes.
