@@ -105,6 +105,19 @@ describe("the review notes list", () => {
     expect(byLabel("Edit comment")).toBeNull();
   });
 
+  it("does not save a dismissed comment edit and saves a fresh edit only once", async () => {
+    const h = await show(queue({}));
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    await type("Edit comment", "discard this edit");
+    const stale = byText("Save")!;
+    await act(() => { byText("Cancel")!.click(); stale.click(); });
+    expect(h.onEdit).not.toHaveBeenCalled();
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    await type("Edit comment", "keep this edit");
+    await act(() => { const save = byText("Save")!; save.click(); save.click(); });
+    expect(h.onEdit).toHaveBeenCalledExactlyOnceWith("n1", "keep this edit");
+  });
+
   it("deletes a note, naming an old line as old", async () => {
     const h = await show(queue({ side: "old", line: 7 }));
     expect(root.querySelector(".ag-note")?.textContent).toContain("old line 7");
