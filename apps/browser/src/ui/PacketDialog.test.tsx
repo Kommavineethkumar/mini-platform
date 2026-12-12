@@ -249,6 +249,27 @@ it("does not share the old packet preview after the author turns off excerpts be
   expect(packet.entries[0]?.note).toBe("Links and latest notes only");
 });
 
+it("saves a private Browser draft only after the note has finished composing", async () => {
+  const label = "Save draft on this device";
+  const save = await vi.waitFor(() => {
+    const button = [...document.querySelectorAll("button")].find(b => b.textContent === label);
+    expect(button?.disabled).toBe(false);
+    return need(button, label);
+  });
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const before = request.mock.calls.length;
+  const fire = (name: string) => note.dispatchEvent(new Event(name, { bubbles: true }));
+  await act(async () => { fire("compositionstart"); save.click(); });
+  expect(request.mock.calls).toHaveLength(before);
+  expect(stored.size).toBe(0);
+  await act(() => { note.value = "プライベートノート"; fire("compositionend"); save.click(); });
+  expect(stored.size).toBe(0);
+  await click(label);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft saved on this device"));
+  expect([...stored.values()]).toEqual([expect.objectContaining({ pages: [expect.objectContaining({ note: "プライベートノート" })] })]);
+  expect(posts()).toEqual([]);
+});
+
 it("does not save an old private packet draft when the note changes before repaint", async () => {
   const label = "Save draft on this device";
   const save = await vi.waitFor(() => {

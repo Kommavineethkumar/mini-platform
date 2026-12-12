@@ -192,7 +192,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   }
 
   async function draftAction(fn: (binding: PacketDraftScope, current: () => boolean) => Promise<void>) {
-    if (!draftScope || !draftAllowed || submitting.current || !isCurrent()) return;
+    if (inComposition.current || !draftScope || !draftAllowed || submitting.current || !isCurrent()) return;
     if (draftRevision.current !== renderedDraftRevision) {
       setDraftStatus({ key: draftKey, message: "The draft just changed. Choose the draft action again." });
       return;
@@ -636,12 +636,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
       )}
       {draftAllowed && <section aria-label="Private packet draft" style={{ marginBlock: "var(--sp-2)" }}>
-        <Button size="sm" disabled={busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>{" "}
-        <Button size="sm" disabled={busy} onClick={() => void draftAction(findDraft)}>Find saved draft</Button>{" "}
+        <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>{" "}
+        <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(findDraft)}>Find saved draft</Button>{" "}
         {savedDraft && <>
-          <Button size="sm" disabled={busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(restoreDraft)}>Restore saved draft</Button>{" "}
-          <Button size="sm" disabled={busy} onClick={() => void draftAction(removeSavedDraft)}>Remove saved copy</Button>{" "}
-          <Button size="sm" disabled={busy || !savedDraft.pages.some(p => !!p.note)} onClick={() => void draftAction(async (_binding, current) => {
+          <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(restoreDraft)}>Restore saved draft</Button>{" "}
+          <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(removeSavedDraft)}>Remove saved copy</Button>{" "}
+          <Button size="sm" disabled={composing || busy || !savedDraft.pages.some(p => !!p.note)} onClick={() => void draftAction(async (_binding, current) => {
             const copied = await copyText(savedDraft.pages.map(p => p.note).filter(Boolean).join("\n\n"));
             if (current()) setDraftStatus({ key: draftKey, message: copied ? "Private notes copied." : "Could not copy private notes." });
           })}>Copy saved notes</Button>
