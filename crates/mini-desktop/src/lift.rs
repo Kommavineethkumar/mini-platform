@@ -151,7 +151,7 @@ fn is_page(view: &NSView) -> bool {
     view.identifier().is_some_and(|id| id.isEqualToString(ns_string!(PAGE_ID)))
 }
 
-/// Inspect the actual sibling order and mask in the single-page desktop rehearsal.
+/// Inspect the actual sibling order and mask in the desktop rehearsal, including split panes.
 /// None means an incomplete transition or a missing view.
 #[cfg(feature = "desktop-rehearsal")]
 pub fn rehearsal_overlay(shell: &WKWebView) -> Option<bool> {
@@ -163,24 +163,32 @@ pub fn rehearsal_overlay(shell: &WKWebView) -> Option<bool> {
     if shell_index < page_index {
         return mask.is_none().then_some(false);
     }
+    // A shell between the two pages would cover only one side of a split.
+    if views.iter().skip(shell_index + 1).any(|v| is_page(&v)) {
+        return None;
+    }
     let mask = mask?;
     LIFTED.with_borrow(|all| {
         let entry = all.iter().find(|e| is(e, shell))?;
         let g = entry.geometry.as_ref()?;
-        let page = g.pages.first()?;
+        if g.pages.is_empty() || g.pages.len() != views.iter().filter(|v| is_page(v)).count() {
+            return None;
+        }
         let path = entry.boxes.path()?;
         if !std::ptr::eq(&*mask, &*entry.mask) || !g.modal || !g.keyboard {
             return None;
         }
-        let overlap = g.boxes.iter().any(|(b, _)| {
-            let x = (b.x.max(page.x) + b.right().min(page.right())) / 2.0;
-            let y = (b.y.max(page.y) + b.bottom().min(page.bottom())) / 2.0;
-            if !page.contains(x, y) || !b.contains(x, y) {
-                return false;
-            }
-            let point = CGPoint::new(x, if shell.isFlipped() { y } else { shell.bounds().size.height - y });
-            // SAFETY: the layer's retained path is live and a null transform means identity.
-            unsafe { objc2_core_graphics::CGPath::contains_point(Some(&path), std::ptr::null(), point, false) }
+        let overlap = g.pages.iter().all(|page| {
+            g.boxes.iter().any(|(b, _)| {
+                let x = (b.x.max(page.x) + b.right().min(page.right())) / 2.0;
+                let y = (b.y.max(page.y) + b.bottom().min(page.bottom())) / 2.0;
+                if !page.contains(x, y) || !b.contains(x, y) {
+                    return false;
+                }
+                let point = CGPoint::new(x, if shell.isFlipped() { y } else { shell.bounds().size.height - y });
+                // SAFETY: the layer's retained path is live and a null transform means identity.
+                unsafe { objc2_core_graphics::CGPath::contains_point(Some(&path), std::ptr::null(), point, false) }
+            })
         });
         overlap.then_some(true)
     })
