@@ -86,6 +86,47 @@ describe("review panel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["comment", "reply"])("keeps an unfinished review %s private until explicit submit", async (kind) => {
+    const { c, request } = client();
+    const note: Note = { id:"note-1", revision:1, contentHash:meta.sha256, body:"Original question",
+      author:meta.createdBy, createdAt:1, anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null },
+      outdated:false, onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:meta.sha256, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const kv = draftDevice();
+    const keep = vi.spyOn(kv, "compareExchange");
+    await act(() => render(<ReviewPanel {...base} client={c} draftKv={kv} draftWorkspace="test-workspace"
+      active={active({ view:{ ...view, comments:[note] } })} selection={() => "two percent"} />, host));
+    const field = must(host.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      kind === "comment" ? "#note-body" : '[name="reply"]'));
+    await vi.waitFor(() => expect(field.readOnly).toBe(false));
+    await type(field, "Initial draft");
+    const button = must(control(kind === "comment" ? "Keep draft on device" : "Keep reply draft"));
+    expect(button.disabled).toBe(false);
+    const form = must(field.form);
+    const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+    const send = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      field.value = "途中";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      send();
+      button.click();
+    });
+    expect(posts()).toHaveLength(0);
+    expect(keep).not.toHaveBeenCalled();
+    expect(field.value).toBe("途中");
+    await act(() => {
+      field.value = "確認済み";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    });
+    expect(posts()).toHaveLength(0);
+    await act(() => { send(); send(); });
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.[3]).toMatchObject({ body: "確認済み" });
+  });
+
   it("retires old revision and comment links as soon as the review closes", async () => {
     const { c, request } = client();
     const onClose = vi.fn(), onOpen = vi.fn(), onGoto = vi.fn();
