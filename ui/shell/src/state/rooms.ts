@@ -660,9 +660,16 @@ export interface KinGraph {
   /**
    * The thread one entry sits on: the chain it came from, walked back to where it started (the start first), then what came
    * from it and from those, nearest first. Siblings are not on it. At most `KIN_THREAD_DEPTH` steps each way and
-   * `KIN_THREAD_MAX` relatives; a private row ends the walk and is never walked through.
+   * `KIN_THREAD_MAX` relatives (12 children per entry); a private row ends the walk and is never walked through. `threadMore`
+   * counts what these caps leave out.
    */
   thread(key: string): KinRelative[];
+  /**
+   * How many relatives on the same thread `thread(key)` leaves out: the whole thread, walked by the same rules (a private
+   * row ends the walk, siblings are not on it) but with no cap on steps, children per step or relatives, less those listed.
+   * 0 for a private row.
+   */
+  threadMore(key: string): number;
 }
 
 /**
@@ -706,7 +713,53 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): K
     const across = appOfKey(k) !== appOfKey(other);
     return { key: k, rel: edge.rel, dir, entry: e ?? null, title: priv ? null : e?.title || refs.get(k)?.title || null, private: priv, room: roomOfKey(k, e), ...(across ? { acrossApps: true } : {}) };
   };
-  const childrenOf = (key: string) => (down.get(key) ?? []).filter((x) => !privateKey(x.child)).sort((a, b) => b.at - a.at).slice(0, 12);
+  const childrenOf = (key: string, perStep = 12) => (down.get(key) ?? []).filter((x) => !privateKey(x.child)).sort((a, b) => b.at - a.at).slice(0, perStep);
+  /**
+   * The thread `key` sits on, walked at most `depthMax` steps each way and `perStep` children per entry (uncut): the chain it
+   * came from (the start first), then what came from it, nearest first. Empty for a private row.
+   */
+  const walk = (key: string, depthMax: number, perStep: number): KinRelative[] => {
+    if (privateKey(key)) return [];
+    const seen = new Set([key]);
+    const named = new Map<string, string>();
+    const step = (r: KinRelative, depth: number, via: string): KinRelative => {
+      named.set(r.key, r.private ? "a private tab" : r.title ?? closedName(r));
+      return depth > 1 ? { ...r, depth, viaName: named.get(via) } : { ...r, depth };
+    };
+    // Back: what it came from, and what that came from, layer by layer; drawn from where the thread started.
+    const back: KinRelative[][] = [];
+    let frontier = [key];
+    for (let depth = 1; frontier.length && depth <= depthMax; depth++) {
+      const layer: KinRelative[] = [];
+      for (const k of frontier) {
+        if (k !== key && privateKey(k)) continue;
+        for (const x of up.get(k) ?? []) {
+          if (seen.has(x.parent)) continue;
+          seen.add(x.parent);
+          layer.push(step(rel(x.parent, x, "from"), depth, k));
+        }
+      }
+      if (layer.length) back.unshift(layer);
+      frontier = layer.filter((r) => !r.private).map((r) => r.key);
+    }
+    // On: what came from it, and from those, nearest first (newest first within a step).
+    const on: KinRelative[] = [];
+    frontier = [key];
+    for (let depth = 1; frontier.length && depth <= depthMax; depth++) {
+      const next: string[] = [];
+      for (const k of frontier) {
+        for (const x of childrenOf(k, perStep)) {
+          if (seen.has(x.child)) continue;
+          seen.add(x.child);
+          on.push(step(rel(x.child, x, "to"), depth, k));
+          next.push(x.child);
+        }
+      }
+      frontier = next;
+    }
+    return [...back.flat(), ...on];
+  };
+  const thread = (key: string) => walk(key, KIN_THREAD_DEPTH, 12).slice(0, KIN_THREAD_MAX);
   return {
     of(key) {
       if (privateKey(key)) return [];
@@ -714,47 +767,8 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): K
       const downs = childrenOf(key).map((x) => rel(x.child, x, "to"));
       return [...ups, ...downs];
     },
-    thread(key) {
-      if (privateKey(key)) return [];
-      const seen = new Set([key]);
-      const named = new Map<string, string>();
-      const step = (r: KinRelative, depth: number, via: string): KinRelative => {
-        named.set(r.key, r.private ? "a private tab" : r.title ?? closedName(r));
-        return depth > 1 ? { ...r, depth, viaName: named.get(via) } : { ...r, depth };
-      };
-      // Back: what it came from, and what that came from, layer by layer; drawn from where the thread started.
-      const back: KinRelative[][] = [];
-      let frontier = [key];
-      for (let depth = 1; frontier.length && depth <= KIN_THREAD_DEPTH; depth++) {
-        const layer: KinRelative[] = [];
-        for (const k of frontier) {
-          if (k !== key && privateKey(k)) continue;
-          for (const x of up.get(k) ?? []) {
-            if (seen.has(x.parent)) continue;
-            seen.add(x.parent);
-            layer.push(step(rel(x.parent, x, "from"), depth, k));
-          }
-        }
-        if (layer.length) back.unshift(layer);
-        frontier = layer.filter((r) => !r.private).map((r) => r.key);
-      }
-      // On: what came from it, and from those, nearest first (newest first within a step).
-      const on: KinRelative[] = [];
-      frontier = [key];
-      for (let depth = 1; frontier.length && depth <= KIN_THREAD_DEPTH; depth++) {
-        const next: string[] = [];
-        for (const k of frontier) {
-          for (const x of childrenOf(k)) {
-            if (seen.has(x.child)) continue;
-            seen.add(x.child);
-            on.push(step(rel(x.child, x, "to"), depth, k));
-            next.push(x.child);
-          }
-        }
-        frontier = next;
-      }
-      return [...back.flat(), ...on].slice(0, KIN_THREAD_MAX);
-    },
+    thread,
+    threadMore: (key) => (privateKey(key) ? 0 : Math.max(0, walk(key, Infinity, Infinity).length - thread(key).length)),
   };
 }
 
@@ -763,14 +777,16 @@ export const kinOf = (entries: readonly SbEntry[], rooms: readonly Room[], key: 
 
 /**
  * What is announced when kin is shown: "Showing 3 related: 1 opened it, 2 opened from it". Relatives further along a thread
- * are counted as "further back" (towards where it started) and "further on".
+ * are counted as "further back" (towards where it started) and "further on". When the list leaves `more` relatives of the
+ * thread out (`KinGraph.threadMore`), it says so: "Showing 12 of 15 related: 12 opened from it"; the counts are of those listed.
  */
-export function kinAnnouncement(list: readonly KinRelative[]): string {
+export function kinAnnouncement(list: readonly KinRelative[], more = 0): string {
   if (!list.length) return "No related tabs";
   const counts = new Map<string, number>();
   const label = (r: KinRelative) => ((r.depth ?? 1) > 1 ? (r.dir === "from" ? "further back" : "further on") : kinLabel(r.rel, r.dir));
   for (const r of list) counts.set(label(r), (counts.get(label(r)) ?? 0) + 1);
-  return `Showing ${list.length} related: ${[...counts].map(([l, n]) => `${n} ${l}`).join(", ")}`;
+  const shown = more > 0 ? `${list.length} of ${list.length + more}` : `${list.length}`;
+  return `Showing ${shown} related: ${[...counts].map(([l, n]) => `${n} ${l}`).join(", ")}`;
 }
 
 /** The row a pane is showing now (its active entry), or null when the pane shows none or is not on screen. */

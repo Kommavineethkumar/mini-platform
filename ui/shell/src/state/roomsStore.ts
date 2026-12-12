@@ -414,12 +414,13 @@ export const kinShown = signal<string | null>(null);
 export function toggleKin(key: string): boolean {
   if (!labKin.peek()) return false;
   if (kinShown.peek() === key) { hideKin(); return false; }
-  const list = kinGraph(roomEntries.peek(), roomsState.peek().rooms).thread(key);
+  const graph = kinGraph(roomEntries.peek(), roomsState.peek().rooms);
+  const list = graph.thread(key);
   if (!list.length) { announce("No related tabs"); return false; }
   kinShown.value = key;
   // Relatives on screen get a ring on their cell in the big miniature: say how many.
   const shown = panesShowing(layout.peek(), roomEntries.peek(), new Set(list.filter((r) => r.entry && !r.private).map((r) => r.key)), maxPanes.peek() as Mode).size;
-  announce(`${kinAnnouncement(list)}${shown ? `. ${shown} on screen` : ""}`);
+  announce(`${kinAnnouncement(list, graph.threadMore(key))}${shown ? `. ${shown} on screen` : ""}`);
   return true;
 }
 export function hideKin() {
