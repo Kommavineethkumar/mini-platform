@@ -17,12 +17,17 @@ it("does not send or edit a replacement room note from controls showing the old 
     closeBring: vi.fn(),
   };
   const draw = () => act(() => { render(<CustomsBring c={c as unknown as Controller} />, root); });
-  const press = () => root.querySelector("button")!.click();
+  const press = () => {
+    const button = root.querySelector("button");
+    if (!button) throw new Error("Missing transfer button");
+    button.click();
+  };
   try {
     await draw();
     c.state.customsBring = replacement;
     await act(() => {
-      const input = root.querySelector("textarea")!;
+      const input = root.querySelector("textarea");
+      if (!input) throw new Error("Missing transfer input");
       input.value = "Old input";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       press();
