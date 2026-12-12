@@ -16,7 +16,9 @@ function Stamp({ ms }: { ms: number }) {
 export function SavedAgentProgress({ c }: { c: Controller }) {
   const sequence = useRef(0);
   const pending = useRef(false);
-  const [input, setInput] = useState("");
+  const [input, paintInput] = useState("");
+  const inputNow = useRef("");
+  const setInput = (value: string) => { inputNow.current = value; paintInput(value); };
   const [receipt, setReceipt] = useState<SavedProgress & {id:string; sequence:number}>();
   const [phase, setPhase] = useState<"idle" | "reading" | "unavailable" |
     "checking-revocation" | "revoked" | "not-recorded" | "revocation-unavailable">("idle");
@@ -42,9 +44,11 @@ export function SavedAgentProgress({ c }: { c: Controller }) {
   }, [receipt]);
   if (!c.canPreviewTaskGraphProgress()) return null;
   const id = input.trim();
-  const valid = /^agp_[a-f0-9]{32}$/.test(id);
+  const checkpointId = /^agp_[a-f0-9]{32}$/;
+  const valid = checkpointId.test(id);
   const open = async () => {
-    if (!valid || pending.current) return;
+    const id = inputNow.current.trim();
+    if (!checkpointId.test(id) || pending.current) return;
     const seq = ++sequence.current;
     pending.current = true;
     setReceipt(undefined); setPhase("reading");
