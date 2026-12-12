@@ -130,7 +130,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   const [lacks, setLacks] = useState("");
   const [maxSteps, setMaxSteps] = useState("");
   const [noWrites, setNoWrites] = useState(false);
-  const [asking, setAsking] = useState<BotTestCase | undefined>();
+  const [asking, setAsking] = useState<{ botId: string; test: BotTestCase }>();
   const [results, setResults] = useState<Record<string, boolean>>({});
   const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
@@ -303,7 +303,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
                 </span>
                 {t.id in results && <Chip tone={results[t.id] ? "ok" : "danger"}>{results[t.id] ? "Passed" : "Failed"}</Chip>}
                 <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void test(signal => runCase(t, signal))}>Run case</Button>
-                <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking(t)} />
+                <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking({ botId: conv.id, test: t })} />
               </li>
             ))}
           </ul>
@@ -311,13 +311,18 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
       </section>
       {asking && (
         <Confirm
-          title={`Delete the test "${asking.label}"?`}
+          title={`Delete the test "${asking.test.label}"?`}
           body="It will no longer be checked after changes. This cannot be undone."
           confirmLabel="Delete test"
           onCancel={() => setAsking(undefined)}
           onConfirm={() => exclusively(async () => {
-            const t = asking;
+            const t = asking.test;
             setAsking(undefined);
+            const current = cases.find(x => x.id === t.id);
+            if (asking.botId !== conv.id || !current || JSON.stringify(current) !== JSON.stringify(t)) {
+              setError("This test case changed. Review it again before deleting.");
+              return;
+            }
             await store(cases.filter((x) => x.id !== t.id), `Deleted “${t.label}”.`);
           })}
         />

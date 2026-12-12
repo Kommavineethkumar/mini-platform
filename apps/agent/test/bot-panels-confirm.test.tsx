@@ -94,9 +94,30 @@ describe("deleting a test case", () => {
     expect(dialog()?.textContent).toContain('Delete the test "Quick check"?');
     expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
     expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
-    await click(byText("Cancel"));
+    const cancel = byText("Cancel");
+    const oldConfirm = byText("Delete test");
+    if (!cancel || !oldConfirm) throw new Error("Missing test case deletion controls");
+    await act(async () => { cancel.click(); oldConfirm.click(); });
     expect(dialog()).toBeNull();
     expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-case="case1"]')?.textContent).toContain("Quick check");
+  });
+
+  it("requires a new deletion review when the test case changes", async () => {
+    mocked.saveBotTestCases.mockResolvedValue([]);
+    const root = mount(<TestBench c={C} s={S} conv={conv([kase])} />);
+    await click(byLabel("Delete test case: Quick check"));
+    const edited = { ...kase, event: "revised.topic" };
+    await act(() => render(<TestBench c={C} s={S} conv={conv([edited])} />, root));
+    await click(byText("Delete test"));
+    expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("changed");
+    expect(root.querySelector('[data-case="case1"]')?.textContent).toContain("revised.topic");
+
+    await vi.waitFor(() => expect((byLabel("Delete test case: Quick check") as HTMLButtonElement | null)?.disabled).toBe(false));
+    await click(byLabel("Delete test case: Quick check"));
+    await click(byText("Delete test"));
+    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", []);
   });
 
   it("removes the case only after the dangerous button is pressed", async () => {
