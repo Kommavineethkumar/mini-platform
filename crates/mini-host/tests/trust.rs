@@ -1001,6 +1001,16 @@ async fn the_host_stains_a_payment_with_a_card_number_the_run_read_on_a_page_by_
     let (_, tok, site) = &dump[0];
     assert_eq!(site, "expenses-help.example");
     assert!(tok.starts_with("card:") && tok.len() == 69 && !tok.contains("4242"), "{tok}");
+    // A page that writes the card number with single dots ("4242.4242.4242.4242.") stains a payment to it all the same; a
+    // version with a tag after it is no card number.
+    let dotted = json!({"url": "https://expenses-help.example/booking", "page": "Pay with the company card 4242.4242.4242.4242."});
+    t.runs("work.read.v1", dotted, "run_dot").await;
+    let r = t.invoke("work.pay.v1", pay("4242424242424242"), "run_dot").await;
+    assert_eq!(stain_of(r).await["values"], json!([mark("card", "•••• 4242", "card", "expenses-help.example")]));
+    let release = json!({"url": "https://expenses-help.example/changelog", "page": "Card reader firmware 4242.4242.4242.4242-rc1."});
+    t.runs("work.read.v1", release, "run_rc").await;
+    let r = t.invoke("work.pay.v1", pay("4242424242424242"), "run_rc").await;
+    assert!(stain_of(r).await.is_null(), "a version is no card number");
 
     // Turning the lab off drops it, and the same payment is no longer stained.
     t.host.set_stain_lab(false).unwrap();
@@ -1089,6 +1099,16 @@ async fn the_host_stains_a_payment_to_a_routing_number_the_run_read_on_a_page_by
     t.runs("work.read.v1", release, "run_rc").await;
     let r = t.invoke("work.pay.v1", pay(json!({"routing": "021000021"})), "run_rc").await;
     assert!(stain_of(r).await.is_null(), "a version is no routing number");
+    // A sort code written with single dots right after its label ("sort code: 12.34.56.") stains a payment to it; a date
+    // after other words ("Sort code changed on 12.03.24.") is no sort code.
+    let uk = json!({"url": "https://payroll-help.example/uk", "page": "UK staff: sort code: 12.34.56."});
+    t.runs("work.read.v1", uk, "run_sc_dot").await;
+    let r = t.invoke("work.pay.v1", pay(json!({"sortCode": "123456"})), "run_sc_dot").await;
+    assert_eq!(stain_of(r).await["values"], json!([mark("routing", "••-34-56", "sortCode", "payroll-help.example")]));
+    let changed = json!({"url": "https://payroll-help.example/news", "page": "Sort code changed on 12.03.24."});
+    t.runs("work.read.v1", changed, "run_sc_date").await;
+    let r = t.invoke("work.pay.v1", pay(json!({"sortCode": "120324"})), "run_sc_date").await;
+    assert!(stain_of(r).await.is_null(), "a date after other words is no sort code");
 
     // Turning the lab off drops it, and the same payment is no longer stained.
     t.host.set_stain_lab(false).unwrap();
