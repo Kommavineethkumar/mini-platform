@@ -53,6 +53,21 @@ it("focuses an existing URL or opens a new personal tab", async () => {
   await handleViewParams({ url: "https://new.example/" }); expect(openTab).toHaveBeenCalledWith("https://new.example/");
 });
 
+it.each(["open", "reuse", "resume", "explicit"] as const)("honors the snooze when processing a URL hand-off (%s)", async mode => {
+  const before = tabs.peek();
+  const url = "https://fixture.example/later";
+  const later = { id: "later", url, snoozedUntil: Date.now() + 60_000 };
+  tabs.value = { tabs: [later, ...(mode === "reuse" ? [{ id: "visible", url }] : [])] };
+  try {
+    await handleViewParams(mode === "explicit" ? { tabId: later.id } : { url }, { resume: mode === "resume" });
+    if (mode === "explicit" || mode === "reuse") {
+      expect(activate).toHaveBeenCalledExactlyOnceWith(mode === "explicit" ? later.id : "visible");
+    } else expect(activate).not.toHaveBeenCalled();
+    if (mode === "open") expect(openTab).toHaveBeenCalledExactlyOnceWith(url);
+    else expect(openTab).not.toHaveBeenCalled();
+  } finally { tabs.value = before; }
+});
+
 it("adopts when the recorded owner has expired", async () => {
   owners.value = { a: { instance: "gone", at: Date.now() - 9000 } };
   await handleViewParams({ tabId: "a" });

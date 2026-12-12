@@ -127,7 +127,7 @@ async function applyViewParams(params: Record<string, unknown>, opts: HandoffMet
   }
   const tab =typeof params.tabId === "string"
     ? tabs.value.tabs.find((t) => t.id === params.tabId)
-    : tabs.value.tabs.find((t) => t.url === params.url && !t.private && !t.agent);
+    : tabs.value.tabs.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent);
   if (!tab) {
     if (!opts.resume && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) await openTab(params.url);
     return;
