@@ -98,7 +98,7 @@ it("keeps a reopened team's bot draft when the previous save completes", async (
   const root = document.body.appendChild(document.createElement("div"));
   const clickNamed = (name: string) => {
     const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.getAttribute("aria-label") === name || b.textContent?.trim() === name);
-    if (!button) throw new Error("Missing button " + name);
+    if (!button) throw new Error(`Missing button ${name}`);
     button.click();
   };
   try {
