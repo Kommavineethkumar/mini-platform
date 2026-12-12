@@ -20,7 +20,7 @@ it("does not undo receipt files after Keep changes, and confirms a fresh review 
   let finish!: () => void;
   const held = new Promise<void>(resolve => { finish = resolve; });
   const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => {
-    if (opts?.dryRun) return { restored: 0, errors: [] };
+    if (opts?.dryRun) return { restored: 0, errors: [], steps: [{ op: "restore", path: "fixture.txt", action: "editor.write.v1" }] };
     await held;
     return { restored: 1, errors: [] };
   });
@@ -44,7 +44,7 @@ it("does not undo receipt files after Keep changes, and confirms a fresh review 
     const fresh = button("Yes, undo");
     await vi.waitFor(() => expect(fresh.disabled).toBe(false));
     await act(() => { fresh.click(); fresh.click(); });
-    expect(writes()).toEqual([["receipt-a"]]);
+    expect(writes()).toEqual([["receipt-a", { targets: [{ path: "fixture.txt", action: "editor.write.v1" }] }]]);
     await act(async () => { finish(); await held; });
     expect(el.textContent).toContain("Put back 1 file");
   } finally {
@@ -467,7 +467,7 @@ describe("checkpoints: Add a checkpoint", () => {
 it("retries an unavailable Agent file undo preview without restoring anything", async () => {
   const el = document.body.appendChild(document.createElement("div"));
   const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => opts?.dryRun
-    ? { restored: 0, errors: [] as string[], steps: [{ op: "restore", path: "fixture.txt" }] }
+    ? { restored: 0, errors: [] as string[], steps: [{ op: "restore", path: "fixture.txt", action: "editor.write.v1" }] }
     : { restored: 1, errors: [] });
   restore.mockResolvedValueOnce({ restored: 0, errors: ["Synthetic file check unavailable"], steps: [] });
   const c = { restoreCheckpointFiles: restore } as unknown as Controller;
@@ -486,7 +486,8 @@ it("retries an unavailable Agent file undo preview without restoring anything", 
     expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }]]);
     await vi.waitFor(() => expect(button("Yes, undo").disabled).toBe(false));
     await act(() => { const undo = button("Yes, undo"); undo.click(); undo.click(); });
-    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }], [cp.id]]);
+    expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }],
+      [cp.id, { targets: [{ path: "fixture.txt", action: "editor.write.v1" }] }]]);
   } finally {
     await act(() => render(null, el));
     el.remove();
