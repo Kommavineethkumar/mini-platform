@@ -79,6 +79,23 @@ describe("suggest", () => {
     expect(rows[0]).toMatchObject({ kind: "url", url: "http://localhost:3000/", top: true });
   });
 
+  it("offers the exact typed address when a path or query differs only by letter case", () => {
+    const history = [hist("https://repo.example/readme?ref=patch", "Known path")];
+    for (const target of ["https://repo.example/README?ref=patch", "https://repo.example/readme?ref=Patch"]) {
+      const rows = suggest(target, { ...base, tabs: [], history, bookmarks: [] });
+      expect(rows[0]).toMatchObject({ kind: "url", url: target });
+    }
+  });
+
+  it("keeps separate tab and visit matches for case-sensitive paths", () => {
+    const upper = "https://repo.example/README";
+    const lower = "https://repo.example/readme";
+    const rows = suggest("readme", {
+      ...base, tabs: [tab("open", upper, "Readme open")], history: [hist(lower, "Readme visited")], bookmarks: [],
+    });
+    expect(rows.filter(r => r.kind !== "search").map(r => r.url)).toEqual([upper, lower]);
+  });
+
   it("does not offer Go for prose", () => {
     expect(suggest("how do tabs sleep", base).some((r) => r.kind === "url")).toBe(false);
   });
