@@ -125,8 +125,11 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [commentLoadError, setCommentLoadError] = useState<string | null>(null);
   const [commentRefresh, setCommentRefresh] = useState(0);
-  const [replyTo,setReplyTo] = useState<string | null>(null);
-  const [text, setText] = useState("");
+  const [replyTo, renderReplyTo] = useState<string | null>(null);
+  const [text, renderText] = useState("");
+  const commentDraft = useRef<{ text: string; parent: string | null }>({ text: "", parent: null });
+  const setText = (value: string) => { commentDraft.current.text = value; renderText(value); };
+  const setReplyTo = (value: string | null) => { commentDraft.current.parent = value; renderReplyTo(value); };
   const [posting, setPosting] = useState(false);
   const postingComment = useRef(false);
   const commentWrites = useRef(0);
@@ -289,12 +292,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     }
   };
   const post = async () => {
+    const { text, parent } = commentDraft.current;
     const body = text.trim();
     if (!body || postingComment.current) return;
     postingComment.current = true;
     setPosting(true);
     try {
-      const c = await api.addComment(task.id, body, undefined, replyTo ?? undefined);
+      const c = await api.addComment(task.id, body, undefined, parent ?? undefined);
       commentWrites.current++;
       // A Portal refresh may already show this comment, with newer thread details.
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
@@ -533,7 +537,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                     if (!e.repeat) void post();
                   }} />
                 <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting} />
-              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(value => `${value} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
+              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(`${commentDraft.current.text} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>
         </div>

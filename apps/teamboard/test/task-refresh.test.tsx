@@ -140,10 +140,14 @@ describe("task sheet comments", () => {
       return { members: [] };
     });
     const named = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
-    await act(() => { named("Reply").click(); });
     const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
-    await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await act(() => { input.value = "Earlier draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => {
+      named("Reply").click();
+      input.value = sent.body;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: sent.body, via: undefined, parentId: original.id }]]);
     expect(named("Reply").disabled).toBe(true);
     expect(named("Cancel reply").disabled).toBe(true);
