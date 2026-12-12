@@ -26,6 +26,7 @@ import { gravityLab, lightPlace, placeLights } from "./placeLight";
 import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
+import { forksMoved, kinMoves, madeMoved, type KinMove } from "./kinMoves";
 import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
@@ -1018,6 +1019,38 @@ export function App() {
     })().catch(() => {});
   };
 
+  /**
+   * Kin, round eighty-three (kinMoves.ts): the person renamed a file or folder in Files and the shell said so. The makers kept
+   * under the old path (a compare-and-swap, as `forgetMakers`) and the Copy links kept with the places move to the new one, in
+   * the places' turn, so a publish that would forget a gone file's maker comes after; then the pinned rows are published again.
+   * Only for this workspace; pins and spots stay where they are. Never fails.
+   */
+  const followMove = (move: KinMove): Promise<void> => {
+    const kv = mini.kv, seq = contextSeq.current, ws = wsRef.current;
+    if (!kv || move.workspace !== ws) return Promise.resolve();
+    return inTurn(async () => {
+      if (!live(seq)) return;
+      const key = madeKey(ws);
+      let madeChanged = false;
+      for (let i = 0; i < 5; i++) {
+        const raw = await kv.get(key, ws);
+        const cur = readMade(raw), next = madeMoved(cur, move.from, move.to);
+        if (next === cur) break;
+        const value = next.length ? { v: 1, made: next } : undefined;
+        const swapped = kv.compareExchange ? await kv.compareExchange(key, raw, value, ws) : undefined;
+        if (swapped === undefined) await (value ? kv.set(key, value, ws) : kv.delete(key, ws));
+        else if (!swapped) continue;
+        madeChanged = true;
+        break;
+      }
+      if (!live(seq)) return;
+      const { places, stored } = await loadPlaces(kv, ws);
+      const next = forksMoved(places, move.from, move.to);
+      if (next !== places) await savePlaces(kv, ws, next);
+      if (stored && (madeChanged || next !== places) && live(seq)) await publishPlaces(next, seq);
+    }).catch(() => {});
+  };
+
   /** Publish every pinned file to Mini's sidebar, saying of each whether its kept spot is still in it. Never fails: the sidebar is a view. */
   const publishPlaces = async (places: Places, seq: number) => {
     const mine = ++publishSeq.current;
@@ -1243,8 +1276,16 @@ export function App() {
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction });
-  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction };
+  const act = useRef({ openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction, followMove });
+  act.current = { openFind, ask, openParams, openFileUrl, openDraft, showReview, restoreTabs, refreshPlaces, openPlace, placeAction, followMove };
+
+  // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
+  // started, taken here once the view is up, oldest first.
+  useEffect(() => {
+    const drain = () => { for (const move of kinMoves.take()) void act.current.followMove(move); };
+    drain();
+    return kinMoves.subscribe(drain);
+  }, []);
 
   // Passing paper's Copy (src/duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of the
   // file in front; it is written beside it under a free "copy" name and never over anything. Only on their second press after Undo

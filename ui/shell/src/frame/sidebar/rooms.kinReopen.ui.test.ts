@@ -76,7 +76,7 @@ describe("Reopen a closed tab on a pulled thread", () => {
     // Another app's closed row (a Terminal session that ended) has no Reopen.
     pull("t2");
     pull("t3");
-    expect(root.querySelector(".rm-kin")?.textContent).toContain("Something now closed");
+    expect(root.querySelector(".rm-kin")?.textContent).toContain("A Terminal session that ended");
     expect(reopenBtns()).toHaveLength(0);
   });
 
