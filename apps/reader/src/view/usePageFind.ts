@@ -32,7 +32,7 @@ export interface PageFind {
   truncated: boolean;
   /** The current hit, or null with none. */
   current: PageHit | null;
-  /** `n of N`, `n of N+`, `No matches` once reading has ended without a hit, otherwise empty. */
+  /** Match count, or a completed result with no hits; reports incomplete page coverage if reading ended early. */
   count: string;
   /** `Searching n of N pages` while pages are still being read and searched, otherwise empty. */
   searching: string;
@@ -145,8 +145,13 @@ export function usePageFind(input: PageFindInput): PageFind {
     return i < 0 ? null : choose(i);
   };
 
-  const reading = extracted < pages;
-  const count = !query ? "" : current ? `${index + 1} of ${hits.length}${truncated ? "+" : ""}` : reading ? "" : "No matches";
-  const searching = query && reading && answer.searched < answer.total ? `Searching ${answer.searched} of ${answer.total} pages` : "";
+  const reading = extracted < pages || extracted !== ran.current.extracted;
+  const { searched, total } = answer;
+  const incomplete = !reading && searched < total;
+  const coverage = `${searched} of ${total} pages searched`;
+  let count = "";
+  if (query && current) count = `${index + 1} of ${hits.length}${truncated ? "+" : ""}${incomplete ? ` · ${coverage}` : ""}`;
+  else if (query && !reading) count = !incomplete ? "No matches" : searched ? `No matches in the ${coverage}` : "No pages could be searched";
+  const searching = query && reading && searched < total ? `Searching ${searched} of ${total} pages` : "";
   return { hits, truncated, current, count, searching, go, step, pick };
 }

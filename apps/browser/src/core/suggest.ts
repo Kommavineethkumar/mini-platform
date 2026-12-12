@@ -116,11 +116,21 @@ function buildIndex(list: readonly HistoryEntry[]): PageIndex {
  * and `updateTitle` make. False for anything else (a delete, another list); the caller regroups. Nothing is changed
  * before every check has passed.
  */
+const sameHistoryEntry = (a: HistoryEntry, b: HistoryEntry) =>
+  a === b || (a.visitedAt === b.visitedAt && a.url === b.url && a.title === b.title);
+
 function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
   const prev = ix.window, next = windowOf(list);
   const head = next[0];
   if (!prev.length || !head) return false;
-  const d = prev.indexOf(head);
+  let d = prev.indexOf(head);
+  if (d < 0) {
+    // KV JSON reloads produce new object instances for identical history rows: scan a bounded prefix for the dropped head.
+    const scanMax = Math.min(prev.length, 64);
+    for (let i = 0; i < scanMax; i++) {
+      if (sameHistoryEntry(prev[i], head)) { d = i; break; }
+    }
+  }
   if (d < 0 || prev.length - d > next.length) return false; // not a prefix drop, or the tail shrank
   const overlap = prev.length - d;
   const replaced: { was: HistoryEntry; now: HistoryEntry; page: Page }[] = [];
@@ -128,24 +138,29 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
     const was = prev[d + j], now = next[j];
     if (was === now) continue;
     if (!was || !now) return false;
+    if (was.visitedAt === now.visitedAt && was.url === now.url && was.title === now.title) continue;
     const key = addrOf(now.url).key, page = ix.byKey.get(key);
     if (key !== addrOf(was.url).key || !page) return false;
     replaced.push({ was, now, page });
   }
   const dropped: Page[] = [];
-  for (const h of prev.slice(0, d)) {
+  for (let i = 0; i < d; i++) {
+    const h = prev[i];
     const page = ix.byKey.get(addrOf(h.url).key);
     if (!page) return false;
     dropped.push(page);
   }
   // Dropped from the front: if a page's newest visit is dropped, so are all its older ones.
-  for (const page of dropped) if (--page.n === 0) ix.byKey.delete(page.a.key);
+  for (const page of dropped) {
+    if (--page.n === 0) ix.byKey.delete(page.a.key);
+  }
   // Replaced in place by the same page: its count and position stay; it may be the page's newest visit.
   for (const { was, now, page } of replaced) {
-    if (page.h === was) { page.h = now; page.t = now.title.toLowerCase(); }
+    if (sameHistoryEntry(page.h, was)) { page.h = now; page.t = now.title.toLowerCase(); }
   }
   // Appended: the newest visit of its page, which moves to the end.
-  for (const h of next.slice(overlap)) {
+  for (let i = overlap; i < next.length; i++) {
+    const h = next[i];
     const a = addrOf(h.url);
     const p = ix.byKey.get(a.key);
     if (p) ix.byKey.delete(a.key);

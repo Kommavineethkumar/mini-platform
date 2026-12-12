@@ -140,16 +140,17 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
     if (!d.data.can.write) return;
     const objectText = new Map(surf.objects.flatMap((o) => o.here.filter((h) => h.scope === key).map((h) => [h.item, o.text] as const)));
     const steps = surfaceSteps(surf.objects, key, (id) => { const t = tasks.get(id); return t ? cardText(objectText.get(id), t) : undefined; }, {
-      base: s.base, applying: s.applying, hold: (id) => id === d.openId,
+      base: s.base, applying: s.applying, hold: (id) => id === d.openId || s.applying.has(id),
     });
     if (!steps.length) return;
     for (const st of steps) {
       if (st.kind === "push") { s.base.set(st.id, st.text); sf.edit(st.id, st.text); continue; }
       if (st.kind === "seen") { s.base.set(st.id, asCard(objectText.get(st.item) ?? "")); sf.seen(st.id, st.rev); continue; }
-      s.base.set(st.id, asCard(st.text)); s.applying.set(st.item, st.text);
+      s.applying.set(st.item, st.text);
       void follow(st);
     }
-    setSurf((cur) => afterSteps(cur, steps));
+    // A card has not seen an incoming revision until its local write succeeds.
+    setSurf((cur) => afterSteps(cur, steps.filter((st) => st.kind !== "apply")));
   }, [surf, d.data, d.openId, d.scope, d.personal, d.linkApi]);
 
   async function follow(st: Extract<SurfaceStep, { kind: "apply" }>) {
@@ -158,6 +159,8 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
       if (!api) return;
       const t = await api.updateTask(st.item, cardOfText(st.text));
       if (live.current.linkApi !== api) return;
+      s.base.set(st.id, asCard(st.text));
+      setSurf((cur) => cur.objects.some((o) => o.id === st.id && o.rev === st.rev) ? afterSteps(cur, [st]) : cur);
       live.current.setData((cur) => (cur ? { ...cur, tasks: cur.tasks.map((x) => (x.id === t.id ? t : x)) } : cur));
       surfaceApi()?.seen(st.id, st.rev);
       live.current.say(`${t.title} changed elsewhere, and on this board too.`);

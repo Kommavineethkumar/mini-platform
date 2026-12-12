@@ -7,7 +7,7 @@ import { GoalChangeProposal } from "../src/GoalChangeProposal";
 import { GoalProposalSharing } from "../src/GoalProposalSharing";
 import type { PortfolioData } from "../src/portfolio-model";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), readCheck: vi.fn(async () => undefined), saveCheck: vi.fn(async () => true) }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), readCheck: vi.fn(async () => undefined), saveCheck: vi.fn(async (_key: string, _expected: unknown, _next: unknown, _scope: string) => true) }));
 vi.mock("@mini/sdk", async load => ({
   ...await load<object>(),
   mini: { view: { params: {} }, kv: { get: fx.readCheck, compareExchange: fx.saveCheck }, portal: { request: fx.request }, ui: { setTitle() {} } },
@@ -290,6 +290,50 @@ it("recovers from the first portfolio list failing without closing the view or w
     ]);
   } finally {
     finish({ portfolios: [] });
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("clears only an unused proposal reservation when the view is left before Portal submit", async () => {
+  const recipient = { id: "peer", name: "Peer team" };
+  const orders = [{ workOrderId: "one", label: "First order", status: "queued", recipient }];
+  fx.request.mockReset().mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET") return { portfolioId: "first", requestingWorkspaceId: "requester", orders, next: null };
+    if (path === "portfolios/first/goal-change-preview") return {
+      portfolioId: "first", requestingWorkspaceId: "requester", proposedGoal: body.proposedGoal,
+      latestProposalRevision: 1, reviewBinding: "a".repeat(64), changesApplied: false, approvalsCarriedForward: false,
+      impact: [{ workOrderId: "one", recipient, status: "queued", disposition: "review_before_dispatch", reusableUnderProposedGoal: false }],
+    };
+    throw new Error("Leaving the view should not submit a proposal");
+  });
+  let finish = () => {};
+  const saving = new Promise<boolean>(resolve => { finish = () => resolve(true); });
+  fx.readCheck.mockClear();
+  fx.saveCheck.mockClear().mockImplementationOnce(() => saving);
+  const root = document.body.appendChild(document.createElement("div"));
+  const show = () => <GoalChangeProposal ctx={{ account: "fixture", workspace: "fixture/requester" }}
+    portfolio="first" owner="lead" onClose={() => {}} />;
+  const find = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text);
+  try {
+    await act(() => render(show(), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("First order"));
+    const input = root.querySelector("textarea");
+    const order = root.querySelector<HTMLInputElement>('ul[aria-label="Work orders available to review"] input');
+    if (!input || !order) throw new Error("Missing draft controls");
+    await act(() => { input.value = "Reviewed goal"; input.dispatchEvent(new Event("input", { bubbles: true })); order.click(); });
+    await act(() => find("Preview goal impact")?.click());
+    await vi.waitFor(() => expect(find("Record reviewed proposal")?.disabled).toBe(false));
+    await act(() => find("Record reviewed proposal")?.click());
+    const [reserved] = fx.saveCheck.mock.calls;
+    expect(reserved).toEqual([expect.any(String), undefined, expect.objectContaining({ revision: 2 }), "fixture/requester"]);
+    if (!reserved) throw new Error("Missing local reservation");
+    await act(() => render(null, root));
+    await act(async () => { finish(); await saving; });
+    expect(fx.request.mock.calls.filter(call => call[1] === "POST").map(call => call[2])).toEqual(["portfolios/first/goal-change-preview"]);
+    expect(fx.saveCheck.mock.calls).toEqual([reserved, [reserved[0], reserved[2], undefined, reserved[3]]]);
+  } finally {
+    finish();
     await act(() => render(null, root));
     root.remove();
   }

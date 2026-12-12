@@ -18,7 +18,7 @@ export const MY_SPEND_PRIVACY = "Other members don't see your spend. Owners and 
  * The portal reports a member's own spend per day, not per month, so this says "today".
  */
 export function MyAiSpend({ org }: { org: string }) {
-  const res = useResource(() => api.gateway(org).catch(() => null), [org]);
+  const res = useResource(() => api.gateway(org).catch(() => null), [org], false, ["policy"]);
   const view = res.data;
   if (!view?.gateway.enabled) return null;
   const limit = view.gateway.perMemberDailyMicros;

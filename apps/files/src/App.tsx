@@ -255,21 +255,23 @@ export function App() {
   const loadFolder = useCallback(async (folder: string, force = false, quiet = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
+    const workspace = mini.context?.workspace;
+    const current = () => request === folderRequest.current && workspace === mini.context?.workspace;
     folderListing.current = true;
     if (!quiet) { setBusy(true); setError(""); }
     try {
       const result = await api.list(folder, true);
-      if (request !== folderRequest.current) return [];
+      if (!current()) return [];
       noFolderLookup.current++;
       setNoFolder(null);
       markFolderSeen();
       setPath(result.path); setEntries(result.entries); return result.entries;
     } catch (e) {
-      if (request !== folderRequest.current) return [];
+      if (!current()) return [];
       const reason = noFolderReason(e);
       if (reason) void showNoFolder(reason); else if (!quiet) setError(explain(e));
       return [];
-    } finally { if (request === folderRequest.current) { folderListing.current = false; if (!quiet) setBusy(false); } }
+    } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard]);
   const openFile = useCallback(async (file: string, force = false) => {
     if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
@@ -318,9 +320,9 @@ export function App() {
       setRecentRead({ kind: "ready", workspace });
     } catch { if (current()) setRecentRead({ kind: "error", workspace }); }
   };
-  const loadBookmarks = async () => {
+  const loadBookmarks = async (supersede = false) => {
     const workspace = mini.context?.workspace;
-    if (!mounted.current || (bookmarkReading.current && bookmarkReading.current.workspace === workspace)) return;
+    if (!mounted.current || (!supersede && bookmarkReading.current && bookmarkReading.current.workspace === workspace)) return;
     const read = { workspace };
     bookmarkReading.current = read;
     const current = () => mounted.current && bookmarkReading.current === read && workspace === mini.context?.workspace;
@@ -430,6 +432,9 @@ export function App() {
     const offBookmarkContext = mini.on("context", () => {
       if (bookmarkWorkspace === mini.context?.workspace) return;
       bookmarkWorkspace = mini.context?.workspace;
+      folderRequest.current++;
+      folderListing.current = false;
+      setBusy(false);
       if (currentPendingNav.current) setPendingNav(null);
       setBookmarks([]);
       setRecent([]);
@@ -574,6 +579,13 @@ export function App() {
       await api.restore(target.id, review);
       closeSpentConfirmation();
       if (!current(view, list)) return;
+      // The confirmation discarded the old draft, not edits started while the worker was restoring the file.
+      if (dirtyRef.current || fileTextComposing()) {
+        restoreComparison.current = null;
+        setDiffText("");
+        setSaveError("The checkpoint was restored on disk. Your newer draft is still open.");
+        return;
+      }
       await openFile(target.path, true);
       if (!current(view + 1, list)) return;
       await loadCheckpointList(target.path, () => current(view + 1, list + 1));
@@ -673,7 +685,7 @@ export function App() {
           if (dirtyRef.current) { closeDiskReview(); setSelection(moved(selection)); setRecent((paths) => paths.map((p) => inside(p) ? moved(p) : p)); if (checkpointOpen) void loadCheckpointList(moved(selection)); }
           else void openFile(moved(selection), true);
         }
-        void api.bookmarks().then((r) => setBookmarks(r.bookmarks)).catch(() => {});
+        void loadBookmarks(true);
       }
     } catch (e) { setNameError(explain(e)); }
     finally { submittingName.current = false; setNamePending(false); }

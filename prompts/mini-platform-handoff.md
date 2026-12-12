@@ -15502,3 +15502,195 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not submit provisional composition text; send one write of the latest finalized description.
 
 **Verification:** 30 mocked Portal tests and focused TypeScript; no real settings changed.
+
+## Prompt 1791: Keep linked Team Board edits when local storage fails
+
+**Status:** Verified on main (3fa277bd3). Not deployed.
+
+**Prompt:** Do not mark an incoming revision as applied until the card write succeeds. Retry the same revision without echoing the older text back to Notes or Canvas.
+
+**Verification:** 28 focused Team Board tests and full TypeScript.
+
+## Prompt 1792: Do not show Files folder results from the previous workspace
+
+**Status:** Verified on main (b75af47cd). Not deployed.
+
+**Prompt:** Bind each list response to its original workspace and retire its load/error status on switch.
+
+**Verification:** 81 focused synthetic Files tests and full TypeScript.
+
+## Prompt 1793: Hide Recent Pages titles from compact Presenting views
+
+**Status:** Verified on main (cc1fa894b). Not deployed.
+
+**Prompt:** Use a count-only compact view, retaining the full personal widget outside that surface.
+
+**Verification:** 25 focused Browser tests including the SDK Presenting redactor, plus TypeScript.
+
+## Prompt 1794: Verify Portal import replies match the bundle and destination
+
+**Status:** Verified on main (c695f31da). Not deployed.
+
+**Prompt:** Confirm the exact export, payload and workspace before showing success or refreshing the local view.
+
+**Verification:** 24 mocked Portal tests and focused TypeScript; no real import.
+
+## Prompt 1795: Keep the next Team Board message after a send
+
+**Status:** Verified on main (3af1f6db0). Not deployed.
+
+**Prompt:** Coalesce duplicate submits and clear only the exact text and subject that were sent, not newer typing.
+
+**Verification:** 50 focused Inbox and collaboration tests, two opt-ins skipped, full TypeScript.
+
+## Prompt 1796: Keep Files bookmark refreshes in the workspace that requested them
+
+**Status:** Verified on main (cf8a3261d). Not deployed.
+
+**Prompt:** Use the guarded bookmark loader after rename, retire older reads, and keep another workspace’s bookmark action unchanged.
+
+**Verification:** 58 focused Files tests and full TypeScript.
+
+## Prompt 1797: Merge Browser favicon saves from multiple panes
+
+**Status:** Verified on main (549cd111f). Not deployed.
+
+**Prompt:** Persist changed icons against current storage and retry on overlap; don’t replace another pane’s learned entries.
+
+**Verification:** 34 focused Browser tests and full TypeScript.
+
+## Prompt 1798: Retire obsolete Portal shared-skill retraction confirmations
+
+**Status:** Verified on main (9ff44a5d4). Not deployed.
+
+**Prompt:** Block an old confirmation after the review closes or the account changes; retain normal same-scope retraction.
+
+**Verification:** 23 mocked tests, six opt-ins skipped, focused Portal TypeScript; no real withdrawal.
+
+## Prompt 1799: Recover an Agent teammate offer that was never sent
+
+**Status:** Verified on main (278565fe2). Not deployed.
+
+**Prompt:** If the exact local dispatch reservation landed but its reply was lost, release only that unsent marker and require a fresh review; never repeat an ambiguous real send.
+
+**Verification:** 91 focused tests across offers, loop and task graph, one opt-in real Portal test skipped, full Agent TypeScript.
+
+## Prompt 1800: Confirm all next-version edits before Canvas marks feedback done
+
+**Status:** Verified on main (1c205f66d). Not deployed.
+
+**Prompt:** Wait for the accepted frame and shapes; partial acceptance remains undoable and must not publish misleading version or comment receipts.
+
+**Verification:** 68 rendered and focused Canvas tests, full TypeScript.
+
+## Prompt 1801: Retire the old Team Board presence view on workspace change
+
+**Status:** Verified on main (d322f6206). Not deployed.
+
+**Prompt:** Clear the old handle while joining another scope; a failed same-scope refresh keeps the valid room.
+
+**Verification:** 91 tests, three opt-ins skipped, full Team Board TypeScript.
+
+## Prompt 1802: Ignore duplicate Reader password attempts while a PDF loads
+
+**Status:** Verified on main (b86257207). Not deployed.
+
+**Prompt:** Accept one password submission from the password state; keep normal retry after a genuine wrong password.
+
+**Verification:** 123 Reader tests and full TypeScript.
+
+## Prompt 1803: Require fresh Portal project evidence before changing pins
+
+**Status:** Verified on main (e0c446066). Not deployed.
+
+**Prompt:** Show the last verified details on refresh failure but wait for successful refresh before permitting Pin or Unpin.
+
+**Verification:** 17 mocked Portal tests and focused TypeScript.
+
+## Prompt 1804: Do not invoke Browser Reader rewrite after cancellation
+
+**Status:** Verified on main (a12041006). Not deployed.
+
+**Prompt:** Recheck the exact active review and setting after module load before calling a provider.
+
+**Verification:** 66 focused Browser tests with mocked providers and full TypeScript.
+
+## Prompt 1805: Report incomplete search coverage in Reader Find
+
+**Status:** Verified on main (4ae8a0839). Not deployed.
+
+**Prompt:** If extraction stopped early, distinguish no matches from not searching all pages, while counting successfully read blank pages.
+
+**Verification:** 126 focused Reader tests and full TypeScript.
+
+## Prompt 1806: Keep both titles for case-distinct Browser visits
+
+**Status:** Verified on main (0e15ce85f). Not deployed.
+
+**Prompt:** Key delayed title batches by exact history identity so path/query spelling remains distinct.
+
+**Verification:** 91 focused Browser tests, one opt-in skipped, full TypeScript.
+
+## Prompt 1807: Keep Portal verification reports visible when a newer check replaces the marker
+
+**Status:** Verified on main (324c592c8). Not deployed.
+
+**Prompt:** Show the exact verified report, preserve the newer check, and make the next read use its ID without resend.
+
+**Verification:** 14 mocked Portal tests and focused TypeScript.
+
+## Prompt 1808: Make the installed Workshop-to-Team Board action API rehearsal repeatable
+
+**Status:** Repository opt-in API regression verified on main (3bff8d4f4). Wrong artifact pins rejected before startup; exact two-user action test and existing Reader fixture compatibility passed. Rendered UI, client rejoin/restart, release and deployment remain separate.
+
+**Prompt:** Add an opt-in Workshop-to-Team Board action API test using the existing provider-disabled Host fixture and disposable Portal example. Pin the Host, Portal, Canvas and Team Board artifacts, create two invited members in separate profiles, and install both apps in their shared workspace through ordinary scoped review. Use exact installed app view tokens for the actions. Publish one decision with a follow-up assigned to the other member, then use their Team Board session to write one comment. A new view token and fresh reads should see exactly one decision, follow-up and comment, and the outsider profile must not be able to read the task or its comments. Do not install any unrelated app, connect a real account, contact a provider, use direct DB writes, or enable release updates. Abort on mismatched scope or artifact digest, and record only sanitized receipts.
+
+**Existing proof and scope:** The isolated API-only trial checked 62 installed files, one publication and one teammate comment, outsider denial, zero providers and disabled release updates. Reuse the fixture lifecycle and invite/grant helpers. Do not duplicate the existing source-rendered Workshop publication check, the first-use fixture-app launch, or the Portal server atomicity tests. Browser UI, client rejoin/restart, deployment, and released artifacts remain separate acceptance work.
+
+## Prompt 1809: Keep delayed Agent sends in the reviewed chat and draft
+
+**Status:** Verified on main (34b42c699). Not deployed.
+
+**Prompt:** After clipboard provenance resolves, verify the original workspace, chat, text, and chips before beginning a send. Preserve any new draft and do not invoke a provider for a stale review.
+
+**Verification:** 225 focused Agent tests, one opt-in real Portal test skipped, full Agent TypeScript.
+
+## Prompt 1810: Keep newer Files drafts after a checkpoint restore
+
+**Status:** Verified on main (d4425aad1). Not deployed.
+
+**Prompt:** A restore acknowledgment must not close or overwrite a newer draft for the same file. Make clear that the disk changed and the draft remains open.
+
+**Verification:** 66 Files tests and full TypeScript.
+
+## Prompt 1811: Clear only a Goal Proposal reservation that never sent
+
+**Status:** Verified on main (fdeca58af). Not deployed.
+
+**Prompt:** If the original review leaves before the request starts, remove only its exact unused local reservation; leave genuinely uncertain outcomes alone.
+
+**Verification:** 22 Team Board tests and full TypeScript.
+
+## Prompt 1812: Save Bookmark folders only after composition ends
+
+**Status:** Verified on main (cef78874e). Not deployed.
+
+**Prompt:** Block folder creation during text composition and use only the finalized name.
+
+**Verification:** 66 Browser tests and full TypeScript.
+
+## Prompt 1813: Keep a single Portal decision pending for the same teammate handoff
+
+**Status:** Verified on main (2d170bf7d). Not deployed.
+
+**Prompt:** Prevent competing actions after reopening a still-pending review; retain the original receipt and allow independent offers.
+
+**Verification:** 15 mocked tests, one opt-in skipped, focused Portal TypeScript.
+
+## Prompt 1814: Keep Canvas history replay compiling with a mutable buffer
+
+**Status:** Verified on main (27c510682). Not deployed.
+
+**Prompt:** Infer the local Map type while applying history changes before returning the immutable document view.
+
+**Verification:** 73 history tests and full Canvas TypeScript on the isolated correction.

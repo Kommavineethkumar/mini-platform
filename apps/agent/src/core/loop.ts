@@ -484,7 +484,12 @@ export function withRecalled(history: ModelMessage[], turn: ModelMessage | undef
   const m = history[at];
   const content: ContentBlock[] = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content;
   const copy = history.slice();
-  copy[at] = { ...m, content: [{ type: "text", text }, ...content] };
+  // Repaired tool calls must be answered before any new user text.
+  const blocks = content.slice();
+  let start = 0;
+  while (blocks[start]?.type === "tool_result") start++;
+  blocks.splice(start, 0, { type: "text", text });
+  copy[at] = { ...m, content: blocks };
   return copy;
 }
 
@@ -1466,11 +1471,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Hand-offs to bots: from a top-level run or a run that is itself a hand-off, while the chain is short, when there is
   // another bot to hand to.
   const handoffDepth = opts.handoffDepth ?? 0;
-  const canHandOff = (!isSub || opts.handoffDepth !== undefined) && handoffDepth < MAX_HANDOFF_DEPTH;
+  const canHandOff = sameWorkspace && (!isSub || opts.handoffDepth !== undefined) && handoffDepth < MAX_HANDOFF_DEPTH;
   const directory = canHandOff && !conv.bot ? await store.listConversations().catch(() => []) : [];
   const handoffAllowed = canHandOff && (!!conv.bot || directory.some(c => c.bot && c.id !== conv.id));
   const requestedBotId = !isSub && !conv.bot && opts.typed && !opts.triggerSource
-    ? namedHandoffBot(run.prompt, sameWorkspace ? directory : [], reviewScope) : undefined;
+    ? namedHandoffBot(run.prompt, directory, reviewScope) : undefined;
+  // Only the named bot may receive the restricted task, through the checked handoff path.
+  const limitedHandoff = requestedBotId !== undefined && hasSharingLimit(run.prompt);
+  // Keep the same restriction for every call in one model response, even after the bot replies.
+  let awaitingHandoff = false;
+  const recipientTool = (name: string) => name === HANDOFF_TOOL || name === ASK_TOOL;
   // Parallel sub-agents pay off when there is more than one source to read.
   const fanout = !isSub && offered.filter((a) => a.sideEffect === "none" && a.appId !== AGENT_APP_ID).length >= 2;
   // A bot's own mail, where this platform reaches the portal and the bot has an address there.
@@ -1492,7 +1502,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2428,7 +2438,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const loadBot = async (botId: string): Promise<Conversation | string> => {
     if (botId === conv!.id || opts.roleSpec?.id === `bot:${botId}`) return "A bot cannot hand a task to itself.";
     const mismatch = "No handoff. Ask the person to confirm the intended bot recipient.";
-    if (requestedBotId !== undefined && botId !== requestedBotId) return mismatch;
+    if (!sameWorkspace || (requestedBotId !== undefined && botId !== requestedBotId)) return mismatch;
     if (requestedBotId) {
       // A second eligible bot may have acquired the same name while the model was answering.
       const current = await store.listConversations().catch(() => []);
@@ -2848,6 +2858,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
   const invokeKeys = new Map<string, string>();
   const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
+    if (awaitingHandoff && !recipientTool(tu.name)) {
+      return { type: "tool_result", toolUseId: tu.id, content: "Ask the requested bot first or clarify the recipient with the person.", isError: true };
+    }
     if (isPlain(tu.input) && typeof tu.input._unparsed === "string") {
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
@@ -3730,10 +3743,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
-        const messages = walled(withRecalled(conv.history, turnMessage, recalled.text));
         const todo = isSub ? "" : todoBlock(conv.todo);
-        const catalog = progressive ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
-        const tailContext = [todo, catalog, botStateText, verifyBlock()].filter(Boolean).join("\n\n");
+        awaitingHandoff = limitedHandoff && !run.steps.some(s => s.virtual === "handoff" && s.status === "ok" && s.subBotId === requestedBotId);
+        const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name)) : specs;
+        const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
+        // Providers can turn text after a tool result into a separate user message.
+        // Keep discovery hints before the request. A resumed or compacted turn may have lost that message.
+        const prefixCatalog = catalog && turnMessage && conv.history.includes(turnMessage);
+        const prefix = prefixCatalog ? [catalog, recalled.text].filter(Boolean).join("\n\n") : recalled.text;
+        const messages = walled(withRecalled(conv.history, turnMessage, prefix));
+        const tailContext = [todo, prefixCatalog ? "" : catalog, botStateText, verifyBlock()].filter(Boolean).join("\n\n");
         if (tailContext && messages.length) {
           const last = messages[messages.length - 1];
           const content: ContentBlock[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : last.content;
@@ -3748,7 +3767,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           system,
           messages,
           tail: tail || undefined,
-          tools: specs.length ? specs : undefined,
+          tools: requestTools.length ? requestTools : undefined,
           maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,

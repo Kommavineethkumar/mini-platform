@@ -427,9 +427,9 @@ export function Main() {
     switch (name) {
       case "browser.newTab": {
         const current = activeTab.peek();
-        // Only consider this pane's last blank. Switchable tabs exclude closing, snoozed and foreign tabs.
-        let blank = current && reusableBlank(current) ? current : undefined;
-        if (!blank && idleBlank.current) blank = switchableTabs().find(t => t.id === idleBlank.current && reusableBlank(t));
+        // Even the active blank may already be closing or belong to another pane.
+        const candidate = current && reusableBlank(current) ? current.id : idleBlank.current;
+        const blank = candidate && switchableTabs().find(t => t.id === candidate && reusableBlank(t));
         if (blank) {
           if (blank !== current) void activate(blank.id).catch(toastErr);
           requestAddress({ id: blank.id });
@@ -742,8 +742,11 @@ export function Main() {
     place: placeStep ? { label: placeStep.label, active: placeStep.active } : undefined,
     changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: chipCount(changeNote), open: changePanel.value === tab.id } : undefined,
   };
-  const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
-  useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
+  const toolbarObj = !standalone && ready.value ? toolbarState(toolbarInput) : null;
+  const toolbarJson = toolbarObj ? JSON.stringify(toolbarObj) : "";
+  const toolbarObjRef = useRef(toolbarObj);
+  toolbarObjRef.current = toolbarObj;
+  useEffect(() => { if (!standalone && ready.value && toolbarObjRef.current) postShell({ type: "toolbar.state", state: toolbarObjRef.current }); }, [toolbarJson, ready.value, standalone]);
   useEffect(() => {
     const id = addressRequest?.id;
     if (id && id === tab?.id && id === tabs.peek().activeId) focusAddress();

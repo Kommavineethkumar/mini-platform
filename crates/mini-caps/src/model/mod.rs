@@ -373,21 +373,29 @@ pub fn select_with<'a>(
     Ok((provider, model))
 }
 
+/// How to construct fallback request bodies lazily if the provider returns HTTP 400 about optional fields
+/// (thinking, caching), avoiding 2x-3x cloning of large prompt/image payloads on every normal turn.
+enum FallbackPlan {
+    None,
+    Anthropic { req: Box<Request>, model: String },
+    OpenAi,
+    Ollama,
+}
+
 struct Plan {
     kind: Kind,
     provider_id: String,
     url: String,
     headers: Vec<(String, String)>,
     body: Value,
-    /// Other bodies to try, in order, when the provider answers 400 about the optional fields (thinking, caching).
-    fallbacks: Vec<Value>,
+    fallback: FallbackPlan,
 }
 
-fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> MiniResult<Plan> {
+fn plan_for(p: &Provider, model: &str, req: Request, env: &dyn HostEnv, allow_fallbacks: bool) -> MiniResult<Plan> {
     let key = p.credential(env)?;
     let mut headers: Vec<(String, String)> = vec![("content-type".into(), "application/json".into())];
     let mut push = |k: &str, v: String| headers.push((k.to_string(), v));
-    let mut fallbacks: Vec<Value> = Vec::new();
+    let mut fallback = FallbackPlan::None;
     let (url, body) = match p.kind {
         Kind::LocalAgent => return Err(MiniError::internal("Local agents do not support HTTP completion.")),
         Kind::Anthropic => {
@@ -399,15 +407,16 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
             }
             push("anthropic-version", ANTHROPIC_VERSION.into());
             push("accept", "text/event-stream".into());
+            let body = anthropic_body(&req, model);
+            if allow_fallbacks {
+                fallback = FallbackPlan::Anthropic { req: Box::new(req), model: model.to_string() };
+            }
             (
                 format!(
                     "{}/v1/messages",
                     p.base_url.as_deref().unwrap_or("https://api.anthropic.com")
                 ),
-                {
-                    fallbacks = anthropic_fallbacks(req, model);
-                    anthropic_body(req, model)
-                },
+                body,
             )
         }
         Kind::OpenAi | Kind::OpenAiCompatible => {
@@ -426,27 +435,23 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
                     )))
                 }
             };
-            let body = openai_body(req, model, official);
-            fallbacks.extend(openai_fallback(&body));
+            let body = openai_body(&req, model, official);
+            if allow_fallbacks {
+                fallback = FallbackPlan::OpenAi;
+            }
             (format!("{base}/chat/completions"), body)
         }
         Kind::Ollama => {
             if let Some(k) = key {
                 push("authorization", format!("Bearer {k}"));
             }
+            let body = ollama_body(&req, model, p.configured_window(model));
+            if allow_fallbacks && body.get("think").is_some() {
+                fallback = FallbackPlan::Ollama;
+            }
             (
                 format!("{}/api/chat", p.base_url.as_deref().unwrap_or(OLLAMA_DEFAULT_URL)),
-                {
-                    let body = ollama_body(req, model, p.configured_window(model));
-                    if body.get("think").is_some() {
-                        let mut b = body.clone();
-                        if let Some(o) = b.as_object_mut() {
-                            o.remove("think");
-                        }
-                        fallbacks.push(b);
-                    }
-                    body
-                },
+                body,
             )
         }
     };
@@ -465,7 +470,7 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
         url,
         headers,
         body,
-        fallbacks,
+        fallback,
     })
 }
 
@@ -637,7 +642,7 @@ fn stream_body(resp: &mut ureq::http::Response<ureq::Body>, kind: Kind, tx: &mps
 /// `ready` reports whether the response started successfully; it stays unanswered while we wait to retry,
 /// and the wait ends as soon as its receiver (the caller) is gone. A read from a silent provider ends when the
 /// caller drops the [`Hangup`] made with `agent`.
-fn pump(agent: ureq::Agent, plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
+fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
     let mut ready = Some(ready);
     let gone = |ready: &Option<tokio::sync::oneshot::Sender<MiniResult<()>>>| match ready {
         Some(r) => r.is_closed(),
@@ -651,8 +656,8 @@ fn pump(agent: ureq::Agent, plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Se
             let _ = tx.blocking_send(json!({ "type": "error", "message": e.message }));
         }
     };
-    let bodies: Vec<&Value> = std::iter::once(&plan.body).chain(plan.fallbacks.iter()).collect();
-    let (mut body_ix, mut tries) = (0usize, 0usize);
+    let mut fallbacks: Option<std::collections::VecDeque<Value>> = None;
+    let mut tries = 0usize;
     loop {
         let mut b = ureq::http::Request::builder()
             .method("POST")
@@ -660,7 +665,7 @@ fn pump(agent: ureq::Agent, plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Se
         for (k, v) in &plan.headers {
             b = b.header(k.as_str(), v.as_str());
         }
-        let payload = serde_json::to_vec(bodies[body_ix]).unwrap_or_default();
+        let payload = serde_json::to_vec(&plan.body).unwrap_or_default();
         let req = match b.body(payload) {
             Ok(r) => r,
             Err(e) => return fail(&mut ready, MiniError::invalid(format!("bad request: {e}"))),
@@ -703,10 +708,24 @@ fn pump(agent: ureq::Agent, plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Se
                 .read_to_string()
                 .unwrap_or_default();
             let msg = error_message(&body);
-            if status == 400 && body_ix + 1 < bodies.len() && about_optional_fields(&msg) {
-                tracing::info!(provider = %plan.provider_id, "provider refused the thinking or caching settings; trying without them");
-                body_ix += 1;
-                continue;
+            if status == 400 && about_optional_fields(&msg) {
+                let queue = fallbacks.get_or_insert_with(|| match std::mem::replace(&mut plan.fallback, FallbackPlan::None) {
+                    FallbackPlan::None => std::collections::VecDeque::new(),
+                    FallbackPlan::Anthropic { req, model } => anthropic_fallbacks(&req, &model).into(),
+                    FallbackPlan::OpenAi => openai_fallback(&plan.body).into_iter().collect(),
+                    FallbackPlan::Ollama => {
+                        let mut b = plan.body.clone();
+                        if let Some(o) = b.as_object_mut() {
+                            o.remove("think");
+                        }
+                        std::collections::VecDeque::from([b])
+                    }
+                });
+                if let Some(next_body) = queue.pop_front() {
+                    tracing::info!(provider = %plan.provider_id, "provider refused the thinking or caching settings; trying without them");
+                    plan.body = next_body;
+                    continue;
+                }
             }
             if retry::retriable_status(status) && wait(hint, &ready) {
                 continue;
@@ -976,8 +995,7 @@ impl Capability for ModelCap {
                         let CapOutput::Stream(stream) = result else { return Ok(result) };
                         return json(collect(stream.collect().await)?);
                     }
-                    let mut plan = plan_for(provider, &model, &req, call.env.as_ref())?;
-                    if text_only { plan.fallbacks.clear(); }
+                    let plan = plan_for(provider, &model, req, call.env.as_ref(), !text_only)?;
 
                     // Held here while the answer starts, then by the stream: whichever the caller drops closes the connection.
                     let (agent, hangup) = Hangup::for_call(&plan.url);

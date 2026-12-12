@@ -111,7 +111,7 @@ it("keeps a recorded handoff acceptance when the inbox refresh lags behind", asy
   expect(root.textContent).not.toContain("Release notes");
 });
 
-it("keeps a late exact decision receipt after the original handoff review closes", async () => {
+it("blocks another decision when a pending handoff review is reopened and retains its exact receipt", async () => {
   const original = offer;
   const accepted: RunHandoff = { ...original, status: "accepted", version: 2 };
   let settle: (() => void) | undefined;
@@ -123,7 +123,11 @@ it("keeps a late exact decision receipt after the original handoff review closes
   await click("Sent");
   expect(root.textContent).not.toContain("Release notes");
   await click("Received");
-  await waitText("Release notes");
+  await choose("Release notes");
+  await click("Decline handoff");
+  expect(posts()).toHaveLength(1);
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  expect(button("Decline handoff")?.disabled).toBe(true);
   const finish = settle;
   if (!finish) throw new Error("Missing exact receipt");
   await act(async () => { finish(); await pending; });

@@ -1,5 +1,6 @@
 // Pages of off-screen engines (Chromium pack): a canvas the host's frames are painted on, plus a hidden textarea that takes the
 // keyboard, IME and paste. One per tab; the latest frame is restored when switching back.
+import { memo } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { attachCanvas, bindInput, focusSurface, surfaceOf } from "../engines/offscreen";
 import { toPage } from "../engines/input";
@@ -19,15 +20,16 @@ export function OffscreenPages({ shownId, interactive = true, onContextMenu }: {
   );
 }
 
-function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }: { wvId: string; tabId: string; label: string; shown: boolean; interactive: boolean; onContextMenu?(menu: PageMenu): void }) {
+const OffscreenPage = memo(function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }: { wvId: string; tabId: string; label: string; shown: boolean; interactive: boolean; onContextMenu?(menu: PageMenu): void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
+    if (!shown) return;
     const s = surfaceOf(wvId);
     if (!s || !canvas.current || !ta.current) return;
-    if (shown) attachCanvas(wvId, canvas.current);
-    const b = bindInput(s, canvas.current, ta.current, interactive && shown);
-    return () => { b.unbind(); if (shown) attachCanvas(wvId, null); };
+    attachCanvas(wvId, canvas.current);
+    const b = bindInput(s, canvas.current, ta.current, interactive);
+    return () => { b.unbind(); attachCanvas(wvId, null); };
   }, [wvId, interactive, shown]);
   useEffect(() => { if (shown && interactive) focusSurface(wvId); }, [wvId, shown, interactive]);
   const contextSequence = useRef(0);
@@ -53,4 +55,4 @@ function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }
       <textarea ref={ta} class="eng-ime" aria-label="Keyboard input for the page" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck={false} tabIndex={-1} disabled={!interactive || !shown} />
     </div>
   );
-}
+});

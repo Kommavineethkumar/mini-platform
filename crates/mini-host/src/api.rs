@@ -2588,6 +2588,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
     }
     let engine_before = crate::engines::current(&s);
     let dev_before = crate::engines::devmode::setting_on(&s);
+    let mut batch: Vec<(&str, Option<&Value>)> = Vec::with_capacity(obj.len());
     for (k, v) in obj {
         // `developer.modeLocked` is read-only (it follows the organization's policy); an echo of it is not stored.
         if k == "developer.modeLocked" || k == "general.startPageLocked" || k == "background.locked" {
@@ -2597,12 +2598,9 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
         if k == "general.startPage" && start_page(&s, s.store.setting_get("general.startPage")?.as_ref().and_then(|x| x.as_str())).1 {
             continue;
         }
-        if v.is_null() {
-            s.store.setting_delete(k)?;
-        } else {
-            s.store.setting_set(k, v)?;
-        }
+        batch.push((k.as_str(), (!v.is_null()).then_some(v)));
     }
+    s.store.settings_apply_many(&batch)?;
     let engine_after = crate::engines::current(&s);
     if engine_before != engine_after {
         s.emit(Event::new("engine.changed", json!({"from":engine_before,"to":engine_after})));

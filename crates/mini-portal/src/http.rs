@@ -4526,8 +4526,7 @@ async fn collab_presence(
     Path(p): Path<collab::RoomPath>,
     JsonIn(b): JsonIn<Value>,
 ) -> ApiResult {
-    let user = c.user;
-    let event = s.store.read(move |tx| collab::presence(tx, &user, &p, b)).await?;
+    let event = collab::presence_fast(&s.store, &c.user, &p, b).await?;
     s.events().publish_collab_presence(event);
     Ok(Json(json!({"ok": true})))
 }

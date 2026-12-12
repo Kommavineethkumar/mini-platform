@@ -2710,6 +2710,7 @@ dependencies = [
  "futures-util",
  "jiff",
  "mini-contract",
+ "rand 0.9.5",
  "rquickjs",
  "serde",
  "serde_json",

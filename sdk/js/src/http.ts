@@ -72,8 +72,12 @@ export class HostClient {
 
   /** JSON request. Throws MiniApiError for any non-2xx response. */
   async request<T = unknown>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
-    const r = await this.relay.request(method, path, body, init, () => this.raw(method, path, body, init));
-    return (await readJson(r)) as T;
+    const r = await this.relay.requestJson(method, path, body, init, () => this.raw(method, path, body, init));
+    if (r.kind === "json") {
+      if (!r.ok) throw errorFrom(r.status, "", r.body, null);
+      return r.body as T;
+    }
+    return (await readJson(r.response)) as T;
   }
 }
 

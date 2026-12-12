@@ -220,7 +220,7 @@ fn open(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::R
         }
         _ => return Err(MiniError::invalid("A room belongs to a workspace or a project.")),
     };
-    perm::require(tx, user, Perm::ReadCollab, &target)?;
+    let roles = perm::require_roles(tx, user, Perm::ReadCollab, &target)?;
     if scope_org != org.id {
         return Err(MiniError::not_found(if project_id.is_some() { "Project not found." } else { "Workspace not found." }));
     }
@@ -230,7 +230,6 @@ fn open(tx: &mut dyn Tx, user: &User, p: &RoomPath) -> MiniResult<(Room, perm::R
     if !valid_room(&p.room) {
         return Err(MiniError::invalid("Room names are 1 to 64 lower-case letters, digits, '.', '_' or '-'."));
     }
-    let roles = perm::resolve(tx, user, &target)?;
     let key = CollabRoomKey {
         org_id: org.id,
         scope_kind: p.scope_kind.clone(),
@@ -534,13 +533,18 @@ fn send_with_limit(
             }
         };
         head = Some(seq);
-        let field_versions=collab_merge::versions(previous.as_ref(),&value,seq);
+        let prev_tomb = previous.as_ref().map(|r| r.tomb);
+        let prev_bytes = previous
+            .as_ref()
+            .filter(|r| !r.tomb)
+            .map_or(0, |r| (r.value.to_string().len() + r.field_versions.to_string().len()) as i64);
+        let field_versions = collab_merge::versions(previous.as_ref(), &value, seq);
         let row = CollabEntryRow { ns: ns.into(), key, value, seq, by_user: user.id.clone(), at: now, tomb, field_versions };
-        tx.collab_put_entry(&room.key, &row)?;
+        tx.collab_put_entry_tracked(&room.key, &row, prev_tomb, prev_bytes)?;
         // `at` is the portal's clock: after a restore the writer compares it with the restored entry's `at` (same clock)
         // to tell a write of its own the backup lost from a newer one by someone else.
-        let mut receipt=json!({"i":i,"seq":seq,"at":now});
-        if row.value!=original_value {receipt["value"]=row.value.clone();}
+        let mut receipt = json!({"i": i, "seq": seq, "at": now});
+        if row.value != original_value { receipt["value"] = row.value.clone(); }
         applied.push(receipt);
         numbered.push(wire_op(&row));
     }
@@ -550,7 +554,9 @@ fn send_with_limit(
         return Ok((answer, None));
     }
     tx.collab_room_set_head(&room.key, head)?;
-    tx.collab_purge_tombstones(&room.key, now - TOMBSTONE_MS)?;
+    if head % 64 == 0 || numbered.iter().any(|op| op["op"] == "del" || (op["op"] == "arr" && op["value"].is_null())) {
+        tx.collab_purge_tombstones(&room.key, now - TOMBSTONE_MS)?;
+    }
     let (count, bytes) = tx.collab_room_usage(&room.key)?;
     if count > MAX_ROOM_ENTRIES || bytes > MAX_ROOM_BYTES {
         // The error rolls the whole request back.
@@ -888,10 +894,15 @@ pub fn walkthrough_presence(
     presence(tx, user, p, json!({"session":input.session, "bye":input.bye}))
 }
 
-/// `POST …/{room}/presence`: a heartbeat for the open streams. Nothing is stored or audited. Who the peer is
-/// (id, name, role) comes from the caller's token, not from the body.
-pub fn presence(tx: &mut dyn Tx, user: &User, p: &RoomPath, body: Value) -> MiniResult<CollabDraft> {
-    let (room, roles) = open(tx, user, p)?;
+fn build_presence_draft(
+    org_id: String,
+    workspace_id: String,
+    project_id: Option<String>,
+    p: &RoomPath,
+    user: &User,
+    collab_role: &'static str,
+    body: Value,
+) -> MiniResult<CollabDraft> {
     let Value::Object(mut peer) = body else {
         return Err(MiniError::invalid("Presence must be an object."));
     };
@@ -909,7 +920,7 @@ pub fn presence(tx: &mut dyn Tx, user: &User, p: &RoomPath, body: Value) -> Mini
     }
     peer.insert("id".into(), json!(user.id));
     peer.insert("name".into(), json!(user.name));
-    peer.insert("role".into(), json!(perm::collab_role(&roles)));
+    peer.insert("role".into(), json!(collab_role));
     if !peer.get("at").is_some_and(Value::is_number) {
         peer.insert("at".into(), json!(now_ms()));
     }
@@ -922,7 +933,78 @@ pub fn presence(tx: &mut dyn Tx, user: &User, p: &RoomPath, body: Value) -> Mini
     if bye {
         data["bye"] = json!(true);
     }
-    Ok(room.draft(user, data))
+    Ok(CollabDraft {
+        org_id,
+        actor_id: user.id.clone(),
+        workspace_id,
+        project_id,
+        target_id: format!("{}/{}", p.app_id, p.room),
+        data,
+    })
+}
+
+/// `POST …/{room}/presence`: a heartbeat for the open streams. Nothing is stored or audited. Who the peer is
+/// (id, name, role) comes from the caller's token, not from the body.
+pub fn presence(tx: &mut dyn Tx, user: &User, p: &RoomPath, body: Value) -> MiniResult<CollabDraft> {
+    let (room, roles) = open(tx, user, p)?;
+    build_presence_draft(
+        room.key.org_id,
+        room.workspace_id,
+        room.project_id,
+        p,
+        user,
+        perm::collab_role(&roles),
+        body,
+    )
+}
+
+/// Cached zero-SQLite fast path for `POST …/{room}/presence` heartbeats (invalidated instantaneously on any
+/// org/workspace/project permission change for this user).
+pub async fn presence_fast(
+    store: &crate::store::Store,
+    user: &User,
+    p: &RoomPath,
+    body: Value,
+) -> MiniResult<CollabDraft> {
+    if !valid_app_id(&p.app_id) {
+        return Err(MiniError::invalid("Enter a valid app id."));
+    }
+    if !valid_room(&p.room) {
+        return Err(MiniError::invalid("Room names are 1 to 64 lower-case letters, digits, '.', '_' or '-'."));
+    }
+    if let Some(cached) = store.get_presence_access(&p.org, &p.scope_kind, &p.scope_id, &user.id) {
+        return build_presence_draft(
+            cached.org_id.to_string(),
+            cached.workspace_id.to_string(),
+            cached.project_id.as_deref().map(String::from),
+            p,
+            user,
+            cached.collab_role,
+            body,
+        );
+    }
+    let pver = store.perm_version();
+    let uver = store.user_perm_version(&user.id);
+    let (u, p_owned) = (user.clone(), p.clone());
+    let (org_id, ws_id, proj_id, role) = store
+        .read(move |tx| {
+            let (room, roles) = open(tx, &u, &p_owned)?;
+            Ok((room.key.org_id, room.workspace_id, room.project_id, perm::collab_role(&roles)))
+        })
+        .await?;
+    store.put_presence_access(
+        &p.org,
+        &p.scope_kind,
+        &p.scope_id,
+        &user.id,
+        &org_id,
+        &ws_id,
+        proj_id.as_deref(),
+        role,
+        pver,
+        uver,
+    );
+    build_presence_draft(org_id, ws_id, proj_id, p, user, role, body)
 }
 
 /// `DELETE …/{room}`: drops the room and everything in it (owner, admin or manager of the scope).

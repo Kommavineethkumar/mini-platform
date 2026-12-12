@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
+import { redactWidgetOutput } from "@mini/types/redaction";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "./worker";
@@ -75,7 +76,7 @@ describe("recentPagesWidget", () => {
     expect(d.items.map((i: any) => i.title)).toEqual(["C", "A again", "B"]);
     expect(d.items[0]).toMatchObject({ icon: "agent", tint: "agent", time: 4, private: true, open: { params: { url: "https://c.example/" } } });
     expect(d.footer.text).toBe("1 bookmark");
-    expect(d.glance.text).toBe("C");
+    expect(d.glance.text).toBe("3 recent pages");
   });
   it("truncates and survives hostile entries", () => {
     const hist = Array.from({ length: 50 }, (_, i) => h(`https://s.example/p${i}`, i, { title: i === 49 ? "t".repeat(400) : `P${i}` }));
@@ -151,4 +152,14 @@ it("carries the originating Browser profile on a recent page open, including exp
     { app: "dev.mini.browser", view: "main", params: { url: history[1]?.url, historyProfile: "project-fixture" } },
     { app: "dev.mini.browser", view: "main", params: { url: history[0]?.url, historyProfile: null } },
   ]);
+});
+
+it("does not reveal the latest page title in the widget's glance during Presenting", () => {
+  const title = "Private fixture title";
+  const data = recentPagesWidget([{ url: "https://fixture.example/", title, visitedAt: 1, by: "you" }], null, NOW);
+  const preview = redactWidgetOutput(data, "private", { surface: "island", presenting: true });
+  const personal = redactWidgetOutput(data, "private");
+  expect(preview).toMatchObject({ level: "glance", interactive: false, glance: { text: "1 recent page", icon: "history" } });
+  expect(JSON.stringify(preview)).not.toContain(title);
+  expect(personal.data?.items).toEqual([expect.objectContaining({ title })]);
 });

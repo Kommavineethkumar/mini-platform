@@ -27,8 +27,8 @@ function ScopedCompute({ account, person, workspace, org, owner, teamName }: { a
   const active = useRef(false);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const isCurrent = () => active.current && mini.context?.workspace === workspace;
-  const pools = useResource(() => api.computePools(account, org), []);
-  const jobs = useResource(() => api.computeJobs(account, org), []);
+  const pools = useResource(() => api.computePools(account, org), [], false, ["policy"]);
+  const jobs = useResource(() => api.computeJobs(account, org), [], false, ["policy"]);
   const refreshJobs = () => { if (isCurrent()) void jobs.reload(); };
   useEffect(() => {
     let inactive = false;

@@ -145,7 +145,16 @@ export interface NetResponse {
   status: number; ok: boolean; headers: Record<string, string>;
   text(): Promise<string>; json<T = unknown>(): Promise<T>; bytes(): Promise<Uint8Array>;
 }
-const b64ToBytes = (s: string) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+const NET_DECODER = new TextDecoder();
+const NET_ENCODER = new TextEncoder();
+const b64ToBytes = (s: string): Uint8Array => {
+  const fromB64 = (Uint8Array as unknown as { fromBase64?: (v: string) => Uint8Array }).fromBase64;
+  if (typeof fromB64 === "function") return fromB64(s);
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+};
 export const makeNet = (c: CapCaller) => ({
   /** `fetch` through the host (`net.fetch` capability, host allowlist enforced by the host). */
   async fetch(url: string, init: NetInit = {}): Promise<NetResponse> {
@@ -154,9 +163,9 @@ export const makeNet = (c: CapCaller) => ({
     const body = r.body ?? "";
     return {
       status: r.status, ok: r.status >= 200 && r.status < 300, headers: r.headers ?? {},
-      async text() { return isB64 ? new TextDecoder().decode(b64ToBytes(body)) : body; },
-      async json<T>() { return JSON.parse(isB64 ? new TextDecoder().decode(b64ToBytes(body)) : body) as T; },
-      async bytes() { return isB64 ? b64ToBytes(body) : new TextEncoder().encode(body); },
+      async text() { return isB64 ? NET_DECODER.decode(b64ToBytes(body)) : body; },
+      async json<T>() { return JSON.parse(isB64 ? NET_DECODER.decode(b64ToBytes(body)) : body) as T; },
+      async bytes() { return isB64 ? b64ToBytes(body) : NET_ENCODER.encode(body); },
     };
   },
 });

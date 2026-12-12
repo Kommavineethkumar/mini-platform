@@ -101,6 +101,23 @@ describe("visits are mirrored to the host", () => {
     expect(S.allHistory.value.map(e => e.title).sort()).toEqual(titles);
   });
 
+  it.each([
+    ["https://fixture.example/Report", "https://fixture.example/report"],
+    ["https://fixture.example/report?q=PDF", "https://fixture.example/report?q=pdf"],
+  ])("flushes both delayed titles for case-distinct visits %s and %s", async (first, second) => {
+    const one = tab({ id: "first" }), two = tab({ id: "second" });
+    S.noteVisit(one, first);
+    S.noteVisit(two, second);
+    await S.flushHistory();
+    expect(S.history.peek().map(row => row.url)).toEqual([first, second]);
+    S.noteTitle(one, first, "First fixture title");
+    S.noteTitle(two, second, "Second fixture title");
+    await S.flushHistory();
+    expect(S.history.peek().map(row => [row.url, row.title])).toEqual([
+      [first, "First fixture title"], [second, "Second fixture title"],
+    ]);
+  });
+
   it("bounds the live host cache to the newest 400 without losing local visits or host posts", async () => {
     for (let i = 0; i < 405; i++) S.noteVisit(tab(), `https://example.com/${i}`);
     await S.flushHistory();

@@ -1880,7 +1880,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           }} /> : <>
           <div class="pal-list" id="pal-list" ref={listRef} role="listbox" aria-label="Results">
             {"noMatch" in ranked && ranked.noMatch && <div class="pal-empty pal-nomatch" role="status">Nothing in Mini matches "{q.trim()}".</div>}
-            {groups.map((g) => (
+            {(() => {
+              let runningIdx = 0;
+              return groups.map((g) => (
               <div key={g.key ?? g.kind} role="group" aria-label={isScopeGroup(g) ? scopeGroupLabel(g) : g.key === RECALL_SCOPE_GROUP_KEY ? scopedRecallLabel(wsName, g.items.length) : g.title} data-group={g.key}>
                 {isScopeGroup(g)
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><AppIcon src={api.iconUrl(g.appId)} size={13} fallback="layers" /><span>{g.title}</span><span class="pal-sec-count">{g.count}</span></div>
@@ -1888,6 +1890,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   ? <div class="pal-sec pal-sec-app" aria-hidden="true"><Icon name="history" size={13} /><span>{g.title}</span><span class="pal-sec-count">{g.items.length}</span></div>
                   : <div class="pal-sec" aria-hidden="true">{g.title}</div>}
                 {g.items.map((it) => {
+                  const flatIdx = runningIdx++;
                   const selected = it.id === cur?.id;
                   const call = showCalls ? callOf(it) : null;
                   const rowKey = rowKeyHint(it, activeChordHints.value);
@@ -1899,15 +1902,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   const swatch = themeRow ? themeSwatch(themeRow.id === null ? null : packById(themeRow.id), resolvedTheme.value === "dark" ? "dark" : "light") : null;
                   const row = (
                     <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}${card || themeRow ? " pal-reel-card" : ""}${themeRow ? " pal-reel-theme" : ""}`}
-                      style={card || themeRow ? { "--reel-delay": reelDelay(flat.indexOf(it)) } : undefined} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
+                      style={card || themeRow ? { "--reel-delay": reelDelay(flatIdx) } : undefined} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flatIdx + 1} tabIndex={-1}
                       aria-describedby={descId}
-                      onMouseMove={() => { const i = flat.indexOf(it); if (i !== sel) setSel(i); }}
+                      onMouseMove={() => { if (flatIdx !== sel) setSel(flatIdx); }}
                       onContextMenu={pinsOn && isPinnable(it) ? (ev) => {
                         // The menu gives focus back to the field when it closes, so the keys go on working there.
-                        ev.preventDefault(); setSel(flat.indexOf(it)); input.current?.focus();
+                        ev.preventDefault(); setSel(flatIdx); input.current?.focus();
                         setRowMenu({ item: it, x: ev.clientX, y: ev.clientY });
                       } : undefined}
-                      onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
+                      onClick={() => { setSel(flatIdx); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
                       {themeRow
                         ? <span class={`pal-reel-swatch${swatch ? "" : " mini"}`} aria-hidden="true">{(swatch ?? []).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
                         : <ItemMark it={it} size={28} lead />}
@@ -1916,19 +1919,20 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
                         {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}.{paneShownLine ? ` ${paneShownLine}` : ""} Nothing runs until you press Return.</span>}
                       </span>
-                      {barOn && modHeld && !call && flat.indexOf(it) < 9 ? <Kbd>{formatShortcut(`Mod+${flat.indexOf(it) + 1}`)}</Kbd> : selected && !call ? <Kbd>↵</Kbd> : !call && rowKey && <Kbd>{rowKey}</Kbd>}
+                      {barOn && modHeld && !call && flatIdx < 9 ? <Kbd>{formatShortcut(`Mod+${flatIdx + 1}`)}</Kbd> : selected && !call ? <Kbd>↵</Kbd> : !call && rowKey && <Kbd>{rowKey}</Kbd>}
                     </button>
                   );
                   if (!call) return row;
                   return (
                     <div key={it.id} class="pal-call-row">
                       {row}
-                      <Button size="sm" icon="copy" class="pal-call-copy" tabIndex={-1} label={`Copy the call line for ${it.title}`} onClick={() => { setSel(flat.indexOf(it)); copyCall(it); }}>Copy</Button>
+                      <Button size="sm" icon="copy" class="pal-call-copy" tabIndex={-1} label={`Copy the call line for ${it.title}`} onClick={() => { setSel(flatIdx); copyCall(it); }}>Copy</Button>
                     </div>
                   );
                 })}
               </div>
-            ))}
+              ));
+            })()}
             {notice && <div class="pal-notice muted" role="status" style={{ fontSize: textPx(12), padding: "var(--sp-15) var(--sp-3)" }}>{notice}</div>}
             {!flat.length && scopedOn && <div class="pal-empty" role="status">{q.trim().length >= CROSS_MIN_CHARS && cross.q !== q.trim() ? `Searching ${wsName || "this workspace"}…` : scopedEmpty(q, CROSS_MIN_CHARS, wsName)}</div>}
             {!flat.length && !scopedOn && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}

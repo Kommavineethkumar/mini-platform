@@ -140,7 +140,7 @@ describe("placing a version", () => {
     let n = 0;
     const r = await placeVersion({
       doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => `c2:${++n}` as ShapeId,
-      commit: (ops) => { commits.push(ops); return true; }, versions: versions as never, feedback: feedback as never,
+      commit: async (ops) => { commits.push(ops); return "confirmed"; }, versions: versions as never, feedback: feedback as never,
       rand: () => "v:aaaaaaaa", replyId: () => "r:aaaaaaaa",
     });
     expect(r).toEqual({ frame: "c2:1", receipts: 1 });
@@ -150,7 +150,7 @@ describe("placing a version", () => {
   });
 
   it("does not count queued Canvas version history or comment receipts as confirmed", async () => {
-    const commit = vi.fn(() => true);
+    const commit = vi.fn(async () => "confirmed" as const);
     const versions = { readOnly: false, update: vi.fn(async () => ({ pending: true })) };
     const feedback = { readOnly: false, update: vi.fn(async () => ({ pending: true })) };
     let n = 0;
@@ -170,9 +170,9 @@ describe("placing a version", () => {
 
   it("says what could not be saved, and places nothing on a view-only or full canvas", async () => {
     const base = { doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => "c2:1" as ShapeId, versions: null, feedback: null };
-    expect(await placeVersion({ ...base, commit: () => false })).toHaveProperty("problem");
-    expect(await placeVersion({ ...base, count: 1999, commit: () => true })).toEqual({ problem: expect.stringContaining("too full") });
-    const r = await placeVersion({ ...base, commit: () => true });
+    expect(await placeVersion({ ...base, commit: async () => "not-started" })).toHaveProperty("problem");
+    expect(await placeVersion({ ...base, count: 1999, commit: async () => "confirmed" })).toEqual({ problem: expect.stringContaining("too full") });
+    const r = await placeVersion({ ...base, commit: async () => "confirmed" });
     expect(r).toMatchObject({ frame: "c2:1", problem: expect.stringContaining("version history") });
   });
 

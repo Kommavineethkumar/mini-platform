@@ -441,3 +441,49 @@ it("keeps the next earlier Inbox page after repeated clicks on a pending page", 
     spy.mockRestore();
   }
 });
+
+it.each(["keep the next draft", "ignore repeated submit"] as const)("protects Inbox send state: %s", async scenario => {
+  seedTeam();
+  const open = sdk.mini.messages.open;
+  const submitted = vi.fn();
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const h = open(id);
+    return { ...h, send: async message => {
+      submitted(message);
+      await held;
+      return h.send(message);
+    } };
+  });
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    const message = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    await type(message, "First note");
+    const form = need(message.closest("form"));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      submit();
+      if (scenario === "ignore repeated submit") submit();
+    });
+    expect(submitted).toHaveBeenCalledExactlyOnceWith({ body: "First note" });
+    if (scenario === "keep the next draft") await type(message, "Second note drafted during send");
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(fake.sent).toEqual([{ conversation: "c1", body: "First note" }]));
+    await flush();
+    if (scenario === "ignore repeated submit") {
+      expect(message.value).toBe("");
+      return;
+    }
+    expect(message.value).toBe("Second note drafted during send");
+    expect(btn("Send")?.disabled).toBe(false);
+    await click(btn("Send"));
+    expect(fake.sent).toEqual([
+      { conversation: "c1", body: "First note" }, { conversation: "c1", body: "Second note drafted during send" },
+    ]);
+  } finally {
+    release();
+    spy.mockRestore();
+  }
+});

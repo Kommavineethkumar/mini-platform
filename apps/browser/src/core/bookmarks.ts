@@ -9,9 +9,23 @@ export function bookmarkUrlKey(url: string): string {
   return u ? u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search : url.toLowerCase();
 }
 
+const bookmarkIndexCache = new WeakMap<readonly Bookmark[], Map<string, Bookmark>>();
+
+function indexOfBookmarks(items: readonly Bookmark[]): Map<string, Bookmark> {
+  let map = bookmarkIndexCache.get(items);
+  if (!map) {
+    map = new Map<string, Bookmark>();
+    for (const b of items) {
+      const k = bookmarkUrlKey(b.url);
+      if (!map.has(k)) map.set(k, b);
+    }
+    bookmarkIndexCache.set(items, map);
+  }
+  return map;
+}
+
 export const findBookmark = (s: BookmarksState, url: string) => {
-  const key = bookmarkUrlKey(url);
-  return s.items.find((b) => bookmarkUrlKey(b.url) === key);
+  return indexOfBookmarks(s.items).get(bookmarkUrlKey(url));
 };
 
 export function addBookmark(s: BookmarksState, b: { id: string; url: string; title: string; folder?: string | null; at: number }): BookmarksState {

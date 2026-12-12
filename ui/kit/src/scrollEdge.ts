@@ -37,15 +37,40 @@ export function useScrollEdges(ref: { current: HTMLElement | null }, key?: unkno
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const mark = () => { if (axis === "x") markScrollEdgesX(el); else markScrollEdges(el); };
-    mark();
-    el.addEventListener("scroll", mark, { passive: true });
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(mark) : null;
-    const watch = () => { ro?.disconnect(); ro?.observe(el); for (const c of Array.from(el.children)) ro?.observe(c); };
-    watch();
+    const markNow = () => {
+      if (axis === "x") markScrollEdgesX(el);
+      else markScrollEdges(el);
+    };
+    markNow();
+    el.addEventListener("scroll", markNow, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(markNow) : null;
+    const observed = new Set<Element>();
+    const syncChildren = () => {
+      if (!ro) return;
+      if (!observed.has(el)) { ro.observe(el); observed.add(el); }
+      const current = new Set<Element>(Array.from(el.children));
+      for (const prev of observed) {
+        if (prev !== el && !current.has(prev)) { ro.unobserve(prev); observed.delete(prev); }
+      }
+      for (const c of current) {
+        if (!observed.has(c)) { ro.observe(c); observed.add(c); }
+      }
+    };
+    syncChildren();
     // Children that come and go without `key` changing (a dialog's body) are picked up too.
-    const mo = typeof MutationObserver === "function" ? new MutationObserver(() => { watch(); mark(); }) : null;
+    const mo = typeof MutationObserver === "function" ? new MutationObserver(() => { syncChildren(); markNow(); }) : null;
     mo?.observe(el, { childList: true });
-    return () => { el.removeEventListener("scroll", mark); ro?.disconnect(); mo?.disconnect(); };
+    return () => {
+      el.removeEventListener("scroll", markNow);
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [ref, axis]);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (axis === "x") markScrollEdgesX(el);
+    else markScrollEdges(el);
   }, [ref, key, axis]);
 }

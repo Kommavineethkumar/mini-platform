@@ -97,7 +97,7 @@ it("refuses a moved project and never sends text from the original run", async (
   expect(JSON.stringify(body)).not.toMatch(/private/i);
 });
 
-it("shows a manually written preview and sends only after the explicit second step", async () => {
+it.each([false, true])("shows a manually written preview and sends only after explicit review (lost local dispatch reply: %s)", async (loseDispatchReply) => {
   const f = await fixture();
   const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);
   await act(async () => { view(f.graph); });
@@ -125,6 +125,26 @@ it("shows a manually written preview and sends only after the explicit second st
   expect(posts(f.request)).toHaveLength(0);
   expect((await f.read()).handoffDraft?.offering).toBeUndefined();
   await click("Review offer");
+  if (loseDispatchReply) {
+    const swap = need(f.kv.compareExchange, "fixture compare-exchange");
+    let lost = false;
+    f.kv.compareExchange = async (key, before, after) => {
+      const saved = await swap(key, before, after);
+      if (!lost && saved && key === K_GRAPH("graph") && (after as TaskGraph).handoffDraft?.offering?.state === "dispatching") {
+        lost = true;
+        throw new Error("Lost local dispatch reply");
+      }
+      return saved;
+    };
+    await click("Send offer");
+    await vi.waitFor(() => expect(panel.querySelector('[role="alert"]')).not.toBeNull());
+    expect(lost).toBe(true);
+    expect(posts(f.request)).toHaveLength(0);
+    expect((await f.read()).handoffDraft?.offering).toBeUndefined();
+    expect(panel.textContent).toContain("Lost local dispatch reply");
+    expect(panel.querySelector<HTMLInputElement>("input")?.value).toBe(copy.task);
+    await click("Review offer");
+  }
   await click("Send offer");
   await vi.waitFor(() => expect(panel.textContent).toContain("Portal: offered"));
   expect(posts(f.request)).toHaveLength(1);

@@ -403,16 +403,31 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
   const old = useResource(() => api.scopedSkill(org, scope, skill.name, version), [org, skill.name, version], version === skill.version);
   const shown = version === skill.version ? skill : old.data;
   const where = skillScopeLabel(scope, s.org);
+  const canRetract = canRetractScoped(scope, s.role, s.org);
+  const scopeId = scope.kind === "org" ? "" : scope.id;
+  const review = useMemo(() => ({ abort: new AbortController(), pending: false }),
+    [s.account, s.me.user.id, org, scope.kind, scopeId, skill.name, skill.version, canRetract]);
+  useLayoutEffect(() => () => review.abort.abort(), [review]);
+  const close = () => { review.abort.abort(); onClose(); };
+  const current = () => canRetract && !review.abort.signal.aborted && api.getAccount() === s.account;
 
   const retract = async () => {
-    if (!(await confirmDialog({ title: `Retract ${skill.name}?`, body: `Every version is withdrawn and agents in ${where === "Org" ? "the organisation" : where.replace(/^(Workspace|Project) · /, "")} stop using it on their next sync. Publishing the name again starts at v${skill.version + 1}.`, confirmLabel: "Retract skill" }))) return;
-    await run({ done: `Retracted ${skill.name}` }, () => api.retractScopedSkill(org, scope, skill.name), onRetracted);
+    if (!current() || review.pending) return;
+    review.pending = true;
+    const { signal } = review.abort;
+    try {
+      if (!(await confirmDialog({ title: `Retract ${skill.name}?`, body: `Every version is withdrawn and agents in ${where === "Org" ? "the organisation" : where.replace(/^(Workspace|Project) · /, "")} stop using it on their next sync. Publishing the name again starts at v${skill.version + 1}.`, confirmLabel: "Retract skill", signal })) || !current()) return;
+      await run({ done: `Retracted ${skill.name}`, signal }, async () => {
+        try { await api.retractScopedSkill(org, scope, skill.name); }
+        finally { if (!current()) review.abort.abort(); }
+      }, onRetracted);
+    } finally { review.pending = false; }
   };
 
   return (
-    <Sheet title={<span class="mono">{skill.name}</span>} label={`Skill ${skill.name}`} sub={skill.description || undefined} width={540} onClose={onClose}
+    <Sheet title={<span class="mono">{skill.name}</span>} label={`Skill ${skill.name}`} sub={skill.description || undefined} width={540} onClose={close}
       footer={<>
-        {canRetractScoped(scope, s.role, s.org) && <Button kind="danger" onClick={retract}>Retract</Button>}
+        {canRetract && <Button kind="danger" onClick={retract}>Retract</Button>}
         <span style={{ flex: 1 }} />
         {shown && <CopyButton text={shown.body} label="Copy" />}
         {publisher && <Button kind="primary" icon="edit" onClick={onEdit}>Publish new version</Button>}

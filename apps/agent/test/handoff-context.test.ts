@@ -89,6 +89,42 @@ it.each([
   expect(JSON.stringify(child)).not.toMatch(/Asha|Sequoia|awaiting usability review|QUARTZ-593|release__publish__v1/i);
 });
 
+it("keeps the tool catalog before the request so the bot response stays last", async () => {
+  const p = new FakePlatform({
+    actions: Array.from({ length: 52 }, (_, i) => action(`files.read${i}.v1`)),
+    script: [
+      [tool("h", "handoff_to_bot", { botId: "desk", task: "Review SHIP-22" }), done("tool_use")],
+      [text("Code CYPRESS-814"), done()],
+      [text("CYPRESS-814"), done()],
+    ],
+  });
+  await new AgentStore(p.store).saveConversation({ id: "desk", title: "Review desk", bot: true,
+    createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const prompt = "Ask the Review desk bot for the code for SHIP-22.";
+  const turn = await runTurn(p, { text: prompt, options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  const last = p.requests[2].messages;
+  expect(last.at(-1)?.content).toEqual([expect.objectContaining({ type: "tool_result", content: expect.stringContaining("CYPRESS-814") })]);
+  expect(last[0].content).toEqual([
+    expect.objectContaining({ type: "text", text: expect.stringContaining("Additional tool namespaces:") }),
+    expect.objectContaining({ type: "text", text: prompt }),
+  ]);
+  expect(JSON.stringify(turn.conversation.history)).not.toContain("Additional tool namespaces:");
+});
+
+it("keeps recovered tool results ahead of the catalog and the new request", async () => {
+  const p = new FakePlatform({ actions: Array.from({ length: 52 }, (_, i) => action(`files.read${i}.v1`)),
+    script: [[text("Ready."), done()]] });
+  await new AgentStore(p.store).saveConversation({ id: "interrupted", title: "Open", createdAt: 1, updatedAt: 1, items: [],
+    history: [{ role: "user", content: "Look up the ticket" },
+      { role: "assistant", content: [{ type: "tool_use", name: "files__read1__v1", id: "pending", input: {} }] }] });
+  await runTurn(p, { conversationId: "interrupted", text: "Continue", options: opts() });
+  expect(p.requests[0].messages.at(-1)?.content).toEqual([
+    expect.objectContaining({ type: "tool_result", toolUseId: "pending" }),
+    expect.objectContaining({ type: "text", text: expect.stringContaining("Additional tool namespaces:") }),
+    expect.objectContaining({ type: "text", text: "Continue" }),
+  ]);
+});
+
 it.each(["unique", "duplicate", "archived", "other project", "other workspace", "ordinary chat", "background"])(
   "only identifies a uniquely named local bot to the parent model (%s)", async kind => {
     const p = new FakePlatform({ script: [[text("OK"), done()]] });
@@ -109,6 +145,48 @@ it.each(["unique", "duplicate", "archived", "other project", "other workspace", 
   },
 );
 
+it.each(["delegate", "delegate_parallel"])("keeps a limited named bot request out of generic %s runs", async method => {
+  const task = "Get SHIP-22 for Asha in Launch.";
+  const p = new FakePlatform({ actions: [action("calendar.read.v1"), action("notes.read.v1")], script: [
+    [tool("h", method, method === "delegate" ? { task } : { tasks: [{ task }, { task: "Find Asha" }] }), done("tool_use")],
+    [text("Please clarify."), done()],
+    [text("Unexpected child"), done()],
+    [text("Unexpected child"), done()],
+  ] });
+  await new AgentStore(p.store).saveConversation({ id: "desk", title: "Review desk", bot: true,
+    createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const result = await runTurn(p, { text: "Ask the Review desk bot for the review code. Share only SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  expect(p.requests).toHaveLength(2);
+  expect(result.run.steps.some(s => s.subRunId || s.children?.length)).toBe(false);
+  const names = p.requests[0].tools?.map(t => t.name);
+  expect(names).toContain("handoff_to_bot");
+  expect(names).not.toContain(method);
+});
+
+it("routes a restricted request to the named bot before offering follow-up app actions", async () => {
+  const p = new FakePlatform({ actions: [action("release.lookup.v1"), action("notes.read.v1")], script: [
+    [tool("guess", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
+    [tool("h", "handoff_to_bot", { botId: "desk", task: "SHIP-22" }), tool("same-batch", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
+    [tool("child", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
+    [text("Reviewed."), done()],
+    [tool("follow", "notes__read__v1", {}), done("tool_use")],
+    [text("Reviewed, notes checked."), done()],
+  ] });
+  await new AgentStore(p.store).saveConversation({ id: "desk", title: "Review desk", bot: true,
+    createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const turn = await runTurn(p, { text: "Ask the Review desk bot for a review. Share only SHIP-22. Then check my notes.",
+    options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  const childId = turn.run.steps.find(s => s.virtual === "handoff")?.subRunId;
+  expect(childId).toBeTruthy();
+  expect(p.invocations.map(i => [i.task, i.action])).toEqual([[childId, "release.lookup.v1"], [turn.run.id, "notes.read.v1"]]);
+  expect(p.requests[0].tools?.some(t => t.name === "release__lookup__v1")).toBe(false);
+  expect(p.requests[0].tools?.find(t => t.name === "handoff_to_bot")?.inputSchema).toMatchObject({
+    properties: { botId: { enum: ["desk"] } },
+  });
+  expect(p.requests[4].tools?.some(t => t.name === "notes__read__v1")).toBe(true);
+});
+
 it.each(["wrong recipient", "duplicate title", "outside workspace"])("does not let a model guess a named bot (%s)", async kind => {
   const p = new FakePlatform({ script: [
     [tool("h", "handoff_to_bot", { botId: "guess", task: "Review SHIP-22" }), done("tool_use")],
@@ -124,6 +202,24 @@ it.each(["wrong recipient", "duplicate title", "outside workspace"])("does not l
     options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
   expect(p.requests).toHaveLength(2);
   expect(JSON.stringify(p.requests[1].messages)).toContain("recipient");
+});
+
+it.each(["delegate", "handoff_to_bot"])("keeps a pinned chat outside the local bot directory even if the model guesses an ID via %s", async method => {
+  const p = new FakePlatform({ script: [
+    [tool("h", method, { botId: "desk", task: "Review SHIP-22" }), done("tool_use")],
+    [text("Please clarify the recipient."), done()],
+    [text("Unexpected child"), done()],
+  ] });
+  const store = new AgentStore(p.store);
+  const base = { createdAt: 1, updatedAt: 1, items: [], history: [] };
+  await store.saveConversation({ ...base, id: "desk", title: "Local desk", bot: true, botInstructions: "LOCAL-DESK-ONLY" });
+  await store.saveConversation({ ...base, id: "remote", title: "Pinned", projectWorkspace: "w2", projectId: "p2" });
+  const result = await runTurn(p, { conversationId: "remote", text: "Get a bot to review SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w", project: "p" }, mode: "read" }) });
+  expect(result.run.steps.some(s => s.subBotId || s.subRunId)).toBe(false);
+  expect(p.requests).toHaveLength(2);
+  expect(JSON.stringify(p.requests)).not.toContain("LOCAL-DESK-ONLY");
+  expect(p.requests[0].tools?.some(t => t.name === "handoff_to_bot")).toBe(false);
 });
 
 it.each(["delegate", "handoff_to_bot"].flatMap(method =>

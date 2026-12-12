@@ -180,3 +180,37 @@ it("pins the latest picked evidence once when selection and Pin happen before re
     pin.mockReset();
   }
 });
+
+it("does not let members change pins until a failed evidence refresh is retried successfully", async () => {
+  const [row] = rollupProjects({
+    workspaces: [{ id: "ws", name: "Team", role: "admin", projects: [{ id: "p", name: "Project", role: "manager" }] }],
+    tasks: [], meId: ME, today: TODAY, orgAdmin: true,
+  });
+  if (!row) throw new Error("Missing project fixture");
+  const root = document.body.appendChild(document.createElement("div"));
+  const list = [snap({ id: "existing-pin", title: "Last verified evidence", authorName: "Fixture reviewer", pinnedAt: 4 }), snap({ id: "candidate" })];
+  read.mockResolvedValue(list);
+  pin.mockResolvedValue({ changed: true });
+  const action = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const refresh = () => act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
+  try {
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
+    await vi.waitFor(() => expect(action("Unpin")).toBeDefined());
+    read.mockRejectedValueOnce(new Error("Evidence refresh failed"));
+    await refresh();
+    await vi.waitFor(() => expect(root.textContent).toContain("Evidence refresh failed"));
+    expect(root.textContent).toContain("Last verified evidence");
+    await act(async () => action("Unpin")?.click());
+    expect(pin).not.toHaveBeenCalled();
+    expect(action("Unpin")).toBeUndefined();
+    expect(action("Pin")).toBeUndefined();
+    await refresh();
+    await vi.waitFor(() => expect(action("Unpin")).toBeDefined());
+    expect(action("Pin")).toBeDefined();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    read.mockReset();
+    pin.mockReset();
+  }
+});

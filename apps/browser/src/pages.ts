@@ -573,16 +573,15 @@ async function recordVerdicts(ids: string[], me: string): Promise<{ verdict: Map
   const out = new Map<string, "kept" | "lost" | "stranded">();
   /** Kept tabs whose record has no transaction at all: its epoch (this view's entry stands for it). */
   const settled = new Map<string, number>();
-  if (fencing !== "on") return { verdict: out, settled };
-  for (const id of ids) {
-    try {
-      const rec = await readRecord(hostKv, id);
-      if (!rec || rec === "corrupt" || !rec.holder) continue;
-      if (rec.holder !== me) { if (!ownTxn(rec.txn, me)) out.set(id, "lost"); continue; }
-      const foreign = rec.txn && !ownTxn(rec.txn, me);
-      out.set(id, foreign && Date.now() - rec.txn!.at >= HANDOFF_LEASE_MS ? "stranded" : "kept");
-      if (!rec.txn) { settled.set(id, rec.epoch); recordGen.set(id, rec.epoch); }
-    } catch { /* storage unreadable: keep the page; nothing new is claimed without the record */ }
+  if (fencing !== "on" || !ids.length) return { verdict: out, settled };
+  const results = await Promise.all(ids.map((id) => readRecord(hostKv, id).then((rec) => ({ id, rec }), () => ({ id, rec: undefined }))));
+  const now = Date.now();
+  for (const { id, rec } of results) {
+    if (!rec || rec === "corrupt" || !rec.holder) continue;
+    if (rec.holder !== me) { if (!ownTxn(rec.txn, me)) out.set(id, "lost"); continue; }
+    const stranded = rec.txn && !ownTxn(rec.txn, me) && now - rec.txn.at >= HANDOFF_LEASE_MS;
+    out.set(id, stranded ? "stranded" : "kept");
+    if (!rec.txn) { settled.set(id, rec.epoch); recordGen.set(id, rec.epoch); }
   }
   return { verdict: out, settled };
 }
@@ -1575,11 +1574,43 @@ export function startPageEffects() {
         else if (!isInternal(t.url)) void dispatch({ type: "wake", id: t.id });
       });
     }),
-    effect(() => { void [activeTab.value?.id, activeTab.value?.url, visible.value, cover.value, pages.value, mode.value]; scheduleSync(); scheduleBounds(); }),
-    effect(() => {
-      const live = Object.entries(pages.value).filter(([, p]) => p.wvId); void audible.value; void muteStatus.value; void askingLines.value;
-      untracked(() => { for (const [id] of live) void publishOwner(id).catch(() => {}); });
-    }),
+    (() => {
+      let lastSyncKey = "";
+      return effect(() => {
+        const act = activeTab.value;
+        const p = act ? pages.value[act.id] : undefined;
+        const key = `${act?.id ?? ""}\0${act?.url ?? ""}\0${visible.value}\0${cover.value}\0${mode.value}\0${p?.wvId ?? ""}\0${p?.adapter ?? ""}\0${p?.failed ? 1 : 0}\0${p?.askEngine ? 1 : 0}\0${p?.elsewhere ? 1 : 0}`;
+        if (key === lastSyncKey) return;
+        lastSyncKey = key;
+        scheduleSync();
+        scheduleBounds();
+      });
+    })(),
+    (() => {
+      const lastPublished = new Map<string, string>();
+      return effect(() => {
+        const ps = pages.value;
+        const aud = audible.value;
+        const mutes = muteStatus.value;
+        const asks = askingLines.value;
+        const dirty: string[] = [];
+        const liveIds = new Set<string>();
+        for (const [id, p] of Object.entries(ps)) {
+          if (!p.wvId) continue;
+          liveIds.add(id);
+          const m = mutes[id];
+          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
+          if (lastPublished.get(id) !== sig) {
+            lastPublished.set(id, sig);
+            dirty.push(id);
+          }
+        }
+        for (const id of lastPublished.keys()) {
+          if (!liveIds.has(id)) lastPublished.delete(id);
+        }
+        if (dirty.length) untracked(() => { for (const id of dirty) void publishOwner(id).catch(() => {}); });
+      });
+    })(),
     effect(() => {
       // Pages of tabs that were closed (here or from the sidebar) or snoozed go away.
       const live = new Set(tabs.value.tabs.filter((t) => !t.snoozedUntil).map((t) => t.id));

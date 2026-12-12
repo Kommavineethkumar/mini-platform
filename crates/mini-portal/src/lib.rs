@@ -26,6 +26,8 @@ mod collaboration_tests;
 #[cfg(test)]
 mod perf_bench;
 #[cfg(test)]
+mod scale_bench;
+#[cfg(test)]
 mod stream_load;
 
 pub mod appconfig;

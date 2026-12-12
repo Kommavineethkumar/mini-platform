@@ -2126,7 +2126,19 @@ export async function init() {
     },
   });
 
-  window.addEventListener("resize", () => { winW.value = window.innerWidth; winH.value = window.innerHeight; });
+  let resizeRaf = 0;
+  window.addEventListener("resize", () => {
+    if (resizeRaf) return;
+    const applyResize = () => {
+      resizeRaf = 0;
+      batch(() => {
+        winW.value = window.innerWidth;
+        winH.value = window.innerHeight;
+      });
+    };
+    if (typeof requestAnimationFrame === "function") resizeRaf = requestAnimationFrame(applyResize);
+    else applyResize();
+  });
   window.addEventListener("pagehide", flushSave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
   // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these
@@ -2137,10 +2149,17 @@ export async function init() {
 /** Drop finished islands past their time (island.ts `sweepIsland`); nothing to do, and no write, while there are none. */
 export function sweepIslands(now = Date.now()): void {
   const cur = islands.peek();
-  if (!Object.keys(cur).length) return;
-  tick.value = now;
+  const vals = Object.values(cur);
+  if (!vals.length) return;
   const next = sweepIsland(cur, now);
-  if (next !== cur) islands.value = next;
+  if (next !== cur) {
+    batch(() => {
+      tick.value = now;
+      islands.value = next;
+    });
+  } else if (vals.some((e) => e.kind === "done")) {
+    tick.value = now;
+  }
 }
 
 // ------------------------------------------------------------------ effects

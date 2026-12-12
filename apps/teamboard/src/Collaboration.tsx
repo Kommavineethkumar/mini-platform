@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
@@ -6,36 +6,43 @@ import { onTaskChanges } from "./taskRefresh";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
   const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
+  const opened = useRef<typeof room>(null);
   useEffect(() => {
     if (!enabled || !mini.collab) return;
     let generation = 0;
-    let opened: CollabRoom<unknown, unknown> | null = null;
-    const open = async () => {
+    const retire = () => {
+      const old = opened.current;
+      opened.current = null;
+      old?.close();
+      setRoom(null);
+    };
+    const open = async (scopeKey?: string) => {
       const current = ++generation;
+      // A delayed or refused join must not leave the previous scope's handle in the board.
+      if (scopeKey !== undefined && opened.current?.scope.key !== scopeKey) retire();
       try {
         const next = await mini.collab.room("board");
         if (current !== generation) {
           next.close();
           return;
         }
-        opened?.close();
-        opened = next;
+        opened.current?.close();
+        opened.current = next;
         setRoom(next);
       } catch {
         /* Presence does not prevent the board from loading. */
       }
     };
-    const off = mini.collab.onScope(() => void open());
+    const off = mini.collab.onScope((scope) => void open(scope.key));
     void open();
     return () => {
       generation++;
       off();
-      opened?.close();
-      setRoom(null);
+      retire();
     };
   }, [enabled]);
   useEffect(() => {
-    room?.setPresence({ selection: selected ? [selected] : [], editing: null });
+    if (room && opened.current === room) room.setPresence({ selection: selected ? [selected] : [], editing: null });
   }, [room, selected]);
   return room;
 }

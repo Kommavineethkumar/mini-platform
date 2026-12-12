@@ -754,7 +754,9 @@ describe("Streamed tokens", () => {
     const onEvent = (ev: unknown) => (c as unknown as { onEvent(ev: unknown): void }).onEvent(ev);
     for (let i = 0; i < 50; i++) onEvent({ type: "text", runId: "r1", delta: `${i} ` });
     onEvent({ type: "thinking", runId: "r1", delta: "hm" });
-    expect(mine).toBe(51);
+    expect(mine).toBe(0);
+    vi.advanceTimersToNextFrame();
+    expect(mine).toBe(1);
     expect(other).toBe(0);
     expect(all).toBe(0);
     expect(c.state.runs.r1.segments.map((s) => s.type)).toEqual(["text", "thinking"]);
@@ -769,7 +771,12 @@ describe("Streamed tokens", () => {
     expect(all).toBe(2);
     offMine();
     onEvent({ type: "text", runId: "r1", delta: "!" });
-    expect(mine).toBe(52);
+    vi.advanceTimersToNextFrame();
+    expect(mine).toBe(1);
+    onEvent({ type: "text", runId: "r2", delta: "pending" });
+    await c.dispose();
+    vi.advanceTimersToNextFrame();
+    expect(other).toBe(0);
     offAll(); offOther();
   });
 
@@ -780,6 +787,7 @@ describe("Streamed tokens", () => {
     await show(c);
     vi.useFakeTimers();
     await act(() => { (c as unknown as { onEvent(ev: unknown): void }).onEvent({ type: "text", runId: "r1", delta: "Hello there" }); });
+    await act(() => { vi.advanceTimersToNextFrame(); });
     expect(root.querySelector('[data-item="i1"]')?.textContent).toContain("Hello there");
   });
 });

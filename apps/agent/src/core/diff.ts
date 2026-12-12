@@ -25,11 +25,14 @@ function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, 
   const max = Math.min(n + m, maxD);
   const offset = max + 1;
   let v = new Int32Array(2 * max + 3);
+  let next = new Int32Array(2 * max + 3);
+  // Store only the active diagonal window [-d..d] (2d + 1 ints) per step instead of full 2*max+3 copies.
   const trace: Int32Array[] = [];
   let found = -1;
   outer: for (let d = 0; d <= max; d++) {
-    trace.push(v.slice());
-    const next = v.slice();
+    const start = offset - d;
+    const end = offset + d + 1;
+    trace.push(v.slice(start, end));
     for (let k = -d; k <= d; k += 2) {
       let x = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1;
       let y = x - k;
@@ -39,12 +42,13 @@ function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, 
       }
       next[offset + k] = x;
       if (x >= n && y >= m) {
-        v = next;
         found = d;
         break outer;
       }
     }
+    const tmp = v;
     v = next;
+    next = tmp;
   }
   if (found < 0) return undefined;
   // Walk back through the trace from (n, m) to (0, 0).
@@ -54,8 +58,9 @@ function myers(a: string[], b: string[], aLo: number, aHi: number, bLo: number, 
   for (let d = found; d > 0; d--) {
     const pv = trace[d];
     const k = x - y;
-    const prevK = k === -d || (k !== d && pv[offset + k - 1] < pv[offset + k + 1]) ? k + 1 : k - 1;
-    const prevX = pv[offset + prevK];
+    // In `pv`, index `i` corresponds to diagonal `k = i - d` (so diagonal `k` is at `d + k`).
+    const prevK = k === -d || (k !== d && pv[d + k - 1] < pv[d + k + 1]) ? k + 1 : k - 1;
+    const prevX = pv[d + prevK];
     const prevY = prevX - prevK;
     while (x > prevX && y > prevY) {
       x--;

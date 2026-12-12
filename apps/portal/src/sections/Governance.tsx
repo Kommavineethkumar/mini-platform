@@ -15,7 +15,7 @@ import type { Webhook } from "../types";
 export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?: (inUse: boolean) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const res = useResource(() => api.sso(org), [org]);
+  const res = useResource(() => api.sso(org), [org], false, ["policy"]);
   const cfg = res.data ?? null;
   const [d, setD] = useState<SsoDraft>(ssoDraft(cfg));
   const [show, setShow] = useState(false);
@@ -82,7 +82,7 @@ export function SsoSection({ editable, onInUse }: { editable: boolean; onInUse?:
 export function WebhooksSection({ editable, onInUse }: { editable: boolean; onInUse?: (inUse: boolean) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
-  const res = useResource(() => api.webhooks(org), [org]);
+  const res = useResource(() => api.webhooks(org), [org], false, ["policy"]);
   const [adding, setAdding] = useState(false);
   const inUse = !!res.data && res.data.length > 0;
   useEffect(() => { onInUse?.(inUse); }, [inUse]);

@@ -65,6 +65,7 @@ export interface VirtualSpecOptions {
   review?: boolean;
   /** Offer `handoff_to_bot`. */
   handoff?: boolean;
+  requestedBotId?: string | null;
   /** Offer `todo_update` (once a checklist exists). */
   todoUpdate?: boolean;
   /** Offer `delegate_parallel` (with `delegate`, when there is more than one source to read). */
@@ -360,7 +361,7 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
       inputSchema: {
         type: "object",
         properties: {
-          botId: { type: "string", minLength: 1 },
+          botId: o.requestedBotId ? { type: "string", enum: [o.requestedBotId] } : { type: "string", minLength: 1 },
           task: { type: "string", minLength: 1, maxLength: 8000 },
           contextSummary: { type: "string", maxLength: 4000, description: "Optional background required to complete the task. Omit if the task is self-contained or the person limited what to share." },
         },

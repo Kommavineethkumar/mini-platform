@@ -184,7 +184,7 @@
           } else {
             text = args.map(show).join(' ');
           }
-          var w = where();
+          var w = (level === 'error' || now() < attachedUntil) ? where() : { s: location.href, ln: 0 };
           emit({ k: 'c', l: level, t: clip(text, 2000), s: clip(w.s, 500), ln: w.ln });
         } catch (_e) { /* never break the page's logging */ }
         return orig.apply(console, args);
@@ -204,9 +204,15 @@
 
   // ------------------------------------------------------------------ network (page-world requests + resource timing)
   if (WANT_NETWORK) {
-    var seen = Object.create(null);
+    const MAX_SEEN = 500;
+    var seen = new Map();
     var absUrl = (u) => { try { return new URL(String(u), location.href).href; } catch (_e) { return String(u); } };
-    var remember = (u) => { seen[absUrl(u)] = now(); };
+    var remember = (u) => {
+      var k = absUrl(u);
+      if (seen.has(k)) seen.delete(k);
+      else if (seen.size >= MAX_SEEN) seen.delete(seen.keys().next().value);
+      seen.set(k, now());
+    };
     if (typeof window.fetch === 'function') {
       var origFetch = window.fetch;
       window.fetch = function (input, init) {
@@ -266,7 +272,7 @@
         new PerformanceObserver((list) => {
           list.getEntries().forEach((e) => {
             var u = e.name;
-            if ((e.initiatorType === 'fetch' || e.initiatorType === 'xmlhttprequest') && seen[u]) return; // reported with its status
+            if ((e.initiatorType === 'fetch' || e.initiatorType === 'xmlhttprequest') && seen.has(u)) return; // reported with its status
             var rec = { k: 'n', u: clip(u, 1000), ty: kind(e.entryType === 'navigation' ? 'navigation' : e.initiatorType), ms: Math.round(e.duration) };
             if (e.entryType === 'navigation') rec.m = 'GET';
             if (e.responseStatus > 0) rec.st = e.responseStatus;

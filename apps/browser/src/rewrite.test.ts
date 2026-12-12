@@ -147,3 +147,18 @@ describe("rewrites in memory", () => {
     expect(rewrites.value).toEqual({});
   });
 });
+
+it.each(["closed", "replaced", "setting off"] as const)("does not call the rewrite provider if the review was %s before startup", async state => {
+  const a = article();
+  const c = condenser("Fixture answer only");
+  openRewrite("t1", a, false);
+  const run = runRewrite("t1", a.blocks, c, false);
+  if (state === "setting off") settings.value = { ...settings.value, labsRewrite: false };
+  else closeRewrite("t1");
+  const replacement = state === "replaced" ? article() : undefined;
+  if (replacement) openRewrite("t1", replacement, false);
+  await run;
+  expect(c.text).not.toHaveBeenCalled();
+  if (replacement) expect(rewriteFor("t1", replacement)?.status).toBe("asking");
+  else expect(rewriteFor("t1", a)).toBeUndefined();
+});

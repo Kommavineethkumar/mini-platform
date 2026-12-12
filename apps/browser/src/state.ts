@@ -1,13 +1,13 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
 import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
-import { historyScope, historyTitle, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
+import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
-import { INTERNAL_SCHEME, urlKey } from "./core/url";
+import { INTERNAL_SCHEME } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
@@ -124,6 +124,12 @@ let queue: Promise<unknown> = Promise.resolve();
 const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
   const p = queue.then(fn, fn);
   queue = p.catch(() => {});
+  return p;
+};
+let historyQueue: Promise<unknown> = Promise.resolve();
+const enqueueHistory = <T>(fn: () => Promise<T>): Promise<T> => {
+  const p = historyQueue.then(fn, fn);
+  historyQueue = p.catch(() => {});
   return p;
 };
 
@@ -268,7 +274,7 @@ function readBookmarks(raw: unknown): BookmarksState {
 function saveVisits(): Promise<void> {
   visitSaveQueued = false;
   if (!unsavedVisits.length) return Promise.resolve();
-  return enqueue(async () => {
+  return enqueueHistory(async () => {
     // Keep in-flight visits visible to clearHistory. Failed writes must never resurrect a deleted visit.
     if (!unsavedVisits.length) return;
     const visits = new Set(unsavedVisits);
@@ -289,14 +295,14 @@ export async function flushHistory(): Promise<void> {
   if (!pendingVisits.length && !pendingTitles.length) return;
   const visits = pendingVisits, titles = pendingTitles;
   pendingVisits = []; pendingTitles = [];
-  await enqueue(async () => {
+  await enqueueHistory(async () => {
     if (titles.length) {
       let list: HistoryEntry[] | undefined;
       try { list = readHistory(await mini.kv.get<unknown>(KV.history)); } catch { /* retried below */ }
       if (list) {
-        // updateTitle matches by URL key and preserves the reference when nothing changed.
+        // Use the same case-sensitive history key as updateTitle when combining several queued title updates.
         const stored = list;
-        const latest = new Map(titles.map(t => [t.scope + urlKey(t.url), t]));
+        const latest = new Map(titles.map(t => [t.scope + historyUrlKey(t.url), t]));
         for (const t of latest.values()) list = updateTitle(list, t.url, t.title, t.scope);
         try {
           if (list !== stored) {

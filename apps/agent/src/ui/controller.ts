@@ -347,7 +347,7 @@ export class Controller {
   private platform: AgentPlatform;
   private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
   private listeners = new Set<() => void>();
-  /** Who draws one run's streamed text: told of each token, while everyone else hears of tokens at most every `STREAM_NOTIFY_MS`. */
+  /** Who draws one run's streamed text: updated once per frame, while everyone else hears of tokens at most every `STREAM_NOTIFY_MS`. */
   private runListeners = new Map<string, Set<() => void>>();
   private streamNotify: ReturnType<typeof setTimeout> | undefined;
   /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts), once loaded (`loadBots`). */
@@ -832,12 +832,33 @@ export class Controller {
     };
   }
 
-  /** A streamed token: the run's own listeners redraw it now, and the rest of the view (the list, the composer, the
-   * inspector) catches up once per `STREAM_NOTIFY_MS` instead of once per token. Any `set` in between catches them up too. */
+  private pendingRunFrames = new Set<string>();
+  private runFrameRaf = 0;
+
+  private flushRunFrames() {
+    this.runFrameRaf = 0;
+    if (!this.pendingRunFrames.size) return;
+    const ids = [...this.pendingRunFrames];
+    this.pendingRunFrames.clear();
+    for (const id of ids) {
+      const own = this.runListeners.get(id);
+      if (own) for (const l of [...own]) l();
+    }
+  }
+
+  /** A streamed token: the run's own listeners redraw at most once per animation frame, and the rest of the view
+   * catches up once per `STREAM_NOTIFY_MS` instead of once per token. Any `set` in between catches them up too. */
   private streamed(runId: string, run: Run) {
     this.state = { ...this.state, runs: { ...this.state.runs, [runId]: run } };
     const own = this.runListeners.get(runId);
-    if (own) for (const l of [...own]) l();
+    if (own?.size && !this.disposed) {
+      if (typeof requestAnimationFrame === "function") {
+        this.pendingRunFrames.add(runId);
+        if (!this.runFrameRaf) this.runFrameRaf = requestAnimationFrame(() => this.flushRunFrames());
+      } else {
+        for (const l of [...own]) l();
+      }
+    }
     if (this.streamNotify === undefined && !this.disposed) {
       this.streamNotify = setTimeout(() => {
         this.streamNotify = undefined;
@@ -846,8 +867,15 @@ export class Controller {
     }
   }
 
-  set(patch: Partial<UiState>) {
+  private cancelStreamRedraw() {
+    if (this.runFrameRaf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.runFrameRaf);
+    this.runFrameRaf = 0;
+    this.pendingRunFrames.clear();
     if (this.streamNotify !== undefined) { clearTimeout(this.streamNotify); this.streamNotify = undefined; }
+  }
+
+  set(patch: Partial<UiState>) {
+    this.cancelStreamRedraw();
     const chips = "attachments" in patch && patch.attachments !== this.state.attachments;
     if ("failedSend" in patch) this.failedSendGen++;
     this.state = { ...this.state, ...patch };
@@ -875,7 +903,7 @@ export class Controller {
    */
   dispose(): Promise<void> {
     if (this.disposed) return Promise.resolve();
-    if (this.streamNotify !== undefined) { clearTimeout(this.streamNotify); this.streamNotify = undefined; }
+    this.cancelStreamRedraw();
     this.graphRun?.abort.abort();
     this.skillOfferAbort?.abort();
     for (const sess of this.sessionMap.values()) for (const q of sess.snapshot.queue) if (q.id.startsWith("out_")) sess.remove(q.id);
@@ -2894,8 +2922,21 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
-    // Stain (labs): a paste's values are kept before the run that reads them starts (`noteClipboardStain`).
-    if (this.stainClipWrite) await this.stainClipWrite;
+    // Stain (labs): wait for the paste's marks, but keep the send tied to the chat and draft at the press.
+    if (this.stainClipWrite) {
+      const nav = this.navSeq, workspace = this.selWorkspace;
+      const draftRevision = this.draftRevision(this.state.conv?.id), attachments = this.state.attachments;
+      await this.stainClipWrite;
+      if (this.disposed) return false;
+      if (nav !== this.navSeq || workspace !== this.selWorkspace) {
+        this.note("The chat changed before the message went out. It was not sent.");
+        return false;
+      }
+      if (opts.fromDraft && (draftRevision !== this.draftRevision(this.state.conv?.id) || attachments !== this.state.attachments)) {
+        this.note("The draft changed while Mini saved the paste’s source marks. Review it and send again.");
+        return false;
+      }
+    }
     const recoveryId = !opts.attachments || opts.fromDraft ? this.shownRec() : undefined;
     const recovery = recoveryId ? this.reviewedDrafts.get(recoveryId) : undefined;
     if (recovery && !opts.fromDraft) {

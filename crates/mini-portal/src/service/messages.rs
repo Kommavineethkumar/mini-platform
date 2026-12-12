@@ -277,6 +277,9 @@ fn outside_members<'a>(
     let (kind, scope, origin) = conv;
     let mut out: BTreeMap<Peer, Vec<Address>> = BTreeMap::new();
     for a in addresses {
+        if a.is_local() && !local.contains(a) {
+            continue;
+        }
         let peer = match federation::reach(tx, &org.id, a)? {
             Reach::Here => continue,
             Reach::Local if !local.contains(a) => continue,
@@ -522,11 +525,25 @@ fn answer(tx: &mut dyn Tx, user: &User, c: &ConversationRow) -> MiniResult<Value
     let mut v = conversation_json(user, c, &members, None);
     v["origins"] = member_origins(tx, &c.org_id, &members, &mut BTreeMap::new())?;
     let mut names = serde_json::Map::new();
+    let local_user_ids: Vec<&str> = members
+        .iter()
+        .filter_map(|m| match &m.address {
+            Address::User { id, host: None } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let users_by_id: HashMap<String, User> = tx
+        .users_by_ids(&local_user_ids)?
+        .into_iter()
+        .map(|u| (u.id.clone(), u))
+        .collect();
     for m in &members {
         let name = match &m.address {
             Address::Bot { bot, .. } => Some(bot.clone()),
             // A remote address names someone on another portal, never the local user with the same id.
-            Address::User { id, host: None } => tx.user_by_id(id)?.map(|u| if u.name.trim().is_empty() { u.email } else { u.name }),
+            Address::User { id, host: None } => users_by_id
+                .get(id)
+                .map(|u| if u.name.trim().is_empty() { u.email.clone() } else { u.name.clone() }),
             Address::User { .. } | Address::System(_) => None,
         };
         if let Some(n) = name {
@@ -809,23 +826,19 @@ pub fn history(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, q: History
             (rows, more)
         }
     };
+    let msg_ids: Vec<&str> = rows.iter().map(|m| m.id.as_str()).collect();
+    let (mut fed_keys, mut fed_notices) = tx.fed_message_meta_of(&msg_ids)?;
     let mut messages = Vec::with_capacity(rows.len());
     for m in &rows {
-        messages.push(stored_message_json(tx, m)?);
+        let mut v = message_json(m);
+        if let Some(origin) = fed_keys.remove(&m.id).and_then(|k| FedId::parse(&k)) {
+            v["origin"] = json!(origin.portal);
+        } else if let Some(n) = fed_notices.remove(&m.id) {
+            v["notice"] = n;
+        }
+        messages.push(v);
     }
     Ok(json!({"conversation": conv.id, "head": conv.head, "messages": messages, "more": more}))
-}
-
-/// [`message_json`] with what federation knows of it: `origin` (the portal it came from, or `local` for another org here)
-/// and `notice` (a "not delivered" the portal wrote, never sent on).
-fn stored_message_json(tx: &mut dyn Tx, m: &MessageRow) -> MiniResult<Value> {
-    let mut v = message_json(m);
-    if let Some(origin) = tx.fed_message_key(&m.id)?.and_then(|k| FedId::parse(&k)) {
-        v["origin"] = json!(origin.portal);
-    } else if let Some(n) = tx.fed_notice(&m.id)? {
-        v["notice"] = n;
-    }
-    Ok(v)
 }
 
 /// `message.created` for message `message` (its JSON) in `conv`: the whole message while it is small enough.
@@ -885,11 +898,21 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     }
     require_write(tx, user, &conv.org_id, &conv.scope)?;
     check_body(&input.body)?;
-    let org = tx.org_by_id(&conv.org_id)?.ok_or_else(not_found)?;
-    let origin = federation::origin_of(tx, &conv.id)?;
-    let recorded: BTreeSet<Address> = tx.fed_outside(&conv.id)?.into_iter().collect();
     let others: Vec<&Address> = members.iter().map(|m| &m.address).filter(|a| **a != from).collect();
-    let outside = outside_members(tx, &org, (conv.kind, &conv.scope, Some(&origin)), others, &recorded, fed)?;
+    let has_remote = others.iter().any(|a| !a.is_local());
+    let recorded: BTreeSet<Address> = if conv.kind != ConversationKind::Channel && conv.scope == ConversationScope::Org {
+        tx.fed_outside(&conv.id)?.into_iter().collect()
+    } else {
+        BTreeSet::new()
+    };
+    let (org_opt, outside) = if has_remote || !recorded.is_empty() {
+        let org = tx.org_by_id(&conv.org_id)?.ok_or_else(not_found)?;
+        let origin = federation::origin_of(tx, &conv.id)?;
+        let outside = outside_members(tx, &org, (conv.kind, &conv.scope, Some(&origin)), others, &recorded, fed)?;
+        (Some(org), outside)
+    } else {
+        (None, BTreeMap::new())
+    };
     let via = match &from {
         // The bot is named by its address; whatever the client sends as `via` cannot disguise it.
         Address::Bot { bot, .. } => Some(bot.clone()),
@@ -944,7 +967,13 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     };
     tx.message_insert(&m)?;
     tx.conversation_mark_read(&conv.id, &from, m.seq)?;
-    federation::outbox::enqueue(tx, &org, &conv, &m, outside, fed.max_pending)?;
+    if !outside.is_empty() {
+        let org = match org_opt {
+            Some(o) => o,
+            None => tx.org_by_id(&conv.org_id)?.ok_or_else(not_found)?,
+        };
+        federation::outbox::enqueue(tx, &org, &conv, &m, outside, fed.max_pending)?;
+    }
     for person in &people {
         // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
         if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
@@ -983,22 +1012,52 @@ pub fn mailbox(tx: &mut dyn Tx, user: &User, org_key: &str, q: MailboxQ, fed: &F
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let q = MailboxQ { as_address: q.as_address.map(|a| own_address(user, Some(a), fed)).transpose()? };
-    let mut items = Vec::new();
-    let mut seen = BTreeMap::new();
+    let mut sees: HashMap<String, bool> = HashMap::new();
+    let mut visible = Vec::new();
     for c in tx.conversations_for_owner(&org.id, &user.id, Some(ConversationKind::Mail))? {
-        let members = tx.conversation_members(&c.id)?;
-        if let Some(a) = &q.as_address {
-            if !members.iter().any(|m| m.address == *a) {
-                continue;
+        let key = match &c.scope {
+            ConversationScope::Org => String::new(),
+            ConversationScope::Workspace(w) => format!("w:{w}"),
+            ConversationScope::Project { project, .. } => format!("p:{project}"),
+        };
+        let ok = match sees.get(&key) {
+            Some(&ok) => ok,
+            None => {
+                let ok = sees_scope(tx, user, &c.org_id, &c.scope)?;
+                sees.insert(key, ok);
+                ok
             }
+        };
+        if ok {
+            visible.push(c);
         }
-        if !sees_scope(tx, user, &c.org_id, &c.scope)? {
-            continue;
-        }
+    }
+    let all_ids: Vec<&str> = visible.iter().map(|c| c.id.as_str()).collect();
+    let mut members_map: HashMap<String, Vec<ConversationMember>> = HashMap::new();
+    for (id, m) in tx.conversation_members_of(&all_ids)? {
+        members_map.entry(id).or_default().push(m);
+    }
+    let filtered: Vec<(ConversationRow, Vec<ConversationMember>)> = visible
+        .into_iter()
+        .filter_map(|c| {
+            let members = members_map.remove(&c.id).unwrap_or_default();
+            if let Some(a) = &q.as_address {
+                if !members.iter().any(|m| m.address == *a) {
+                    return None;
+                }
+            }
+            Some((c, members))
+        })
+        .collect();
+    let tail_ids: Vec<&str> = filtered.iter().map(|(c, _)| c.id.as_str()).collect();
+    let mut tails: HashMap<String, MessageRow> = tx.messages_tail_of(&tail_ids)?.into_iter().collect();
+    let mut items = Vec::with_capacity(filtered.len());
+    let mut seen = BTreeMap::new();
+    for (c, members) in filtered {
         let mut v = conversation_json(user, &c, &members, q.as_address.as_ref());
         v["origins"] = member_origins(tx, &c.org_id, &members, &mut seen)?;
         let floor = floor(user, &members);
-        if let Some(last) = tx.messages_tail(&c.id, 1)?.pop().filter(|m| m.seq > floor) {
+        if let Some(last) = tails.remove(&c.id).filter(|m| m.seq > floor) {
             let mut preview = json!({"id": last.id, "seq": last.seq, "from": last.from, "at": last.at, "preview": chars(&last.body, PREVIEW_CHARS)});
             if let Some(s) = &last.subject {
                 preview["subject"] = json!(s);

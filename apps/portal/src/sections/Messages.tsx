@@ -136,6 +136,8 @@ export function Messages() {
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
+        const batch: Record<string, ChatMessage> = {};
+        let found = false;
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
           // A refresh of the list may leave this conversation's head unchanged. Keep one read for that exact head.
           const key = JSON.stringify([c.id, c.head]);
@@ -154,10 +156,12 @@ export function Messages() {
             const message = await read;
             if (live && message) {
               fetched.current.set(c.id, c.head);
-              setPreviews((before) => ({ ...before, [c.id]: message }));
+              batch[c.id] = message;
+              found = true;
             }
           } catch { /* A later list refresh may retry; an old request must not clear the current preview. */ }
         }));
+        if (live && found) setPreviews((before) => ({ ...before, ...batch }));
       }
     })();
     return () => { live = false; };
@@ -171,6 +175,8 @@ export function Messages() {
   }, [s.nav.params.conversation, s.nav.params.message]);
   const openIdRef = useRef(openId);
   openIdRef.current = openId;
+  const convsRef = useRef(convs);
+  convsRef.current = convs;
 
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
@@ -195,20 +201,32 @@ export function Messages() {
         observedHeads.set(id, seq);
         const value = d.message as Message | undefined;
         const m = value?.conversation === id && value.seq === seq && typeof value.body === "string" ? value : undefined;
+        const known = convsRef.current.some((c) => c.id === id);
+        // Any live change invalidates an older list snapshot still in flight.
+        listRead.current++;
         setConvs((list) => {
           const at = list.findIndex((c) => c.id === id);
           if (at < 0) return list;
           const c = list[at]!;
-          const next = { ...c, head: Math.max(c.head, seq), lastAt: Math.max(c.lastAt ?? 0, m?.at ?? Date.now()), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
+          const head = Math.max(c.head, seq);
+          const mine = m
+            ? c.mine.map((x) => {
+              if (x.address !== me) return x;
+              const readSeq = m.from === me || openIdRef.current === id ? Math.max(x.readSeq, head) : x.readSeq;
+              return { ...x, readSeq, unread: Math.max(0, head - readSeq) };
+            })
+            : c.mine;
+          const next = { ...c, head, mine, lastAt: Math.max(c.lastAt ?? 0, m?.at ?? Date.now()), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
         if (m) { fetched.current.set(id, seq); setPreviews((p) => ({ ...p, [id]: m })); }
-        soon();
+        // Known conversations with inline messages are already up-to-date; only refetch when new or missing inline payload.
+        if (!known || !m) soon();
       }));
       offs.push(mini.on("portal.resync", (e: any) => { if (ours(e)) soon(); }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); offs.forEach((f) => f()); };
-  }, [s.account, org, load, observedHeads]);
+  }, [s.account, org, load, observedHeads, me]);
 
   const markedRead = useCallback((id: string, seq: number) => {
     if (activeReadScope.current !== confirmedReads) return;

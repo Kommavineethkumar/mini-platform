@@ -206,14 +206,36 @@ function useStickToBottom(dep: unknown) {
     el.current = node;
     if (!node) return;
     pinned.current = true;
+    let raf = 0;
+    const pinNow = () => {
+      raf = 0;
+      if (pinned.current) node.scrollTop = node.scrollHeight;
+    };
+    const schedulePin = () => {
+      if (!pinned.current || raf) return;
+      if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(pinNow);
+      else pinNow();
+    };
     const on = () => (pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80);
     node.addEventListener("scroll", on, { passive: true });
-    // The streaming reply grows frame by frame between `dep` changes (see `useFlowedText`), so follow the thread's own growth too.
-    const follow = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { if (pinned.current) node.scrollTop = node.scrollHeight; });
-    follow?.observe(node, { childList: true, subtree: true, characterData: true });
+    // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
+    const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedulePin);
+    const observed = new Set<Element>();
+    const syncObserved = () => {
+      if (!ro) return;
+      const kids = new Set<Element>(Array.from(node.children));
+      for (const prev of observed) if (!kids.has(prev)) { ro.unobserve(prev); observed.delete(prev); }
+      for (const c of kids) if (!observed.has(c)) { ro.observe(c); observed.add(c); }
+    };
+    syncObserved();
+    // Without resize notifications, text inside an existing reply can still grow the thread.
+    const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { syncObserved(); schedulePin(); });
+    mo?.observe(node, { childList: true, subtree: !ro, characterData: !ro });
     detach.current = () => {
+      if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
       node.removeEventListener("scroll", on);
-      follow?.disconnect();
+      ro?.disconnect();
+      mo?.disconnect();
     };
   }, []);
   useEffect(() => {

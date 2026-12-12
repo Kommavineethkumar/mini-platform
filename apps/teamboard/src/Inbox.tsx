@@ -169,6 +169,8 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
+        const batch: Record<string, ChatMessage> = {};
+        let found = false;
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
           fetched.set(c.id, c.head);
           const h = msgs.open(c.id);
@@ -176,17 +178,22 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
             const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
             if (fetched.get(c.id) !== c.head) return;
             if (!previewScope.open || previewScope.heads.get(c.id) !== c.head) { fetched.delete(c.id); return; }
-            if (page.length) setPreviews((p) => ({ ...p, [c.id]: page[page.length - 1] }));
+            if (page.length) { batch[c.id] = page[page.length - 1]!; found = true; }
           } catch {
             if (fetched.get(c.id) === c.head) fetched.delete(c.id);
           } finally { h.close(); }
         }));
+        if (live && found) setPreviews((p) => ({ ...p, ...batch }));
       }
     })();
     return () => { live = false; };
   }, [convs, msgs, previewScope, fetched]);
 
   const [openId, setOpenId] = useState<string | null>(null);
+  const openIdRef = useRef(openId);
+  openIdRef.current = openId;
+  const convsRef = useRef(convs);
+  convsRef.current = convs;
   const navigation = useMemo(() => ({ open: true, revision: 0 }), [msgs]);
   useLayoutEffect(() => {
     navigation.open = true;
@@ -205,21 +212,32 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         if (!ours(e)) return;
         const d = (e.data ?? {}) as { conversation?: string; seq?: number; message?: Message };
         const cid = d.conversation;
+        const seq = Number(d.seq) || 0;
         const m = d.message;
+        const known = typeof cid === "string" && convsRef.current.some((c) => c.id === cid);
         setConvs((list) => {
           const at = list.findIndex((c) => c.id === cid);
           const c = list[at];
           if (!c) return list;
-          const next = { ...c, head: Math.max(c.head, Number(d.seq) || 0), lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
+          const head = Math.max(c.head, seq);
+          const mine = m
+            ? c.mine.map((x) => {
+              if (x.address !== me) return x;
+              const readSeq = m.from === me || openIdRef.current === cid ? Math.max(x.readSeq, head) : x.readSeq;
+              return { ...x, readSeq, unread: Math.max(0, head - readSeq) };
+            })
+            : c.mine;
+          const next = { ...c, head, mine, lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
         if (m && cid) { fetched.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
-        soon();
+        // Only trigger a full HTTP list+inbox refetch when the conversation is new or lacked an inline payload.
+        if (!known || !m) soon();
       }));
       offs.push(mini.on("portal.resync", (e) => { if (ours(e)) soon(); }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); for (const off of offs) off(); };
-  }, [id.account, id.org, load, fetched]);
+  }, [id.account, id.org, load, fetched, me]);
 
   // Sends that waited offline go out again when the view comes back.
   useEffect(() => {
@@ -520,11 +538,15 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const draftVersion = useRef(0);
+  const renderedDraft = draftVersion.current;
   const input = useRef<HTMLTextAreaElement>(null);
   const options = query ? suggest(people, query.query) : [];
   const listId = "tb-in-people";
 
   const typed = (el: HTMLTextAreaElement) => {
+    draftVersion.current++;
     setDraft(el.value);
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
@@ -533,6 +555,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
     const el = input.current;
     if (!el || !query) return;
     const caret = el.selectionStart ?? draft.length;
+    draftVersion.current++;
     setDraft(`${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`);
     setPicked((x) => (x.some((y) => y.address === p.address) ? x : [...x, p]));
     setQuery(null);
@@ -541,11 +564,20 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   };
   const submit = async () => {
     const body = encodeMentions(draft, picked).trim();
-    if (!body || busy) return;
+    if (!body || sending.current || renderedDraft !== draftVersion.current) return;
+    sending.current = true;
     setBusy(true);
-    const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
-    setBusy(false);
-    if (ok) { setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus(); }
+    try {
+      const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
+      // The composer remains editable while sending; a reply can clear only the draft it sent.
+      if (ok && draftVersion.current === renderedDraft) {
+        draftVersion.current++;
+        setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus();
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   };
   const onKey = (e: KeyboardEvent) => {
     if (options.length) {
@@ -559,7 +591,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   return (
     <form class="tb-in-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <span id="tb-in-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => setSubject((e.target as HTMLInputElement).value)} />}
+      {kind === "mail" && <input class="inp tb-in-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => { draftVersion.current++; setSubject(e.currentTarget.value); }} />}
       <div class="tb-in-compose-row">
         <div class="tb-in-input">
           <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="tb-in-keys" placeholder="Message, @ to mention" value={draft}
