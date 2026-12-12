@@ -25,7 +25,7 @@ export type { FollowUp, Queued, SessionState };
  * none, and then Undo leaves the file as it is). Memory only.
  */
 export interface StainFileSwap { path: string; from: string; to: string; before: string; writtenSha256?: string; app?: "files"; writtenRevision?: string; at: number }
-export interface MailBotView { id: string; title: string; address?: string; reason?: MailOffReason; records: BotMailRecord[]; unread: number }
+export interface MailBotView { id: string; title: string; address?: string; reason?: MailOffReason; records?: BotMailRecord[]; unread: number }
 export interface MailViewState { loading: boolean; bots: MailBotView[] }
 
 /** One bot on the Work page: its queue on the team's boards. `held`: tasks whose report waits on this device. */

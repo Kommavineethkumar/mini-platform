@@ -121,8 +121,11 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   const mail = s.mail;
   if (!mail || (mail.loading && !mail.bots.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
   if (!mail.bots.length) return <div class="ag-scroll"><Empty icon="mail" title="No bots yet" sub="This is where each bot's mail shows. In a team workspace a bot gets a mail address people and other bots can write to." action={onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>} /></div>;
-  const count = (t: MailTab) => mail.bots.reduce((n, b) => n + b.records.filter((r) => mailTabsOf(r).includes(t)).length, 0);
-  const items = MAIL_TABS.map((t) => ({ value: t.value, label: <>{t.label}<span class="ag-mail-count num" aria-hidden="true">{count(t.value)}</span><span class="visually-hidden">, {count(t.value)}</span></> }));
+  const complete = mail.bots.every((b) => b.records !== undefined);
+  const items = MAIL_TABS.map((t) => {
+    const count = complete ? mail.bots.reduce((n, b) => n + (b.records?.filter((r) => mailTabsOf(r).includes(t.value)).length ?? 0), 0) : undefined;
+    return { value: t.value, label: <>{t.label}<span class="ag-mail-count num" aria-hidden="true">{count ?? "?"}</span><span class="visually-hidden">, {count ?? "count unavailable"}</span></> };
+  });
   const undo = async (d: Deleted) => {
     setUndoNote("");
     try {
@@ -153,8 +156,8 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
         )}
         <div role="tabpanel" aria-label={MAIL_TABS.find((t) => t.value === tab)?.label} data-tab={tab}>
           {mail.bots.map((b) => {
-            const waiting = b.records.filter((r) => r.state === "waiting").length;
-            const records = b.records.filter((r) => mailTabsOf(r).includes(tab));
+            const waiting = b.records?.filter((r) => r.state === "waiting").length ?? 0;
+            const records = b.records?.filter((r) => mailTabsOf(r).includes(tab));
             return (
               <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: mail`}>
                 <header>
@@ -163,8 +166,11 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                   {waiting > 0 && <Pill kind="agent">{waiting} waiting for you</Pill>}
                   {b.unread > 0 && <Pill kind="neutral">{b.unread} unread</Pill>}
                 </header>
+                {!records && <div class="hint">
+                  <span role="status">Could not read saved mail.</span>{" "}<Button size="sm" disabled={mail.loading} onClick={() => void c.loadMail().catch(() => undefined)}>Retry saved mail</Button>
+                </div>}
                 {!b.address && b.reason ? <div class="hint" role="status">{MAIL_OFF_TEXT[b.reason]}</div>
-                  : records.length ? (
+                  : records?.length ? (
                     <ul class="ag-mail-list">
                       {records.map((r) => r.notice ? (
                         // The portal's own line about the bot's mail: never shown as something anyone wrote.
@@ -183,7 +189,7 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                         </li>
                       ))}
                     </ul>
-                  ) : <EmptyPanel size="inline" icon={null} title={TAB_EMPTY[tab]} />}
+                  ) : records && <EmptyPanel size="inline" icon={null} title={TAB_EMPTY[tab]} />}
               </section>
             );
           })}

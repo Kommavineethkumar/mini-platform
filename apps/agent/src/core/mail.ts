@@ -249,11 +249,11 @@ function capped(list: BotMailRecord[]): BotMailRecord[] {
 }
 
 export async function listBotMail(kv: KvStore, botId: string): Promise<BotMailRecord[]> {
-  return recordsOf(await kv.get(botMailKey(botId)).catch(() => undefined));
+  return recordsOf(await kv.get(botMailKey(botId)));
 }
 
 export async function getBotMail(kv: KvStore, botId: string, messageId: string): Promise<BotMailRecord | undefined> {
-  return (await listBotMail(kv, botId)).find((r) => r.id === messageId);
+  return (await listBotMail(kv, botId).catch(() => [])).find((r) => r.id === messageId);
 }
 
 /**

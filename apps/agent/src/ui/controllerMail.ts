@@ -109,7 +109,7 @@ export class ControllerMail {
     await h.port.ready();
     const bots = h.state.convs.filter((c) => c.bot);
     const rows = await Promise.all(bots.map(async (b): Promise<MailBotView> => {
-      const records = [...(await listBotMail(h.platform.store, b.id))].reverse();
+      const records = await listBotMail(h.platform.store, b.id).then((list) => list.reverse(), () => undefined);
       const before = h.port.status(b.id);
       const unread = "address" in before
         ? await h.port.inbox(before.address).then((items) => items.reduce((n, i) => n + (i.mine.find((m) => m.address === before.address)?.unread ?? 0), 0), () => 0)
