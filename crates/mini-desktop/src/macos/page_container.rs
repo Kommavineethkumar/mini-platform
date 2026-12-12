@@ -8,6 +8,13 @@ use objc2_app_kit::{NSAutoresizingMaskOptions, NSUserInterfaceItemIdentification
 use objc2_foundation::{MainThreadMarker, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use objc2_web_kit::WKWebView;
 
+/// `CACCornerMask` of the bottom corners in an unflipped layer (MinX|MaxX at minY).
+#[allow(dead_code)] // the lifecycle example shares this file but never rounds corners
+const BOTTOM_CORNERS: usize = 0b0011;
+/// The same for a flipped view, where the bottom is maxY.
+#[allow(dead_code)]
+const BOTTOM_CORNERS_FLIPPED: usize = 0b1100;
+
 /// Each page owns a clipped sibling space for WebKit's docked inspector.
 pub struct ChildContainer(Retained<NSView>);
 
@@ -46,6 +53,28 @@ impl ChildContainer {
         self.0.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
         if self.0.subviews().count() == 1 {
             wk.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
+        }
+    }
+
+    /// Round the bottom two corners only (logical points; 0 is square). The layer keeps `masksToBounds`, so the
+    /// page is clipped to the rounded shape; `maskedCorners` limits the radius to the bottom edge.
+    #[allow(dead_code)]
+    pub fn set_bottom_radius(&self, radius: f64) {
+        let radius = if radius.is_finite() { radius.max(0.0) } else { 0.0 };
+        // SAFETY: CALayer setters on the main thread, only when the container has a layer.
+        unsafe {
+            let layer: Option<Retained<AnyObject>> = msg_send![&*self.0, layer];
+            let Some(layer) = layer else { return };
+            // The container's own flip decides which edge is "bottom": an unflipped (AppKit default) layer has its
+            // minY at the visual bottom (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner = 1 | 2); a flipped one
+            // has it at the top, so the bottom corners are MinXMaxY | MaxXMaxY = 4 | 8.
+            let mask: usize = if self.0.isFlipped() { BOTTOM_CORNERS_FLIPPED } else { BOTTOM_CORNERS };
+            let _: () = msg_send![&*layer, setMaskedCorners: mask];
+            // The continuous curve is the one macOS windows and controls use: it eases into the straight edge
+            // instead of meeting it at the end of a circular arc.
+            let _: () = msg_send![&*layer, setCornerCurve: objc2_quartz_core::kCACornerCurveContinuous];
+            let _: () = msg_send![&*layer, setCornerRadius: radius];
+            let _: () = msg_send![&*layer, setMasksToBounds: true];
         }
     }
 
