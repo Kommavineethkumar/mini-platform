@@ -334,34 +334,37 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
     const chat = chats.get(summary.conversationId);
     const unfinishedChat = chat?.lastRunId === summary.id && (chat.lastStatus === "running" || chat.lastStatus === "waiting" || chat.lastStatus === "interrupted");
     if (summary.status !== "running" && summary.status !== "waiting" && summary.status !== "interrupted" && !unfinishedChat) continue;
-    // Leave an unreadable record untouched for a later pass; it cannot stop recovery of other chats.
-    const run = await store.getRun(summary.id).catch(() => undefined);
-    if (!run?.resume || run.conversationId !== summary.conversationId) continue;
-    if (run.status === "interrupted") {
-      const conv = await store.getConversation(run.conversationId);
-      if (summary.status !== run.status || (conv?.lastRunId === run.id && (conv.lastStatus !== run.status || conv.executionOwner?.generation !== run.resume.generation))) {
-        await publishStatus(store, run);
-        interrupted.push(run);
+    try {
+      const run = await store.getRun(summary.id);
+      if (!run?.resume || run.conversationId !== summary.conversationId) continue;
+      if (run.status === "interrupted") {
+        const conv = await store.getConversation(run.conversationId);
+        if (summary.status !== run.status || (conv?.lastRunId === run.id && (conv.lastStatus !== run.status || conv.executionOwner?.generation !== run.resume.generation))) {
+          await publishStatus(store, run);
+          interrupted.push(run);
+        }
+        continue;
       }
-      continue;
+      if (run.status !== "running" && run.status !== "waiting") {
+        await store.refreshRunIndex(run.id);
+        await store.modifyConversation(run.conversationId, (conv) => {
+          if (conv.lastRunId !== run.id || (conv.lastStatus !== "running" && conv.lastStatus !== "waiting" && conv.lastStatus !== "interrupted")) return false;
+          conv.lastStatus = run.status;
+          conv.doneAt = run.endedAt;
+          if (run.endedAt) conv.updatedAt = Math.max(conv.updatedAt, run.endedAt);
+        });
+        interrupted.push(run);
+        continue;
+      }
+      if (summary.status !== run.status) await store.refreshRunIndex(run.id);
+      if (now - run.resume.heartbeatAt <= OWNER_TIMEOUT_MS) continue;
+      const next: Run = { ...run, status: "interrupted", reason: "interrupted", resume: { ...run.resume, generation: run.resume.generation + 1 } };
+      if (!await cas(K.run(run.id), run, next)) continue;
+      await publishStatus(store, next);
+      interrupted.push(next);
+    } catch {
+      // A chat read or repair can fail independently. Leave it for a later scan, not the other chats.
     }
-    if (run.status !== "running" && run.status !== "waiting") {
-      await store.refreshRunIndex(run.id);
-      await store.modifyConversation(run.conversationId, (conv) => {
-        if (conv.lastRunId !== run.id || (conv.lastStatus !== "running" && conv.lastStatus !== "waiting" && conv.lastStatus !== "interrupted")) return false;
-        conv.lastStatus = run.status;
-        conv.doneAt = run.endedAt;
-        if (run.endedAt) conv.updatedAt = Math.max(conv.updatedAt, run.endedAt);
-      });
-      interrupted.push(run);
-      continue;
-    }
-    if (summary.status !== run.status) await store.refreshRunIndex(run.id);
-    if (now - run.resume.heartbeatAt <= OWNER_TIMEOUT_MS) continue;
-    const next: Run = { ...run, status: "interrupted", reason: "interrupted", resume: { ...run.resume, generation: run.resume.generation + 1 } };
-    if (!await cas(K.run(run.id), run, next)) continue;
-    await publishStatus(store, next);
-    interrupted.push(next);
   }
   return interrupted;
 }
