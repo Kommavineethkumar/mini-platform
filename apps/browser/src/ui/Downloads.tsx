@@ -5,6 +5,8 @@ import { cancelDownload, cancellingDownloads, openDownloadInReader, openingDownl
 import { copyAndToast } from "../tabActions";
 import { Popup } from "./common";
 import { downloadsLandOn, openShelf } from "../landing";
+import { downloadOriginOf } from "../askWhere";
+import { downloadOriginLine } from "../core/askDownload";
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
@@ -32,12 +34,16 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         {finished.length > 0 && <Button size="sm" kind="ghost" onClick={() => actOnList(() => clearDownloads(finished))}>Clear</Button>}
       </div>
       {list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
-      {list.map((d) => (
+      {list.map((d) => {
+        // Labs, Ask from where it asked, round sixty (core/askDownload.ts): where this download came from, while the row is listed.
+        const origin = d.private ? undefined : downloadOriginOf(d.id);
+        return (
         <div class="dl-row" key={d.id}>
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : "file"} size={16} /></span>
           <div class="dl-main">
             <div class="dl-name" title={d.name}>{d.name}</div>
             <div class="dl-sub" style={{ color: d.state === "failed" ? "var(--danger-ink)" : undefined }}>{statusLine(d, now)}{d.private ? " · Private" : ""}</div>
+            {origin && <div class="dl-sub dl-from" data-download-from="">{downloadOriginLine(origin)}</div>}
             {canOpenInReader(d) && <Button size="sm" kind="ghost" disabled={opening.includes(d.id)} onClick={() => actOnList(() => void openDownloadInReader(d))}>{opening.includes(d.id) ? "Opening…" : "Open in Reader"}</Button>}
             {d.state === "started" && <div class="dl-bar" aria-hidden="true"><span /></div>}
           </div>
@@ -49,7 +55,8 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           {d.state === "started" && <Button size="sm" kind="ghost" disabled={cancelling.includes(d.id)} onClick={() => actOnList(() => void cancelDownload(d.id))}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
           <IconButton icon="x" label={`Remove ${d.name} from the list`} size={13} onClick={() => actOnList(() => removeDownload(d.id))} />
         </div>
-      ))}
+        );
+      })}
       <div class="dl-foot muted">{inProgress(list) ? `${inProgress(list)} in progress` : "Files are saved to your Downloads folder."}</div>
     </Popup>
   );
