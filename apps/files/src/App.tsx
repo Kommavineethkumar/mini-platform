@@ -320,9 +320,9 @@ export function App() {
       setRecentRead({ kind: "ready", workspace });
     } catch { if (current()) setRecentRead({ kind: "error", workspace }); }
   };
-  const loadBookmarks = async () => {
+  const loadBookmarks = async (supersede = false) => {
     const workspace = mini.context?.workspace;
-    if (!mounted.current || (bookmarkReading.current && bookmarkReading.current.workspace === workspace)) return;
+    if (!mounted.current || (!supersede && bookmarkReading.current && bookmarkReading.current.workspace === workspace)) return;
     const read = { workspace };
     bookmarkReading.current = read;
     const current = () => mounted.current && bookmarkReading.current === read && workspace === mini.context?.workspace;
@@ -678,7 +678,7 @@ export function App() {
           if (dirtyRef.current) { closeDiskReview(); setSelection(moved(selection)); setRecent((paths) => paths.map((p) => inside(p) ? moved(p) : p)); if (checkpointOpen) void loadCheckpointList(moved(selection)); }
           else void openFile(moved(selection), true);
         }
-        void api.bookmarks().then((r) => setBookmarks(r.bookmarks)).catch(() => {});
+        void loadBookmarks(true);
       }
     } catch (e) { setNameError(explain(e)); }
     finally { submittingName.current = false; setNamePending(false); }

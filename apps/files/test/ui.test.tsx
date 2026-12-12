@@ -7,7 +7,7 @@ import { contentHash } from "../src/core";
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
-  recent: vi.fn(async (): Promise<{ items: { id: string }[] }> => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
+  recent: vi.fn(async (): Promise<{ items: { id: string }[] }> => ({ items: [] })), bookmarks: vi.fn(async (): Promise<{ bookmarks: string[] }> => ({ bookmarks: [] })),
   read: vi.fn(async (): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })), search: vi.fn(async () => ({ results: [] })),
   diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
@@ -542,6 +542,35 @@ describe("Checkpoints rewind", () => {
       expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md");
       expect(apiMocks.read).not.toHaveBeenCalledWith("renamed.md");
     } finally { finish({ path: "renamed.md", from: "README.md" }); }
+  });
+
+  it("does not replace the current workspace bookmarks with an earlier rename refresh", async () => {
+    let finish: (result: { bookmarks: string[] }) => void = () => { throw new Error("missing bookmark refresh"); };
+    const previous = new Promise<{ bookmarks: string[] }>(resolve => { finish = resolve; });
+    apiMocks.bookmarks.mockClear().mockResolvedValueOnce({ bookmarks: [] }).mockReturnValueOnce(previous).mockResolvedValueOnce({ bookmarks: [] });
+    await mount();
+    try {
+      const rename = host.querySelector<HTMLButtonElement>('[aria-label="Rename file"]');
+      if (!rename) throw new Error("missing Rename file");
+      await click(rename);
+      const field = host.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+      if (!field) throw new Error("missing filename field");
+      await type(field, "renamed.md");
+      await click(byText("Rename"));
+      await vi.waitFor(() => expect(apiMocks.bookmarks).toHaveBeenCalledTimes(2));
+
+      const add = () => host.querySelector<HTMLButtonElement>('[aria-label="Bookmark this folder"]');
+      await act(async () => { sdkMocks.currentWorkspace = "fixture-two"; sdkMocks.contextChanged?.(); });
+      await vi.waitFor(() => expect(add()?.disabled).toBe(false));
+      expect(apiMocks.bookmarks).toHaveBeenCalledTimes(3);
+
+      await act(async () => { finish({ bookmarks: [""] }); await previous; });
+      expect(add()?.disabled).toBe(false);
+      expect(host.querySelector('[aria-label="Remove folder bookmark"]')).toBeNull();
+    } finally {
+      finish({ bookmarks: [] });
+      sdkMocks.currentWorkspace = "fixture-one";
+    }
   });
 
   it("renames the selected file and surfaces a conflict from the worker", async () => {
