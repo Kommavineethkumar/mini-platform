@@ -51,6 +51,10 @@ export function FeedbackPanel(p: FeedbackProps) {
   const { room, state, views, focus, me } = p;
   const tags = p.tagBots?.on && p.tagBots.bots.length ? p.tagBots.bots : undefined;
   const readOnly = !room || state.readOnly;
+  const roomVisible = !!room && !p.error && (state.status === "live" || state.status === "offline");
+  const accessEnded = state.status === "access-removed" || state.status === "closed";
+  const liveWritable = useRef(false);
+  liveWritable.current = roomVisible && !readOnly;
   const [problem, setProblem] = useState<string | null>(null);
   const liveRoom = useRef(room);
   liveRoom.current = room;
@@ -82,7 +86,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const draftStorage = room && p.draftStorage && (room.scope.kind === "personal" || room.scope.self?.id === me.id)
     ? p.draftStorage : undefined;
   const draftKey = room && focus && draftStorage ? feedbackDraftKey(room, me.id, focus, "frame") : undefined;
-  const prefix = room && draftStorage && p.framesReady ? frameDraftPrefix(room, me.id) : undefined;
+  const prefix = roomVisible && room && draftStorage && p.framesReady ? frameDraftPrefix(room, me.id) : undefined;
   const scope = prefix && draftStorage ? JSON.stringify([prefix, draftStorage.workspace]) : undefined;
   const liveScope = useRef(scope);
   liveScope.current = scope;
@@ -91,7 +95,8 @@ export function FeedbackPanel(p: FeedbackProps) {
   const reviewedDrafts = draftAction.current;
   const closed = useRef(false);
   useLayoutEffect(() => () => { closed.current = true; }, []);
-  const canSend = () => !closed.current && liveRoom.current === room && liveFocus.current === focus && liveAuthor.current === me.id;
+  const canSend = () => !closed.current && liveWritable.current &&
+    (room?.status === "live" || room?.status === "offline") && !room.readOnly && liveRoom.current === room && liveFocus.current === focus && liveAuthor.current === me.id;
   const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; offset: number; page?: RemovedFrameDrafts; failedOffset?: number }>();
   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
   useEffect(() => () => { request.current++; }, [scope, room]);
@@ -191,11 +196,11 @@ export function FeedbackPanel(p: FeedbackProps) {
           <IconButton icon="x" label="Close comments" onClick={close} />
         </span>
       </header>
-      <ErrorNote error={p.error ?? problem} />
-      {room && p.tagBots?.on && <BoardBotsBar key={JSON.stringify([room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
-      {!room && !p.error && <p class="chat-note"><Spinner /> Opening comments</p>}
+      <ErrorNote error={p.error ?? (accessEnded ? "Comments are no longer available here." : problem)} />
+      {roomVisible && room && p.tagBots?.on && <BoardBotsBar key={JSON.stringify([room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
+      {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening comments</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
-      {room && state.status !== "loading" && (
+      {roomVisible && (
         <div class="chat-log">
           {state.status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
           {shown.length > 0 && <p class="chat-note" role="status">{unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation` : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}</p>}
@@ -216,9 +221,9 @@ export function FeedbackPanel(p: FeedbackProps) {
           </ol>
         </div>
       )}
-      {room && readOnly && <p class="chat-note" role="note">You can read these comments but not add to them: your access to this canvas is view only.</p>}
-      {room && !readOnly && focus && roomFull && <p class="chat-note" role="note">This canvas holds the most comments it can ({COLLAB_LIMITS.roomEntries}). Older threads stay; nothing new can be added.</p>}
-      {room && focus && !roomFull && (
+      {roomVisible && readOnly && <p class="chat-note" role="note">You can read these comments but not add to them: your access to this canvas is view only.</p>}
+      {roomVisible && !readOnly && focus && roomFull && <p class="chat-note" role="note">This canvas holds the most comments it can ({COLLAB_LIMITS.roomEntries}). Older threads stay; nothing new can be added.</p>}
+      {roomVisible && room && focus && !roomFull && (
         draftKey && draftStorage
           ? <SavedFeedbackComposer key={JSON.stringify([draftStorage.workspace, draftKey])} storageKey={draftKey} storage={draftStorage} room={room}
               target={{ kind: "frame", id: focus }} me={me} canSend={canSend} frameExists={p.frameExists} {...(tags ? { tags } : {})}
@@ -227,7 +232,7 @@ export function FeedbackPanel(p: FeedbackProps) {
           : !readOnly && <Composer {...(tags ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={draft} setDraft={setDraft} submit="Comment"
               onSubmit={async (t) => { if (await addThread(t)) setDraft("", draft); }} />
       )}
-      {room && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
+      {roomVisible && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
       {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">
         {removal
           ? <Button size="sm" kind="ghost" class="flush" onClick={() => { if (reviewedDrafts === draftAction.current) { draftAction.current++; request.current++; setRemovalDrafts(undefined); } }}>Hide drafts for removed frames</Button>

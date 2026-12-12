@@ -447,3 +447,36 @@ it("sends only completed Canvas feedback, without tagging or posting during comp
   expect(room.update).toHaveBeenCalledTimes(1);
   expect(room.update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ text: "Completed review comment" }));
 });
+
+it("retires Canvas feedback content while loading or after room access ends", async () => {
+  const head = newThread(FRAME, ME, "Cached fixture feedback", 1);
+  const entries = [{ id: T, value: head, seq: 1 }];
+  const room = fakeRoom(entries);
+  const el = document.body.appendChild(document.createElement("div"));
+  host = el;
+  const show = (status: FeedbackProps["state"]["status"]) => render(<FeedbackPanel room={room}
+    state={{ entries, arrangement: {}, peers: [], readOnly: false, status } as unknown as FeedbackProps["state"]}
+    error={null} views={[{ id: T, value: head, replies: [], orphan: false }]} focus={FRAME} framesReady
+    frameName={() => "Frame 1"} frameExists={() => true} me={ME} composeRequest={0}
+    onShow={() => {}} onClose={() => {}} tagBots={view()} />, el);
+  await act(() => show("live"));
+  const draft = must(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']"));
+  const send = must([...el.querySelectorAll("button")].find(b => b.textContent === "Comment"));
+  await type(draft, "Private fixture draft");
+  await act(() => show("offline"));
+  expect(el.textContent).toContain("Cached fixture feedback");
+  expect(el.textContent).toContain("Comments may be out of date");
+  for (const status of ["loading", "access-removed", "closed"] as const) {
+    await act(() => show(status));
+    expect(el.textContent).toContain(status === "loading" ? "Loading comments" : "Comments are no longer available");
+    expect(el.textContent).not.toContain("Cached fixture feedback");
+    expect(el.textContent).not.toContain("No comments");
+    expect(el.querySelector("[aria-label='Bots on this board']")).toBeNull();
+    expect(el.querySelector("textarea[aria-label='Comment on Frame 1']")).toBeNull();
+    await act(() => send.click());
+  }
+  expect(room.update).not.toHaveBeenCalled();
+  await act(() => show("live"));
+  expect(el.textContent).toContain("Cached fixture feedback");
+  expect(el.querySelector<HTMLTextAreaElement>("textarea[aria-label='Comment on Frame 1']")?.value).toBe("Private fixture draft");
+});
