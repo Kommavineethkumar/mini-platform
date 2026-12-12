@@ -239,8 +239,8 @@ function RecipeCard({ r, routines, installed, tz, dry, onOpen }: { r: Recipe; ro
         {r.steps.length > 0 && <span><Icon name="list" size={11} />{r.steps.length} {r.steps.length === 1 ? "step" : "steps"}</span>}
       </div>
       <div class="acts">
-        <Button size="sm" onClick={(e) => { e.stopPropagation(); onOpen(); }}>Preview</Button>
-        <Button size="sm" kind="primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>Use</Button>
+        {/* One button: the whole card opens the recipe too, where it can be tried or set to run. */}
+        <Button size="sm" kind="primary" onClick={(e) => { e.stopPropagation(); onOpen(); }}>Open</Button>
       </div>
     </div>
   );

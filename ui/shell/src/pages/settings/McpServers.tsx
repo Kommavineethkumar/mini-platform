@@ -44,7 +44,7 @@ export function McpServers(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="MCP servers" sub="Tools from other programs that the agent can use." />
+      <SectionHead title="Tools for the agent" sub="Tools from other programs (MCP servers) that the agent can use." />
       <SettingGroup id="mcp-servers-list" title="Servers" sub={list.data?.path ? <>Saved in <span class="mono">{list.data.path}</span></> : undefined}>
         <Setting id="add-server" title="Add server" sub="Each server needs your OK once." help="Mini starts a server only when it is needed. If you later change what it runs, Mini asks again."
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />

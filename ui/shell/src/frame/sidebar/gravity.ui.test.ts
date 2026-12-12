@@ -10,7 +10,7 @@ import { entries, folded, lensByApp, now, sidebarEntries } from "../../state/sid
 import { CUE_MS, floated, gravityTick, gravityWeights, resetGravityForTest, setTabsSort, tabsSortPref, weightOf } from "../../state/gravity";
 import { labGravity, resetLabsForTest } from "../../state/labs";
 import { keyOf, serializeWeights, type SbEntry } from "../../state/sidebarModel";
-import { ThreadHeader, ThreadList } from "./Thread";
+import { ThreadHeader, ThreadList, tabTools } from "./Thread";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 
@@ -22,6 +22,7 @@ const Both = () => h("div", {}, h(ThreadHeader, {}), h(ThreadList, { onMenu: vi.
 
 let root: HTMLElement;
 beforeEach(() => {
+  tabTools.from = 0; // these tests are about the filter and sort themselves, on short lists
   localStorage.clear();
   resetLabsForTest();
   resetGravityForTest();
@@ -38,7 +39,7 @@ beforeEach(() => {
   lensByApp.value = { browser: "tabs" }; folded.value = new Set();
   now.value = at(15, 0);
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
+afterEach(() => { tabTools.from = 8; act(() => render(null, root)); root.remove(); vi.resetAllMocks(); });
 
 /** Focus `id` (its app's active row, so the sidebar marks it selected). */
 const focus = (id: string) => {

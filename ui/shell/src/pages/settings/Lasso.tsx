@@ -21,7 +21,7 @@ export function LassoSettings(_props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Lasso" sub="Select text, or capture part of a page, and pick a shortcut." />
+      <SectionHead title="Selection shortcuts" sub="Select text, or capture part of a page, and pick a shortcut." />
       <SettingGroup id="lasso-general" title="Selection">
         <Setting id="lasso-enabled" title="Show Lasso when I select something" sub="A small bar of shortcuts next to what you select."
           control={<Toggle on={p.enabled} label="Show Lasso when I select something" onChange={(v) => save({ ...p, enabled: v })} />} />

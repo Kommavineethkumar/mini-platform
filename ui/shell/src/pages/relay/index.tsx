@@ -41,7 +41,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   }, [direct]);
 
   const data = load.data;
-  if (load.unavailable) return <><SectionHead title="Mini Relay" sub="Reach this Mini from another device through Cloudflare or your own HTTPS address." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Manage Mini Relay from the local shell on the host computer. Relay management is unavailable in this session.</div></SettingGroup><RelayFollowHostApps /></>;
+  if (load.unavailable) return <><SectionHead title="Use Mini remotely" sub="Mini Relay lets you reach this Mini from another device, through Cloudflare or your own HTTPS address." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Manage Mini Relay from the local shell on the host computer. Relay management is unavailable in this session.</div></SettingGroup><RelayFollowHostApps /></>;
   if (!data) return load.error ? <ErrorState title="Mini Relay is unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="Paired devices and Relay’s settings were not changed." /> : <Loading />;
   const { status, capabilities } = data;
   const config = { ...data.config, ...draft };
@@ -83,7 +83,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     : direct ? "Start Relay to use your own HTTPS address."
     : status.state === "starting" ? "Waiting for Cloudflare to connect and report the public URL…" : "Start a tunnel to make Mini available remotely.";
   return <>
-    <SectionHead title="Mini Relay" sub="Reach this Mini from another device through Cloudflare or your own HTTPS address."
+    <SectionHead title="Use Mini remotely" sub="Mini Relay lets you reach this Mini from another device, through Cloudflare or your own HTTPS address."
       right={<Button size="sm" onClick={() => props.navigate(props.dedicated ? "settings" : "relay", props.dedicated ? { section: "relay" } : undefined)}>{props.dedicated ? "Relay settings" : "Open Mini Relay"}</Button>} />
     <SettingGroup id="relay-open" title="Choose your connection" sub="Open your full desktop workspace or a focused control deck.">
       <Setting id="relay-full" title="Full Mini" sub="Your whole workspace, as it is on this computer." control={<Button onClick={() => props.navigate("library")}>Open Full Mini</Button>} />
