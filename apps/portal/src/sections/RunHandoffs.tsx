@@ -29,6 +29,19 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   };
   const receipts = useRef(new Map<string, RunHandoff>());
   const inboxActive = useRef(false);
+  const decisionsInFlight = useRef(new Set<string>());
+  const [pendingDecisions, setPendingDecisions] = useState<ReadonlySet<string>>(new Set());
+  const beginDecision = (offer: RunHandoff) => {
+    if (!inboxActive.current || decisionsInFlight.current.has(offer.id) ||
+        (receipts.current.get(offer.id)?.version ?? 0) > offer.version) return false;
+    decisionsInFlight.current.add(offer.id);
+    setPendingDecisions(new Set(decisionsInFlight.current));
+    return true;
+  };
+  const endDecision = (id: string) => {
+    decisionsInFlight.current.delete(id);
+    if (inboxActive.current) setPendingDecisions(new Set(decisionsInFlight.current));
+  };
   useLayoutEffect(() => { inboxActive.current = true; return () => { inboxActive.current = false; }; }, []);
   const confirmed = (row: RunHandoff) => {
     const receipt = receipts.current.get(row.id);
@@ -89,6 +102,7 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
       </Async>
       {current && open && <Review key={`${open.selection}:${current.id}:${current.version}`} account={account} offer={current} now={now}
         refreshing={res.loading || !!behind} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
+        decisionPending={pendingDecisions.has(current.id)} onBeginDecision={beginDecision} onEndDecision={endDecision}
         onEvidence={(snapshot) => s.go("shared", { snapshot })}
         onReceipt={(receipt) => {
           if (!inboxActive.current) return;
@@ -106,9 +120,10 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   );
 }
 
-function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onEvidence, onReceipt }: {
+function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onEvidence, onReceipt, decisionPending, onBeginDecision, onEndDecision }: {
   account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
   onEvidence: (snapshot: string) => void; onReceipt: (offer: RunHandoff) => void;
+  decisionPending: boolean; onBeginDecision: (offer: RunHandoff) => boolean; onEndDecision: (id: string) => void;
 }) {
   const s = useSession();
   const [choice, paintChoice] = useState("");
@@ -129,7 +144,7 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
   const recipient = bare(offer.to.id) === bare(s.me.user.id);
   const sender = bare(offer.from.id) === bare(s.me.user.id);
   const missingEvidence = offer.evidence.some((item) => item.accessible !== true);
-  const disabled = busy || refreshing;
+  const disabled = busy || refreshing || decisionPending;
   const recipientWorkspace = s.org.workspaces?.find((ws) => ws.projects.some((p) => bare(p.id) === offer.projectId));
 
   async function decide(action: RunHandoffAction) {
@@ -137,18 +152,21 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onExp
     if (action === "withdraw" ? !sender : !recipient || (action === "accept" && (missingEvidence || composing.current))) return;
     const checked = Date.now();
     if (offer.expiresAt <= checked) { onExpired(checked); return; }
+    if (!onBeginDecision(offer)) return;
     deciding.current = true; setBusy(true); setError(null);
     try {
       const receipt = await api.decideRunHandoff(account, offer, action, draft.current.choice.trim() || undefined, draft.current.step || undefined);
       onReceipt(receipt);
       await refresh();
     } catch (e) {
-      if (live.current) {
-        setError(e instanceof Error ? e.message : "Portal did not confirm this decision.");
-        // Refresh what Portal recorded; never replay a refusal, a race, or a lost response.
-        await refresh();
-      }
-    } finally { deciding.current = false; if (live.current) setBusy(false); }
+      if (live.current) setError(e instanceof Error ? e.message : "Portal did not confirm this decision.");
+      // Refresh what Portal recorded; never replay a refusal, a race, or a lost response.
+      await refresh();
+    } finally {
+      deciding.current = false;
+      onEndDecision(offer.id);
+      if (live.current) setBusy(false);
+    }
   }
 
   async function openAgentPreview() {
