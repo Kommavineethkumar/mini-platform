@@ -8,7 +8,7 @@ import { explain } from "../api";
 import { NOTES_ROOM, scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note } from "../core";
 import { ROOM_OPTS, collabApi } from "../ui/collabApi";
-import { MAX_LINE, captureModes, defaultMode, docWhere, hostOf, parseCapture, previewOf, sourceLine, type Capture, type CaptureMode } from "./capture";
+import { CAPTURE_SOURCE_APP, MAX_LINE, appLabel, captureModes, defaultMode, docWhere, hostOf, parseCapture, previewOf, sourceLine, type Capture, type CaptureMode } from "./capture";
 import { teamStore, workerStore, type CaptureStore, type Saved, type Target } from "./store";
 import "./capture.css";
 
@@ -18,20 +18,26 @@ type Phase = "form" | "saving" | "saved" | "cancelled";
 const count = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "character" : "characters"}`;
 
 /** What a choice is called on the sheet, by what was sent: a page's text, an answer's, a transcript. */
+// Every sender shares these words (the Browser's page, selection, highlights and lassoed region, an Agent answer, Voice, the
+// Reader, the shell's Lasso), so they name only what is in the capture: a page or a file, a part of a longer text, a transcript.
 export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: string } {
-  if (m === "bookmark") return { label: "Bookmark", sub: "The title and address only" };
-  if (m === "clip") return { label: "Clip", sub: c.quoted ? "The passages, as quotes" : "The text you chose, as a quote" };
+  if (m === "bookmark") return { label: "Bookmark", sub: c.url ? "The title and address only" : "The title, file and page only" };
+  // "The part you chose" only beside the whole of it (an Agent answer); alone, the text may be a selection, a region or a page.
+  if (m === "clip") return { label: "Clip", sub: c.quoted ? "The passages, as quotes" : c.pageText ? "The part you chose, as a quote" : "The text, as a quote" };
   if (c.url) return { label: "Whole page", sub: c.pageCut ? `The first ${count(c.pageText.length)} of the page` : "The text of the page" };
   return c.kind === "transcript" ? { label: "Transcript", sub: "What was said, as text" } : { label: "All of it", sub: "The whole text, as it was sent" };
 }
 
 /** The line under the form that says what is kept beside the text. */
 export function sourceWords(c: Capture): string {
-  if (c.url) return "The page address and title are kept as the source. Private tabs cannot be saved.";
+  // Only the Browser has private tabs to speak of.
+  if (c.url) return `The page address and title are kept as the source.${fromBrowser(c) ? " Private tabs cannot be saved." : ""}`;
   if (c.doc) return "The file's path and page are kept as the source.";
   if (c.cites) return "A link back to where this came from is kept with a new note.";
+  if (c.title || appLabel(c)) return "Where it came from is kept as the source.";
   return "";
 }
+const fromBrowser = (c: Capture) => c.fromApp === CAPTURE_SOURCE_APP || (!c.fromApp && c.app === "Browser");
 
 /** Ask the shell to close the sheet (an older shell ignores it, and the sheet says what to do instead). */
 const closeSheet = () => { try { mini.ui.close?.(); } catch { /* not hosted */ } };
@@ -234,7 +240,7 @@ function Nothing() {
     <div class="capture mini-root">
       <div class="capture-done">
         <div class="capture-done-head"><span>Nothing to save yet</span></div>
-        <div class="muted capture-sm">Choose Save to Notes in the Browser, or share a page or some text from another app and pick Notes.</div>
+        <div class="muted capture-sm">Choose Save to Notes in another app, such as the Browser, the Agent or the Reader, and what you chose shows here.</div>
         <div class="capture-actions"><Button onClick={() => mini.ui.openView({ view: "main" })}>Open Notes</Button></div>
       </div>
     </div>
