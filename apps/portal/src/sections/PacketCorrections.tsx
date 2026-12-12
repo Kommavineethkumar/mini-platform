@@ -38,8 +38,12 @@ export function PacketCorrections(p: {
   const [list, setList] = useState<PacketCorrectionList>();
   const [pending, setPending] = useState<Pending>();
   const [journalReady, setJournalReady] = useState(false);
-  const [note, setNote] = useState("");
-  const [preview, setPreview] = useState<string>();
+  const [note, paintNote] = useState("");
+  const [preview, paintPreview] = useState<string>();
+  const currentNote = useRef("");
+  const currentPreview = useRef<string>();
+  const setNote = (text: string) => { currentNote.current = text; paintNote(text); };
+  const setPreview = (text: string | undefined) => { currentPreview.current = text; paintPreview(text); };
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -151,7 +155,7 @@ export function PacketCorrections(p: {
   const act = async (action: "list" | "check" | "send") => {
     if (!inScope() || lock.current) return;
     if (action === "check" && !pending) return;
-    if (action === "send" && (!sender || !journalReady || pending || !list?.canRequest || !preview || !usable(preview))) return;
+    if (action === "send" && (!sender || !journalReady || pending || !list?.canRequest || !preview || currentPreview.current !== preview || !usable(preview))) return;
     const era = generation.current;
     const active = () => inScope() && generation.current === era;
     lock.current = true; setBusy(true); setNotice("");
@@ -408,7 +412,7 @@ export function PacketCorrections(p: {
     {sender && !pending && list?.canRequest && journalReady && <>
       <TextArea label="Correction note" value={note} maxLength={500} disabled={busy}
         onInput={text => { setNote(text); setPreview(undefined); }} />
-      <Button size="sm" disabled={busy || !usable(note)} onClick={() => setPreview(note.trim())}>Review correction request</Button>
+      <Button size="sm" disabled={busy || !usable(note)} onClick={() => { if (usable(currentNote.current)) setPreview(currentNote.current.trim()); }}>Review correction request</Button>
       {preview && <fieldset class="portal-fieldset" aria-label="Confirm packet correction">
         <p>Send only to {p.authorName}, about revision {scope.revision} of “{p.title}”. This does not edit or republish the packet.</p>
         <p>{preview}</p>
