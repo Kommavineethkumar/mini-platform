@@ -57,7 +57,7 @@ describe("making a note shared", () => {
   it("refuses a personal note with too many sections without publishing a prefix", async () => {
     const portal = briefPortal();
     const room = await portal.user("usr_ada", "Ada", "member").open();
-    const long = Array.from({ length: MAX_SECTIONS + 1 }, (_, i) => "# Section " + i + "\nText.").join("\n");
+    const long = Array.from({ length: MAX_SECTIONS + 1 }, (_, i) => `# Section ${i}\nText.`).join("\n");
     try {
       await expect(shareAsBrief(room, long)).rejects.toThrow(/too many sections/);
       expect(portal.log).toEqual([]);
@@ -70,9 +70,9 @@ describe("making a note shared", () => {
     const room = await portal.user("usr_ada", "Ada", "member").open();
     const heading = "z".repeat(MAX_HEADING);
     try {
-      await expect(shareAsBrief(room, "# " + heading + "x\nExact draft")).rejects.toThrow(/heading is too long/);
+      await expect(shareAsBrief(room, `# ${heading}x\nExact draft`)).rejects.toThrow(/heading is too long/);
       expect(portal.log).toEqual([]);
-      expect(await shareAsBrief(room, "# " + heading + "\nExact draft")).toMatchObject({ count: 1, confirmed: true });
+      expect(await shareAsBrief(room, `# ${heading}\nExact draft`)).toMatchObject({ count: 1, confirmed: true });
       expect(orderedSections(room)[0]).toMatchObject({ heading, body: "Exact draft" });
     } finally { room.close(); }
   });

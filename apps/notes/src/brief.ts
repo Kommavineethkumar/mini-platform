@@ -54,7 +54,7 @@ export function splitSections(text: string): { heading: string; body: string }[]
   const out: { heading: string; lines: string[] }[] = [];
   for (const line of text.replace(/\r\n?/g, "\n").split("\n")) {
     const m = HEADING.exec(line);
-    if (m) out.push({ heading: m[1]!.trim(), lines: [] });
+    if (m) out.push({ heading: (m[1] ?? "").trim(), lines: [] });
     else if (out.length) out[out.length - 1]!.lines.push(line);
     else out.push({ heading: "", lines: [line] });
   }
