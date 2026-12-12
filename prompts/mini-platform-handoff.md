@@ -16696,3 +16696,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind the private operation to its original personal view. A successful late result cannot change a team view opened afterward.
 
 **Verification:** 65 Notes tests and TypeScript passed. No team storage modified.
+
+## Prompt 1940: Save finalized Browser bookmark titles when focus leaves
+
+**Status:** Verified on main (ef2aa8b05). Not deployed.
+
+**Prompt:** Join the final input and blur into the same composition completion window, preserving normal blur and Escape behavior.
+
+**Verification:** 50 mounted Browser tests and full TypeScript passed.
+
+## Prompt 1941: Keep other Reader pins when Undo would exceed the saved-places limit
+
+**Status:** Verified on main (d59714685). Not deployed.
+
+**Prompt:** If no slot remains, refuse Undo without evicting another saved PDF place. If a slot is free, restore the exact saved place.
+
+**Verification:** 41 focused Reader tests and TypeScript passed.
+
+## Prompt 1942: Focus Terminal Find immediately
+
+**Status:** Verified on main (659c6fc77). Not deployed.
+
+**Prompt:** Focus and select the Find field before the next paint when opened or explicitly refocused.
+
+**Verification:** 5 rendered Terminal tests and strict TypeScript passed. No native keystrokes used.
+
+## Prompt 1943: Use the newest Check-ins source selection before building a draft
+
+**Status:** Verified on main (774d01479). Not deployed.
+
+**Prompt:** Apply source toggles immediately so Build cannot accidentally include a just-excluded Note.
+
+**Verification:** 68 Check-ins tests and TypeScript passed; no draft posted.
+
+## Prompt 1944: Keep verified Agent progress receipts after uncertain cleanup
+
+**Status:** Verified on main (e7fa715bf). Not deployed.
+
+**Prompt:** If the local cleanup reply is lost, read back the exact journal and keep the known Portal receipt only if that record is gone. Never resend or remove a replacement.
+
+**Verification:** 36 focused Agent tests and TypeScript passed. No live Portal request.
