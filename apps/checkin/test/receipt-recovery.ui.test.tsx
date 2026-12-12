@@ -295,3 +295,39 @@ it.skipIf(!process.env.MINI_P197_EARLIER_LOOPBACK)("shows a legacy post once aft
   expect(updates[0].body).toContain("Reviewed legacy check-in");
   expect((await call(reader!, "GET", `orgs/${org}/snapshots`)).snapshots).toEqual([]);
 });
+
+it.each([false, true])("checks the publishing identity before sharing a Check-in snapshot (changed: %s)", async changed => {
+  transport();
+  const original = state.request.getMockImplementation();
+  if (!original) throw new Error("Missing receipt transport");
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  state.request.mockImplementation(async (...args) => {
+    const [, method, path] = args;
+    if (method === "POST" && path.endsWith("/snapshots")) return { id: "snapshot-fixture" };
+    const result = await original(...args);
+    if (method === "POST" && path.includes("/check-in-operations/")) await held;
+    return result;
+  });
+  await mount();
+  await draft("Check-in from the first signed-in person");
+  const checkbox = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!checkbox) throw new Error("Missing snapshot choice");
+  await act(() => checkbox.click());
+  await click("Post check-in");
+  await vi.waitFor(() => expect(writes()).toHaveLength(1));
+  if (changed) state.actor = "author2"; // Same Portal account alias and workspace, different signed-in user.
+  await act(() => release());
+  if (changed) {
+    await vi.waitFor(() => expect(root.textContent).toContain("Check-in posted, but the snapshot was not shared."));
+    expect(root.textContent).toContain("The signed-in person changed.");
+    expect(writes()).toHaveLength(1);
+    expect(field().value).toBe("");
+    expect(root.textContent).not.toContain("Check-in from the first signed-in person");
+  } else {
+    await vi.waitFor(() => expect(root.textContent).toContain("Check-in posted."));
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]?.[3]).toEqual(expect.objectContaining({ content: expect.stringContaining("Check-in from the first signed-in person") }));
+  }
+  expect(state.store.size).toBe(0);
+});

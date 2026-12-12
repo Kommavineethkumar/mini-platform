@@ -72,7 +72,6 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [status, setStatus] = useState<(typeof STATUSES)[number]>("");
-  const res = useResource(() => api.orgListings(org, status), [org, status]);
   const bundle = useResource(() => api.catalogBundle(), [org]);
   const last = s.isOperator ? importSummary(bundle.data?.lastImport ?? null) : null;
   const imported = Object.keys(bundle.data?.origins ?? {}).length;
@@ -81,10 +80,17 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
       {last && <Note icon={last.ok ? "check" : "warn"}>Private catalog bundle: {last.text}</Note>}
       {!last && imported > 0 && <Note>{plural(imported, "app version")} in this catalog came from a signed bundle.</Note>}
       <Segmented label="Status" value={status} onChange={setStatus} items={STATUSES.map((v) => ({ value: v, label: v ? v.charAt(0).toUpperCase() + v.slice(1) : "All" }))} />
-      <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
-        {(rows) => <ListingTable rows={rows} onOpen={onOpen} bundle={bundle.data} />}
-      </Async>
+      <ListingResults key={JSON.stringify([org, status])} org={org} status={status} onOpen={onOpen} bundle={bundle.data} />
     </>
+  );
+}
+
+function ListingResults({ org, status, onOpen, bundle }: { org: string; status: string; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
+  const res = useResource(() => api.orgListings(org, status), [org, status]);
+  return (
+    <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="box" title={status ? `No ${status} listings` : "No listings yet"} sub="Publish an app, or approve what members request, and it shows up here." />}>
+      {(rows) => <ListingTable rows={rows} onOpen={onOpen} bundle={bundle} />}
+    </Async>
   );
 }
 

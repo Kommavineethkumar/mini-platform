@@ -193,7 +193,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
-      if (open && !suggestionsDismissed.current) { dismissSuggestions(); } else { input.current?.blur(); }
+      if ((open || noMatches) && !suggestionsDismissed.current) { dismissSuggestions(); } else { input.current?.blur(); }
     }
   };
 

@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { MilestoneManager } from "../src/Milestones";
 import { boardApi, type BoardApi } from "../src/portal";
-import type { Milestone } from "../src/core";
+import type { Milestone, Task } from "../src/core";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -264,6 +264,44 @@ it("does not close a newer milestone editor when an older save finishes", async 
     expect(changed).toHaveBeenCalledTimes(1);
   } finally {
     resolve(first);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps a milestone open while saving even if its linked task is clicked before repaint", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestone: Milestone = { id: "one", title: "Release", dueDate: null, status: "open" };
+  const task: Task = {
+    id: "t1", boardId: "b1", workspaceId: "w1", projectId: "p1", title: "Linked checklist", notes: "",
+    column: "todo", order: 0, assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
+    createdBy: { id: "u1", name: "Teammate" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0, milestoneId: milestone.id,
+  };
+  let refuse!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { refuse = reject; });
+  const save = vi.fn<BoardApi["updateMilestone"]>(() => held);
+  const api = { ...boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" }), updateMilestone: save };
+  const opened = vi.fn();
+  try {
+    await act(() => render(<MilestoneManager milestones={[milestone]} tasks={[task]} doneColumn={undefined}
+      api={api} canWrite focus="one" onClose={() => {}} onChanged={() => {}} onOpenTask={opened} />, root));
+    const title = must(root.querySelector<HTMLInputElement>("#ms-title"));
+    await act(() => { title.value = "Revised release"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+    const link = must(root.querySelector<HTMLButtonElement>(".ms-task"));
+    const saveButton = must([...root.querySelectorAll("button")].find(b => b.textContent === "Save"));
+    await act(() => { saveButton.click(); link.click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith("one", { title: "Revised release" });
+    expect(opened).not.toHaveBeenCalled();
+    expect(link.disabled).toBe(true);
+    await act(async () => { refuse(new Error("Save refused")); await held.catch(() => {}); });
+    expect(title.value).toBe("Revised release");
+    expect(root.textContent).toContain("Save refused");
+    expect(link.disabled).toBe(false);
+    await act(() => { link.click(); link.click(); });
+    expect(opened).toHaveBeenCalledExactlyOnceWith(task);
+  } finally {
+    refuse(new Error("Fixture released"));
+    await held.catch(() => {});
     await act(() => render(null, root));
     root.remove();
   }

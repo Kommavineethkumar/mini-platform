@@ -82,7 +82,8 @@ it("renders nothing when no request is waiting", async () => {
   expect(root.textContent).not.toContain("Workspace access");
 });
 
-it("approves once even while the old workspace access row is waiting for refresh", async () => {
+it("retires only the confirmed workspace access row while waiting for refresh", async () => {
+  state.waiting.push({ ...waiting()[0], id: "war_2", requester: { userId: "u_dana", name: "Dana", email: "dana@acme.test" } });
   let release!: () => void;
   state.holdList = new Promise<void>(resolve => { release = resolve; });
   mount();
@@ -90,18 +91,20 @@ it("approves once even while the old workspace access row is waiting for refresh
     await findText("Ines Ferreira wants to join Platform");
     const oldApprove = [...root.querySelectorAll("button")].find(b => b.textContent === "Approve");
     expect(oldApprove).toBeDefined();
-    press("Approve");
+    await act(() => oldApprove?.click());
     await findText("Add Ines Ferreira to Platform?");
     expect(state.posts).toHaveLength(0);
     press("Approve");
     await findText("Ines Ferreira added to Platform");
     expect(state.posts).toEqual([{ path: "/workspaces/ws_platform/access-requests/war_1/decision", body: { decision: "approve" } }]);
-    expect(root.textContent).toContain("wants to join");
+    expect(root.textContent).not.toContain("Ines Ferreira wants to join Platform");
+    expect(root.textContent).toContain("Dana wants to join Platform");
     act(() => oldApprove?.click());
     expect(root.textContent).not.toContain("Add Ines Ferreira to Platform?");
     expect(state.posts).toHaveLength(1);
   } finally { release(); }
-  await vi.waitFor(() => expect(root.textContent).not.toContain("wants to join"));
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Ines Ferreira wants to join Platform"));
+  expect(root.textContent).toContain("Dana wants to join Platform");
 });
 
 it("denies after a confirmation, and Cancel decides nothing", async () => {

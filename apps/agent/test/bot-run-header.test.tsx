@@ -262,3 +262,35 @@ it("retries only the exact Agent run Activity read when its receipt is unavailab
   expect(root.textContent).not.toContain("Other run must stay hidden");
   expect(activity.mock.calls).toEqual([[{ actor: "agent:activity-retry", limit: 100 }], [{ actor: "agent:activity-retry", limit: 100 }]]);
 });
+
+it("serializes competing recovery choices in the Agent Run details", async () => {
+  const { c, id } = await setup();
+  const original = run("interrupted-original", id, { title: "First interrupted run", status: "interrupted" });
+  const next = run("interrupted-next", id, { title: "Next interrupted run", status: "interrupted" });
+  await c.store.saveRun(next);
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const resume = vi.spyOn(c, "resumeInterrupted").mockReturnValue(held);
+  const discard = vi.spyOn(c, "discardInterrupted").mockResolvedValue();
+  const button = (label: string) => {
+    const el = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!el) throw new Error(`Missing ${label}`);
+    return el;
+  };
+  try {
+    await started(c, original);
+    const retry = button("Resume");
+    const forget = button("Discard");
+    await act(() => { retry.click(); forget.click(); retry.click(); });
+    expect(resume).toHaveBeenCalledExactlyOnceWith(original.id);
+    expect(discard).not.toHaveBeenCalled();
+    expect(button("Resuming…").disabled).toBe(true);
+    expect(button("Discard").disabled).toBe(true);
+    await act(() => render(<RunView c={c} runId={next.id} />, root));
+    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe(next.title));
+    await act(() => button("Discard").click());
+    expect(discard).toHaveBeenCalledExactlyOnceWith(next.id);
+    await act(async () => { finish(); await held; });
+    expect(resume).toHaveBeenCalledTimes(1);
+  } finally { finish(); }
+});

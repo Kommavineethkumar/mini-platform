@@ -15,20 +15,27 @@ export function WorkspaceAccessRequests({ org, onDecided }: { org: string; onDec
 
 function AccessQueue({ account, org, onDecided }: { account: string; org: string; onDecided?: () => void }) {
   const res = useResource(() => workspaceAccess(account, org), [account, org], false, ["members"]);
+  // Keep a confirmed decision out of stale queue reads, but leave other requests visible.
+  const [settled, setSettled] = useState(() => new Set<string>());
+  const requestKey = (r: AccessRequest) => JSON.stringify([bare(r.workspaceId), r.id]);
   if (res.error?.status === 404) return null; // Older Portals lack this route.
   if (res.error) return (
     <Section title="Workspace access">
       <Banner tone="warn">Could not check workspace access requests. <LinkButton onClick={res.reload}>Retry workspace requests</LinkButton></Banner>
     </Section>
   );
-  const waiting = res.data?.toDecide ?? [];
+  const waiting = (res.data?.toDecide ?? []).filter(r => !settled.has(requestKey(r)));
   if (!waiting.length) return null;
   return (
     <Section title="Workspace access">
       <ul class="portal-list gap" role="list">
         {waiting.map((r) => (
           <li key={JSON.stringify([r.id, r.workspaceId, r.workspaceName, r.requesterId, r.requester, r.createdAt])}>
-            <AccessRow r={r} account={account} org={org} onDecided={() => { void res.reload(); onDecided?.(); }} />
+            <AccessRow r={r} account={account} org={org} onDecided={() => {
+              setSettled(previous => new Set(previous).add(requestKey(r)));
+              void res.reload();
+              onDecided?.();
+            }} />
           </li>
         ))}
       </ul>

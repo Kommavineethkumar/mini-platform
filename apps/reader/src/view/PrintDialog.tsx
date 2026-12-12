@@ -59,6 +59,15 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
     onSaveCopy();
   };
 
+  const retryPhase = useRef({ phase: state.phase, requested: false });
+  if (retryPhase.current.phase !== state.phase) retryPhase.current = { phase: state.phase, requested: false };
+  const reviewedRetry = retryPhase.current;
+  const retry = () => {
+    if (closed.current || retryPhase.current !== reviewedRetry || reviewedRetry.requested) return;
+    reviewedRetry.requested = true;
+    onRetry();
+  };
+
   // Each phase replaces the body, and the button that had focus goes with it: put focus back inside the dialog.
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -89,7 +98,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
     footer = <>
       <Button kind="ghost" onClick={close}>Close</Button>
       {gone ? <Button kind="primary" onClick={saveCopy}>Save a copy</Button>
-            : <Button kind="primary" onClick={onRetry}>Try again</Button>}
+            : <Button kind="primary" onClick={retry}>Try again</Button>}
     </>;
   } else {
     content = <>
