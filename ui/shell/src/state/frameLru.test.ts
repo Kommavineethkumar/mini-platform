@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_KEEP_ALIVE, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
+import { DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
 import type { ViewItem } from "./layout";
 
 const v = (id: string, appId = `app.${id}`, viewId = "main", slot: ViewItem["slot"] = "pane"): ViewItem => ({ id, appId, viewId, slot });
@@ -77,4 +77,13 @@ describe("clampLimit", () => {
     expect(clampLimit(undefined)).toBe(DEFAULT_KEEP_ALIVE);
     expect(clampLimit(1000)).toBe(24);
   });
+});
+
+it("discards only after the Editor confirms its checkpoint, with a legacy path for an absent handler", () => {
+  expect(checkpointDecision({ output: { saved: true } })).toBe("drop");
+  expect(checkpointDecision({ output: { saved: false } })).toBe("keep");
+  expect(checkpointDecision({ output: { saved: "yes" } })).toBe("keep");
+  expect(checkpointDecision({ error: { code: "timeout" } })).toBe("keep");
+  expect(checkpointDecision({ error: { code: "not_found" }, handled: true })).toBe("keep");
+  expect(checkpointDecision({ error: { code: "not_found" } })).toBe("legacy");
 });

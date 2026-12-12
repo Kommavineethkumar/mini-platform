@@ -85,7 +85,7 @@ describe("the pick script", () => {
     const target = document.getElementById("2026");
     if (!target) throw new Error("no target");
     under(target);
-    const selector = "#" + CSS.escape("2026");
+    const selector = `#${CSS.escape("2026")}`;
     expect(pop.validSelector(selector)).toBe(false);
     // The test DOM doesn't resolve CSS hex escapes; real querySelectorAll supports them.
     const query = document.querySelectorAll.bind(document);

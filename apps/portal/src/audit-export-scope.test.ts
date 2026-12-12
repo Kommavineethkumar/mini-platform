@@ -52,7 +52,8 @@ it("does not export the previous audit rows while a changed filter is waiting to
   fixture.download.mockReturnValue(true);
   await paint();
   await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
-  const input = root.querySelector<HTMLInputElement>('input[placeholder^="Filter by action"]')!;
+  const input = root.querySelector<HTMLInputElement>('input[placeholder^="Filter by action"]');
+  if (!input) throw new Error("Missing audit action filter");
   await act(() => { input.value = "new.audit"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(button("Export CSV").disabled).toBe(true);
   await vi.waitFor(() => expect(release).toBeTypeOf("function"));

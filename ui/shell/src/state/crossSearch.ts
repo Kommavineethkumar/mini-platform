@@ -37,6 +37,7 @@ export const AGENT_APP = "dev.mini.agent";
 
 export const CROSS_MIN_CHARS = 2;
 const PER_KIND = 5;
+export const SEARCH_SOURCE_TIMEOUT_MS = 2500;
 
 const low = (s: unknown) => (typeof s === "string" ? s.toLowerCase() : "");
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -185,7 +186,7 @@ export interface CrossResult { workspace: string; hits: CrossHit[]; failed: stri
  * with what answered and the names of the sources that did not (never rejects). With `kinds` (the Reel lab's stop), only
  * the sources for those kinds are asked; the others are not called at all.
  */
-export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>): Promise<CrossResult> {
+export async function searchWorkspace(q: string, actions: readonly ActionInfo[], invoke: Invoke, context?: Context, kinds?: ReadonlySet<CrossKind>, onResults?: (snapshot: CrossResult) => void): Promise<CrossResult> {
   const workspace = context?.workspace ?? "";
   const failed: string[] = [];
   const query = q.trim();
@@ -195,11 +196,14 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   /** A search action by id, only when it is read-only: the palette never runs something that changes things just because a person typed. */
   const read = (id: string) => { const a = byId.get(id); return a?.sideEffect === "none" ? a : undefined; };
   const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string) => CrossHit[]): Promise<CrossHit[]> => {
-    if (!a) return [];
+    if (!a || a.sideEffect !== "none") return [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const r = await invoke({ action: a.id, input, ...(context ? { context } : {}) });
-      if (r.status === "ok") return map(r.output, query, a.appId).map((h) => (context ? { ...h, workspace } : h));
+      const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), SEARCH_SOURCE_TIMEOUT_MS); });
+      const r = await Promise.race([invoke({ action: a.id, input, ...(context ? { context } : {}) }), deadline]);
+      if (r?.status === "ok") return map(r.output, query, a.appId).map((h) => (context ? { ...h, workspace } : h));
     } catch { /* named below */ }
+    finally { if (timer !== undefined) clearTimeout(timer); }
     const name = a.appName || a.appId;
     if (!failed.includes(name)) failed.push(name);
     return [];
@@ -207,7 +211,7 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   const chatSearch = find(/^agent\.(conversations|chats)\.search(\.v\d+)?$/);
   /** A source is asked only when its kind is wanted. */
   const want = (k: CrossKind, a: ActionInfo | undefined) => (!kinds || kinds.has(k) ? a : undefined);
-  const hits = await Promise.all([
+  const sources = [
     call(want("tab", byId.get("browser.tabs.list.v1")), {}, hitsFromTabs),
     call(want("bookmark", byId.get("browser.bookmarks.list.v1")), {}, hitsFromBookmarks),
     call(want("history", byId.get("browser.history.search.v1")), { q: query, limit: 10 }, hitsFromHistory),
@@ -218,8 +222,19 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
     call(want("task", read("teamboard.tasks.list.v1")), { query, limit: 8 }, hitsFromTasks),
     call(want("recipe", read("recipes.list.v1")), { q: query }, hitsFromRecipes),
     call(want("bot", read("agent.bots.list.v1")), { q: query, limit: 8 }, hitsFromBots),
-  ]);
-  return { workspace, hits: dedupe(hits.flat()), failed };
+  ];
+  // Deliver useful rows while the remaining apps work. Preserve source priority even
+  // when results arrive out of order. Later replies must not mutate a prior snapshot.
+  const rows: CrossHit[][] = [];
+  const snapshot = (): CrossResult => ({ workspace, hits: dedupe(rows.flat()), failed: [...failed] });
+  let left = sources.length;
+  await Promise.all(sources.map(async (source, index) => {
+    const hits = await source;
+    rows[index] = hits;
+    left--;
+    if (onResults && left && hits.length) onResults(snapshot());
+  }));
+  return snapshot();
 }
 
 /** Search every installed source for `q`. Resolves with what answered (never rejects). */

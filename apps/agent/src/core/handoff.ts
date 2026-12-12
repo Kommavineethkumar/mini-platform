@@ -12,7 +12,8 @@ export function handoffPayload(prompt: string, task: string, contextSummary: str
   const restriction = prompt.slice(limit.index + limit[0].length);
   const quoted = /^["“]([^"”]{1,8000})["”]/.exec(restriction);
   if (quoted) return { task: quoted[1], contextSummary: "" };
-  const clause = restriction.split(/[.!?](?=\s|$)|\n/, 1)[0].trim();
+  const clause = restriction.split(/[.!?](?=\s|$)|\n/, 1)[0].trim()
+    .replace(/\s(?:with|to) the (?:bot|agent|assistant)$/i, "").trimEnd();
   if (refs(clause)[0] === clause) return { task: clause, contextSummary: "" };
   const allowed = identifier.exec(clause);
   if (!allowed) return;

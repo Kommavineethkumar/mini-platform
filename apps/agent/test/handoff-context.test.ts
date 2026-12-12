@@ -16,6 +16,7 @@ it("keeps intentional summaries and passes on only a directly quoted message whe
 });
 
 it.each([
+  "Send only the order ID and a request for its status to the bot.",
   "Pass along just the order ID and a request for its status.",
   "Only pass along the order ID and the request for its status.",
   "Send the bot only the order ID and a request for its status.",
@@ -24,6 +25,15 @@ it.each([
     { role: "user", content: "Check SHIP-22." },
   ]);
   expect(payload).toEqual({ task: "Provide its status for SHIP-22.", contextSummary: "" });
+});
+
+it("recognizes a trailing bot recipient without broadening the permitted reference", () => {
+  const history = () => [{ role: "user" as const, content: "Track SHIP-22." }];
+  const expected = { task: "SHIP-22", contextSummary: "" };
+  expect(handoffPayload("Share only the order ID with the bot.", "SHIP-22", "Customer Nora", history)).toEqual(expected);
+  expect(handoffPayload("Send only SHIP-22 to the agent.", "Customer Nora", "", history)).toEqual(expected);
+  expect(handoffPayload("Share only the order ID with the bot and Nora.", "SHIP-22", "", history)).toBeUndefined();
+  expect(handoffPayload("Share only the order ID with the bot.", "SHIP-23", "", history)).toBeUndefined();
 });
 
 it("limits sharing to one verified reference, including when only the summary mentions it", () => {

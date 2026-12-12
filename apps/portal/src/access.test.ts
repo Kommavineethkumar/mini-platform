@@ -69,8 +69,9 @@ it("validates the latest domain before saving joining settings, even before repa
   try {
     await act(() => render(h(AccessSettings, {}), root));
     await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
-    const domains = root.querySelector("textarea")!;
-    const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save access settings")!;
+    const domains = root.querySelector("textarea");
+    const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save access settings");
+    if (!domains || !save) throw new Error("Missing access domain field or save button");
     const type = (value: string) => { domains.value = value; domains.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("engineering.example"));
     await act(() => { type("gmail.com"); save.click(); });

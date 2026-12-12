@@ -41,7 +41,11 @@ describe("ChangeSetCard", () => {
 
   it("takes only the first decision when both review buttons are clicked before paint", async () => {
     const c = show({ proposal });
-    const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
+    const button = (label: string) => {
+      const decision = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+      if (!decision) throw new Error(`Missing review button for ${label}`);
+      return decision;
+    };
     await act(async () => {
       button("Don’t allow").click();
       button("Approve and write").click();

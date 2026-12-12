@@ -58,8 +58,8 @@ it.each([
 ] as const)("does not apply stale $label after $by", async ({ label, phase, by }) => {
   switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase, ...(phase === "error" ? { error: "download stopped" } : {}) } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
-  const button = [...root.querySelectorAll("button")].find(b => b.textContent === label || b.getAttribute("aria-label") === label)!;
-  expect(button).toBeDefined();
+  const button = [...root.querySelectorAll("button")].find(b => b.textContent === label || b.getAttribute("aria-label") === label);
+  if (!button) throw new Error(`Missing ${label} button`);
   await act(() => {
     switches.pendingSwitches.value = { a: by === "replacement"
       ? { token: 2, engineId: "new", phase: "download" }
@@ -74,7 +74,8 @@ it.each([
 it("allows a current request to be cancelled", async () => {
   switches.pendingSwitches.value = { a: { token: 1, engineId: "old", phase: "download" } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
-  const cancel = [...root.querySelectorAll("button")].find(b => b.textContent === "Cancel")!;
+  const cancel = [...root.querySelectorAll("button")].find(b => b.textContent === "Cancel");
+  if (!cancel) throw new Error("Missing Cancel button");
   await act(() => cancel.click());
   expect(switches.cancelEngineSwitch).toHaveBeenCalledExactlyOnceWith("a");
 });

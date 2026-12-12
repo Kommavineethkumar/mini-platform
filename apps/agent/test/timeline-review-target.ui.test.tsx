@@ -19,7 +19,11 @@ it("does not open review for a permission request that replaced the displayed on
     reviewWaitingRequest: vi.fn(),
   };
   const show = () => act(() => { render(<TimelinePane c={c as unknown as Controller} s={c.state as unknown as UiState} />, root); });
-  const review = () => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Review")!;
+  const review = () => {
+    const button = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Review");
+    if (!button) throw new Error("Missing timeline Review button");
+    return button;
+  };
   try {
     await show();
     c.state = state("replacement");

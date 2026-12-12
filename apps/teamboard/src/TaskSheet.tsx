@@ -82,12 +82,14 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     const next = typeof value === "string" ? value : value(currentText.current.notes);
     currentText.current.notes = next; paintNotes(next);
   };
-  const textReviewed = () => currentText.current.title === title && currentText.current.notes === notes;
   const [column, setColumn] = useState(task.column);
   const [workflowRevision] = useState(data.board.reviewWorkflow?.revision);
   const completionAuthority = task.projectId && data.board.reviewWorkflow?.requireExactReview ? "pending" : undefined;
   const moveReason = reviewMoveReason(data.board, task.column, column, meId, completionAuthority);
-  const [assignee, setAssignee] = useState(assigneeValue(task));
+  const [assignee, paintAssignee] = useState(assigneeValue(task));
+  const currentAssignee = useRef(assignee);
+  const setAssignee = (value: string) => { currentAssignee.current = value; paintAssignee(value); };
+  const draftReviewed = () => currentText.current.title === title && currentText.current.notes === notes && currentAssignee.current === assignee;
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
   const [members, setMembers] = useState<BotMember[]>([]);
@@ -232,7 +234,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const invalid = !!moveReason || !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
 
   const save = async (force = false) => {
-    if (!sheet.open || !textReviewed() || currentDiscard.current || !dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
+    if (!sheet.open || !draftReviewed() || currentDiscard.current || !dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
     if (completingReview) {
       if (!unsavedCompletionEdits && doneColumn !== undefined) onReviewCompletion?.(doneColumn);
       return;
@@ -270,7 +272,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const close = () => {
     if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;
-    if ((dirty || !textReviewed()) && canEdit) setDiscard(Symbol()); else retire();
+    if ((dirty || !draftReviewed()) && canEdit) setDiscard(Symbol()); else retire();
   };
   const cancelDelete = () => {
     if (sendingDelete.current) return;
@@ -410,7 +412,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               <span class="grow" />
               {run}
               <Button disabled={saving} onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => { if (sheet.open && !currentDiscard.current && textReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
+              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => { if (sheet.open && !currentDiscard.current && draftReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>

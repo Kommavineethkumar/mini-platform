@@ -12,7 +12,7 @@ type KvLike = Pick<Kv, "get" | "set" | "delete">;
 /** The chat id last in front for `workspace`, or `undefined`. Storage trouble reads as "none". */
 export async function readSelection(kv: KvLike, workspace: string | undefined): Promise<string | undefined> {
   for (const key of [selectionKey(workspace), LEGACY_LAST_CONV]) {
-    const v = await kv.get<unknown>(key).catch(() => undefined);
+    const v = await kv.get<unknown>(key, workspace).catch(() => undefined);
     if (typeof v === "string" && v) return v;
   }
   return undefined;

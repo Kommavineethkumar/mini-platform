@@ -19,14 +19,21 @@ vi.mock("./portal", async original => ({
 it("reviews the current correction note rather than the previously painted draft", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   read.mockResolvedValue({ ...scope, current: true, canRequest: true, truncated: false, corrections: [] });
-  const button = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  const button = (text: string) => {
+    const match = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
+    if (!match) throw new Error(`Missing button "${text}"`);
+    return match;
+  };
   const requestId = vi.spyOn(crypto, "randomUUID");
   try {
     await act(() => render(h(PacketCorrections, { scope, account: "fixture", person: "recipient", author: "author",
       authorName: "Fixture author", title: "Fixture packet", onOpen: vi.fn() }), root));
     await act(() => button("Read correction requests").click());
-    await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
-    const note = root.querySelector("textarea")!;
+    const note = await vi.waitFor(() => {
+      const field = root.querySelector("textarea");
+      if (!field) throw new Error("Missing correction note field");
+      return field;
+    });
     const type = (value: string) => { note.value = value; note.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("Earlier note"));
     await act(() => { type("Current correction note"); button("Review correction request").click(); });

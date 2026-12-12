@@ -29,7 +29,11 @@ const sdk = vi.hoisted(() => {
         must(handlers.get(type), "handlers.get(type)").add(cb);
         return () => must(handlers.get(type), "handlers.get(type)").delete(cb);
       },
-      sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
+      sidebar: { on: (type: string, cb: (e: any) => void) => {
+        const set = handlers.get(`sidebar.${type}`) ?? new Set();
+        set.add(cb); handlers.set(`sidebar.${type}`, set);
+        return () => set.delete(cb);
+      }, set: vi.fn(async () => {}) },
       // This fake shell always shows the frame, so the SDK's parked-frame gate is a plain interval here.
       activeInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
       onActive: () => () => {}, visible: true,
@@ -989,4 +993,43 @@ it("P110 does not fall back to an ordinary Agent prompt when an older Portal lac
   await click(must(host.querySelector('[data-task="old-review"]')?.parentElement?.querySelector<HTMLButtonElement>(".t-run")));
   await vi.waitFor(() => expect(sdk.mini.ui.toastError).toHaveBeenCalledWith("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal."));
   expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+});
+
+it.each(["open", "newer selection", "wrong workspace"] as const)("routes a Shell sidebar assignment by exact task scope (%s)", async outcome => {
+  const target = { ...mk("target", "Write docs", "todo", 0, {
+    workspaceId: outcome === "wrong workspace" ? "other" : "ws_1", projectId: "prj_other", assignee: "user:u1",
+  }), done: false, columnName: "To do", scope: {
+    workspace: { id: outcome === "wrong workspace" ? "other" : "ws_1", name: "Engineering" },
+    project: { id: "prj_other", name: "Delivery" },
+  } };
+  const request = must(sdk.mini.portal.request.getMockImplementation());
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const read = vi.fn();
+  try {
+    await mount();
+    sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+      if (method === "GET" && path === "orgs/org_1/tasks?assignee=me") {
+        read();
+        await pending;
+        return { tasks: [target] };
+      }
+      return request(account, method, path, body);
+    });
+    const activate = must(sdk.handlers.get("sidebar.activate")?.values().next().value);
+    await act(() => activate({ id: "target" }));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    if (outcome === "newer selection") await openTask("a1");
+    await act(async () => { release(); await pending; });
+    await flush();
+    if (outcome === "open") {
+      expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({
+        view: "main", context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_other" }, params: { task: "target" },
+      });
+      expect(sheet()).toBeNull();
+    } else {
+      expect(sdk.mini.ui.openView).not.toHaveBeenCalled();
+      if (outcome === "newer selection") expect((must(sheet()).querySelector('[aria-label="Task title"]') as HTMLInputElement).value).toBe("Write docs");
+    }
+  } finally { release(); }
 });

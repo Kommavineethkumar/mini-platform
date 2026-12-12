@@ -9,6 +9,7 @@ const TARGET_W = 200;
 const PER_TAB_MS = 90_000;
 const GLOBAL_MS = 4_000;
 const KEEP = 40;
+const MAX_STORED_BYTES = 1024 * 1024; // mini-caps storage.kv limit per JSON value
 
 export const thumbs = signal<Record<string, string>>({});
 /** null = not tried yet, false = the host has no capture op (never try again this session). */
@@ -17,6 +18,10 @@ let failures = 0;
 const lastAt = new Map<string, { at: number }>();
 let lastAny = 0;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let thumbWrites: Promise<unknown> = Promise.resolve();
+function writeThumbs(write: () => Promise<unknown>) {
+  thumbWrites = thumbWrites.then(write).catch(() => {});
+}
 
 export const captureSupported = () => supported;
 export const resetThumbs = () => { supported = null; failures = 0; lastAt.clear(); lastAny = 0; thumbs.value = {}; };
@@ -153,12 +158,33 @@ export async function maybeCapture(tabId: string, capture: () => Promise<{ png?:
   }
 }
 
+/** Persist the newest thumbnails that fit without reducing this session's in-memory cache. */
+function thumbsForStorage(cache: Record<string, string>) {
+  const encoder = new TextEncoder();
+  const entries = Object.entries(cache);
+  const kept: [string, string][] = [];
+  let remaining = MAX_STORED_BYTES - 2; // object braces
+  for (const [id, url] of entries.reverse()) {
+    const bytes = encoder.encode(`${JSON.stringify(id)}:${JSON.stringify(url)}`).length + (kept.length ? 1 : 0);
+    if (bytes > remaining) break;
+    remaining -= bytes;
+    kept.push([id, url]);
+  }
+  return Object.fromEntries(kept.reverse());
+}
+
 export function setThumb(tabId: string, dataUrl: string) {
   const cur = thumbs.value;
   const keys = Object.keys(cur).filter((k) => k !== tabId);
   const keep = keys.slice(-(KEEP - 1));
   thumbs.value = { ...Object.fromEntries(keep.map((k) => [k, cur[k]!])), [tabId]: dataUrl };
-  if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.thumbs, thumbs.value).catch(() => {}); }, 3000);
+  const workspace = mini.context?.workspace;
+  if (!saveTimer) saveTimer = setTimeout(() => {
+    saveTimer = null;
+    writeThumbs(async () => {
+      if (mini.context?.workspace === workspace) await mini.kv.set(KV.thumbs, thumbsForStorage(thumbs.peek()), workspace);
+    });
+  }, 3000);
 }
 
 export function dropThumbs(live: ReadonlySet<string>) {
@@ -166,6 +192,21 @@ export function dropThumbs(live: ReadonlySet<string>) {
   const gone = Object.keys(thumbs.value).filter((k) => !live.has(k));
   if (!gone.length) return;
   thumbs.value = Object.fromEntries(Object.entries(thumbs.value).filter(([k]) => live.has(k)));
+  const workspace = mini.context?.workspace;
+  const swap = mini.kv.compareExchange?.bind(mini.kv);
+  if (!swap) return;
+  writeThumbs(async () => {
+    // Prune only closed IDs from storage; another pane may have saved previews not in this view's cache.
+    for (let attempt = 0; attempt < 3 && mini.context?.workspace === workspace; attempt++) {
+      const stored = await mini.kv.get<Record<string, string>>(KV.thumbs, workspace);
+      if (!stored || typeof stored !== "object" || mini.context?.workspace !== workspace) return;
+      const remove = gone.filter(id => Object.hasOwn(stored, id) && !Object.hasOwn(thumbs.peek(), id));
+      if (!remove.length) return;
+      const next = { ...stored };
+      for (const id of remove) delete next[id];
+      if (await swap(KV.thumbs, stored, next, workspace)) return;
+    }
+  });
 }
 
 export async function loadThumbs() {

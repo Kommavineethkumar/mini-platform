@@ -21,8 +21,9 @@ it("does not stage a handoff after the required attestation is unchecked before 
       proposal: { nomineeId: "teammate", name: "Fixture teammate", binding: "a".repeat(64) },
     }), root));
     await vi.waitFor(() => expect(root.querySelector("input")).not.toBeNull());
-    const reviewed = root.querySelector("input")!;
-    const confirm = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Confirm handoff offer")!;
+    const reviewed = root.querySelector("input");
+    const confirm = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Confirm handoff offer");
+    if (!reviewed || !confirm) throw new Error("Missing handoff review or confirmation control");
     await act(() => reviewed.click());
     expect(confirm.disabled).toBe(false);
     digest.mockClear();

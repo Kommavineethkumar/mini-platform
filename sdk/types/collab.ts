@@ -184,7 +184,7 @@ export interface CollabOrigin { scopeKey: string; room: string; head: number; ba
 export type WireOp =
   | { op: "set"; id: string; value: unknown; base?: unknown; seq?: number; ifSeq?: number; by?: string; at?: number }
   | { op: "del"; id: string; seq?: number; ifSeq?: number; by?: string; at?: number }
-  | { op: "arr"; key: string; value: unknown | null; seq?: number; by?: string };
+  | { op: "arr"; key: string; value: unknown | null; seq?: number; by?: string; /** Restore only. */ ifSeq?: number };
 
 export interface WirePresence { session: string; id: string; name: string; role: CollabRole; selection?: string[]; cursor?: CollabCursor; editing?: string; live?: Record<string, unknown>; at: number }
 

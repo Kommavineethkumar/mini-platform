@@ -39,8 +39,13 @@ export function SharedActionFixtures({ account, workspace, workspaceName, canMan
   const open = (row: SharedActionSummary) => perform(async () => {
     const data = await sharedActionFixtures.preview(account, workspace, row);
     if (!current()) return;
-    if (data.reference?.ownerTeamId !== row.ownerTeamId || data.reference.revision !== row.revision || data.grantsAccess !== false) {
+    if (data?.reference?.ownerTeamId !== row.ownerTeamId || data.reference.revision !== row.revision || data.grantsAccess !== false) {
       throw new Error("Portal did not return the selected action revision.");
+    }
+    const detail = [data.reference.actionId, data.contract?.input, data.contract?.output, data.contract?.sideEffect,
+      data.contract?.scope, data.contract?.description];
+    if (detail.some(value => typeof value !== "string" || !value.trim())) {
+      throw new Error("Portal did not return a complete action contract. Preview this revision again.");
     }
     setView({ row, data });
   });

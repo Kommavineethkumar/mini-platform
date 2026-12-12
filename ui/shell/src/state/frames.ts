@@ -3,10 +3,10 @@
 // to the store. The DOM side (placing frames over their slots) is frame/layer/.
 import { batch, computed, effect, signal } from "@preact/signals";
 import { api } from "../api/client";
-import { frameById, post } from "../frame/bridge";
+import { callFrame, frameById, post } from "../frame/bridge";
 import { CORE, type ViewItem } from "./layout";
-import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
-import { appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, windowMode } from "./store";
+import { DISCARD_GRACE_MS, DEFAULT_KEEP_ALIVE, checkpointDecision, clampLimit, park, planDiscard, removedItems, reusable, touch, type Parked } from "./frameLru";
+import { appById, eventTaps, hiddenFrames, hooks, layout, readSetting, titles, toast, windowMode } from "./store";
 import { postDesktop } from "./occlusion";
 import { bandDock, bandDockItem, type BandDock } from "./bandDock";
 
@@ -79,6 +79,15 @@ const closing = new Set<string>();
 const closingApps = new Set<string>();
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+// Only the Editor participates in the pilot. Keep failed checkpoints reusable. Retry after
+// the view returns to the layout, never in a loop while the host store is unavailable.
+const retained = new Set<string>();
+const checks = new Map<string, symbol>();
+function forgetCheck(id: string) {
+  retained.delete(id);
+  if (!checks.delete(id)) return;
+  const d = new Set(discarding.peek()); d.delete(id); discarding.value = d;
+}
 function discard(ids: readonly string[]) {
   if (!ids.length) return;
   const next = new Set(discarding.value);
@@ -86,6 +95,27 @@ function discard(ids: readonly string[]) {
     if (next.has(id)) continue;
     next.add(id);
     const ctx = frameById(id);
+    if (ctx?.ready && ctx.appId === "dev.mini.editor") {
+      const ticket = Symbol();
+      checks.set(id, ticket);
+      void callFrame(ctx, "view.checkpoint.v1", {}, 2500).catch(() => ({ error: { code: "unavailable" } })).then((reply) => {
+        if (checks.get(id) !== ticket) return;
+        if (!parked.peek().some((p) => p.item.id === id) || frameById(id) !== ctx) { forgetCheck(id); return; }
+        const decision = checkpointDecision(reply);
+        if (decision === "keep") {
+          retained.add(id);
+          checks.delete(id);
+          const d = new Set(discarding.peek()); d.delete(id); discarding.value = d;
+          toast("Editor is still open. Reopen it and save your changes before closing Mini.", { ttl: 10000 });
+          return;
+        }
+        post(ctx, { type: "lifecycle", state: "discarding" });
+        if (decision === "legacy") {
+          timers.set(id, setTimeout(() => { if (checks.get(id) === ticket) drop(id); }, DISCARD_GRACE_MS));
+        } else drop(id);
+      });
+      continue;
+    }
     // Give the app a moment to save; a frame that never said hello has nothing to save.
     if (ctx?.ready) post(ctx, { type: "lifecycle", state: "discarding" });
     timers.set(id, setTimeout(() => drop(id), ctx?.ready ? DISCARD_GRACE_MS : 0));
@@ -93,7 +123,7 @@ function discard(ids: readonly string[]) {
   discarding.value = next;
 }
 function drop(id: string) {
-  timers.delete(id);
+  timers.delete(id); checks.delete(id); retained.delete(id);
   batch(() => {
     parked.value = parked.value.filter((p) => p.item.id !== id);
     const d = new Set(discarding.value); d.delete(id); discarding.value = d;
@@ -102,7 +132,10 @@ function drop(id: string) {
 }
 
 function enforce() {
-  discard(planDiscard(parked.value, keepAliveLimit.value, isKeepAlive, discarding.value));
+  const parkedNow = parked.value;
+  const ids = new Set(parkedNow.map((p) => p.item.id));
+  for (const id of [...retained, ...checks.keys()]) if (!ids.has(id)) forgetCheck(id);
+  discard(planDiscard(parkedNow, keepAliveLimit.value, isKeepAlive, new Set([...discarding.value, ...retained])));
 }
 
 /** Note that a frame was on screen (LRU order). */

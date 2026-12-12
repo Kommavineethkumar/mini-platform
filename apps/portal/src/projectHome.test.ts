@@ -163,10 +163,12 @@ it("pins the latest picked evidence once when selection and Pin happen before re
   read.mockResolvedValue([snap({ id: "earlier" }), snap({ id: "latest" })]);
   pin.mockResolvedValue({ changed: true });
   try {
-    await act(() => render(h(ProjectHome, { row: row!, tasks: [], today: TODAY }), root));
+    if (!row) throw new Error("Missing project fixture");
+    await act(() => render(h(ProjectHome, { row, tasks: [], today: TODAY }), root));
     await vi.waitFor(() => expect(root.querySelector("select")).not.toBeNull());
-    const pick = root.querySelector("select")!;
-    const submit = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Pin")!;
+    const pick = root.querySelector("select");
+    const submit = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Pin");
+    if (!pick || !submit) throw new Error("Missing evidence picker or Pin button");
     const choose = (id: string) => { pick.value = id; pick.dispatchEvent(new Event("change", { bubbles: true })); };
     await act(() => choose("earlier"));
     await act(() => { choose("latest"); submit.click(); submit.click(); });

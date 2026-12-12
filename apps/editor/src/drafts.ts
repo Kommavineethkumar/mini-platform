@@ -1,9 +1,5 @@
-// Unsaved-draft persistence (pure: storage and timers are passed in, so it is tested without a DOM).
-//
-// A dirty buffer is written to the webview's localStorage a moment after the last keystroke, keyed by workspace and path,
-// and removed when the file is saved or the edits are discarded. When the file is opened again and the draft is newer
-// than the file on disk, the buffer comes back dirty with a "Restored unsaved draft" banner. A draft older than the
-// disk file is dropped: something else wrote the file since, and silently putting old text over it would lose that.
+// Legacy local storage and the timer shared by the host-backed draft writer.
+// The Editor keeps a differing draft for comparison even when the disk version changed.
 
 export interface Draft { text: string; /** When the draft was written (ms). */ at: number; /** The disk file's mtime the draft was based on (ms). */ mtime: number }
 
@@ -55,23 +51,24 @@ export interface Timers { set(fn: () => void, ms: number): unknown; clear(id: un
 const realTimers: Timers = { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>) };
 
 /** What to write for a buffer right now: its text and base mtime, or null when it is clean or closed (the draft is removed). */
-export type DraftSource = () => { text: string; mtime: number } | null;
+export type DraftSource = () => { text: string; mtime: number; external?: boolean; base?: string } | null;
 
-/** Debounced writer: one pending write per workspace + path. The workspace is fixed when the edit happens, so a write that lands after a context switch still goes to the right key. */
+/** Checkpoint writer: one pending write per workspace + path. The workspace is fixed when the edit happens, so a write that lands after a context switch still goes to the right key. */
 export class DraftSaver {
-  private pending = new Map<string, { id: unknown; run(): void }>();
-  constructor(private store: DraftStore, private delay = DRAFT_DELAY_MS, private timers: Timers = realTimers) {}
+  private pending = new Map<string, { id: unknown; source: DraftSource; run(): void }>();
+  constructor(private store: { save(ws: string, path: string, text: string, mtime: number, external?: boolean, base?: string): void; clear(ws: string, path: string): void }, private delay = DRAFT_DELAY_MS, private timers: Timers = realTimers) {}
 
   schedule(workspace: string, path: string, source: DraftSource): void {
     const key = draftKey(workspace, path);
     const prev = this.pending.get(key);
-    if (prev) this.timers.clear(prev.id);
+    // Continuous typing must not push the next checkpoint arbitrarily far into the future.
+    if (prev) { prev.source = source; return; }
     const run = () => {
+      const cur = this.pending.get(key)?.source();
       this.pending.delete(key);
-      const cur = source();
-      if (cur) this.store.save(workspace, path, cur.text, cur.mtime); else this.store.clear(workspace, path);
+      if (cur) this.store.save(workspace, path, cur.text, cur.mtime, cur.external, cur.base); else this.store.clear(workspace, path);
     };
-    this.pending.set(key, { id: this.timers.set(run, this.delay), run });
+    this.pending.set(key, { id: this.timers.set(run, this.delay), source, run });
   }
 
   /** Drop the pending write and the stored draft (saved, reverted, or closed without saving). */

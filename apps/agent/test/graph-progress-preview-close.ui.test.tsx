@@ -17,7 +17,11 @@ it("can close a private progress preview while refreshing without showing the la
   const inspect = vi.fn<() => Promise<GraphProgressObservation>>()
     .mockResolvedValueOnce({ status: "running", observedAt: 1 } as GraphProgressObservation)
     .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
-  const button = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
+  const button = (text: string) => {
+    const found = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+    if (!found) throw new Error(`Missing progress button: ${text}`);
+    return found;
+  };
   try {
     await act(async () => { render(<GraphProgressPreview c={c as unknown as Controller} observe={inspect} />, root); });
     await act(async () => { button("Preview progress").click(); });

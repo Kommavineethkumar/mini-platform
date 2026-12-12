@@ -53,11 +53,10 @@ export const FORM_DIRTY_SCRIPT = `(() => {
     }
     if (!s.multiple && s.selectedIndex !== initial) return true;
   }
-  const a = document.activeElement;
-  if (a?.isContentEditable && (a.textContent || "").trim()) return true;
-  // Editable regions expose no saved baseline; a nonempty one may hold an unsent draft even after blur.
-  return Array.from(document.querySelectorAll("[contenteditable]"))
-    .some(e => e.isContentEditable && (e.textContent || "").trim());
+  // Editable regions expose no saved baseline; text or an inline image may be an unsent draft, even after blur.
+  const hasDraft = e => e?.isContentEditable && ((e.textContent || "").trim() || e.querySelector("img"));
+  if (hasDraft(document.activeElement)) return true;
+  return Array.from(document.querySelectorAll("[contenteditable]")).some(hasDraft);
 })()`;
 
 export interface LifeView {

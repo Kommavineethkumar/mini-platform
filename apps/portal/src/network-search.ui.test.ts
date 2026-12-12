@@ -10,7 +10,8 @@ it("preserves the search when Escape belongs to the input method, but ordinary E
   try {
     await act(() => render(h(NetworkToolbar, { data: { generatedAt: 1, canManage: false, viewerUserId: null, people: [], bots: [], links: [] }, filter: "all",
       query: "チーム", onFilter: vi.fn(), onQuery }), root));
-    const field = root.querySelector("input")!;
+    const field = root.querySelector("input");
+    if (!field) throw new Error("Missing network search input");
     const composing = new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true });
     await act(() => { field.dispatchEvent(composing); });
     expect(composing.defaultPrevented).toBe(false);

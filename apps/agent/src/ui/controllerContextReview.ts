@@ -157,7 +157,9 @@ export async function reviewRunAgain(h: ContextReviewHost, run: Run): Promise<vo
   opening.set(h.platform, request);
   let displayed = h.state.contextReview;
   const current = () => opening.get(h.platform) === request && openId(h) === conv.id && h.state.contextReview === displayed;
-  const user = [...conv.items].reverse().find((i) => i.kind === "user" && i.at <= run.startedAt);
+  // Tie recovery to the run's place in the transcript, not to wall-clock timestamps that other turns can share.
+  const at = conv.items.findIndex((item) => item.kind === "run" && item.runId === run.id);
+  const user = at > 0 ? conv.items.slice(0, at).reverse().find((item) => item.kind !== "note") : undefined;
   const text = user?.kind === "user" ? user.text : run.prompt;
   // The chat keeps only a summary of a message's attachments, so they are not re-attached from it: the composer's chips
   // are what this review offers, and the person is told when the blocked message had some.

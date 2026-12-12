@@ -157,7 +157,11 @@ describe("hero starters go through the composer's own submission", () => {
   const show = async ({ c, s }: { c: unknown; s: unknown }) => {
     await act(async () => { render(<Composer c={c as never} s={s as never} hero={{ tagline: "test", starters }} />, root); });
   };
-  const chip = (slug: string) => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.dataset.slug === slug)!;
+  const chip = (slug: string) => {
+    const starter = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.dataset.slug === slug);
+    assert(starter, `Missing starter chip for ${slug}`);
+    return starter;
+  };
   const type = async (value: string) => {
     const input = root.querySelector("textarea")!;
     await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -343,15 +347,20 @@ describe("hero starters go through the composer's own submission", () => {
     await show(t);
     await click("draft-reply");
     expect(root.querySelector("textarea")!.value).toBe("Draft a reply to ");
+    const draft = () => {
+      const input = root.querySelector("textarea");
+      assert(input, "Missing draft textarea after choosing a starter");
+      return input.value;
+    };
     // Another chip's untouched words are not a draft: the next chip replaces them.
     await click("recap");
-    expect(root.querySelector("textarea")!.value).toBe("/recap ");
+    expect(draft()).toBe("/recap ");
     await type("the vendor about pricing");
     await click("recap");
-    expect(root.querySelector("textarea")!.value).toBe("/recap the vendor about pricing");
+    expect(draft()).toBe("/recap the vendor about pricing");
     expect(t.drafts.get(undefined)).toBe("/recap the vendor about pricing");
     await click("recap");
-    expect(root.querySelector("textarea")!.value).toBe("/recap the vendor about pricing");
+    expect(draft()).toBe("/recap the vendor about pricing");
     expect(t.c.send).not.toHaveBeenCalled();
   });
 });
