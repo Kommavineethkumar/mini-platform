@@ -149,7 +149,8 @@ export class ReaderSession {
    * and when the workspace changed while it was being read.
    */
   fileStamp(): { size: number; mtime: number } | null {
-    return this.state.status === "ready" && this.state.path && this.saveTo ? this.stamp : null;
+    return this.state.status === "ready" && this.state.path && this.saveTo && sameWorkspace(this.saveTo.context, activeContext())
+      ? this.stamp : null;
   }
 
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */
