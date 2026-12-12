@@ -55,9 +55,10 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
   };
 }
 
-/** Newest first; the oldest fall off past `CLOSED_CAP`. Deduplicate consecutive closes of the same address within a profile. */
+/** Newest first; the oldest fall off past `CLOSED_CAP`. Deduplicate consecutive closes only for the same tab (including legacy unidentified tabs), address and profile. */
 export function pushClosed(list: readonly ClosedTab[], e: ClosedTab): ClosedTab[] {
-  const rest = list[0]?.url === e.url && list[0].profile === e.profile ? list.slice(1) : list;
+  const previous = list[0];
+  const rest = previous?.url === e.url && previous.profile === e.profile && previous.tabId === e.tabId ? list.slice(1) : list;
   return [e, ...rest].slice(0, CLOSED_CAP);
 }
 
