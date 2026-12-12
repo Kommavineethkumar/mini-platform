@@ -17150,3 +17150,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep displayed snapshots visible on an older-page error. Offer a clear retry that reads the same page once instead of clearing or mutating snapshots.
 
 **Verification:** 31ca8e4a2; reproduced missing inline error, 21 focused synthetic tests and scoped Portal TypeScript passed, six opt-in live tests skipped.
+
+## Prompt 1996: Reader follows page-only PDF destinations immediately
+
+**Status:** Verified on main (dc5adefd2). Not deployed.
+
+**Prompt:** Skip geometry for destinations that specify only a page. Keep geometry handling for real coordinates.
+
+**Verification:** dc5adefd2; baseline waited on the mocked geometry read, then 53 focused destination tests and full Reader TypeScript passed. No native or real PDF test.
