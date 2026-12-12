@@ -985,6 +985,7 @@ export function App() {
   const surfaceApi = (): typeof mini.surface | undefined => { try { return (mini as { surface?: typeof mini.surface }).surface; } catch { return undefined; } };
   const [surf, setSurf] = useState<SurfaceState>({ on: false, objects: [] });
   const surfRef = useRef(surf); surfRef.current = surf;
+  const placementEpoch = useRef(0);
   /** Per object, the text Notes and the object last agreed on; per note, text being written into it now. */
   const surfSync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>() });
   /** A note went to Trash by any path: its link ends, so a canvas does not keep saying "Also in Notes". Where it still is, or null if it was not linked. */
@@ -1015,7 +1016,10 @@ export function App() {
   useEffect(() => {
     const sf = surfaceApi();
     if (!sf) return;
-    const off = sf.onState((st) => setSurf(st));
+    const off = sf.onState((st) => {
+      if (!st.on) placementEpoch.current++;
+      setSurf(st);
+    });
     const offTake = sf.onTake(async (t) => {
       // Notes that are still loading get a moment; anything else that stands in the way is said, never worked around.
       for (let i = 0; i < 20 && notesRef.current === null; i++) await new Promise((res) => setTimeout(res, 250));
@@ -1076,7 +1080,8 @@ export function App() {
     if (!sf || open.kind !== "note") return;
     const no = surfaceNow();
     if (no) { announce(no); return; }
-    if (!await flush() || !surfRef.current.on) return;
+    const epoch = placementEpoch.current;
+    if (!await flush() || epoch !== placementEpoch.current || !surfRef.current.on) return;
     const text = draftRef.current;
     if (tooLongForSticky(text)) { announce(TOO_LONG); mini.ui.toast(TOO_LONG); return; }
     // a note that is already linked keeps what it last agreed on with the object; only a new link starts over

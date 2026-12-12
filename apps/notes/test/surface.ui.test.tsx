@@ -78,7 +78,7 @@ describe("One surface in Notes", () => {
     expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: "n_1", where: "Notes", params: { noteId: "n_1" } }, text: PLAN.text, to: "dev.mini.canvas" }]);
   });
 
-  it("does not place a note on a canvas if the feature turns off before the draft saves", async () => {
+  it.each([false, true])("does not place a note after the feature turns off, even if re-enabled (%s)", async (reenabled) => {
     await state({ on: true, objects: [] });
     let finish!: (note: typeof PLAN) => void;
     apiMocks.update.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -90,6 +90,7 @@ describe("One surface in Notes", () => {
     await act(() => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
     expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
     await state({ on: false, objects: [] });
+    if (reenabled) await state({ on: true, objects: [] });
     await act(async () => { finish({ ...PLAN, text: edited }); });
     await tick();
     expect(sent("surface.put")).toEqual([]);
