@@ -243,3 +243,22 @@ it("retries reading an Agent run instead of calling it deleted", async () => {
   await vi.waitFor(() => expect(root.textContent).toContain("This run is gone"));
   expect(root.textContent).not.toContain("Could not read this run");
 });
+
+it("retries only the exact Agent run Activity read when its receipt is unavailable", async () => {
+  const { c, id } = await setup();
+  const activity = vi.spyOn(c.mini.activity, "list");
+  activity.mockRejectedValueOnce(new Error("Synthetic Activity read unavailable"));
+  activity.mockResolvedValue([
+    { id: "this-event", task: "activity-retry", at: 5, summary: "Recovered fixture event", result: "ok" },
+    { id: "other-event", task: "other-run", at: 6, summary: "Other run must stay hidden", result: "ok" },
+  ] as never);
+  await started(c, run("activity-retry", id));
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not load this run’s activity"));
+  expect(root.textContent).toContain("Tidy my notes");
+  const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry run activity");
+  if (!retry) throw new Error("Missing Activity Retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Recovered fixture event"));
+  expect(root.textContent).not.toContain("Other run must stay hidden");
+  expect(activity.mock.calls).toEqual([[{ actor: "agent:activity-retry", limit: 100 }], [{ actor: "agent:activity-retry", limit: 100 }]]);
+});
