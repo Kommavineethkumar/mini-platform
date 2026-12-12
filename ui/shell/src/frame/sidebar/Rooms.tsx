@@ -459,6 +459,7 @@ const KIN_INDENT_MAX = 4;
  * the thread can go together, "Stack N tabs" (kinStack.ts) puts them in one new stack on the person's press, with Undo. A
  * closed Browser tab on the thread has "Reopen" (kinReopen.ts): the Browser brings it back with the same id, in the
  * background, on the person's press, with Undo. A closed note (no longer pinned) has "Open": Notes opens it as it is.
+ * A press whose button goes leaves the keyboard on its relative (or the first relative, after a stack).
  */
 export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -488,6 +489,25 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
   const browserMark = browserRowsMark.value;
   useEffect(() => { void askKinKept(list); }, [closedIds, browserMark]);
   const close = () => { hideKin(); focusRowOf(k); };
+  // A button that goes after its press (Reopen, Open, Stack N tabs) would drop the keyboard to the page: a frame later it
+  // moves to `to()`, but only while it is still on that button (or the button has gone), never from where the person moved it.
+  const keepPlace = (btn: HTMLElement, to: () => HTMLElement | null | undefined) => {
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (a && a !== btn && a !== document.body) return;
+      const el = to();
+      if (el?.isConnected) el.focus();
+    });
+  };
+  // To the item of the relative whose button it was. After a Reopen that worked the button goes only when the Browser
+  // publishes the tab, so the keyboard moves now, before that.
+  const toItem = (btn: HTMLElement) => {
+    const li = btn.closest("li");
+    keepPlace(btn, () => (li?.isConnected ? li.querySelector<HTMLElement>(".rm-kin-item") : null));
+  };
+  const stackNow = async (btn: HTMLElement) => {
+    if (await makeKinStack(entry, list)) keepPlace(btn, () => ref.current?.querySelector<HTMLElement>(".rm-kin-item"));
+  };
   // "Make a stack" (spec 3.8): the thread's Browser tabs in one new stack, on the person's press, with Undo.
   const stack = stackPlanFor(entry, list);
   const opener = list.find((r) => r.dir === "from" && r.rel === "opened" && (r.depth ?? 1) === 1);
@@ -501,6 +521,8 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
     const closed = !r.entry;
     const away = r.room && r.room.id !== here?.id ? r.room : null;
     const extra = [closed ? "closed" : "", away ? `in ${away.name}` : ""].filter(Boolean);
+    const reopen = async (btn: HTMLElement) => { await reopenKin(r, kinName(r)); toItem(btn); };
+    const openNote = async (btn: HTMLElement) => { if (!(await openKinNote(r, kinName(r)))) toItem(btn); };
     return (
       <li key={`${r.dir}:${r.key}`} style={long ? { "--rm-kin-d": indent(r) } : undefined}>
         <button type="button" class="rm-kin-item" aria-label={[kinName(r), label, ...extra].join(", ")} aria-disabled={closed || r.private ? "true" : undefined}
@@ -515,7 +537,7 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
         {canReopen(r) && (
           // A closed tab on the thread: bring it back, in the background, on the person's press (kinReopen.ts), with Undo.
           <button type="button" class="rm-kin-beside rm-kin-reopen" title={`Reopen ${kinName(r)}`} aria-label={`Reopen ${kinName(r)}`}
-            onClick={() => { void reopenKin(r, kinName(r)); }}>
+            onClick={(ev) => { void reopen(ev.currentTarget); }}>
             <Icon name="history" size={13} />
           </button>
         )}
@@ -523,7 +545,7 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
           // A note that has no row now (unpinned, or past the fifty Notes lists): open it in Notes as it is, on the person's
           // press (kinReopen.ts). Nothing is brought back, so it says Open, not Reopen.
           <button type="button" class="rm-kin-beside rm-kin-open" title={`Open ${kinName(r)} in Notes`} aria-label={`Open ${kinName(r)} in Notes`}
-            onClick={() => { void openKinNote(r, kinName(r)); }}>
+            onClick={(ev) => { void openNote(ev.currentTarget); }}>
             <Icon name="note" size={13} />
           </button>
         )}
@@ -543,7 +565,7 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
         <span class="t">{opener ? `Opened from ${kinName(opener)}` : `${list.length} related`}</span>
         {stack && (
           <button type="button" class="rm-ghost rm-kin-stack" title={`Put ${stack.tabs.length} Browser tabs from this thread in one stack`}
-            aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread`} onClick={() => { void makeKinStack(entry, list); }}>
+            aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread`} onClick={(ev) => { void stackNow(ev.currentTarget); }}>
             <Icon name="layers" size={12} />{stackLabel(stack)}
           </button>
         )}
