@@ -16430,3 +16430,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the reader changes pages before model preparation finishes, preserve that choice instead of jumping back to the original passage.
 
 **Verification:** 102 focused Reader tests and TypeScript passed; two live Portal opt-ins skipped.
+
+## Prompt 1907: Keep existing Check-ins milestones if their list could not load
+
+**Status:** Verified on main (1468af117). Not deployed.
+
+**Prompt:** Save against a confirmed read of the same milestone scope, preserve the input on failure, and allow explicit retry after refresh.
+
+**Verification:** 67 focused Check-ins tests and TypeScript passed. This is not a cross-process write guarantee.
+
+## Prompt 1908: Keep Browser bookmarks for distinct sections of the same page
+
+**Status:** Verified on main (c72c7b32c). Not deployed.
+
+**Prompt:** Include real anchor fragments in bookmark identity while deduplicating exact matching targets.
+
+**Verification:** 111 Browser tests and TypeScript passed, including save and import fixtures.
+
+## Prompt 1909: Restore Reader thumbnail focus for the new PDF
+
+**Status:** Verified on main (a80d9c825). Not deployed.
+
+**Prompt:** When switching documents with focus already in the thumbnail list, focus the new current page. Do not move focus from other controls.
+
+**Verification:** 86 Reader tests and TypeScript passed.
