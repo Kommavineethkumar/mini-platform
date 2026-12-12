@@ -2,7 +2,7 @@
 // and the commands the shell sends (`ink.at`, `ink.pick`, `ink.cut`, `ink.uncut`, and for an arrow's cable `ink.follow`
 // and `ink.follow.read`). Nothing here runs by itself: `ink.at` and the follows only read, and the shell sends `ink.pick`,
 // `ink.cut` or `ink.follow` only after the person pressed Do it on what Mini read.
-import { BLOCK_NOUN, blockAtLine, blockAtOffset, blockForRange, blockId, blockLabel, cutBlock, findBlock, followRange, noteBlocks, uncutBlock, type CutPiece, type NoteBlock } from "./ink";
+import { BLOCK_NOUN, blockAtLine, blockAtOffset, blockForRange, blockId, blockLabel, cutBlock, fencedCodeBody, findBlock, followRange, noteBlocks, uncutBlock, type CutPiece, type NoteBlock } from "./ink";
 
 /** Blocks followed at once (one per cable an arrow plugged); past this the oldest stops being followed. */
 export const FOLLOW_MAX = 16;
@@ -76,7 +76,7 @@ export function blockAtPoint(text: string, ta: HTMLTextAreaElement | null, previ
 
 /** A block's text as it should travel: list, heading and quote marks dropped, lines kept. */
 export function plainBlock(b: NoteBlock): string {
-  if (b.kind === "code") return b.text.split("\n").slice(1, -1).join("\n");
+  if (b.kind === "code") return fencedCodeBody(b.text);
   return b.text.split("\n").map((l) => l.replace(/^\s*(#{1,6}|>|[-*+]|\d{1,9}[.)])\s+(\[[ xX]\]\s+)?/, "")).join("\n").trim();
 }
 
