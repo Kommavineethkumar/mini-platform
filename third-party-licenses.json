@@ -35,11 +35,11 @@
     ]
   },
   "summary": {
-    "components": 436,
+    "components": 437,
     "byEcosystem": {
       "rust": 393,
       "js": 39,
-      "native": 4
+      "native": 5
     },
     "byLicenceRelied": {
       "0BSD": 1,
@@ -53,6 +53,7 @@
       "CC0-1.0": 1,
       "CDLA-Permissive-2.0": 2,
       "ISC": 2,
+      "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
       "MIT": 385,
       "MIT AND Unicode-3.0": 2,
@@ -82,6 +83,7 @@
       "CC0-1.0 OR MIT-0 OR Apache-2.0": 1,
       "CDLA-Permissive-2.0": 2,
       "ISC": 2,
+      "ISC AND MIT": 1,
       "LicenseRef-PublicDomain-SQLite": 1,
       "MIT": 130,
       "MIT AND BSD-3-Clause": 1,
@@ -9660,6 +9662,35 @@
       ],
       "texts": [
         "e2445185b925"
+      ]
+    },
+    {
+      "kind": "native",
+      "name": "Lucide icons",
+      "version": "1.91.0",
+      "declaredLicense": "ISC AND MIT",
+      "licenseRelied": [
+        "ISC AND MIT"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "usedBy": [
+        "ui/kit"
+      ],
+      "via": "Outline glyph path data generated into ui/kit/src/icons.ts from the lucide-static dev dependency of ui/kit (ISC); the glyphs Lucide derives from Feather are MIT (Cole Bemis)",
+      "source": "icons",
+      "repository": "https://github.com/lucide-icons/lucide",
+      "homepage": "https://lucide.dev",
+      "copyright": [
+        "Copyright (c) 2026 Lucide Icons and Contributors",
+        "Copyright (c) 2013-present Cole Bemis"
+      ],
+      "texts": [
+        "a2a686418bbd",
+        "56959050891f"
       ]
     },
     {
