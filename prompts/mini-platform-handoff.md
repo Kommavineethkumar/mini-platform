@@ -16238,3 +16238,51 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When the original action can no longer verify its assignment, use only an explicit existing scoped historical read to recover its saved plan. Do not rerun or share it.
 
 **Verification:** 61 focused Agent tests and TypeScript passed after reproof; no real provider or private-plan read.
+
+## Prompt 1883: Keep Browser progress complete after a late tick
+
+**Status:** Verified on main (a5d5c83d1). Not deployed.
+
+**Prompt:** Once the current load queues 100 percent, ignore late progress until the next navigation resets the bar.
+
+**Verification:** 131 Browser tests and TypeScript passed.
+
+## Prompt 1884: Keep Library File Dialog tied to the most recent selection
+
+**Status:** Verified on main (179365f8e). Not deployed.
+
+**Prompt:** Retire older file inspection results when another package is dropped, the path changes, or the dialog closes.
+
+**Verification:** 5 rendered Shell tests and strict TypeScript passed; no package installed.
+
+## Prompt 1885: Deliver each remote Agent steering ID once
+
+**Status:** Verified on main (7088d4b1d). Not deployed.
+
+**Prompt:** Do not let retries with the same ID fill the pending queue or enter a run more than once. Distinct IDs and pause behavior are unchanged.
+
+**Verification:** 141 Agent tests and TypeScript passed, including a scripted run ingestion check.
+
+## Prompt 1886: Leave input-method events alone in Reader thumbnails
+
+**Status:** Verified on main (d157549dc). Not deployed.
+
+**Prompt:** Do not treat input-method key codes as page navigation or activation.
+
+**Verification:** 99 Reader tests and TypeScript passed.
+
+## Prompt 1887: Keep Library screenshot preview tied to its image
+
+**Status:** Verified on main (88db588cc). Not deployed.
+
+**Prompt:** If refresh removes the viewed image, close the preview. If the image reorders, keep showing the same image.
+
+**Verification:** Rendered crash regression and strict focused Shell TypeScript passed.
+
+## Prompt 1888: Protect Browser drafts in open Web Components before parking tabs
+
+**Status:** Verified on main (029ef55d1). Not deployed.
+
+**Prompt:** Run the existing boolean unsent-form check inside open shadow roots as well, without returning draft text.
+
+**Verification:** 55 Browser tests and TypeScript passed after the exact reproof. Closed roots, embedded frames and native Safari/WebKit were not tested.
