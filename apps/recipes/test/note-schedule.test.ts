@@ -8,7 +8,7 @@ import { RUN_ACTIONS, definitionDigest, parseNoteSchedule, parseRecipeRun, parse
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { FIRE_ACTION, KEY, type Routine, nextRoutinesWidget, slimOutput } from "../src/core";
-import { NOT_YOURS, noteRecipeId } from "../src/noteRuns";
+import { NOTE_TURN_ON, NOT_YOURS, noteRecipeId } from "../src/noteRuns";
 import { fakeCtx } from "./fake-ctx";
 
 const NOTES_APP: WorkerCtx["actor"] = { kind: "app", appId: "dev.mini.notes" };
@@ -117,6 +117,37 @@ describe("recipes.note.schedule.v1", () => {
     expect((await worker["recipes.note.runs.v1"]({ noteId: "n_abc" }, ctx)).runs).toHaveLength(1);
     // stopping a note with no schedule is fine
     expect(await schedule({ stop: true, noteId: "n_none" }, ctx)).toEqual({ schedule: null });
+  });
+
+  it("as the real host has it: from Notes the routine is kept but off until the person turns it on in Recipes; Stop from Notes leaves nothing to run", async () => {
+    const f = fakeCtx({ actor: NOTES_APP, actions: ACTIONS, schedule: { hostRules: true }, invoke: () => ({ notes: [] }) });
+    const out = await schedule({ text: MORNING, schedule: { kind: "daily", at: "07:30" } }, f.ctx);
+    expect(out.schedule).toMatchObject({ enabled: false, pausedReason: NOTE_TURN_ON, form: { kind: "daily", at: "07:30" } });
+    const id = out.schedule?.routineId ?? "";
+    expect(f.store.get(KEY.noteDef + id)).toBe(MORNING);
+    expect(f.sched.size).toBe(0);
+    expect((await worker["recipes.note.runs.v1"]({ noteId: "n_abc" }, f.ctx)).schedule).toMatchObject({ enabled: false, pausedReason: NOTE_TURN_ON });
+    // the person turns it on in Recipes: Recipes itself puts it on the host's schedule
+    await worker["recipes.routine.resume.v1"]({ id }, as(f.ctx, RECIPES_HOST));
+    expect(f.sched.get(id)).toMatchObject({ action: FIRE_ACTION, daily: "07:30", enabled: true });
+    // Notes may not read the host's list either: the next time is worked out from the schedule
+    const on = (await worker["recipes.note.runs.v1"]({ noteId: "n_abc" }, f.ctx)).schedule;
+    expect(on).toMatchObject({ enabled: true });
+    expect(on?.nextAt).toBeGreaterThan(Date.now());
+    // a change from Notes goes off again until turned on; the entry the host holds fires into "paused"
+    const changed = await schedule({ text: MORNING, schedule: { kind: "daily", at: "09:00" } }, f.ctx);
+    expect(changed.schedule).toMatchObject({ routineId: id, enabled: false, pausedReason: NOTE_TURN_ON, form: { at: "09:00" } });
+    expect((await fire(f.ctx, id)).status).toBe("skipped");
+    expect(f.invoked).toEqual([]);
+    // Stop from Notes: the routine and its copy go; the host's entry stays until it fires, then Recipes takes it away
+    expect((await schedule({ stop: true }, f.ctx)).schedule).toBeNull();
+    expect(f.store.has(KEY.routine + id)).toBe(false);
+    expect(f.store.has(KEY.noteDef + id)).toBe(false);
+    expect(f.sched.has(id)).toBe(true);
+    const gone = await worker["recipes.routine.fire.v1"]({ routineId: id, scheduledFor: Date.now() }, as(f.ctx, RECIPES_HOST));
+    expect(gone.status).toBe("skipped");
+    expect(f.sched.has(id)).toBe(false);
+    expect(f.invoked).toEqual([]);
   });
 
   it("is only for the person: never an agent run, another app or a call with a run behind it", async () => {

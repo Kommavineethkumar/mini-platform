@@ -132,3 +132,10 @@ export function keptList(recipes: readonly Recipe[], input: KeptListInput | unde
   });
   return { sources: [source], items, total: ordered.length, ...(from + limit < ordered.length ? { nextCursor: String(from + limit) } : {}) };
 }
+
+/**
+ * Why a note routine set up from Notes is off: the host lets only Recipes itself (its view, its own firing) put an entry on
+ * its schedule, never Recipes' worker answering another app (schedule.rs `ScheduleCap`). So the person turns it on here,
+ * in the app that will run it; Resume in Routines does that as Recipes.
+ */
+export const NOTE_TURN_ON = "Waiting for you to turn it on in Recipes";

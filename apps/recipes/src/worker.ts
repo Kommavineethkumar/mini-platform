@@ -71,7 +71,6 @@ import {
   renderDeep,
   resolveInputs,
   runFailed,
-  scheduleArgs,
   defaultCatchUp,
   eventContextBlock,
   lessTrusted,
@@ -84,7 +83,7 @@ import {
   validateRecipe,
 } from "./core";
 import { type RunningMark, isLive, recipeEntries } from "./sidebar";
-import { checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
+import { NOTE_TURN_ON, checkNoteCaller, keptList, noteIdOf, noteRecipeId, noteRoutineOf, noteScheduleView, recipeFromNote, runKeyOf, scheduleOfNote } from "./noteRuns";
 import { definitionDigest } from "@mini/sdk/runs";
 
 const kv = {
@@ -374,9 +373,13 @@ async function noteSchedule(ctx: WorkerCtx, noteId: string) {
   return noteScheduleView(routine, next);
 }
 
-/** Take a note routine away: its host schedule, the routine, its copy and its own history (the note keeps its runs). */
+/**
+ * Take a note routine away: its host schedule, the routine, its copy and its own history (the note keeps its runs). Asked
+ * from Notes, the host refuses to touch Recipes' schedule; the entry it keeps then fires into a routine that is gone, and
+ * that firing (as Recipes) removes it. Nothing runs either way.
+ */
 async function removeNoteRoutine(ctx: WorkerCtx, r: Routine) {
-  await ctx.cap("schedule", "remove", { id: r.id }).catch((e) => { if (errCode(e) !== "not_found") throw e; });
+  await ctx.cap("schedule", "remove", { id: r.id }).catch((e) => { if (errCode(e) !== "not_found" && errCode(e) !== "forbidden") throw e; });
   await Promise.all([kv.del(ctx, KEY.routine + r.id), kv.del(ctx, KEY.history + r.id), kv.del(ctx, KEY.manual + r.id), kv.del(ctx, KEY.noteDef + r.id), clearDeferral(ctx, r.id)]);
 }
 
@@ -1100,6 +1103,13 @@ export default defineWorker<RecipesActions>({
     try {
       next = (await hostSet(ctx, routine)).nextAt;
     } catch (e) {
+      // Asked from Notes, the host keeps Recipes' schedule to Recipes itself: keep the routine and its copy, off until the
+      // person turns it on in Recipes. An entry the host already holds for it fires into "paused": nothing unseen runs.
+      if (errCode(e) === "forbidden" && ctx.actor.kind === "app" && ctx.actor.appId !== RECIPES_ID) {
+        const waiting: Routine = { ...routine, enabled: false, pausedReason: NOTE_TURN_ON };
+        await saveRoutine(ctx, waiting);
+        return { schedule: noteScheduleView(waiting, nextRuns(waiting.schedule, waiting.tzOffsetMinutes, Date.now(), 1)[0]) };
+      }
       // Nothing half scheduled: a new one goes again, a changed one goes back to what it was.
       if (existing) {
         await saveRoutine(ctx, existing);
@@ -1159,6 +1169,10 @@ export default defineWorker<RecipesActions>({
       if (routine?.enabled && isZoned(routine.schedule)) await hostSet(ctx, routine);
       return { id: newId("run"), recipeId: routine?.recipeId ?? "", routineId: id, at: Date.now(), durationMs: 0,
         via: "schedule", status: "skipped", summary: "Calendar schedule refreshed.", steps: [] };
+    }
+    // a schedule whose routine is gone (stopped from Notes, which may not touch the host's entry): take the entry away
+    if (host && window !== undefined && (await kv.get<Routine>(ctx, KEY.routine + String(input?.routineId ?? ""))) === null) {
+      await ctx.cap("schedule", "remove", { id: String(input?.routineId ?? "") }).catch(() => undefined);
     }
     return fireRoutine(ctx, String(input?.routineId ?? ""), input?.manual === true, undefined, host && input?.deferred === true, window, callerOf(ctx));
   },
