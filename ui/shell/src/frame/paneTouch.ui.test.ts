@@ -1,0 +1,211 @@
+// @vitest-environment happy-dom
+// Lab "What it can touch", round sixty-three: the map from a pane. A pane's View options menu has "What Notes can touch",
+// which opens that app's installed map over the pane in its compact form, with when agents last used each tile and one
+// line on what agents may do in the app without asking. A press on a lit tile revokes it through the same path as the
+// Library page, so its put-back is the one the Library page and Settings share; an install grant has no undo. Nothing
+// here grants: the fake host throws on anything that could. With the lab off there is no menu item and no sheet.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { Grant, InstalledApp, TrustLine as HostTrustLine } from "@mini/types";
+import { labTouch, resetLabsForTest } from "../state/labs";
+import { apps } from "../state/store";
+import { CORE, type ViewItem } from "../state/layout";
+import { PaneTouchMenuItem, PaneTouchMount, paneTouchFor, paneTouchLabel } from "./PaneTouch";
+import { PANE_TOUCH_SUB, PaneTouchSheet, paneAgentLine, type PaneTouchApi } from "./PaneTouchSheet";
+import { putBacksFor, resetPutBacksForTest } from "../pages/common/touchPutBack";
+
+const APP = "dev.mini.notes";
+const NOW = Date.now();
+const DAY = 86_400_000;
+
+let root: HTMLElement;
+let savedApps: typeof apps.value;
+beforeEach(() => {
+  root = document.createElement("div"); document.body.appendChild(root);
+  resetLabsForTest(); resetPutBacksForTest();
+  savedApps = apps.peek();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 }));
+});
+afterEach(() => {
+  act(() => render(null, root)); root.remove();
+  paneTouchFor.value = null; apps.value = savedApps;
+  vi.restoreAllMocks(); resetLabsForTest(); resetPutBacksForTest();
+});
+
+function must<T>(v: T | null | undefined): T { if (v == null) throw new Error("missing"); return v; }
+const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+
+const grant = (id: string, capability: string, grantedBy: string, decision: Grant["decision"] = "allow"): Grant =>
+  ({ id, appId: APP, capability, constraints: {}, scope: { kind: "user" }, decision, grantedBy, createdAt: NOW - 40 * DAY, expiresAt: 9e15 }) as Grant;
+
+const ACTIONS = [
+  { id: "notes.create.v1", title: "Create note", sideEffect: "local" },
+  { id: "notes.delete.v1", title: "Delete note", sideEffect: "destructive" },
+];
+
+const manifest = {
+  id: APP, name: "Notes", version: "1.0.0", views: [], actions: ACTIONS,
+  capabilities: [{ id: "net.fetch", reason: "Sync" }, { id: "host.pty" }, { id: "storage.kv" }],
+};
+
+const ledgerLine = (id: string, o: Partial<HostTrustLine> = {}): HostTrustLine => ({
+  id, ref: { store: "rule", id: id.split(":")[1] }, source: "you", decision: "allow", who: { kind: "agent", name: "the agent" }, kind: "delete",
+  action: "notes.delete.v1", where: "*", whereLabel: "Anywhere", scope: { kind: "everywhere", label: "Everywhere" }, risk: "high",
+  givenAt: NOW - 3 * DAY, expiresAt: NOW + 20 * DAY, endsWith: "time", revocable: "now", status: "active", uses: 2, lastUsedAt: NOW - DAY,
+  ...o,
+}) as HostTrustLine;
+
+/** A host that strikes and restores Trust lines like crates/mini-host/src/trust.rs, and refuses anything that grants. */
+function fakeHost(initial: Grant[], ledger: HostTrustLine[] | null = []) {
+  let grants = [...initial];
+  const stones = new Map<string, Grant>();
+  const calls: string[] = [];
+  const never = vi.fn(async () => { throw new Error("never grants"); });
+  const host = {
+    calls, never,
+    get grants() { return grants; },
+    app: vi.fn(async (id: string) => ({ id, version: "1.0.0", manifest, scope: { kind: "user" }, enabled: true, required: false, grants } as unknown as InstalledApp & { grants: Grant[] })),
+    activity: vi.fn(async () => [{ kind: "capability.call", action: "cap:net.fetch.get", result: "ok", at: NOW - DAY, appId: APP }] as never),
+    trust: vi.fn(async () => (ledger ? { lines: ledger } : null)),
+    revokeGrant: vi.fn(async (id: string) => { calls.push(`delete ${id}`); grants = grants.filter((g) => g.id !== id); }),
+    revokeTrust: vi.fn(async (line: string) => {
+      calls.push(`strike ${line}`);
+      const g = grants.find((x) => `grant:${x.id}` === line && x.grantedBy === "request");
+      if (!g) throw Object.assign(new Error("No such line."), { status: 404 });
+      stones.set(line, g); grants = grants.filter((x) => x !== g);
+    }),
+    restoreTrust: vi.fn(async (line: string) => {
+      calls.push(`restore ${line}`);
+      const g = stones.get(line);
+      if (!g) throw Object.assign(new Error("There is no struck line to restore."), { status: 404 });
+      stones.delete(line); grants = [...grants, g];
+    }),
+    confirmInstall: never, createRule: never, createTrustLine: never,
+  };
+  return host;
+}
+
+const pane = (appId: string): ViewItem => ({ id: "v1", appId, viewId: "main", slot: "pane" }) as unknown as ViewItem;
+const tile = (id: string) => must(root.querySelector<HTMLElement>(`.cmap-tile[data-cap="${id}"]`));
+
+describe("the menu item in a pane's View options", () => {
+  beforeEach(() => { apps.value = [{ id: APP, manifest: { name: "Notes" } } as never]; });
+
+  it("is not there with the lab off", () => {
+    labTouch.value = false;
+    act(() => render(h(PaneTouchMenuItem, { item: pane(APP), onClose: () => {} }), root));
+    expect(root.textContent).toBe("");
+  });
+
+  it("names the app and opens its map on a press, closing the menu", () => {
+    labTouch.value = true;
+    const onClose = vi.fn();
+    act(() => render(h(PaneTouchMenuItem, { item: pane(APP), onClose }), root));
+    const item = must([...root.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find((b) => b.textContent?.includes(paneTouchLabel("Notes"))));
+    act(() => item.click());
+    expect(onClose).toHaveBeenCalled();
+    expect(paneTouchFor.value).toEqual({ appId: APP });
+  });
+
+  it("is not offered on Mini's own pages or for an app that is not installed", () => {
+    labTouch.value = true;
+    act(() => render(h("div", null, h(PaneTouchMenuItem, { item: pane(CORE), onClose: () => {} }), h(PaneTouchMenuItem, { item: pane("dev.gone"), onClose: () => {} })), root));
+    expect(root.textContent).toBe("");
+  });
+
+  it("the sheet goes when the lab is switched off", () => {
+    labTouch.value = false;
+    paneTouchFor.value = { appId: APP };
+    act(() => render(h(PaneTouchMount, {}), root));
+    expect(root.querySelector("[data-testid=pane-touch]")).toBeNull();
+  });
+});
+
+describe("the map over the pane", () => {
+  beforeEach(() => { labTouch.value = true; });
+
+  it("draws the installed map in its compact form, with agent use and what agents may do without asking", async () => {
+    const host = fakeHost([grant("g1", "net.fetch", "request")], [ledgerLine("rule:r1")]);
+    act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: host as unknown as PaneTouchApi, notify: () => {} }), root));
+    await flush();
+    expect(document.body.textContent).toContain("What Notes can touch");
+    expect(document.body.textContent).toContain(PANE_TOUCH_SUB);
+    expect(must(root.querySelector("[data-testid=capability-map]")).getAttribute("data-form")).toBe("compact");
+    expect(tile("net.fetch").getAttribute("data-state")).toBe("lit");
+    expect(tile("host.pty").getAttribute("data-state")).toBe("dim");
+    expect(root.querySelector("[data-testid=cmap-use-line],[data-testid=cmap-last]")).not.toBeNull();
+    expect(must(root.querySelector("[data-testid=pane-touch-agents]")).textContent).toBe(
+      "Agent may run 1 of Notes' 2 actions without asking you first, from a yes you gave. You can take them back in the Library.");
+    expect(host.never).not.toHaveBeenCalled();
+  });
+
+  it("revokes a lit tile on a press, with an Undo that puts back exactly that line, shared with the Library page", async () => {
+    const host = fakeHost([grant("g1", "net.fetch", "request")]);
+    const notify = vi.fn();
+    act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: host as unknown as PaneTouchApi, notify }), root));
+    await flush();
+    expect(host.calls).toEqual([]);
+    await act(async () => { tile("net.fetch").click(); });
+    await flush();
+    expect(host.calls).toEqual(["strike grant:g1"]);
+    expect(notify).toHaveBeenCalledWith("Notes can no longer reach Network", expect.objectContaining({ action: "Undo" }));
+    // The Library page and Settings read the same put-back.
+    expect(putBacksFor(APP, host.grants).map((p) => p.cap)).toEqual(["net.fetch"]);
+    const undo = must(root.querySelector<HTMLButtonElement>(".cmap-undo-btn"));
+    await act(async () => { undo.click(); });
+    await flush();
+    expect(host.calls).toEqual(["strike grant:g1", "restore grant:g1"]);
+    expect(host.grants.map((g) => g.id)).toEqual(["g1"]);
+    expect(putBacksFor(APP, host.grants)).toEqual([]);
+    // A second Undo (the toast's) puts back nothing more.
+    const toastUndo = notify.mock.calls[0][1].onAction as () => void;
+    await act(async () => { toastUndo(); });
+    await flush();
+    expect(host.calls).toEqual(["strike grant:g1", "restore grant:g1"]);
+    expect(host.never).not.toHaveBeenCalled();
+  });
+
+  it("says there is no undo for access allowed when the app was installed", async () => {
+    const host = fakeHost([grant("g2", "host.pty", "user")]);
+    const notify = vi.fn();
+    act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: host as unknown as PaneTouchApi, notify }), root));
+    await flush();
+    await act(async () => { tile("host.pty").click(); });
+    await flush();
+    expect(host.calls).toEqual(["delete g2"]);
+    expect(notify.mock.calls[0][0]).toContain("Allowed when it was installed, so there is no undo here");
+    expect(putBacksFor(APP, host.grants)).toEqual([]);
+  });
+
+  it("leaves the agents line out when the ledger can't be read, and Open in Library opens the app's page", async () => {
+    const host = fakeHost([grant("g1", "net.fetch", "request")], null);
+    const onClose = vi.fn();
+    const openLibrary = vi.fn();
+    act(() => render(h(PaneTouchSheet, { appId: APP, onClose, openLibrary, api: host as unknown as PaneTouchApi, notify: () => {} }), root));
+    await flush();
+    expect(root.querySelector("[data-testid=pane-touch-agents]")).toBeNull();
+    const open = must([...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Open in Library"));
+    act(() => open.click());
+    expect(onClose).toHaveBeenCalled();
+    expect(openLibrary).toHaveBeenCalledWith(APP);
+    expect(host.calls).toEqual([]);
+  });
+
+  it("says when a read fails instead of drawing an empty map", async () => {
+    const host = fakeHost([]);
+    host.app.mockRejectedValueOnce(new Error("Not found"));
+    act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: host as unknown as PaneTouchApi, notify: () => {} }), root));
+    await flush();
+    expect(root.querySelector("[data-testid=capability-map]")).toBeNull();
+    expect(document.body.textContent).toContain("Mini couldn't read what this app can reach.");
+  });
+});
+
+describe("paneAgentLine", () => {
+  const a = { id: APP, manifest: { ...manifest } } as unknown as InstalledApp;
+  it("says nobody may when no yes reaches the app, and nothing when the ledger is missing", () => {
+    expect(paneAgentLine([ledgerLine("rule:r9", { action: "mail.send.v1" })], a, NOW)).toBe("No yes you gave lets an agent use Notes without asking.");
+    expect(paneAgentLine(null, a, NOW)).toBeUndefined();
+  });
+});
