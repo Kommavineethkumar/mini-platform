@@ -116,7 +116,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   };
 
   const startEdit = (s: Section) => {
-    if (readOnly || !session || currentEdit.current || busy) return;
+    if (closed.current || adding.current || readOnly || !session || currentEdit.current || busy) return;
     setSel(s.id);
     writeEdit({ id: s.id, base: s, heading: s.heading, body: s.body });
     session.focus(s.id);
@@ -155,10 +155,17 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function add() {
-    if (closed.current || !session || readOnly || edit || busy || adding.current) return;
+    if (closed.current || !session || readOnly || currentEdit.current || busy || adding.current) return;
     adding.current = true;
     setBusy(true);
-    try { const id = await session.add("New section", sel ?? undefined); setSel(id); const s = room?.get(id)?.value; if (s) startEdit(s); }
+    try {
+      const id = await session.add("New section", sel ?? undefined);
+      if (closed.current) return;
+      adding.current = false;
+      setSel(id);
+      const s = room?.get(id)?.value;
+      if (s) startEdit(s);
+    }
     catch (e) { setError(msg(e)); } finally { adding.current = false; setBusy(false); }
   }
 

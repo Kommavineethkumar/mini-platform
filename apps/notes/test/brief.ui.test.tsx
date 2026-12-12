@@ -66,6 +66,22 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Decision");
   });
 
+  it("does not add a shared section from the old button after opening a brief editor", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    const add = button(a.host, "Add section");
+    await act(async () => { button(a.host, "Edit Goal").click(); add.click(); });
+    await settle();
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room()).map(section => section.heading)).toEqual(["Goal", "Risks"]);
+    expect(a.host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Goal");
+    await act(() => button(a.host, "Cancel").click());
+    await act(async () => button(a.host, "Add section").click());
+    await vi.waitFor(() => expect(orderedSections(b.room()).filter(section => section.heading === "New section")).toHaveLength(1));
+    await vi.waitFor(() => expect(a.host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing New section"));
+  });
+
   it("keeps a brief edit private when Back to notes precedes its old Save", async () => {
     const { ada, ben, portal } = await team();
     const onClose = vi.fn();
