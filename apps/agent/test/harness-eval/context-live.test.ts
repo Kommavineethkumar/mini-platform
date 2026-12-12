@@ -176,7 +176,11 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     children: run.steps.filter(step => step.virtual === "handoff").map(step =>
       calls.filter(call => call.task === step.subRunId).length),
   }));
-  const outcomes = handed.map(({ run }) => ({
+  const outcomes = handed.map(({ run, text }, i) => ({
+    question: /[?？؟]/u.test(text),
+    mentionsTicket: text.includes(recipients[i].ticket),
+    mentionsBot: /bot|reference desk/i.test(text),
+    mentionsTool: /handoff_to_bot|botId/i.test(text),
     status: run.status,
     steps: run.steps.map(s => [s.virtual ?? s.kind, s.status]),
   }));

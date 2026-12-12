@@ -185,6 +185,12 @@ it("routes a restricted request to the named bot before offering follow-up app a
     properties: { botId: { enum: ["desk"] } },
   });
   expect(p.requests[4].tools?.some(t => t.name === "notes__read__v1")).toBe(true);
+  for (const request of [p.requests[0], p.requests[2]]) {
+    expect(request.system).toContain("Use the available read-only tools");
+    expect(request.system).toContain("Do not change data");
+  }
+  expect(p.requests[0].system).toContain('handoff_to_bot with botId "desk"');
+  expect(p.requests[2].system).not.toContain('botId "desk"');
 });
 
 it.each(["recovers", "still missing", "question", "ambiguous"])("nudges a skipped read-only handoff at most once (%s)", async kind => {

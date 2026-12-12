@@ -8,7 +8,7 @@ import { sanitizeToolName } from "./tools";
 const MODE_TEXT: Record<Mode, string> = {
   ask: "Ask mode: actions that change anything may need the person's approval; Mini asks them for you.",
   full: "Full mode: you may change data inside Mini without asking; external and destructive actions still need approval.",
-  read: "Read mode: you can only read. Only read-only tools are offered; explain what you would do instead of doing it.",
+  read: "Read mode. Use the available read-only tools to answer the request. Once a lookup succeeds, use its result. Do not change data. If a change is requested, explain how to make it.",
 };
 
 export interface PromptExtras {
@@ -114,7 +114,7 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
     if (extras.tools.surface) lines.push(SURFACE_PROMPT_LINE);
     if (extras.tools.delegate) lines.push("- delegate: give a self-contained sub-task to a sub-agent with a clean context; it returns a short report. A role (explore, planner, worker, reviewer, researcher) sets how it works. Do a task that takes a few tool calls yourself: delegate only long reading or searching, and never a change you could make directly.");
     if (extras.tools.handoff) lines.push("- handoff_to_bot: hand a task to one of the person's bots, which answers with its own instructions and limits.");
-    if (extras.tools.handoff && extras.tools.requestedBotId) lines.push(`The person asked a specific bot. Use handoff_to_bot with botId "${extras.tools.requestedBotId}" for that request. If blocked, ask for clarification before trying another route.`);
+    if (extras.tools.handoff && extras.tools.requestedBotId) lines.push(`The person named a bot in this workspace. Call handoff_to_bot with botId "${extras.tools.requestedBotId}" once for that request. Use only the details the person allowed. Return the bot’s answer. If blocked or missing essential details, ask for clarification.`);
     if (extras.tools.requestedBotId === null) lines.push("The requested bot could not be identified uniquely here. Ask the person to clarify the recipient before taking action.");
     if (extras.tools.report) lines.push("- report_issue: when a tool is broken, something you need is missing, the instructions are unclear, or you are blocked, say so once with a short note (at most 3 per run). The person sees it. Not for errors you can work around.");
   }
