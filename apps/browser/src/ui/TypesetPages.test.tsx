@@ -199,6 +199,30 @@ describe("pages", () => {
     expect(label()).toBe(`Page 1 of ${n}`);
   });
 
+  it("leaves the page in place while its jump field is composing a number", async () => {
+    await show();
+    const n = pageCountNow();
+    const box = must(root.querySelector<HTMLInputElement>(".ts-jump"), "jump box");
+    const enter = (isComposing = false) => new KeyboardEvent("keydown", { key: "Enter", isComposing, bubbles: true, cancelable: true });
+    await act(async () => {
+      box.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      box.value = "5";
+      box.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+    });
+    const candidate = enter(true);
+    await act(async () => { box.dispatchEvent(candidate); });
+    expect(label()).toBe(`Page 1 of ${n}`);
+    expect(candidate.defaultPrevented).toBe(false);
+    expect(box.value).toBe("5");
+
+    await act(async () => {
+      box.value = "6";
+      box.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      box.dispatchEvent(enter());
+    });
+    expect(label()).toBe(`Page 6 of ${n}`);
+  });
+
   it("turns with the arrows under the page and jumps to a page typed in", async () => {
     await show();
     const n = pageCountNow();

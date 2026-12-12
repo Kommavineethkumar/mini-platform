@@ -360,9 +360,9 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     return () => mo.disconnect();
   }, [paged]);
   const [typed, setTyped] = useState<string | null>(null);
-  const jump = () => {
-    if (typed === null) return;
-    const p = jumpPage(typed, countRef.current, perView);
+  const jumpComposing = useRef(false);
+  const jump = (value: string) => {
+    const p = jumpPage(value, countRef.current, perView);
     setTyped(null);
     if (p !== null) goTo(p);
   };
@@ -474,8 +474,14 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
         <span class="ts-count" role="status" aria-live="polite">{geom ? label : "Laying out pages"}</span>
         <IconButton icon="right" label={perView === 2 ? "Next pages" : "Next page"} disabled={!geom || at >= lastAt} onClick={() => goTo(at + perView)} />
         <input class="inp ts-jump" type="text" inputMode="numeric" aria-label={`Go to page, 1 to ${count}`} placeholder={String(at + 1)} disabled={!geom}
-          value={typed ?? ""} onInput={(e) => setTyped((e.target as HTMLInputElement).value)}
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jump(); } else if (e.key === "Escape") setTyped(null); }} onBlur={() => setTyped(null)} />
+          value={typed ?? ""} onInput={(e) => setTyped(e.currentTarget.value)}
+          onCompositionStart={() => { jumpComposing.current = true; }}
+          onCompositionEnd={(e) => { jumpComposing.current = false; setTyped(e.currentTarget.value); }}
+          onKeyDown={(e) => {
+            if (jumpComposing.current || e.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter") { e.preventDefault(); jump(e.currentTarget.value); }
+            else if (e.key === "Escape") setTyped(null);
+          }} onBlur={() => { jumpComposing.current = false; setTyped(null); }} />
         {railButton}
       </nav>}
       {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
