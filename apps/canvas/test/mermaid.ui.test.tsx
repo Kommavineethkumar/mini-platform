@@ -179,6 +179,47 @@ describe("the import dialog", () => {
     expect(await lines()).toHaveLength(2);
   });
 
+  it("inserts only the latest complete diagram and ignores a rapid second click", async () => {
+    await mount();
+    await openImport();
+    await typeInto(area(), FLOW);
+    const input = area();
+    const insert = button("Insert", need(dialog(), "the dialog"));
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "flowchart LR\n  a[Partial]";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      insert.click();
+    });
+    await tick(40);
+    expect(await shapes()).toHaveLength(0);
+    await act(() => {
+      input.value = "flowchart LR\n  a[Finished]";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    const fresh = button("Insert", need(dialog(), "the dialog"));
+    await act(() => {
+      input.value = "flowchart LR\n  a[Latest]";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      fresh.click();
+      fresh.click();
+    });
+    await tick(40);
+    expect((await boxes()).map(s => s.text)).toEqual(["Latest"]);
+    expect(dialog()).toBeNull();
+  });
+
+  it("Cancel retires the old Insert button before repainting", async () => {
+    await mount();
+    await openImport();
+    await typeInto(area(), FLOW);
+    const d = need(dialog(), "the dialog");
+    await act(() => { button("Cancel", d).click(); button("Insert", d).click(); });
+    await tick(40);
+    expect(dialog()).toBeNull();
+    expect(await shapes()).toHaveLength(0);
+  });
+
   it("names the line of an error and keeps Insert off", async () => {
     await mount();
     await openImport();

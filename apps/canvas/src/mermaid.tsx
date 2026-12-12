@@ -132,7 +132,7 @@ export function useMermaid(host: MermaidHost): Mermaid {
   useEffect(() => { if (gone) setOpen(false); }, [gone]);
 
   const overlay = open && !gone
-    ? <MermaidImport paused={!host.ready} shapes={host.layout().doc.size} onClose={() => setOpen(false)} onInsert={(read) => { if (insert(read, spot(false))) setOpen(false); }} />
+    ? <MermaidImport paused={!host.ready} shapes={host.layout().doc.size} onClose={() => setOpen(false)} onInsert={(read) => { const added = insert(read, spot(false)); if (added) setOpen(false); return added; }} />
     : null;
   return { overlay, copy, open: () => { if (!live.current.readOnly) setOpen(true); }, place: (read, from) => insert(read, spot(false), from) };
 }
