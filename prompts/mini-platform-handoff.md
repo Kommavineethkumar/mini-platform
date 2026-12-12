@@ -16318,3 +16318,51 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind the Close button to its rendered preview so it cannot close a newer replacement preview.
 
 **Verification:** 53 focused Browser tests and TypeScript passed.
+
+## Prompt 1893: Keep Editor’s Agent handoff in the original workspace
+
+**Status:** Verified on main (6e2199d8a). Not deployed.
+
+**Prompt:** After navigation, do not send the old selection from a failed handoff. A newly reviewed selection in the current workspace can still be sent.
+
+**Verification:** 38 Editor tests and TypeScript passed; no real Agent calls.
+
+## Prompt 1894: Show version details for the current Library listing
+
+**Status:** Verified on main (18c3882cf). Not deployed.
+
+**Prompt:** Retire previous version history while the new version is checked, so current install and blocked-version status is displayed correctly.
+
+**Verification:** 6 focused Shell tests and strict TypeScript passed in mocks.
+
+## Prompt 1895: Clean up the Browser layout-edit runtime if startup was canceled
+
+**Status:** Verified on main (37352b047). Not deployed.
+
+**Prompt:** After a late startup reply, remove only the canceled runtime and do not announce it as ready.
+
+**Verification:** 115 Browser tests and TypeScript passed. A host evaluation that never resolves was not covered.
+
+## Prompt 1896: Keep partial Reader Reflow when PDF text extraction fails
+
+**Status:** Verified on main (883834a36). Not deployed.
+
+**Prompt:** Stop showing endless loading on unavailable pages; preserve prepared text and offer a return to regular pages.
+
+**Verification:** 197 focused Reader tests and TypeScript passed.
+
+## Prompt 1897: Keep a replacement Inbox draft open while an older request finishes
+
+**Status:** Verified on main (f874617a6). Not deployed.
+
+**Prompt:** Cancel retires the current composer. A request already submitted can finish without changing a replacement view.
+
+**Verification:** 55 Team Board tests and TypeScript passed; two opt-ins skipped.
+
+## Prompt 1898: Preserve human edits while Agent redrafts a task proposal
+
+**Status:** Verified on main (a6bca1e67). Not deployed.
+
+**Prompt:** A failed redraft preserves the current draft. A successful one is an optional alternative, and sharing still requires a separate action. If the task changed, keep notes but do not share against the stale task.
+
+**Verification:** 16 rendered Agent tests and full TypeScript passed. No real provider or Portal traffic.
