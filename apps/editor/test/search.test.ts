@@ -52,6 +52,15 @@ describe("groupResults", () => {
     expect(r.total).toBe(2);
     expect(r.truncated).toBe(false);
   });
+  it("respects Match case for filename-only matches as well as contents", () => {
+    const candidates = [
+      { path: "docs/Needle.md", text: "No matching body" },
+      { path: "docs/needle.md", text: "No matching body" },
+      { path: "src/other.ts", text: "needle in body" },
+    ];
+    expect(groupResults(candidates, "Needle", { caseSensitive: true }).groups.map(g => g.path)).toEqual(["docs/Needle.md"]);
+    expect(groupResults(candidates, "Needle", { caseSensitive: false }).groups.map(g => g.path).sort()).toEqual(["docs/Needle.md", "docs/needle.md", "src/other.ts"]);
+  });
   it("flattens to one target per row", () => {
     expect(flatten(groupResults(files, "foo").groups)).toEqual([
       { path: "docs/foo.md", line: 1, column: 1 },

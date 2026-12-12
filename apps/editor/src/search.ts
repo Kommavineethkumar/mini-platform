@@ -45,7 +45,10 @@ export function findInText(text: string, query: string, opts: SearchOptions = {}
   return { hits, more: false };
 }
 
-const nameMatches = (path: string, query: string): boolean => path.slice(path.lastIndexOf("/") + 1).toLowerCase().includes(query.toLowerCase());
+const nameMatches = (path: string, query: string, caseSensitive: boolean): boolean => {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  return caseSensitive ? name.includes(query) : name.toLowerCase().includes(query.toLowerCase());
+};
 
 /** Matches grouped by file, files in path order, lines in file order. A file whose name matches is listed even without a matching line. */
 export function groupResults(files: { path: string; text: string | null }[], query: string, opts: SearchOptions = {}): { groups: FileGroup[]; total: number; truncated: boolean } {
@@ -59,7 +62,7 @@ export function groupResults(files: { path: string; text: string | null }[], que
     const r = f.text === null || f.text.includes("\0") ? { hits: [], more: false } : findInText(f.text, query, opts, Math.min(MAX_HITS_PER_FILE, Math.max(0, room)));
     if (r.more && room <= MAX_HITS_PER_FILE) truncated = true;
     if (r.hits.length) { groups.push({ path: f.path, hits: r.hits, nameOnly: false, more: r.more }); total += r.hits.length; }
-    else if (!r.more && nameMatches(f.path, query)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
+    else if (!r.more && nameMatches(f.path, query, opts.caseSensitive === true)) groups.push({ path: f.path, hits: [], nameOnly: true, more: false });
   }
   return { groups, total, truncated };
 }
