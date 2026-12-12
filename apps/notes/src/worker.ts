@@ -1,8 +1,8 @@
 // Headless implementation of the Notes actions. Runs in the host's QuickJS runtime, so the agent, the CLI,
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
-import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import type { DocumentFacet, DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
+import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
@@ -106,6 +106,14 @@ const isNote = (n: unknown): n is Note => !!n;
 /** Whether a note passes a `kind` filter: any note when none was asked for. */
 const ofKind = (n: Note, kind: NoteKind | undefined): boolean => kind === undefined || kindOf(n) === kind;
 
+/**
+ * A `kind` filter as the index takes it. The index keeps each note's stored `kind` string and nothing else, so a
+ * plain note, which stores none (or one this version does not know), is asked for as "none of the other kinds":
+ * that is `kindOf`'s own rule.
+ */
+const facetOf = (kind: NoteKind | undefined): DocumentFacet | undefined =>
+  kind === undefined ? undefined : kind === "note" ? { not: NOTE_KINDS.filter((k) => k !== "note") } : { is: kind };
+
 /** Where a read of the library starts: every key in order, and the values the first reply already carried. */
 type Opening = { keys: string[]; have: Map<string, unknown>; whole: boolean };
 
@@ -161,9 +169,13 @@ const rankOrder = (listing: Listing): ((a: Rank, b: Rank) => number) => (listing
  * ones are read, however many notes tie at the cutoff. Widgets and the sidebar keep key order on ties. `undefined`
  * if the index cannot answer or a selected note changed ranks between the index lookup and the value read: the
  * library is then read a window at a time (`listNotes`, `newestLive`).
+ *
+ * With `kind`, the index is asked for the notes of that kind only, so `limit` and `total` count them alone. A host
+ * whose index predates kinds does not answer that (`indexedDocumentList`), and a listed note that is no longer of
+ * the kind is a changed row like any other.
  */
-async function indexedLive(ctx: WorkerCtx, order: DocumentOrder, limit: number, ties: boolean): Promise<{ notes: Note[]; total: number } | undefined> {
-  const page = await indexedDocumentList(ctx, order, limit);
+async function indexedLive(ctx: WorkerCtx, order: DocumentOrder, limit: number, ties: boolean, kind?: NoteKind): Promise<{ notes: Note[]; total: number } | undefined> {
+  const page = await indexedDocumentList(ctx, order, limit, facetOf(kind));
   if (!page) return undefined;
   const listed = ties ? page.rows.map((row, at) => ({ ...row, at, id: row.key.slice(KEY_PREFIX.length), title: "" })).sort(rankOrder("recent")) : page.rows;
   const rows = listed.slice(0, limit);
@@ -173,7 +185,7 @@ async function indexedLive(ctx: WorkerCtx, order: DocumentOrder, limit: number, 
   for (const row of rows) {
     const n = got.get(row.key) as Note | undefined;
     if (!n || n.id !== row.key.slice(KEY_PREFIX.length) || isTrashed(n)
-        || n.pinned !== row.pinned || n.updatedAt !== row.updatedAt) return undefined;
+        || n.pinned !== row.pinned || n.updatedAt !== row.updatedAt || !ofKind(n, kind)) return undefined;
     notes.push(n);
   }
   return { notes, total: page.total };
@@ -198,10 +210,11 @@ async function newestLive(ctx: WorkerCtx, limit: number, pinnedOnly: boolean): P
 }
 
 /**
- * The first `limit` notes of a list while the index cannot answer it (an older host, a title sort, Trash, or a row
- * that changed under the index): what `sortNotes` or `trashedNotes` give over the whole library, without holding
- * it. Each window is ranked and let go, and only the ranks of the notes that would be listed are carried on; those
- * notes are then read again, and only they. A library within one window is answered from its one reply.
+ * The first `limit` notes of a list while the index cannot answer it (an older host, one whose index predates
+ * kinds when a kind is asked for, a title sort, Trash, or a row that changed under the index): what `sortNotes` or
+ * `trashedNotes` give over the whole library, without holding it. Each window is ranked and let go, and only the
+ * ranks of the notes that would be listed are carried on; those notes are then read again, and only they. A
+ * library within one window is answered from its one reply.
  *
  * A listed note that is gone by then, or has moved later in the order, means a note that was passed over may now
  * belong, so the library is ranked again; one that moved earlier is still listed, in its new place.
@@ -259,14 +272,15 @@ async function listNotes(ctx: WorkerCtx, listing: Listing, limit: number, pinned
  * those notes for the reply. If a selected note changed between the reads, retry from the full set of keys.
  *
  * `kind` narrows the notes before they are ranked, so `limit` counts only matches of that kind on every path. The
- * index knows nothing of kinds: its candidates are read and checked here like the rest.
+ * index is asked for candidates of that kind; one that predates kinds answers with candidates of every kind. Both
+ * are supersets, read and checked here like the rest.
  */
 async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteKind): Promise<SearchHit[]> {
   const terms = words(query);
   if (!terms.length) return [];
   const read = manyReader(ctx);
   const among = (values: unknown[]) => searchNotes(liveNotes(values.filter(isNote)).filter((n) => ofKind(n, kind)), query, limit);
-  let keys = await indexedSearchKeys(ctx, "notes", terms);
+  let keys = await indexedSearchKeys(ctx, "notes", terms, undefined, facetOf(kind));
   const have = new Map<string, unknown>();
   if (keys !== undefined) {
     keys = keys.filter((key) => key.startsWith(KEY_PREFIX));
@@ -462,9 +476,10 @@ export default defineWorker<NotesActions>({
     const by = ctx.settings?.sort === "title" ? "title" : "recent";
     const pinnedOnly = input?.pinned === true;
     const kind = optionalKind(input?.kind);
-    // The index orders by recency only and knows nothing of kinds: a title sort or a kind filter ranks the library
-    // itself, so `limit` counts the notes of that kind and not the newest notes of any kind.
-    const indexed = by === "recent" && kind === undefined ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true) : undefined;
+    // The index orders by recency only, so a title sort ranks the library itself. It can narrow to a kind, so that
+    // `limit` counts the notes of that kind and not the newest notes of any kind; where it cannot (an older host),
+    // `indexedLive` says so and the library is ranked here, to the same answer.
+    const indexed = by === "recent" ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true, kind) : undefined;
     return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind))).map(view) };
   },
 

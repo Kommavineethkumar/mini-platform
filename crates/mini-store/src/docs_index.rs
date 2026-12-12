@@ -15,6 +15,10 @@
 //!   so a quoted phrase match of an ASCII-graphic term of >= 3 bytes is exactly a case-insensitive substring match.
 //! - Notes requires every query word (`ws.every(w => body.includes(w))`), so matching one chosen word is a superset.
 //!
+//! A query may carry a facet ([`mini_contract::DocumentFacet`]) over the one string a Notes row keeps for it
+//! (`docs.kind`, from `$.kind`; see [`DocsFields`]). The column is exact for every row the index trusts, so a facet
+//! only removes keys that the JS rule would reject; `verify = 1` rows stay candidates whatever the facet.
+//!
 //! Budgets are checked in Rust before any SQLite work for a row, and the database is hard-capped per connection with
 //! `max_page_count` (an over-cap write fails with `SQLITE_FULL`). Any failure drops the connection: nothing partial is
 //! ever queryable. No process-global SQLite limits are touched.
@@ -110,23 +114,36 @@ enum Source {
     AgentConv,
 }
 
-/// Notes' field layout: `text`, `updatedAt` (number), `pinned` (boolean), `trashedAt` (number, absent when live).
+/// Notes' field layout: `text`, `updatedAt` (number), `pinned` (boolean), `trashedAt` (number, absent when live),
+/// and `kind` as the facet (a string, absent on a plain note).
 pub const NOTES_FIELDS: DocsFields = DocsFields {
     text: "$.text",
     updated: Some("$.updatedAt"),
     pinned: Some("$.pinned"),
     trashed: Some("$.trashedAt"),
+    facet: Some("$.kind"),
 };
+
+/// The longest facet string the index keeps, and the longest a filter may name.
+pub(crate) const MAX_FACET_BYTES: usize = 64;
 
 /// JSON paths of the indexed fields. Each must be `$.ident(.ident){0,3}` with `ident = [A-Za-z_][A-Za-z0-9_]{0,63}`.
 /// `updated` must be a JSON number, `pinned` a JSON boolean, `trashed` a JSON number or absent; any other shape (or a
 /// duplicated label) marks metadata unusable and [`DocsIndex::recent`] falls back. Text search never depends on them.
+///
+/// `facet` is one string the index keeps per row so a list or a search can be narrowed to it (`docs.kind`). The
+/// column is exact or the row is not trusted at all:
+/// - absent, not a string, or longer than [`MAX_FACET_BYTES`]: `NULL`. No filter value equals it, in JS either.
+/// - a string written without escapes: its bytes, which are what `JSON.parse` gives.
+/// - a string written with an escape: JSON1 and `JSON.parse` can disagree on the decoded value (`\u0000`, lone
+///   surrogates), so the row is handled like a duplicated label: `verify = 1`, metadata unusable.
 #[derive(Clone, Copy, Debug)]
 pub struct DocsFields {
     pub text: &'static str,
     pub updated: Option<&'static str>,
     pub pinned: Option<&'static str>,
     pub trashed: Option<&'static str>,
+    pub facet: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -241,7 +258,8 @@ const SCHEMA: &str = "
         updated REAL,
         trashed INTEGER,
         bytes INTEGER NOT NULL,
-        sig BLOB
+        sig BLOB,
+        kind TEXT
     );
     CREATE VIRTUAL TABLE docs_fts USING fts5(
         text, content = '', contentless_delete = 1, tokenize = 'trigram case_sensitive 0'
@@ -256,13 +274,18 @@ const PROBE: &str = "
            json_type(?1, ?4), json_extract(?1, ?4),
            json_type(?1, ?5), json_extract(?1, ?5),
            (SELECT max(n) FROM (SELECT count(*) AS n FROM json_tree(?1)
-                                WHERE fullkey IN (?2, ?3, ?4, ?5) GROUP BY fullkey))
+                                WHERE fullkey IN (?2, ?3, ?4, ?5, ?6) GROUP BY fullkey)),
+           json_type(?1, ?6), json_extract(?1, ?6), ?1 -> ?6
 ";
 
-const CANDIDATES: &str = "
-    SELECT d.key FROM docs_fts f JOIN docs d ON d.id = f.rowid WHERE docs_fts MATCH ?1
-    UNION ALL SELECT key FROM docs WHERE verify = 1 LIMIT ?2
-";
+/// `verify = 1` rows are candidates whatever the facet: nothing the index holds about them is trusted.
+fn candidates_sql() -> String {
+    format!(
+        "SELECT d.key FROM docs_fts f JOIN docs d ON d.id = f.rowid WHERE docs_fts MATCH ?1 AND {}
+         UNION ALL SELECT key FROM docs WHERE verify = 1 LIMIT ?2",
+        list::facet_sql(3)
+    )
+}
 
 impl DocsIndex {
     /// Builds from the rows the caller's `scan` feeds to [`DocsSink::put`], one borrowed `(key, json)` at a time.
@@ -360,7 +383,18 @@ impl DocsIndex {
 
     /// Keys that may contain every word in `terms` (already lowercased and split by the caller). One eligible word is
     /// chosen — the longest, earliest on ties — and rows needing exact JS verification are always included.
+    #[cfg(test)] // the store always asks through `candidates_within`
     pub fn candidates<S: AsRef<str>>(&self, terms: &[S]) -> DocsAnswer {
+        self.candidates_within(terms, None)
+    }
+
+    /// [`DocsIndex::candidates`] without the rows known to be outside `facet`. Agent chats have no facet: every
+    /// candidate is returned.
+    pub fn candidates_within<S: AsRef<str>>(
+        &self,
+        terms: &[S],
+        facet: Option<&mini_contract::DocumentFacet>,
+    ) -> DocsAnswer {
         let b = match &self.state {
             Ok(b) => b,
             Err(f) => return DocsAnswer::Fallback(*f),
@@ -371,11 +405,20 @@ impl DocsIndex {
         if let Source::AgentConv = self.source {
             return self.signature_keys(&b.conn, term);
         }
+        let (set, wanted) = match list::facet_params(facet) {
+            Ok(bound) => bound,
+            Err(f) => return DocsAnswer::Fallback(f),
+        };
         let phrase = format!("\"{}\"", term.replace('"', "\"\""));
         let mut answer = self.keys(
             &b.conn,
-            CANDIDATES,
-            params![phrase, limit_plus_one(self.limits.max_candidates)],
+            &candidates_sql(),
+            params![
+                phrase,
+                limit_plus_one(self.limits.max_candidates),
+                set,
+                wanted
+            ],
         );
         if let DocsAnswer::Keys(keys) = &mut answer {
             keys.sort_unstable();
@@ -387,7 +430,7 @@ impl DocsIndex {
     /// All rows tied with the n-th on (pinned, updated) are included, because JS breaks ties with `localeCompare`;
     /// the caller sorts and slices. Returned in key order.
     pub fn recent(&self, n: usize) -> DocsAnswer {
-        match self.top_documents(mini_contract::DocumentOrder::PinnedFirst, n) {
+        match self.top_documents(mini_contract::DocumentOrder::PinnedFirst, n, None) {
             Ok(rows) => {
                 let mut keys: Vec<_> = rows.into_iter().map(|row| row.key).collect();
                 keys.sort_unstable();
@@ -477,14 +520,48 @@ fn path_ok(p: &str) -> bool {
 
 type Meta = (i64, f64, i64);
 
+/// What a row's facet field holds, as far as the index may trust it.
+enum Facet<'r> {
+    /// Absent, not a string, or too long to be any filter's value.
+    None,
+    Value(&'r str),
+    /// A string JSON1 and `JSON.parse` may decode differently: the row is not trusted.
+    Unsure,
+}
+
+/// Columns 9..=11 of the probe: the facet's JSON type, its decoded value and its JSON text as written.
+fn read_facet<'r>(r: &'r rusqlite::Row<'_>) -> rusqlite::Result<Facet<'r>> {
+    let (ValueRef::Text(b"text"), ValueRef::Text(value), ValueRef::Text(written)) =
+        (r.get_ref(9)?, r.get_ref(10)?, r.get_ref(11)?)
+    else {
+        return Ok(Facet::None);
+    };
+    let plain = !written.contains(&b'\\')
+        && written.len() == value.len() + 2
+        && written.first() == Some(&b'"')
+        && written.last() == Some(&b'"')
+        && &written[1..written.len() - 1] == value;
+    Ok(match std::str::from_utf8(value) {
+        Ok(value) if plain && value.len() <= MAX_FACET_BYTES => Facet::Value(value),
+        Ok(_) if plain => Facet::None,
+        _ => Facet::Unsure,
+    })
+}
+
 /// Reads the probe row: the indexable text (only an ASCII, NUL-free, unambiguous `text`), borrowed from the row's
-/// column buffer, and the narrowly typed metadata. Column 1 is read once, last, and never converted, so the slice stays
+/// column buffer, the narrowly typed metadata and the facet string. Column 1 is read once, last, and never converted, so the slice stays
 /// valid until the probe statement steps or resets.
 fn read_probe<'r>(
     r: &'r rusqlite::Row<'_>,
     f: &DocsFields,
-) -> rusqlite::Result<(Option<&'r str>, Option<Meta>)> {
-    let dup = r.get::<_, Option<i64>>(8)?.unwrap_or(0) > 1;
+) -> rusqlite::Result<(Option<&'r str>, Option<Meta>, Option<&'r str>)> {
+    let facet = read_facet(r)?;
+    // An unsure facet makes the whole row untrusted, exactly as a duplicated label does.
+    let dup = r.get::<_, Option<i64>>(8)?.unwrap_or(0) > 1 || matches!(facet, Facet::Unsure);
+    let facet = match facet {
+        Facet::Value(value) if !dup => Some(value),
+        _ => None,
+    };
     let meta = {
         let ty = |i: usize| -> rusqlite::Result<Option<String>> { r.get(i) };
         let number = |i: usize| -> rusqlite::Result<Option<f64>> {
@@ -522,7 +599,7 @@ fn read_probe<'r>(
         }
         _ => None,
     };
-    Ok((text, meta))
+    Ok((text, meta, facet))
 }
 
 fn build_inner<E>(
@@ -531,7 +608,7 @@ fn build_inner<E>(
     scan: impl FnOnce(&mut DocsSink<'_>) -> Result<(), E>,
 ) -> Result<Built, Fallback> {
     if let Source::Fields(f) = source {
-        let paths = [Some(f.text), f.updated, f.pinned, f.trashed];
+        let paths = [Some(f.text), f.updated, f.pinned, f.trashed, f.facet];
         if !paths.iter().flatten().all(|p| path_ok(p)) {
             return Err(Fallback::BadInput);
         }
@@ -608,7 +685,12 @@ impl DocsSink<'_> {
         op(self).inspect_err(|f| self.failed = Some(*f))
     }
 
-    fn put_inner(&mut self, key: &str, json: Option<&str>, value_len: usize) -> Result<(), Fallback> {
+    fn put_inner(
+        &mut self,
+        key: &str,
+        json: Option<&str>,
+        value_len: usize,
+    ) -> Result<(), Fallback> {
         use rusqlite::OptionalExtension;
         let (conn, lim) = (self.conn, self.lim);
         let size = key.len().saturating_add(value_len);
@@ -636,7 +718,7 @@ impl DocsSink<'_> {
         check(&next, size, lim)?;
         let meta_bad = match json {
             Some(json) => put_row(conn, self.source, key, json, old.as_ref())?,
-            None => write_row(conn, key, size as i64, old.as_ref(), None, None)?,
+            None => write_row(conn, key, size as i64, old.as_ref(), None, None, None)?,
         };
         next.meta_bad += usize::from(meta_bad);
         self.totals = next;
@@ -697,7 +779,15 @@ fn put_row(
                     }
                     agent_conv::Projection::NeedsJs(_) => None,
                 };
-                write_row(conn, key, size, old, sig.as_deref().map(Indexed::Sig), None)
+                write_row(
+                    conn,
+                    key,
+                    size,
+                    old,
+                    sig.as_deref().map(Indexed::Sig),
+                    None,
+                    None,
+                )
             });
         }
     };
@@ -706,17 +796,20 @@ fn put_row(
         .and_then(|mut st| st.query_row([json], |r| r.get(0)))
         .map_err(sql_fallback)?;
     if !valid {
-        return write_row(conn, key, size, old, None, None);
+        return write_row(conn, key, size, old, None, None, None);
     }
     conn.prepare_cached(PROBE)
         .and_then(|mut st| {
-            st.query_row(params![json, f.text, f.updated, f.pinned, f.trashed], |r| {
-                Ok(read_probe(r, f)
-                    .map_err(sql_fallback)
-                    .and_then(|(text, meta)| {
-                        write_row(conn, key, size, old, text.map(Indexed::Text), meta)
-                    }))
-            })
+            st.query_row(
+                params![json, f.text, f.updated, f.pinned, f.trashed, f.facet],
+                |r| {
+                    Ok(read_probe(r, f)
+                        .map_err(sql_fallback)
+                        .and_then(|(text, meta, facet)| {
+                            write_row(conn, key, size, old, text.map(Indexed::Text), meta, facet)
+                        }))
+                },
+            )
         })
         .map_err(sql_fallback)?
 }
@@ -736,6 +829,7 @@ fn write_row(
     old: Option<&Old>,
     indexed: Option<Indexed<'_>>,
     meta: Option<Meta>,
+    facet: Option<&str>,
 ) -> Result<bool, Fallback> {
     let verify = indexed.is_none();
     let (text, sig) = match indexed {
@@ -748,16 +842,16 @@ fn write_row(
     let id = match old {
         None => conn
             .prepare_cached(
-                "INSERT INTO docs (key, verify, pinned, updated, trashed, bytes, sig) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+                "INSERT INTO docs (key, verify, pinned, updated, trashed, bytes, sig, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id",
             )
-            .and_then(|mut st| st.query_row(params![key, verify, pinned, updated, trashed, size, sig], |r| r.get(0)))
+            .and_then(|mut st| st.query_row(params![key, verify, pinned, updated, trashed, size, sig, facet], |r| r.get(0)))
             .map_err(|e| match e.sqlite_error_code() {
                 Some(ErrorCode::ConstraintViolation) => Fallback::BadInput,
                 _ => sql_fallback(e),
             })?,
         Some(o) => {
-            conn.prepare_cached("UPDATE docs SET verify = ?2, pinned = ?3, updated = ?4, trashed = ?5, bytes = ?6, sig = ?7 WHERE id = ?1")
-                .and_then(|mut st| st.execute(params![o.id, verify, pinned, updated, trashed, size, sig]))
+            conn.prepare_cached("UPDATE docs SET verify = ?2, pinned = ?3, updated = ?4, trashed = ?5, bytes = ?6, sig = ?7, kind = ?8 WHERE id = ?1")
+                .and_then(|mut st| st.execute(params![o.id, verify, pinned, updated, trashed, size, sig, facet]))
                 .map_err(sql_fallback)?;
             unindex(conn, o)?;
             o.id

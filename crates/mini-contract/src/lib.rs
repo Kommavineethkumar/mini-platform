@@ -1459,6 +1459,16 @@ pub enum DocumentOrder {
     PinnedOnly,
 }
 
+/// A filter on the one string field a collection's index keeps as its facet (Notes: the note's `kind`).
+/// A document whose facet field is absent or is not a string has no value: `Is` never selects it, `Not` always does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocumentFacet {
+    /// Documents whose facet is exactly this string.
+    Is(String),
+    /// Documents whose facet is none of these strings, including documents without one.
+    Not(Vec<String>),
+}
+
 /// A candidate for the Notes list. The app compares this rank to the record it subsequently reads.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1515,21 +1525,25 @@ pub trait HostEnv: Send + Sync {
         rows.truncate(limit);
         Ok(rows)
     }
-    /// Candidate keys for an ASCII substring, in key order. `None` requests a full scan.
+    /// Candidate keys for an ASCII substring, in key order. `None` requests a full scan. With a facet, keys the
+    /// index knows to be outside it are left out; the answer stays a superset of the matches inside it.
     fn document_search(
         &self,
         _namespace: &str,
         _collection: DocumentCollection,
         _term: &str,
+        _facet: Option<&DocumentFacet>,
     ) -> MiniResult<Option<Vec<String>>> {
         Ok(None)
     }
-    /// Candidate keys for a limited Notes list. `None` requests a full scan.
+    /// Candidate keys for a limited Notes list. `None` requests a full scan. With a facet, the rows and the total
+    /// cover only the notes inside it.
     fn document_list(
         &self,
         _namespace: &str,
         _order: DocumentOrder,
         _limit: usize,
+        _facet: Option<&DocumentFacet>,
     ) -> MiniResult<Option<DocumentList>> {
         Ok(None)
     }

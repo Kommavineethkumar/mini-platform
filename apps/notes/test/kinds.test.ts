@@ -234,19 +234,30 @@ describe("notes.update.v1 reclassifies a note", () => {
 
 // ---------------------------------------------------------------- the kind filter, on every way a host can answer
 
-type Host = { docs: boolean; getPrefix: boolean; getMany: boolean };
-/** A current host (the `storage.docs` index and batched reads), and the older ones the worker falls back for. */
+type Host = { docs: boolean; facets: boolean; getPrefix: boolean; getMany: boolean };
+/**
+ * A current host (the `storage.docs` index, which keeps each note's kind, and batched reads), and the older ones
+ * the worker falls back for: an index that predates kinds and ignores a `facet`, then none at all.
+ */
 const HOSTS: Record<string, Host> = {
-  "index": { docs: true, getPrefix: true, getMany: true },
-  "no index": { docs: false, getPrefix: true, getMany: true },
-  "no index, no getPrefix": { docs: false, getPrefix: false, getMany: true },
-  "no index, no getPrefix, no getMany": { docs: false, getPrefix: false, getMany: false },
+  "index": { docs: true, facets: true, getPrefix: true, getMany: true },
+  "an index that predates kinds": { docs: true, facets: false, getPrefix: true, getMany: true },
+  "no index": { docs: false, facets: false, getPrefix: true, getMany: true },
+  "no index, no getPrefix": { docs: false, facets: false, getPrefix: false, getMany: true },
+  "no index, no getPrefix, no getMany": { docs: false, facets: false, getPrefix: false, getMany: false },
+};
+
+type Facet = { is: string } | { not: string[] };
+/** The index's own rule: it compares the stored `kind` string, and knows nothing of which kinds Notes has. */
+const inFacet = (n: Note, facet: Facet | undefined): boolean => {
+  const stored = typeof (n as { kind?: unknown }).kind === "string" ? (n as { kind: string }).kind : undefined;
+  return facet === undefined || ("is" in facet ? stored === facet.is : stored === undefined || !facet.not.includes(stored));
 };
 
 const byteOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** `storage.kv` with the index beside it as the host keeps it: rows of live notes by recency, and search candidates by one term. */
-function host(store: Map<string, unknown>, h: Host, settings: Record<string, unknown> = {}) {
+function host(store: Map<string, unknown>, h: Host, settings: Record<string, unknown> = {}, afterDocs?: () => void) {
   const calls: { cap: string; op: string }[] = [];
   const keys = (prefix: string) => [...store.keys()].filter((k) => k.startsWith(prefix)).sort(byteOrder);
   const notes = () => keys(KEY_PREFIX).map((key) => ({ key, n: store.get(key) as Note }));
@@ -257,18 +268,26 @@ function host(store: Map<string, unknown>, h: Host, settings: Record<string, unk
     log: () => {},
     invoke: async () => { throw new Error("not used"); },
     async cap<T>(capability: string, op: string, input?: unknown): Promise<T> {
-      const args = input as { key: string; keys: string[]; prefix?: string; limit?: number; value?: unknown; order: string; term: string };
+      const args = input as { key: string; keys: string[]; prefix?: string; limit?: number; value?: unknown; order: string; term: string; facet?: Facet };
       const reply = (v: unknown) => structuredClone(v) as T;
       calls.push({ cap: capability, op });
       if (capability === "shell.sidebar") return reply({});
       if (capability === "storage.docs") {
         if (!h.docs) throw new Error("Unknown capability storage.docs.");
-        if (op === "search") return reply({ keys: notes().filter(({ n }) => n.text.toLowerCase().includes(args.term)).map(({ key }) => key) });
+        // An older index ignores the facet and answers for every note, without saying `facet: true`.
+        const facet = h.facets ? args.facet : undefined;
+        const said = facet === undefined ? {} : { facet: true };
+        if (op === "search") return reply({ keys: notes().filter(({ n }) => n.text.toLowerCase().includes(args.term) && inFacet(n, facet)).map(({ key }) => key), ...said });
         if (op !== "list") throw new Error(`Unknown capability op storage.docs/${op}`);
         const group = (n: Note) => (args.order === "pinnedFirst" && n.pinned ? 1 : 0);
-        const rows = notes().filter(({ n }) => !isTrashed(n) && (args.order !== "pinnedOnly" || n.pinned))
+        const rows = notes().filter(({ n }) => !isTrashed(n) && (args.order !== "pinnedOnly" || n.pinned) && inFacet(n, facet))
           .sort((a, b) => group(b.n) - group(a.n) || b.n.updatedAt - a.n.updatedAt || byteOrder(a.key, b.key));
-        return reply({ rows: rows.slice(0, args.limit).map(({ key, n }) => ({ key, pinned: n.pinned, updatedAt: n.updatedAt })), total: rows.length });
+        // Every note tied with the last one listed comes too, as the host sends them.
+        const last = rows[Math.min(args.limit ?? 0, rows.length) - 1]?.n;
+        const listed = rows.filter(({ n }, at) => at < (args.limit ?? 0) || (last && group(n) === group(last) && n.updatedAt === last.updatedAt));
+        const out = reply({ rows: listed.map(({ key, n }) => ({ key, pinned: n.pinned, updatedAt: n.updatedAt })), total: rows.length, ...said });
+        afterDocs?.();
+        return out;
       }
       if (capability !== "storage.kv") throw new Error(`capability ${capability} was not declared`);
       switch (op) {
@@ -285,7 +304,13 @@ function host(store: Map<string, unknown>, h: Host, settings: Record<string, unk
       throw new Error(`storage.kv has no operation \`${op}\``);
     },
   };
-  return { ctx, docs: (op: string) => calls.filter((c) => c.cap === "storage.docs" && c.op === op).length };
+  const count = (cap: string, op: string) => calls.filter((c) => c.cap === cap && c.op === op).length;
+  return {
+    ctx,
+    docs: (op: string) => count("storage.docs", op),
+    /** Times the library was opened for a scan: its keys listed, or its first window read by prefix. */
+    scans: () => count("storage.kv", "list") + count("storage.kv", "getPrefix"),
+  };
 }
 
 /**
@@ -340,11 +365,24 @@ for (const size of [30, 90]) {
         const got = await w["notes.list.v1"]({ limit: 500 }, a.ctx);
         expect(got.notes).toEqual(sortNotes(live(store)).map(view));
         expect(new Set(got.notes.map((n) => n.kind))).toEqual(new Set(NOTE_KINDS));
-        // The index answers an unfiltered list; a kind filter reads the library, as the index holds no kinds.
-        if (h.docs) expect(a.docs("list")).toBe(1);
+        // The index answers an unfiltered list, and a kind filter too when it keeps kinds: the library is not
+        // scanned. An index that predates kinds is asked once, says nothing of the filter, and the library is read.
+        if (h.docs) expect([a.docs("list"), a.scans()]).toEqual([1, 0]);
+        for (const kind of NOTE_KINDS) {
+          const b = host(store, h);
+          await w["notes.list.v1"]({ kind, limit: 3 }, b.ctx);
+          // Asked once on every host; one without `storage.docs` refuses the call.
+          expect([b.docs("list"), b.scans() > 0], kind).toEqual([1, !h.facets]);
+        }
+      });
+
+      it("asks the index for search candidates of that kind, without a scan where there is an index", async () => {
+        const a = host(store, h);
         const b = host(store, h);
-        await w["notes.list.v1"]({ kind: "clip" }, b.ctx);
-        expect(b.docs("list")).toBe(0);
+        await w["notes.search.v1"]({ query: "kettle", limit: 200 }, a.ctx);
+        await w["notes.search.v1"]({ query: "kettle", kind: "bookmark", limit: 200 }, b.ctx);
+        expect([a.docs("search"), b.docs("search")]).toEqual([1, 1]);
+        expect([a.scans() > 0, b.scans() > 0]).toEqual([!h.docs, !h.docs]);
       });
 
       it("filters a list sorted by title the same way", async () => {
@@ -389,6 +427,65 @@ for (const size of [30, 90]) {
     });
   }
 }
+
+describe("the kind filter through the index agrees with the scan", () => {
+  const current: Host = { docs: true, facets: true, getPrefix: true, getMany: true };
+  const older: Host = { ...current, docs: false, facets: false };
+  const both = async (store: Map<string, unknown>, input: { kind: NoteKind; limit?: number; pinned?: boolean }) => {
+    const a = host(store, current);
+    const indexed = await w["notes.list.v1"](input, a.ctx);
+    expect(a.scans(), "the index answered").toBe(0);
+    expect(indexed).toEqual(await w["notes.list.v1"](input, host(store, older).ctx));
+    return ids(indexed);
+  };
+
+  it("when a stored kind is one this version does not know: a plain note either way", async () => {
+    const store = library(20);
+    const odd = { ...(store.get(`${KEY_PREFIX}n_0003`) as Note), kind: "zine" } as unknown as Note;
+    store.set(`${KEY_PREFIX}n_0003`, odd);
+    store.set(`${KEY_PREFIX}n_0005`, { ...(store.get(`${KEY_PREFIX}n_0005`) as Note), kind: 7 });
+    const plain = await both(store, { kind: "note", limit: 200 });
+    expect(plain).toEqual(expect.arrayContaining(["n_0003", "n_0005"]));
+    expect(await both(store, { kind: "clip", limit: 200 })).not.toContain("n_0003");
+    for (const query of ["item", "kettle"]) {
+      for (const kind of ["note", "clip"] as const) {
+        const got = await w["notes.search.v1"]({ query, kind, limit: 200 }, host(store, current).ctx);
+        expect(got).toEqual(await w["notes.search.v1"]({ query, kind, limit: 200 }, host(store, older).ctx));
+        expect(ids(got).includes("n_0003")).toBe(kind === "note");
+      }
+    }
+  });
+
+  it("when notes of the kind tie at the cutoff: the list's own order, limit counted after the filter", async () => {
+    const store = new Map<string, unknown>();
+    const put = (id: string, kind: NoteKind, updatedAt: number, pinned = false) =>
+      store.set(KEY_PREFIX + id, withKind<Note>({ id, text: id, pinned, createdAt: 1, updatedAt }, kind));
+    put("n_a", "note", 9);
+    put("n_b", "clip", 5);
+    put("n_c", "clip", 5);
+    put("n_d", "clip", 5, true);
+    put("n_e", "recipe", 8);
+    put("n_f", "clip", 4);
+    for (const limit of [1, 2, 3, 4, 50]) {
+      for (const pinned of [undefined, true]) {
+        const want = sortNotes(live(store).filter(ofKind("clip")).filter((n) => !pinned || n.pinned)).slice(0, limit).map((n) => n.id);
+        expect(await both(store, { kind: "clip", limit, pinned }), `limit ${limit} pinned ${pinned}`).toEqual(want);
+      }
+    }
+    expect(await both(store, { kind: "bookmark" })).toEqual([]);
+  });
+
+  it("when a listed note is reclassified after the index answered: the library is read instead", async () => {
+    const store = library(40);
+    const [newest] = sortNotes(live(store).filter(ofKind("clip")));
+    if (!newest) throw new Error("the library has no clip");
+    const a = host(store, current, {}, () => store.set(KEY_PREFIX + newest.id, withKind(newest, "recipe")));
+    const got = await w["notes.list.v1"]({ kind: "clip", limit: 2 }, a.ctx);
+    expect(got.notes).toEqual(sortNotes(live(store).filter(ofKind("clip"))).slice(0, 2).map(view));
+    expect(ids(got)).not.toContain(newest.id);
+    expect([a.docs("list"), a.scans() > 0]).toEqual([1, true]);
+  });
+});
 
 describe("the kind filter follows a note that is reclassified", () => {
   it("on the test double's own storage (fake-ctx: no index, one-key reads)", async () => {
