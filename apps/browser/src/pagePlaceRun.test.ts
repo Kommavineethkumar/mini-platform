@@ -86,6 +86,20 @@ describe("pressing Pin this place on the page", () => {
     expect(t.toasts).toEqual([]);
   });
 
+  it("does not pin a new page after the original menu action waits for refreshed tabs", async () => {
+    let finish: () => void = () => {};
+    const read = new Promise<void>(resolve => { finish = resolve; });
+    const t = setup({ refresh: () => read });
+    const press = t.pp.press("a", "pin", { x: 120, y: 240 });
+    t.set(tabsReducer(t.state(), { type: "update", id: "a", patch: { url: "https://docs.example/new-page" } }));
+    finish();
+    await press;
+    expect(t.act).not.toHaveBeenCalled();
+    expect(t.keepSpot).not.toHaveBeenCalled();
+    expect(t.tab().pinned).toBe(false);
+    expect(t.errors).toEqual(["This tab changed since, so nothing was done."]);
+  });
+
   it("does not undo after Gravity is turned off while refreshing tabs", async () => {
     let finish!: () => void;
     const read = new Promise<void>((resolve) => { finish = resolve; });

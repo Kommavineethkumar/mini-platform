@@ -40,11 +40,14 @@ export function createPagePlace(deps: PagePlaceDeps) {
    */
   async function press(id: string, action: PagePlaceAction, at?: PagePoint | null): Promise<void> {
     if (!deps.on()) return;
+    const source = deps.tabs().tabs.find((t) => t.id === id);
     await deps.refresh().catch(() => {});
     if (!deps.on()) return;
     const before = deps.tabs();
-    // The menu was drawn a moment ago: run the step only if the tab still offers it.
-    if (!pagePlaceItems(before.tabs.find((t) => t.id === id)).some((i) => i.action === action)) {
+    const current = before.tabs.find((t) => t.id === id);
+    // The coordinates and action belonged to the page shown before the refresh, not a newer page in the same tab.
+    if (!source || !current || current.url !== source.url || current.profile !== source.profile
+      || !pagePlaceItems(current).some((i) => i.action === action)) {
       deps.toastError("This tab changed since, so nothing was done.");
       return;
     }
