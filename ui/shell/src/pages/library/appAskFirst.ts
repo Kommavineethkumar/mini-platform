@@ -60,15 +60,20 @@ export function appAskFirstLabel(app: string, strike: readonly AppAgentYes[]): s
   return `Revoke ${count(strike.length)} so agents ask before they use ${app}. Yeses for every app stay. You can undo it for 10 minutes.`;
 }
 
-/** What the press leaves, and why each one is not struck here. Empty when nothing stays. */
-export function appAskFirstStayText(app: string, stay: AppAskFirstPlan["stay"]): string {
-  if (!stay.length) return "";
+/** Each yes a press leaves, named with why it stays: "Agent's yes for List notes (set by your organisation)". */
+export function appStayItems(app: string, stay: AppAskFirstPlan["stay"]): string[] {
   const why = (s: AppAskFirstPlan["stay"][number]): string => {
     if (s.why === "every-app") return `it reaches past ${app}, so revoke it on its own line`;
     if (s.why === "locked") return `set by ${s.yes.hold.line.locked?.orgName ?? "your organisation"}`;
     return isHarnessLine(s.yes.hold.line) ? "striking it ends the agent, so do it from the Trust ledger" : "strike it from the Trust ledger";
   };
-  const items = stay.map((s) => `${yesName(s.yes, app)} (${why(s)})`);
+  return stay.map((s) => `${yesName(s.yes, app)} (${why(s)})`);
+}
+
+/** What the press leaves, and why each one is not struck here. Empty when nothing stays. */
+export function appAskFirstStayText(app: string, stay: AppAskFirstPlan["stay"]): string {
+  if (!stay.length) return "";
+  const items = appStayItems(app, stay);
   return `${stay.length === 1 ? "This leaves 1 yes" : `This leaves ${stay.length} yeses`}: ${andList(items)}.`;
 }
 

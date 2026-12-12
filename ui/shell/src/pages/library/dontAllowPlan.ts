@@ -4,8 +4,13 @@
 // the app asks again before it reaches any of those areas. A grant from the install review or a linked dev folder has no
 // restore on the host (touchMap.ts `restorable`), so the press leaves it and says so: it never claims more than it did, and
 // never deletes what it could not put back. Pure words and a plan; it only takes away, and nothing here grants or widens.
+// Round fifty-seven: the same press also takes back the agent yeses that reach only this app (the lines "Ask me first in
+// <app>" strikes, appAskFirst.ts), so "any of it" covers agents too. A yes for every app's actions, an organisation's and a
+// harness's stay and are named. The words below say the old sentences unchanged when no agent yes is in the press.
 import type { Grant } from "@mini/types";
 import { andList, restorable, tileName } from "../common/touchMap";
+import { appAskFirstPlan, appStayItems, yesName, type AppAskFirstPlan } from "./appAskFirst";
+import type { AppAgentYes } from "./appAgentYeses";
 
 type PlanGrant = Pick<Grant, "id" | "capability" | "decision" | "grantedBy">;
 
@@ -36,15 +41,51 @@ export function dontAllowPlan<G extends PlanGrant>(grants: readonly G[]): DontAl
 /** The struck capabilities' tile names, once each, in the order they were struck. */
 export const areasOf = (gs: readonly Pick<Grant, "capability">[]): string[] => [...new Set(gs.map((g) => tileName(g.capability)))];
 
-/** The line beside the button: what it takes and that the app asks again. */
-export function dontAllowText(app: string, strike: readonly Pick<Grant, "capability">[]): string {
-  return `Takes back what you allowed when ${app} asked: ${andList(areasOf(strike))}. It asks again next time, and you can undo this for 10 minutes.`;
+/**
+ * The agent part of the press: the yeses that reach only this app and come back whole with Undo, and the ones that stay
+ * with why. The same plan as "Ask me first in <app>", so both presses always agree on what an agent yes here is.
+ */
+export function dontAllowAgents(yeses: readonly AppAgentYes[]): AppAskFirstPlan {
+  return appAskFirstPlan(yeses);
+}
+
+const yesCount = (n: number): string => (n === 1 ? "1 yes" : `${n} yeses`);
+
+/** Who the yeses belong to, once each: one name ("Claude Code"), or "agents" for more than one. */
+function agentsWho(ys: readonly AppAgentYes[]): { who: string; one: boolean } {
+  const names = [...new Set(ys.map((y) => y.hold.name))];
+  return names.length === 1 ? { who: names[0] ?? "Agent", one: true } : { who: "agents", one: false };
+}
+const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The yeses by name when there are one or two, else by count: "Claude Code's yes for Notes", "3 yeses". */
+function yesesNamed(app: string, ys: readonly AppAgentYes[]): string {
+  return ys.length <= 2 ? andList(ys.map((y) => yesName(y, app))) : yesCount(ys.length);
+}
+
+/** The line beside the button: what it takes and that the app (and its agents) ask again. */
+export function dontAllowText(app: string, strike: readonly Pick<Grant, "capability">[], agents: readonly AppAgentYes[] = []): string {
+  if (!agents.length) return `Takes back what you allowed when ${app} asked: ${andList(areasOf(strike))}. It asks again next time, and you can undo this for 10 minutes.`;
+  const lets = agents.length === 1 ? "lets" : "let";
+  const yeses = `${yesesNamed(app, agents)}, which ${lets} ${agents.length === 1 ? "an agent" : "agents"} use ${app} without asking`;
+  if (!strike.length) return `Takes back ${yeses}. Agents ask you again next time, and you can undo this for 10 minutes.`;
+  return `Takes back what you allowed when ${app} asked: ${andList(areasOf(strike))}, and ${yeses}. ${app} and agents ask again next time, and you can undo this for 10 minutes.`;
 }
 
 /** The button's full name for screen readers. */
-export function dontAllowLabel(app: string, strike: readonly Pick<Grant, "capability">[]): string {
+export function dontAllowLabel(app: string, strike: readonly Pick<Grant, "capability">[], agents: readonly AppAgentYes[] = []): string {
   const n = strike.length;
-  return `Don't allow any of it: revoke ${n === 1 ? "1 permission" : `${n} permissions`} so ${app} asks before it uses ${andList(areasOf(strike))}. You can undo it for 10 minutes.`;
+  const perms = n === 1 ? "1 permission" : `${n} permissions`;
+  if (!agents.length) return `Don't allow any of it: revoke ${perms} so ${app} asks before it uses ${andList(areasOf(strike))}. You can undo it for 10 minutes.`;
+  const ag = `${agents.length === 1 ? "1 agent yes" : `${agents.length} agent yeses`}`;
+  if (!n) return `Don't allow any of it: revoke ${ag} so agents ask before they use ${app}. You can undo it for 10 minutes.`;
+  return `Don't allow any of it: revoke ${perms} and ${ag} so ${app} asks before it uses ${andList(areasOf(strike))} and agents ask before they use ${app}. You can undo it for 10 minutes.`;
+}
+
+/** The agent yeses the press leaves, and why: "Agents keep 1 yes here: Agent's yes for every app's actions (...)." */
+export function dontAllowAgentStayText(app: string, stay: AppAskFirstPlan["stay"]): string {
+  if (!stay.length) return "";
+  return `Agents keep ${yesCount(stay.length)} here: ${andList(appStayItems(app, stay))}.`;
 }
 
 /** What the press leaves, and why each is not taken here. Empty when nothing stays. */
@@ -63,16 +104,30 @@ export function dontAllowStayText(stay: DontAllowPlan["stay"]): string {
   return `${parts.join(" ")} Revoke ${n === 1 ? "it on its tile" : "each on its tile"} if you want to; that can't be undone.`;
 }
 
-/** What the press says once it struck these grants. */
-export function dontAllowStruckText(app: string, struck: readonly Pick<Grant, "capability">[]): string {
-  return `${app} can no longer reach ${andList(areasOf(struck))}. It asks again next time.`;
+/** What the press says once it struck these grants (and these agent yeses). */
+export function dontAllowStruckText(app: string, struck: readonly Pick<Grant, "capability">[], agents: readonly AppAgentYes[] = []): string {
+  if (!agents.length) return `${app} can no longer reach ${andList(areasOf(struck))}. It asks again next time.`;
+  const { who, one } = agentsWho(agents);
+  const ask = `${who} will ask before ${one ? "it uses" : "they use"} ${app}`;
+  if (!struck.length) return `${cap(ask)}. ${yesCount(agents.length)} revoked.`;
+  return `${app} can no longer reach ${andList(areasOf(struck))}, and ${ask}. ${app} asks again next time.`;
 }
 
-/** What its Undo says: every permission back, or how many and why the rest could not come back. */
-export function dontAllowRestoredText(app: string, back: readonly Pick<Grant, "capability">[], of: number, refusal?: string): string {
-  if (!back.length) return `Nothing was put back. ${refusal ?? ""}`.trim();
-  const reach = `${app} can reach ${andList(areasOf(back))} again.`;
-  if (back.length === of) return reach;
-  return [`Put back ${back.length} of ${of} permissions.`, reach, refusal ?? ""].filter(Boolean).join(" ");
+/**
+ * What its Undo says: everything back, or how many and why the rest could not come back. `agents` is the agent part:
+ * the yeses put back and how many the press struck.
+ */
+export function dontAllowRestoredText(
+  app: string, back: readonly Pick<Grant, "capability">[], of: number, refusal?: string,
+  agents: { back: readonly AppAgentYes[]; of: number } = { back: [], of: 0 },
+): string {
+  const got = back.length + agents.back.length;
+  const all = of + agents.of;
+  if (!got) return `Nothing was put back. ${refusal ?? ""}`.trim();
+  const reach = back.length ? `${app} can reach ${andList(areasOf(back))} again.` : "";
+  const asks = agents.back.length ? `${cap(agentsWho(agents.back).who)} can use ${app} without asking again.` : "";
+  if (got === all) return [reach, asks].filter(Boolean).join(" ");
+  const head = agents.of ? `Put back ${got} of the ${all} you revoked.` : `Put back ${got} of ${all} permissions.`;
+  return [head, reach, asks, refusal ?? ""].filter(Boolean).join(" ");
 }
 
