@@ -8063,13 +8063,17 @@ export class Controller {
   async loadTasks() {
     const workspace = this.selWorkspace;
     const active = () => !this.disposed && this.selWorkspace === workspace;
-    const [runs, queuedRaw] = await Promise.all([this.store.listRuns().catch(() => undefined), this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined)]);
+    const [runs, queue] = await Promise.all([
+      this.store.listRuns().catch(() => undefined),
+      this.mini.kv.get<QueuedTask[]>(K.queued).then(value => ({ ok: true as const, value }), () => ({ ok: false as const })),
+    ]);
     if (!active()) return;
     if (!runs) {
       this.set({ tasks: { ...this.state.tasks, readError: true } });
       return;
     }
     const now = Date.now();
+    const queuedRaw = queue.ok ? queue.value : this.state.tasks.queued;
     const queued = (Array.isArray(queuedRaw) ? queuedRaw : []).filter((q) => now - q.at < QUEUED_FRESH_MS);
     const top = runs.filter((r) => !r.parentRunId);
     const { days, totals } = usageLast7Days(top, now);
@@ -8090,7 +8094,7 @@ export class Controller {
     const sorted = [...top, ...older.filter(r => r !== undefined)].sort((a, b) => order(a) - order(b) || b.startedAt - a.startedAt).slice(0, 100);
     // A pause that was asked for stays "pausing" until the run's record says it holds; a run that ended is no longer pausing.
     const pausing = this.state.tasks.pausing.filter((id) => sorted.some((r) => r.id === id && (r.status === "running" || r.status === "waiting") && !r.paused));
-    this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals, pausing } });
+    this.set({ tasks: { loaded: true, runs: sorted, queued, days, totals, pausing, ...(!queue.ok ? { queueReadError: true } : {}) } });
     // A removed run whose message was sent, edited or dropped since can no longer be put back: its Undo goes.
     for (const r of this.state.queueRemoved ?? []) if (!this.canUndoRemoveWaiting(r.id)) this.forgetRemovedWaiting(r.id);
     this.schedulePoll();

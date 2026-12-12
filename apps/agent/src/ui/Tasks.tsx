@@ -217,7 +217,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
           <h1 class={hosted ? "visually-hidden" : "t-head"} style={{ margin: 0 }}>Tasks</h1>
           <span class="muted" style={{ fontSize: 12.5 }} title={`Up to ${limit} runs at once. 7-day use: the last seven days' bars against the busiest day.`}>
-            Running {going.length} · queued {waiting}{t.loaded ? ` · 7-day use ${sevenDayUse(t.days)}%` : ""}
+            Running {going.length} · queued {t.queueReadError ? `${queued} here, shared count unavailable` : waiting}{t.loaded ? ` · 7-day use ${sevenDayUse(t.days)}%` : ""}
           </span>
           <span style={{ flex: 1 }} />
           <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
@@ -226,6 +226,12 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           <div class="trow">
             <span role="status">Couldn’t load tasks.{t.loaded ? " Showing the last loaded list." : ""}</span>
             <Button size="sm" onClick={() => void c.refreshTasks()}>Retry</Button>
+          </div>
+        )}
+        {t.queueReadError && !t.readError && (
+          <div class="trow">
+            <span role="status">Couldn’t read the shared queue.{shownQueued.some(q => !c.ownsWaiting(q)) ? " Showing its last loaded entries." : ""}</span>
+            <Button size="sm" onClick={() => void c.refreshTasks()}>Retry shared queue</Button>
           </div>
         )}
         {!t.loaded ? (
