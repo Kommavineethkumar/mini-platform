@@ -2,6 +2,7 @@ import { useRef } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
+import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, revertSite, siteEditCount } from "../siteLayoutLive";
@@ -54,6 +55,7 @@ export function PageActions({ tabId, selection, source, at, onDone }: { tabId: s
     <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
     <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>
     <MenuItem icon="play" onClick={() => run("recipe")}>Run Recipe on Page…</MenuItem>
+    <MenuItem icon="note" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>
     {(selection === undefined || !!selection) && <>
       <MenuItem icon="agent" onClick={() => run("askSelection")}>Ask Agent about Selection</MenuItem>
       {!!selection && offersShortcuts(tabs.value.tabs.find((t) => t.id === tabId)) && SELECTION_SHORTCUTS.map((sc) => (

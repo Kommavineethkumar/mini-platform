@@ -23,45 +23,66 @@ it("attaches page context when asking the Agent", async () => {
   expect(send).toHaveBeenCalledWith({ intent: "ask.agent", data: { prompt: "Help me understand Source", attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "Page text" }] } });
   expect(evalIn).toHaveBeenCalledTimes(1);
 });
-it("keeps selection whitespace and its source when clipping to Notes", async () => {
+/** The params "Save page to Notes" and "Save selection to Notes" open Notes' capture sheet with. */
+const sheet = () => { const o = openView.mock.calls[0]?.[0]; expect(o).toMatchObject({ app: "dev.mini.notes", view: "capture", slot: "pane" }); return o.params; };
+it("opens Notes' capture sheet with the selection, its whitespace and its source, and saves nothing itself", async () => {
   await sharePageAction("a", "noteSelection", "function test() {\n  return 1;\n}");
-  expect(send).toHaveBeenCalledWith({ intent: "create.note", data: { title: "Source", text: "Source\nhttps://source.example/\n\nfunction test() {\n  return 1;\n}", kinFrom: "a", kinPage: "https://source.example/" } });
+  expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "capture", slot: "pane", params: {
+    capture: { url: "https://source.example/", title: "Source", selection: "function test() {\n  return 1;\n}", app: "Browser", prefer: "clip" }, kinFrom: "a", kinPage: "https://source.example/" } });
+  // The person presses Save in Notes: the Browser sends no intent and calls no action.
+  expect(send).not.toHaveBeenCalled();
+  expect(call).not.toHaveBeenCalled();
+});
+it("opens the sheet with the page's text for Save page to Notes, and says when only its start was read", async () => {
+  await sharePageAction("a", "notePage");
+  expect(sheet().capture).toEqual({ url: "https://source.example/", title: "Source", text: "Page text", app: "Browser", prefer: "page" });
+  expect(evalIn).toHaveBeenCalledExactlyOnceWith("a", 'String(document.body?.innerText ?? "").slice(0, 20000)');
+  expect(send).not.toHaveBeenCalled();
+  openView.mockClear(); evalIn.mockResolvedValue("x".repeat(20_000));
+  await sharePageAction("a", "notePage");
+  expect(sheet().capture.textCut).toBe(true);
+});
+it("asks for a selection before opening the sheet for Save selection to Notes", async () => {
+  evalIn.mockResolvedValue("");
+  await sharePageAction("a", "noteSelection");
+  expect(openView).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledWith("Select some text on the page first.");
 });
 it("names the tab a page was saved from by its id only, so the note can cite it (Kin)", async () => {
   await sharePageAction("a", "notePage");
-  const data = send.mock.calls[0]?.[0].data;
+  const data = sheet();
   expect(data.kinFrom).toBe("a");
-  expect(Object.keys(data).sort()).toEqual(["kinFrom", "kinPage", "text", "title"]);
+  expect(Object.keys(data).sort()).toEqual(["capture", "kinFrom", "kinPage"]);
 });
 it("names the page the tab shows beside its id, as origin and path only (Kin)", async () => {
   tabs.value = { tabs: [{ id: "a", url: "https://user:pw@www.Source.example:8443/docs/a?token=secret#part", title: "Source" }] };
   await sharePageAction("a", "notePage");
-  const data = send.mock.calls[0]?.[0].data;
+  const data = sheet();
   expect(data.kinFrom).toBe("a");
   expect(data).not.toHaveProperty("kinPage");
   tabs.value = { tabs: [{ id: "a", url: "https://www.Source.example:8443/docs/a?token=secret#part", title: "Source" }] };
-  send.mockClear();
+  openView.mockClear();
   await sharePageAction("a", "noteSelection", "a quote");
-  expect(send.mock.calls[0]?.[0].data.kinPage).toBe("https://www.source.example:8443/docs/a");
+  expect(sheet().kinPage).toBe("https://www.source.example:8443/docs/a");
 });
 it("names no page for a tab that is not on the web, and still names the tab (Kin)", async () => {
   tabs.value = { tabs: [{ id: "a", url: "file:///Users/me/a.html", title: "Source" }] };
   await sharePageAction("a", "notePage");
-  const data = send.mock.calls[0]?.[0].data;
+  const data = sheet();
   expect(data.kinFrom).toBe("a");
   expect(data).not.toHaveProperty("kinPage");
 });
 it("names the tab a selection was saved from too, never its address in place of the id (Kin)", async () => {
   await sharePageAction("a", "noteSelection", "a quote");
-  const data = send.mock.calls[0]?.[0].data;
+  const data = sheet();
   expect(data.kinFrom).toBe("a");
   expect(data.kinFrom).not.toContain("source.example");
 });
 it("saves a tab an agent drives with no link to it (Kin)", async () => {
   tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source", agent: true }] };
   await sharePageAction("a", "notePage");
-  const data = send.mock.calls[0]?.[0].data;
-  expect(data).toEqual({ title: "Source", text: "Source\nhttps://source.example/\n\nPage text" });
+  const data = sheet();
+  expect(data).toEqual({ capture: { url: "https://source.example/", title: "Source", text: "Page text", app: "Browser", prefer: "page" } });
   expect(data).not.toHaveProperty("kinFrom");
   expect(data).not.toHaveProperty("kinPage");
 });
@@ -74,6 +95,8 @@ it("never hands a private tab, or its id, to Notes", async () => {
   tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source", private: true }] };
   await sharePageAction("a", "notePage");
   expect(send).not.toHaveBeenCalled();
+  expect(openView).not.toHaveBeenCalled();
+  expect(evalIn).not.toHaveBeenCalled();
 });
 it("opens selected code as an Editor draft with its source", async () => {
   await sharePageAction("a", "editor", "const x = 1;");

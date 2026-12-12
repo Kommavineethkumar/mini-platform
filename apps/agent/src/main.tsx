@@ -7,6 +7,7 @@ import "./ui/look.css";
 import { render } from "preact";
 import { Chat } from "./ui/Chat";
 import { hasLaunch, parseLaunch } from "./core/launch";
+import { keptMemoryParam } from "./core/kept";
 import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
@@ -150,6 +151,9 @@ async function boot() {
   void c.openReplayRun(init.view?.params);
   // Opened to manage a bot (Stream's companions): its Bot Studio, over its chat.
   if (params.studio === true && params.conversationId && c.state.conv?.id === params.conversationId && c.state.conv.bot) c.openBotStudio(params.conversationId);
+  // Opened from a memory row on Notes' shelf (`kept.items`, view param `memory`): the Memory sheet, at that note.
+  const keptNote = keptMemoryParam(init.view?.params);
+  if (keptNote) void c.openMemory(keptNote);
   c.watchHandoffs();
   publishSidebar(mini, c);
   // Top-bar action "New chat" (AK17).

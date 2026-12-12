@@ -173,7 +173,7 @@ describe("the Journal sidebar", () => {
     expect(opened).toEqual([{ url: "https://example.org/queues", appId: "dev.mini.browser" }]);
   });
 
-  it("Into a note uses the Notes app when it is installed, and copies the quote otherwise", async () => {
+  it("Into a note opens Notes' Save to Notes sheet when Notes is installed, and copies the quote otherwise", async () => {
     settleJournal(Date.now());
     draw();
     const writeText = vi.fn(async (_text: string) => {});
@@ -181,10 +181,16 @@ describe("the Journal sidebar", () => {
     await act(async () => { button("Into a note").click(); await Promise.resolve(); });
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText.mock.calls[0]![0]).toMatch(/^> .+ · Ring buffer vs durable queue beside audit\.rs\n\n- Ring buffer vs durable queue: https:\/\/example\.org\/queues$/);
-    apps.value = [...apps.value, app("dev.mini.notes", "Notes")];
+    const notes = app("dev.mini.notes", "Notes") as unknown as { manifest: { views: { id: string; title: string; slots: string[] }[] } };
+    notes.manifest.views.push({ id: "capture", title: "Save to Notes", slots: ["pane"] });
+    apps.value = [...apps.value, notes as never];
     const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", invocation: "i1" } as never);
     await act(async () => { button("Into a note").click(); await Promise.resolve(); await Promise.resolve(); });
-    expect(invoke).toHaveBeenCalledWith({ action: "notes.create.v1", input: { text: writeText.mock.calls[0]![0] } });
+    // Nothing is saved from here: the sheet opens with the quote, and the person presses Save there.
+    expect(invoke).not.toHaveBeenCalled();
+    const sheet = layout.value.items.find((i) => i.appId === "dev.mini.notes" && i.viewId === "capture");
+    expect(sheet?.params).toEqual({ capture: { title: expect.stringMatching(/^What was on screen at /), selection: writeText.mock.calls[0]![0], quoted: true, app: "Journal" } });
+    expect(writeText).toHaveBeenCalledTimes(1);
   });
 
   it("a private window leaves a gap with no time and nothing about the panes", () => {

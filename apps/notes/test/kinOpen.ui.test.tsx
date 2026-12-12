@@ -191,7 +191,7 @@ describe("a thread's note older than the newest Notes lists (round seventy-five)
 
 describe("kinStoredNote", () => {
   it("answers the note, Trash, or nothing, from what storage holds", () => {
-    expect(kinStoredNote(OLDER, "n_older")).toEqual({ ...OLDER, title: "Audit queue" });
+    expect(kinStoredNote(OLDER, "n_older")).toEqual({ ...OLDER, title: "Audit queue", kind: "note" });
     expect(kinStoredNote(OLDER_BIN, "n_oldbin")).toBe("trash");
     expect(kinStoredNote(OLDER, "n_x")).toBeNull();
     expect(kinStoredNote(undefined, "n_older")).toBeNull();

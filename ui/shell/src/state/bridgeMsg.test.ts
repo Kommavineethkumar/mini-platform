@@ -108,6 +108,12 @@ describe("bridge message validation", () => {
       expect(ok({ mini: 1, type: "openView", view: "m", context: bad })).toBeNull();
     }
   });
+  it("openView ifOpen and closeView", () => {
+    expect(ok({ mini: 1, type: "openView", app: "dev.mini.notes", view: "about", ifOpen: true })).toMatchObject({ view: "about", ifOpen: true });
+    expect(ok({ mini: 1, type: "openView", view: "m", ifOpen: false })).not.toHaveProperty("ifOpen");
+    expect(ok({ mini: 1, type: "openView", view: "m", ifOpen: "yes" })).toBeNull();
+    expect(ok({ mini: 1, type: "closeView", view: "other", app: "dev.mini.agent" })).toEqual({ type: "closeView" });
+  });
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });
     expect(ok({ mini: 1, type: "toast", text: "Couldn't copy", tone: "error" })).toEqual({ type: "toast", text: "Couldn't copy", tone: "error" });

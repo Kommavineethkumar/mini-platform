@@ -21,6 +21,12 @@ export interface OpenViewOptions {
    * pane on screen, offers Undo while the panes are as it left them. Only for this app's own views and Mini's pages.
    */
   undoName?: string;
+  /**
+   * Only hand `params` to this view where it is already open (keep a panel you opened beside you current as the person
+   * moves on): the shell never opens it and never moves the focus for it. Nothing happens when it is not open. Ignored with
+   * `context` or `newInstance`. Another app's view still needs `shell.views`.
+   */
+  ifOpen?: boolean;
 }
 
 /** Shell-mediated UI: title, island, toasts, opening views, focus, context menus, the iframe rectangle. */
@@ -33,6 +39,12 @@ export interface MiniUi extends OccludeUi, SelectionUi {
   toastError(text: string): void;
   /** Ask the shell to open a view (of this app, or another installed app). */
   openView(opts: OpenViewOptions): void;
+  /**
+   * Ask the shell to close this view (the one this document is), as the person's Close view would: a sheet another app
+   * opened, done once the person saved or cancelled. Only this app's own view; the shell decides (a view not on screen is
+   * left open). An older shell ignores it, so keep a way for the person to move on.
+   */
+  close(): void;
   engineAction(req: EngineActionRequest): Promise<EngineActionResult>;
   setTabDrag(drag: TabDragState): void;
   focus(): void;
@@ -94,8 +106,10 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
     toastError: (text) => bridge.post("toast", { text, tone: "error" }),
     openView: (o) => {
       const { context, popout, ...rest } = o;
-      bridge.post("openView", { ...rest, ...(popout ? { slot: "window" } : {}), ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });
+      const { ifOpen, ...open } = rest;
+      bridge.post("openView", { ...open, ...(ifOpen ? { ifOpen: true } : {}), ...(popout ? { slot: "window" } : {}), ...(context && typeof context.workspace === "string" && context.workspace ? { context: { ...context } } : {}) });
     },
+    close: () => bridge.post("closeView"),
     async engineAction(req) {
       try {
         const r = await bridge.request("ui/engineAction", { ...req }, 10 * 60_000);

@@ -5,7 +5,7 @@ import { revisionView, type NoteView } from "../src/core";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
-const note = (id: string, text: string, extra: Partial<NoteView> = {}): NoteView => ({ id, text, title: text.split("\n")[0] ?? "", pinned: false, createdAt: 1, updatedAt: 1, ...extra });
+const note = (id: string, text: string, extra: Partial<NoteView> = {}): NoteView => ({ id, text, title: text.split("\n")[0] ?? "", pinned: false, kind: "note", createdAt: 1, updatedAt: 1, ...extra });
 const NOTES = [
   note("a", "Ring buffers\nA queue that wraps around", { updatedAt: 3 }),
   note("b", "Queue notes\nring of workers", { updatedAt: 2 }),

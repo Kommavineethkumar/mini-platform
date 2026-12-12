@@ -25,7 +25,9 @@ use super::{
 };
 use crate::protect::DocsGate;
 use crate::{db_err, kv_aad, Store};
-use mini_contract::{DocumentCollection, DocumentList, DocumentOrder, MiniError, MiniResult};
+use mini_contract::{
+    DocumentCollection, DocumentFacet, DocumentList, DocumentOrder, MiniError, MiniResult,
+};
 
 use rusqlite::params;
 use std::collections::BTreeSet;
@@ -134,7 +136,18 @@ impl Store {
         namespace: &str,
         terms: &[S],
     ) -> MiniResult<DocsSearch> {
-        self.docs_profile_candidates(Profile::Notes, namespace, terms)
+        self.docs_candidates_within(namespace, terms, None)
+    }
+
+    /// [`Store::docs_candidates`] narrowed to a facet (the note's `kind`): keys the index knows to be outside it
+    /// are left out. Notes the index could not read are always candidates, so the answer stays a superset.
+    pub fn docs_candidates_within<S: AsRef<str>>(
+        &self,
+        namespace: &str,
+        terms: &[S],
+        facet: Option<&DocumentFacet>,
+    ) -> MiniResult<DocsSearch> {
+        self.docs_profile_candidates(Profile::Notes, namespace, terms, facet)
     }
 
     /// [`Store::docs_candidates`] for the Agent's chats: candidate keys under `conv:` of exactly `namespace` (the
@@ -147,7 +160,7 @@ impl Store {
         namespace: &str,
         terms: &[S],
     ) -> MiniResult<DocsSearch> {
-        self.docs_profile_candidates(Profile::AgentChats, namespace, terms)
+        self.docs_profile_candidates(Profile::AgentChats, namespace, terms, None)
     }
 
     fn docs_profile_candidates<S: AsRef<str>>(
@@ -155,13 +168,16 @@ impl Store {
         profile: Profile,
         namespace: &str,
         terms: &[S],
+        facet: Option<&DocumentFacet>,
     ) -> MiniResult<DocsSearch> {
         let gate = self.protection.docs_gate()?;
         if pick_term(terms).is_none() {
             // Broad, short or empty: a full scan is as good as an index, so never warm one for it.
             return Ok(DocsSearch::Fallback(Fallback::NoSafeTerm));
         }
-        self.docs_query(&gate, profile, namespace, |index| index.candidates(terms))
+        self.docs_query(&gate, profile, namespace, |index| {
+            index.candidates_within(terms, facet)
+        })
     }
 
     /// The `n` most recent live notes of `namespace` plus every row tied with the n-th (pinned first, then
@@ -172,16 +188,18 @@ impl Store {
         self.docs_query(&gate, Profile::Notes, namespace, |index| index.recent(n))
     }
 
-    /// The first `limit` live notes in the requested order, including every row tied at the cutoff.
+    /// The first `limit` live notes in the requested order, including every row tied at the cutoff. With a facet,
+    /// the rows and the total cover only the notes inside it.
     pub fn docs_list(
         &self,
         namespace: &str,
         order: DocumentOrder,
         limit: usize,
+        facet: Option<&DocumentFacet>,
     ) -> MiniResult<DocsSearch<DocumentList>> {
         let gate = self.protection.docs_gate()?;
         self.docs_lookup(&gate, Profile::Notes, namespace, |index| {
-            index.list(order, limit)
+            index.list(order, limit, facet)
         })
     }
 
@@ -628,11 +646,11 @@ mod store_tests {
         put("note:b", true, 1);
         put("note:c", false, 9);
         assert_eq!(
-            s.docs_list(NS, DocumentOrder::Updated, 1).unwrap(),
+            s.docs_list(NS, DocumentOrder::Updated, 1, None).unwrap(),
             DocsSearch::Cold
         );
         warm(&s);
-        let listing = |order, limit| match s.docs_list(NS, order, limit).unwrap() {
+        let listing = |order, limit| match s.docs_list(NS, order, limit, None).unwrap() {
             DocsSearch::Keys(page) => {
                 let ranks: Vec<_> = page
                     .rows
@@ -668,8 +686,105 @@ mod store_tests {
         let invalid = json!({"text":"a note","pinned":"true","updatedAt":10});
         s.kv_set(NS, "note:b", &invalid).unwrap();
         assert_eq!(
-            s.docs_list(NS, DocumentOrder::PinnedOnly, 1).unwrap(),
+            s.docs_list(NS, DocumentOrder::PinnedOnly, 1, None).unwrap(),
             DocsSearch::Fallback(Fallback::MetadataUnusable)
+        );
+    }
+
+    #[test]
+    fn a_facet_narrows_lists_totals_and_search_and_follows_committed_edits() {
+        let (_d, s) = store();
+        let put = |key: &str, kind: Option<&str>, pinned: bool, updated_at: u32| {
+            let mut value = json!({"text":"shared words","pinned":pinned,"updatedAt":updated_at});
+            if let Some(kind) = kind {
+                value["kind"] = json!(kind);
+            }
+            s.kv_set(NS, key, &value).unwrap();
+        };
+        put("note:a", None, false, 9);
+        put("note:b", Some("clip"), false, 8);
+        put("note:c", Some("clip"), true, 1);
+        put("note:d", Some("recipe"), false, 7);
+        put("note:e", Some("zine"), false, 6); // a kind this filter's caller does not know: a plain note to it
+        warm(&s);
+        let is = |kind: &str| DocumentFacet::Is(kind.into());
+        let plain = DocumentFacet::Not(vec!["clip".into(), "recipe".into()]);
+        let listing = |order, limit, facet: Option<&DocumentFacet>| match s
+            .docs_list(NS, order, limit, facet)
+            .unwrap()
+        {
+            DocsSearch::Keys(page) => {
+                let keys: Vec<_> = page.rows.into_iter().map(|row| row.key).collect();
+                (keys.join(" "), page.total)
+            }
+            result => panic!("expected a list, got {result:?}"),
+        };
+        let found = |facet: Option<&DocumentFacet>| match s
+            .docs_candidates_within(NS, &["shared"], facet)
+            .unwrap()
+        {
+            DocsSearch::Keys(keys) => keys.join(" "),
+            result => panic!("expected keys, got {result:?}"),
+        };
+        // The limit counts notes inside the facet: the newest clip is not among the newest notes of any kind.
+        assert_eq!(
+            listing(DocumentOrder::Updated, 1, None),
+            ("note:a".into(), 5)
+        );
+        assert_eq!(
+            listing(DocumentOrder::Updated, 1, Some(&is("clip"))),
+            ("note:b".into(), 2)
+        );
+        assert_eq!(
+            listing(DocumentOrder::PinnedFirst, 2, Some(&is("clip"))),
+            ("note:c note:b".into(), 2)
+        );
+        assert_eq!(
+            listing(DocumentOrder::PinnedOnly, 5, Some(&is("clip"))),
+            ("note:c".into(), 1)
+        );
+        assert_eq!(
+            listing(DocumentOrder::Updated, 5, Some(&plain)),
+            ("note:a note:e".into(), 2)
+        );
+        assert_eq!(
+            listing(DocumentOrder::PinnedOnly, 5, Some(&plain)),
+            (String::new(), 0)
+        );
+        assert_eq!(
+            listing(DocumentOrder::Updated, 5, Some(&is("bookmark"))),
+            (String::new(), 0)
+        );
+        assert_eq!(
+            listing(DocumentOrder::Updated, 5, Some(&DocumentFacet::Not(vec![]))).1,
+            5
+        );
+        assert_eq!(found(None), "note:a note:b note:c note:d note:e");
+        assert_eq!(found(Some(&is("clip"))), "note:b note:c");
+        assert_eq!(found(Some(&plain)), "note:a note:e");
+
+        // Reclassified, made plain again, and trashed: the next query sees each.
+        put("note:a", Some("clip"), false, 10);
+        put("note:b", None, false, 8);
+        let trashed =
+            json!({"text":"shared words","pinned":true,"updatedAt":1,"kind":"clip","trashedAt":5});
+        s.kv_set(NS, "note:c", &trashed).unwrap();
+        assert_eq!(
+            listing(DocumentOrder::PinnedFirst, 5, Some(&is("clip"))),
+            ("note:a".into(), 1)
+        );
+        assert_eq!(
+            listing(DocumentOrder::Updated, 5, Some(&plain)),
+            ("note:b note:e".into(), 2)
+        );
+        assert_eq!(found(Some(&is("clip"))), "note:a note:c");
+
+        // A filter value longer than the index keeps cannot be answered from it.
+        let long = is(&"k".repeat(65));
+        assert_eq!(
+            s.docs_list(NS, DocumentOrder::Updated, 1, Some(&long))
+                .unwrap(),
+            DocsSearch::Fallback(Fallback::BadInput)
         );
     }
 
@@ -935,7 +1050,8 @@ mod store_tests {
         assert_eq!(keys(&s, &["absent"]), ["note:b"]);
         assert_eq!(agent_keys(&s, CHATS, &["absent"]), ["conv:a"]);
         assert!(matches!(
-            s.docs_list(NS, DocumentOrder::PinnedFirst, 1).unwrap(),
+            s.docs_list(NS, DocumentOrder::PinnedFirst, 1, None)
+                .unwrap(),
             DocsSearch::Fallback(Fallback::MetadataUnusable)
         ));
         let bad_note = s.kv_get(NS, "note:b").unwrap_err();
@@ -951,7 +1067,8 @@ mod store_tests {
         assert_eq!(keys(&s, &["restored"]), ["note:b"]);
         assert_eq!(agent_keys(&s, CHATS, &["restored"]), ["conv:a"]);
         assert!(matches!(
-            s.docs_list(NS, DocumentOrder::PinnedFirst, 1).unwrap(),
+            s.docs_list(NS, DocumentOrder::PinnedFirst, 1, None)
+                .unwrap(),
             DocsSearch::Keys(_)
         ));
         damage(NS, "note:b", &malformed);

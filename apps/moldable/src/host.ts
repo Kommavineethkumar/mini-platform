@@ -33,5 +33,9 @@ export async function makeServices(): Promise<Services> {
   await session.loadTools(tools);
   let saved = session.listTools();
   session.onToolsChange(() => { const now = session.listTools(); void syncTools(store, saved, now); saved = now; });
-  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions };
+  // `kind` is an extra field of create.note's data: Notes' intent map passes it to notes.create.v1 (a handler that does not
+  // know it leaves it out, and the note is a plain one).
+  const keepInNotes = async (markdown: string) =>
+    (await mini.intents.send({ intent: "create.note", data: { text: markdown, kind: "notebook" } })).ok === true;
+  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes };
 }

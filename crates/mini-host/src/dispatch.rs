@@ -1566,6 +1566,20 @@ pub fn grant_constraints(state: &HostState, app: &InstalledApp, capability: &str
     ))
 }
 
+/// `actions.invoke` narrowed with `actions` (mini_contract::invoke_scope): the action must match what the manifest declares
+/// AND what was granted, so neither an older, wider grant nor a newer, wider manifest reaches further than both allow.
+pub(crate) fn check_invoke_scope(caller: &InstalledApp, granted: &Value, action: &str, reads_only: bool) -> MiniResult<()> {
+    let empty = serde_json::Map::new();
+    let declared = caller.manifest.declares("actions.invoke").map(|c| &c.constraints).unwrap_or(&empty);
+    let granted = granted.as_object().unwrap_or(&empty);
+    // A `*.` pattern reaches only actions that change nothing; one that changes something must be named exactly.
+    if mini_contract::invoke_scope::allows_call(declared, action, reads_only) && mini_contract::invoke_scope::allows_call(granted, action, reads_only) {
+        return Ok(());
+    }
+    Err(MiniError::forbidden(format!("{} may only use some actions of other apps, and {action} is not one of them.", caller.manifest.name))
+        .with_detail(json!({ "reason": "action_not_declared", "action": action })))
+}
+
 /// `actions.invoke` declared with `as: "agent"` and granted.
 pub fn may_act_as_agent(state: &HostState, app: &InstalledApp) -> bool {
     let declared = app
@@ -1737,15 +1751,19 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         claim_task(state, &actor, t);
     }
 
-    // An app calling another app's action needs actions.invoke.
+    // An app calling another app's action needs actions.invoke, and, when it lists `actions`, one that names this action.
     if let Actor::App { app_id } | Actor::Agent { app_id, .. } = &actor {
         if app_id != &app.id && !via_intent {
-            if let Some(caller) = caller.filter(|app| &app.id == app_id) {
-                grant_constraints(state, caller, "actions.invoke")?;
-            } else {
-                let caller = apps::find_app(state, app_id)?.ok_or_else(|| MiniError::forbidden("Calling app is not installed."))?;
-                grant_constraints(state, &caller, "actions.invoke")?;
-            }
+            let found;
+            let caller = match caller.filter(|app| &app.id == app_id) {
+                Some(c) => c,
+                None => {
+                    found = apps::find_app(state, app_id)?.ok_or_else(|| MiniError::forbidden("Calling app is not installed."))?;
+                    &found
+                }
+            };
+            let granted = grant_constraints(state, caller, "actions.invoke")?;
+            check_invoke_scope(caller, &granted, &def.id, def.side_effect == SideEffect::None)?;
         }
     }
     validate_input(&def, &req.input)?;
@@ -2279,6 +2297,10 @@ pub fn ui_result(state: &HostState, app_id: Option<&str>, invocation: &str, resu
     let _ = entry.tx.send(result);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "invoke_scope_tests.rs"]
+mod invoke_scope_tests;
 
 #[cfg(test)]
 mod tests {

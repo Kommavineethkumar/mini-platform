@@ -67,7 +67,7 @@ not on that page) the review panel shows the page's text. Notes stay on the revi
 they are in the latest one. See [docs/design/document-review.md](../../docs/design/document-review.md).
 
 Outgoing, through standard intents (the sender never learns who handles them): **Ask the Agent about this page/selection**
-(`ask.agent` with the text attached) and **Save page/selection to Notes** (`create.note`, citation included).
+(`ask.agent` with the text attached) and **Save page/selection to Notes** (`share.text`, which opens Notes' Save to Notes sheet with the path and page as the source), **Save PDF to Notes** and **Kept about this PDF**.
 
 ## Keyboard
 

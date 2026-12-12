@@ -15,6 +15,9 @@ let reply: IntentReply | Promise<IntentReply> = { ok: true };
 const sent: { intent: string; data: Record<string, unknown> }[] = [];
 const opened: { app: string; view: string; slot: string; params: Record<string, unknown> }[] = [];
 const listeners = new Map<string, (e: unknown) => void>();
+/** Notes' capture sheet as the rail opened it ("Save to Notes"). */
+const sheets = () => opened.filter((o) => o.app === "dev.mini.notes" && o.view === "capture");
+const sheet = (i = 0) => (sheets()[i]?.params ?? {}) as { capture?: Record<string, unknown>; kinFrom?: string; kinPage?: string };
 vi.mock("../mini", () => ({ mini: {
   kv: {}, app: { id: "dev.mini.browser" }, context: { workspace: "w1" },
   intents: { send: async (i: { intent: string; data: Record<string, unknown> }) => { sent.push(i); return reply; } },
@@ -196,42 +199,26 @@ describe("with the switch on", () => {
     await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Share…"]')!.click(); }); await settle();
     expect(sent[0]).toEqual({ intent: "share.text", data: { title: "Where I Lived", text: "live deliberately.", url: article.url, sourceTitle: "Where I Lived", app: "Browser" } });
     await press("Send all highlights to Notes");
-    expect(sent[1]!.intent).toBe("create.note");
-    expect(sent[1]!.data).toMatchObject({ title: "Highlights: Where I Lived", text: "> \u{1F7E1} live deliberately.\n\n> \u{1F7E2} Time\n\n#highlights", url: article.url });
+    expect(sent).toHaveLength(1);
+    expect(sheets()).toHaveLength(1);
+    expect(sheets()[0]).toMatchObject({ slot: "pane" });
+    expect(sheet().capture).toEqual({ url: article.url, title: "Where I Lived", selection: "> \u{1F7E1} live deliberately.\n\n> \u{1F7E2} Time\n\n#highlights", quoted: true, kind: "clip", app: "Browser", prefer: "clip" });
+    // One highlight on its own, from its card.
+    await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Save to Notes"]')!.click(); }); await settle();
+    expect(sheet(1).capture).toMatchObject({ url: article.url, title: "Where I Lived", selection: "> \u{1F7E1} live deliberately.\n\n#highlights", quoted: true, kind: "clip" });
     await press("Copy all highlights");
     expect(copied[1]).toBe("> live deliberately.\n\n> Time");
   });
 
-  it("sends one highlights note while Notes is deciding, then lets the reader retry", async () => {
-    await show({ url: article.url, title: article.title });
-    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
-    let finish = (_result: IntentReply) => {};
-    reply = new Promise(resolve => { finish = resolve; });
-    const button = byLabel("Send all highlights to Notes");
-    if (!button) throw new Error("Missing Notes handoff button");
-    await act(async () => { button.click(); button.click(); });
-    expect(sent).toHaveLength(1);
-    expect(button.disabled).toBe(true);
-    await act(async () => { finish({ ok: false, status: "cancelled" }); });
-    await vi.waitFor(() => expect(button.disabled).toBe(false));
-    reply = { ok: true };
-    await press("Send all highlights to Notes");
-    expect(sent).toHaveLength(2);
-    expect(sent[1]).toEqual(sent[0]);
-  });
-
-  it("says so when Notes is not installed or refuses, and stays quiet when the person cancels", async () => {
-    await show({ url: article.url, title: article.title });
-    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
-    reply = { ok: false, status: "none" };
-    await press("Send all highlights to Notes"); await settle();
-    expect(toasts).toEqual(["No app is available for this right now."]);
-    reply = { ok: false, status: "denied", error: { message: "Notes said no" } };
-    await press("Send all highlights to Notes"); await settle();
-    expect(toasts[1]).toBe("Notes said no");
-    reply = { ok: false, status: "cancelled" };
-    await press("Send all highlights to Notes"); await settle();
-    expect(toasts).toHaveLength(2);
+  it("hands Notes only whole highlights, up to what its sheet keeps, and says how many did not fit", async () => {
+    const { fitForSheet, NOTES_SHEET_MAX } = await import("./Highlights");
+    const long = (i: number) => ({ id: `h${i}`, color: "yellow" as const, parts: [{ block: i, start: 0, end: 1, text: "x".repeat(1200) }], found: true, note: "y".repeat(500) });
+    const fit = fitForSheet(Array.from({ length: 30 }, (_, i) => long(i)));
+    expect(fit.count + fit.cut).toBe(30);
+    expect(fit.cut).toBeGreaterThan(0);
+    expect(fit.markdown.length).toBeLessThanOrEqual(NOTES_SHEET_MAX);
+    expect(fit.markdown.endsWith("y".repeat(500))).toBe(true);
+    expect(fitForSheet([long(0)])).toMatchObject({ count: 1, cut: 0 });
   });
 
   it("jumps to a highlight from its card", async () => {
@@ -315,7 +302,7 @@ describe("a thought beside a highlight", () => {
     const stored = kv.m.get(KV.highlights) as Record<string, { items: { note?: string }[] }>;
     expect(stored["https://example.com/walden"]?.items[0]?.note).toBe("The whole book in three words. #walden");
     await press("Send all highlights to Notes");
-    expect(sent[0]?.data.text).toBe("> \u{1F7E1} live deliberately.\n\nThe whole book in three words. #walden\n\n#highlights");
+    expect(sheet().capture?.selection).toBe("> \u{1F7E1} live deliberately.\n\nThe whole book in three words. #walden\n\n#highlights");
   });
 
   it("preserves both versions when another pane edits the same thought", async () => {
@@ -499,13 +486,15 @@ describe("gathered across your reading", () => {
     await act(async () => { tab("All reading")?.click(); }); await settle();
     await typeInto(root.querySelector<HTMLInputElement>('input[aria-label="Search highlights"]'), "writer");
     await press("Send these highlights to Notes");
-    expect(sent[0]?.intent).toBe("create.note");
-    expect(sent[0]?.data.title).toBe("Highlights: writer");
-    expect(sent[0]?.data.text).toBe([
+    expect(sent).toHaveLength(0);
+    expect(sheet().capture?.title).toBe("Highlights: writer");
+    expect(sheet().capture).not.toHaveProperty("url");
+    expect(sheet().capture?.selection).toBe([
       "## Durable queues", other, "",
       "> \u{1F7E1} A ring buffer keeps latency flat under bursts.", "", "For the audit writer #queue", "",
       "> \u{1F7E1} Back pressure tells the writer to slow down.", "", "#highlights",
     ].join("\n"));
+    opened.length = 0;
     await press("Ask the agent about these highlights");
     expect(opened[0]?.params.prompt).toBe("What do the passages I gathered about “writer” say, and where do they disagree?");
     expect((opened[0]?.params.attachments as { title: string }[] | undefined)?.[0]?.title).toBe("My highlights from 1 page");
@@ -708,10 +697,9 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
     const before = stored();
     await show({ url: article.url, title: article.title }, article, { id: "t1", url: article.url });
     await press("Send all highlights to Notes");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.intent).toBe("create.note");
-    expect(sent[0]?.data).toMatchObject({
-      title: "Highlights: Where I Lived", text: "> \u{1F7E1} I went\n\n#highlights", url: article.url,
+    expect(sheets()).toHaveLength(1);
+    expect(sheet()).toMatchObject({
+      capture: { title: "Where I Lived", selection: "> \u{1F7E1} I went\n\n#highlights", url: article.url },
       kinFrom: "t1", kinPage: "https://example.com/walden",
     });
     expect(stored()).toBe(before); // nothing is added to the stored highlights
@@ -727,19 +715,19 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
       [{ url: article.url, title: article.title }, { id: "t1" }],
     ];
     for (const [page, t] of cases) {
-      sent.length = 0;
+      opened.length = 0;
       await show(page as never, article, t);
       await press("Send all highlights to Notes");
-      expect(sent).toHaveLength(1);
-      expect(sent[0]?.data).toMatchObject({ title: "Highlights: Where I Lived", url: article.url });
-      expect(sent[0]?.data).not.toHaveProperty("kinFrom");
-      expect(sent[0]?.data).not.toHaveProperty("kinPage");
+      expect(sheets()).toHaveLength(1);
+      expect(sheet().capture).toMatchObject({ title: "Where I Lived", url: article.url });
+      expect(sheet()).not.toHaveProperty("kinFrom");
+      expect(sheet()).not.toHaveProperty("kinPage");
     }
     // A private page's highlights are not sent to Notes at all (main's send guard, fix(browser) 32bf3663b).
-    sent.length = 0;
+    opened.length = 0;
     await show({ url: article.url, title: article.title, private: true } as never, article, { id: "t1", url: article.url });
     await press("Send all highlights to Notes");
-    expect(sent).toHaveLength(0);
+    expect(sheets()).toHaveLength(0);
   });
 
   it("All reading's send names no tab: many pages, no one tab", async () => {
@@ -752,9 +740,9 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
     await show({ url: article.url, title: article.title }, article, { id: "t1", url: article.url });
     await act(async () => { must(tab("All reading"), "All reading").click(); }); await settle();
     await press("Send these highlights to Notes");
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.data).not.toHaveProperty("kinFrom");
-    expect(sent[0]?.data).not.toHaveProperty("kinPage");
+    expect(sheets()).toHaveLength(1);
+    expect(sheet()).not.toHaveProperty("kinFrom");
+    expect(sheet()).not.toHaveProperty("kinPage");
     expect(stored()).toBe(before);
   });
 });

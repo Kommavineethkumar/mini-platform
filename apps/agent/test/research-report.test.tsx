@@ -97,8 +97,8 @@ describe("the report's sources and text", () => {
 });
 
 describe("the cited report under the answer", () => {
-  it("lists the sources numbered, in place of the chips, and saves the report to Notes", async () => {
-    const { c, mini } = await setup();
+  it("lists the sources numbered, in place of the chips, and opens Notes' Save to Notes sheet with the report, citing the chat", async () => {
+    const { c, mini, views } = await setup();
     await act(() => render(<RunBody run={run()} c={c} />, root));
     const report = must(root.querySelector<HTMLElement>(".research-report"));
     expect(report.textContent).toContain("Report");
@@ -109,38 +109,21 @@ describe("the cited report under the answer", () => {
     expect(root.querySelector("[aria-label=Sources].chips")).toBeNull();
     const save = must([...report.querySelectorAll("button")].find((b) => b.textContent === "Save to Notes"));
     await act(async () => { save.click(); await new Promise((r) => setTimeout(r, 0)); });
-    const call = must((mini.invoke as unknown as { mock: { calls: unknown[][] } }).mock.calls.find((x) => x[0] === "notes.create.v1"));
-    expect((call[1] as { text: string }).text).toBe(reportText("Most firms cut vendors by a third [1].", citedSources(run().sources)));
-    expect((call[1] as { expectedWorkspace?: string }).expectedWorkspace).toBe("test");
-    expect([...report.querySelectorAll("button")].some((b) => b.textContent === "Saved to Notes")).toBe(true);
+    // Nothing is saved from here: the sheet opens and the person presses Save there.
+    expect((mini.invoke as unknown as { mock: { calls: unknown[][] } }).mock.calls.some((x) => x[0] === "notes.create.v1")).toBe(false);
+    expect(views).toEqual([{ app: "dev.mini.notes", view: "capture", slot: "pane", params: {
+      capture: { title: "Vendor consolidation", text: reportText("Most firms cut vendors by a third [1].", citedSources(run().sources)), app: "Agent", prefer: "page" },
+      kinFrom: "conv_x",
+    } }]);
   });
 
-  it("creates only one note for a report even if Save is clicked twice before paint", async () => {
+  it("says so with the error toast when the sheet cannot be opened", async () => {
     const { c, mini } = await setup();
-    await act(() => render(<RunBody run={run()} c={c} />, root));
-    const save = must([...root.querySelectorAll("button")].find((b) => b.textContent === "Save to Notes"));
-    await act(async () => {
-      save.click();
-      save.click();
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    expect(mini.invoke.mock.calls.filter(([id]) => id === "notes.create.v1")).toHaveLength(1);
-    const saved = must([...root.querySelectorAll("button")].find((b) => b.textContent === "Saved to Notes"));
-    expect(saved.disabled).toBe(true);
-
-    await act(() => render(<RunBody run={run({ id: "other-report" })} c={c} />, root));
-    expect(must([...root.querySelectorAll("button")].find((b) => b.textContent === "Save to Notes")).disabled).toBe(false);
-  });
-
-  it("says so with the error toast when Notes is not there, and lets the person try again", async () => {
-    const { c, mini } = await setup();
-    mini.invoke.mockImplementation(async () => ({ status: "error", error: { code: "not_found" } }));
+    mini.ui.openView = () => { throw new Error("not in Mini"); };
     await act(() => render(<RunBody run={run()} c={c} />, root));
     const save = [...root.querySelectorAll(".research-report button")].find((b) => b.textContent === "Save to Notes") as HTMLButtonElement;
     await act(async () => { save.click(); await new Promise((r) => setTimeout(r, 0)); });
-    expect(mini.ui.toastError).toHaveBeenCalledWith("Notes is not installed here, so the report was not saved.");
-    expect(mini.ui.toast).not.toHaveBeenCalledWith(expect.stringContaining("not saved"));
-    expect(save.disabled).toBe(false);
+    expect(mini.ui.toastError).toHaveBeenCalledWith("Notes could not be opened from here.");
   });
 
   it("keeps the source chips for a run that was not Research", async () => {

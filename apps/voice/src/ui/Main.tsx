@@ -18,7 +18,14 @@ import { ShortcutRecorder } from "./Recorder";
 import { useBots } from "./useBots";
 import { useVoice, type VoiceView } from "./useVoice";
 import { ClosingCountdown, HistoryList, StatusCard } from "./LiveBits";
+import { keepView } from "../core/liveBits";
 
+/** "Keep this": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
+const keepInNotes = (heard: string) => {
+  const view = keepView(heard);
+  if (!view) return;
+  try { mini.ui.openView(view); } catch { try { mini.ui.toastError("Notes could not be opened from here."); } catch { /* not hosted */ } }
+};
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
 const openAgent = async (latest = false) => {
   const conversationId = latest ? await mini.kv.get<string>("voice.lastConversation").catch(() => "") : "";
@@ -303,7 +310,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
         )
       )}
 
-      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} />
+      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} onKeep={keepInNotes} />
     </div>
   );
 }

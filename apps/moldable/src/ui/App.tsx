@@ -4,6 +4,7 @@ import { Icon, IconButton, Tabs } from "@mini/kit";
 import { preview } from "../core/views";
 import type { Labs, Services, SurfaceProps } from "../services";
 import type { DockLayout } from "./Inspector";
+import { requestNav } from "./nav";
 import { pushPane, type DockState } from "./panes";
 import { Playground } from "./Playground";
 import { SURFACES, type SurfaceId } from "./surfaces";
@@ -107,7 +108,8 @@ function Splitter({ layout, pct, onChange, body }: { layout: DockLayout; pct: nu
   );
 }
 
-export function App({ services, labs }: { services: Services; labs?: Labs }) {
+/** `open`: a page to show, from the view params `{ page }` (Notes' shelf, a hand-off); `seq` changes with each hand-off. */
+export function App({ services, labs, open }: { services: Services; labs?: Labs; open?: { page: string; seq: number } }) {
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [surface, setSurface] = useState<SurfaceId>("play");
@@ -130,6 +132,12 @@ export function App({ services, labs }: { services: Services; labs?: Labs }) {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+
+  useEffect(() => {
+    if (!open?.page) return;
+    requestNav({ surface: "notebook", pageId: open.page });
+    setSurface("notebook");
+  }, [open?.seq]);
 
   const shown = dock.open && dock.panes.length > 0;
   const focusSurface = () => root.current?.querySelector<HTMLElement>('[data-region="surface"]')?.focus();
