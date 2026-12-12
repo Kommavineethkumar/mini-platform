@@ -7,6 +7,55 @@ const png = "iVBORw0KGgo=";
 
 beforeEach(() => T.resetThumbs());
 
+it("persists the newest thumbnails without exceeding the host's one-MiB KV limit", async () => {
+  const { mini } = await import("./mini");
+  const { KV } = await import("./core/types");
+  const set = vi.mocked(mini.kv.set);
+  set.mockClear();
+  vi.useFakeTimers();
+  try {
+    const data = "data:image/jpeg;base64," + "A".repeat(T.MAX_THUMB_BYTES - 32);
+    for (let i = 0; i < 24; i++) T.setThumb(`t${i}`, data);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(Object.keys(T.thumbs.peek())).toHaveLength(24);
+    expect(set).toHaveBeenCalledTimes(1);
+    const write = set.mock.calls[0];
+    expect(write?.[0]).toBe(KV.thumbs);
+    const saved = write?.[1];
+    expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBeLessThanOrEqual(1024 * 1024);
+    const ids = Object.keys(saved as Record<string, string>);
+    expect(ids.length).toBeGreaterThan(1);
+    expect(ids).toEqual(Object.keys(T.thumbs.peek()).slice(-ids.length));
+    expect(ids).not.toContain("t0");
+  } finally { vi.useRealTimers(); }
+});
+
+it("accepts a thumbnail payload exactly at the serialized storage limit", async () => {
+  const { mini } = await import("./mini");
+  const set = vi.mocked(mini.kv.set);
+  set.mockClear();
+  vi.useFakeTimers();
+  try {
+    const prefix = "data:image/jpeg;base64,";
+    const data = prefix + "A".repeat(T.MAX_THUMB_BYTES - 16 - prefix.length);
+    const newest = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`t${i}`, data]));
+    const max = 1024 * 1024;
+    let remaining = max - new TextEncoder().encode(JSON.stringify(newest)).length;
+    for (const [id, value] of Object.entries(newest)) {
+      const extra = Math.min(remaining, T.MAX_THUMB_BYTES - value.length);
+      newest[id] = value + "A".repeat(extra);
+      remaining -= extra;
+    }
+    expect(remaining).toBe(0);
+    T.setThumb("older", data);
+    for (const [id, value] of Object.entries(newest)) T.setThumb(id, value);
+    await vi.advanceTimersByTimeAsync(3000);
+    const saved = set.mock.calls[0]?.[1];
+    expect(saved).toEqual(newest);
+    expect(new TextEncoder().encode(JSON.stringify(saved)).length).toBe(max);
+  } finally { vi.useRealTimers(); }
+});
+
 describe("thumbnails for Stacks", () => {
   it("fitToBudget steps down until the JPEG fits 64 KB, and gives up when nothing does", () => {
     const sizes: [number, number][] = [];

@@ -9,6 +9,7 @@ const TARGET_W = 200;
 const PER_TAB_MS = 90_000;
 const GLOBAL_MS = 4_000;
 const KEEP = 40;
+const MAX_STORED_BYTES = 1024 * 1024; // mini-caps storage.kv limit per JSON value
 
 export const thumbs = signal<Record<string, string>>({});
 /** null = not tried yet, false = the host has no capture op (never try again this session). */
@@ -153,12 +154,27 @@ export async function maybeCapture(tabId: string, capture: () => Promise<{ png?:
   }
 }
 
+/** Persist the newest thumbnails that fit without reducing this session's in-memory cache. */
+function thumbsForStorage(cache: Record<string, string>) {
+  const encoder = new TextEncoder();
+  const entries = Object.entries(cache);
+  const kept: [string, string][] = [];
+  let remaining = MAX_STORED_BYTES - 2; // object braces
+  for (const [id, url] of entries.reverse()) {
+    const bytes = encoder.encode(`${JSON.stringify(id)}:${JSON.stringify(url)}`).length + (kept.length ? 1 : 0);
+    if (bytes > remaining) break;
+    remaining -= bytes;
+    kept.push([id, url]);
+  }
+  return Object.fromEntries(kept.reverse());
+}
+
 export function setThumb(tabId: string, dataUrl: string) {
   const cur = thumbs.value;
   const keys = Object.keys(cur).filter((k) => k !== tabId);
   const keep = keys.slice(-(KEEP - 1));
   thumbs.value = { ...Object.fromEntries(keep.map((k) => [k, cur[k]!])), [tabId]: dataUrl };
-  if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.thumbs, thumbs.value).catch(() => {}); }, 3000);
+  if (!saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.thumbs, thumbsForStorage(thumbs.value)).catch(() => {}); }, 3000);
 }
 
 export function dropThumbs(live: ReadonlySet<string>) {
