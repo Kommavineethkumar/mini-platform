@@ -62,6 +62,13 @@ export function reviewDraftStore(kv: DraftKv, account: string, workspace: string
       if (!isSaved(pending)) throw new Error("Reader couldn't save the exact comment check. Nothing was sent.");
       await replace(before, before.map(x => x === entry ? pending : x));
     },
+    async restoreUnsent(id: string, requestId: string | undefined) {
+      const before = await read();
+      const entry = before?.find(x => x.id === id && x.state === "pending" && x.requestId === requestId);
+      if (!before || !entry) throw new Error("Reader couldn't restore this unsent draft. Nothing was sent.");
+      const saved: SavedDraft = { id:entry.id, state:"saved", hash:entry.hash, draft:entry.draft };
+      await replace(before, before.map(x => x === entry ? saved : x));
+    },
     async clearPending(id: string) {
       const before = await read();
       if (before?.some(x => x.id === id && x.state === "pending")) {

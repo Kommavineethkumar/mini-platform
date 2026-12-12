@@ -336,10 +336,14 @@ function ReviewPane(p: ReviewPanelProps) {
       // Older Portals do not accept request IDs. Never fall back to a second POST if the first was uncertain.
       requestId = fresh.commentReceipts === 1 ? crypto.randomUUID() : undefined;
       await storage.markPending(d.savedId, meta.sha256, { ref, body, passage }, requestId);
+      if (!onDraftPage()) {
+        // The local receipt was prepared but no request started.
+        await storage.restoreUnsent(d.savedId, requestId);
+        return;
+      }
       setDraft();
       if (scopeCurrent() && saved) setStored(rows => rows.map(x => x.id === d.savedId
         ? { ...x, state:"pending", requestId, draft:{ ref, body, passage } } : x));
-      if (!scopeCurrent() || !onDraftPage()) return;
     }
     setReceiptNote(undefined);
     const result = await p.client.comment(d.ref.reviewId, meta, d.ref.page, d.body, d.passage, requestId);

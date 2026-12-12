@@ -31,7 +31,7 @@ const base = { unavailable: "no portal", page: 2, local: null, projects: async (
 const type = async (el: HTMLTextAreaElement | HTMLInputElement, v: string) => { await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const submit = async (form: HTMLFormElement) => { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 0)); }); };
 
-function draftDevice(): Pick<Kv, "get" | "compareExchange"> {
+function draftDevice(): Required<Pick<Kv, "get" | "compareExchange">> {
   const records = new Map<string, string>();
   const canonical = (value: unknown) => JSON.stringify(value, (_key, v: unknown) =>
     v && typeof v === "object" && !Array.isArray(v)
@@ -331,6 +331,63 @@ describe("review panel", () => {
     await close();
     await display();
     expect(control("Restore saved draft")).toBeUndefined();
+  });
+
+  it("keeps an edited saved comment unsent if the page changes during local send preparation", async () => {
+    const hash = "a".repeat(64);
+    const reviewed = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1])], commentReceipts:1 as const };
+    const fixture = active({ view:reviewed });
+    const device = draftDevice();
+    const storage = reviewDraftStore(device, "acct", "fixture");
+    const replace = device.compareExchange.bind(device);
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let entered!: () => void;
+    const preparing = new Promise<void>(resolve => { entered = resolve; });
+    let pause = true;
+    vi.spyOn(device, "compareExchange").mockImplementation(async (...args) => {
+      if (pause && Array.isArray(args[2]) && args[2].some(row => row.state === "pending")) {
+        pause = false;
+        entered();
+        await hold;
+      }
+      return replace(...args);
+    });
+    const request = vi.fn(async (_account: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST") return { requestId:(body as { requestId:string }).requestId,
+        comment:{ id:"posted", revision:1, contentHash:hash, anchor:{ page:2 } } };
+      if (path.endsWith("/revisions/1")) return { revision:reviewed.revisions[0], textLayer:true, pages:fixture.pages };
+      return reviewed;
+    });
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    const show = (page: number) => act(() => render(<ReviewPanel {...base} client={c} draftKv={device}
+      draftWorkspace="fixture" page={page} active={fixture} selection={() => "two percent"} />, host));
+    const field = () => must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+    await show(2);
+    await type(field(), "Original private draft");
+    await press("Keep draft on device");
+    await press("Restore saved draft");
+    await vi.waitFor(() => expect(field().value).toBe("Original private draft"));
+    await type(field(), "Updated private draft");
+    try {
+      await submit(must(field().form));
+      await preparing;
+      await show(1);
+    } finally { release(); }
+    await vi.waitFor(() => expect(must(control("Add comment")).disabled).toBe(true));
+    await vi.waitFor(async () => expect(await storage.list()).toMatchObject([
+      { state:"saved", draft:{ body:"Updated private draft", ref:{ page:2, quote:"two percent" } } },
+    ]));
+    expect(posts()).toHaveLength(0);
+    await act(() => render(null, host));
+    await show(2);
+    await press("Restore saved draft");
+    await vi.waitFor(() => expect(field().value).toBe("Updated private draft"));
+    await submit(must(field().form));
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.[3]).toMatchObject({ body:"Updated private draft", page:2, quote:"two percent" });
+    expect(await storage.list()).toEqual([]);
   });
 
   it.each(["comment", "reply"] as const)("keeps a confirmed %s separate from a failed review refresh", async (kind) => {
