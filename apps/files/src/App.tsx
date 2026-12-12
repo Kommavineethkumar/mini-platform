@@ -123,6 +123,10 @@ export function App() {
   const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; truncated?: boolean; error?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
   const [recent, setRecent] = useState<string[]>([]);
+  type RecentRead = { kind: "loading" | "ready" | "error"; workspace?: string };
+  const [recentRead, paintRecentRead] = useState<RecentRead>({ kind: "loading" });
+  const recentReadNow = useRef(recentRead);
+  const setRecentRead = (next: RecentRead) => { recentReadNow.current = next; paintRecentRead(next); };
   const [bookmarks, setBookmarks] = useState<string[]>([]);
   const bookmarkFlight = useRef(false);
   type BookmarkRead = { kind: "loading" } | { kind: "ready"; workspace?: string } | { kind: "error"; workspace?: string; unconfirmed?: boolean };
@@ -291,6 +295,22 @@ export function App() {
   // few seconds while it is visible: once a folder is chosen (Settings › Workspaces), the tree loads without a reload.
   const showingNoFolder = !!noFolder;
   const mounted = useRef(true);
+  const loadRecent = async () => {
+    const workspace = mini.context?.workspace;
+    const read: RecentRead = { kind: "loading", workspace };
+    setRecentRead(read);
+    const current = () => mounted.current && recentReadNow.current === read && workspace === mini.context?.workspace;
+    try {
+      const reply = await api.recent();
+      if (!current()) return;
+      const saved = (reply.items ?? []).flatMap(item => {
+        const id = (item as { id?: unknown } | null)?.id;
+        return typeof id === "string" ? [id] : [];
+      });
+      setRecent(paths => [...new Set([...paths, ...saved])].slice(0, 50));
+      setRecentRead({ kind: "ready", workspace });
+    } catch { if (current()) setRecentRead({ kind: "error", workspace }); }
+  };
   const loadBookmarks = async () => {
     const workspace = mini.context?.workspace;
     if (!mounted.current || (bookmarkReading.current && bookmarkReading.current.workspace === workspace)) return;
@@ -372,14 +392,16 @@ export function App() {
     if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
     else void loadFolder("").then(openFirstFile);
     if (initial?.checkpoints) void loadCheckpointList(initialFile || undefined);
-    void api.recent().then((r) => setRecent((r.items ?? []).map((i: any) => i.id))).catch(() => {});
+    void loadRecent();
     let bookmarkWorkspace = mini.context?.workspace;
     void loadBookmarks();
     const offBookmarkContext = mini.on("context", () => {
       if (bookmarkWorkspace === mini.context?.workspace) return;
       bookmarkWorkspace = mini.context?.workspace;
       setBookmarks([]);
+      setRecent([]);
       void loadBookmarks();
+      void loadRecent();
     });
     const ro = new ResizeObserver(([entry]) => {
       const next = (entry?.contentRect.width ?? 1000) < 620;
@@ -405,6 +427,8 @@ export function App() {
   // a query that settles while a scan runs waits, only the latest waiting one runs next, and a superseded scan's
   // results or error are dropped.
   const searching = !!query.trim();
+  const showingRecent = !searching && filter === "recent";
+  const recentUnavailable = recentRead.kind === "error" && recentRead.workspace === mini.context?.workspace;
   const searchKey = JSON.stringify([query, path]);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const result = !busy && !searchComposing && searchResult?.key === searchKey ? searchResult : undefined;
@@ -867,6 +891,12 @@ export function App() {
         {bookmarkRead.kind === "error" && bookmarkRead.workspace === mini.context?.workspace && <Banner tone="warn">
           {bookmarkRead.unconfirmed ? "Bookmark change not confirmed. Check the saved list before changing it again." : "Saved folder bookmarks could not be loaded."} <Button size="sm" onClick={() => { if (bookmarkReadNow.current.kind === "error") void loadBookmarks(); }}>Retry bookmarks</Button>
         </Banner>}
+        {showingRecent && recentUnavailable && <Banner tone="warn">
+          Saved recent files could not be loaded. <Button size="sm" onClick={() => {
+            const read = recentReadNow.current;
+            if (read.kind === "error" && read.workspace === mini.context?.workspace) void loadRecent();
+          }}>Retry recent files</Button>
+        </Banner>}
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
           {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
@@ -880,7 +910,8 @@ export function App() {
             </button>;
           })}
           {searching && !result && <p class="muted" role="status">{searchComposing ? "Finish typing to search." : "Searching files…"}</p>}
-          {!shown.length && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
+          {showingRecent && recentRead.kind === "loading" && <p class="muted" role="status">Checking saved recent files…</p>}
+          {!shown.length && (!showingRecent || recentRead.kind === "ready") && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : showingRecent ? "No recent files in this folder" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
         </div>}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">
