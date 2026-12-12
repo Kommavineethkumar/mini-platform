@@ -316,7 +316,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .ag-filter-n { font-variant-numeric: tabular-nums; color: var(--muted); }
 .ag-filter-bar button[data-attention] .ag-filter-n { color: var(--agent-ink); font-weight: var(--fw-semibold); }
 .ag-list-toggle { position: relative; display: inline-flex; flex: none; }
-.ag-attn { position: absolute; top: -2px; right: -4px; min-width: 14px; height: 14px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--muted); color: var(--ground); font-size: var(--fs-micro); line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+.ag-attn { position: absolute; top: -6px; right: -8px; min-width: 14px; height: 14px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--muted); color: var(--ground); font-size: var(--fs-micro); line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 .ag-attn.needs { background: var(--agent); color: var(--on-accent); }
 .ag-list .row .del { position: relative; }
 .rowmenu { position: fixed; width: min(220px, calc(100vw - 8px)); max-height: calc(100vh - 8px); overflow: auto; border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: var(--sp-15); z-index: 35; display: flex; flex-direction: column; gap: var(--sp-05); }
