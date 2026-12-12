@@ -235,7 +235,7 @@ export function App() {
   /** Two versions of the open note disagree: both texts are held here until a button settles it. */
   const [conflict, setConflict] = useState<(ConflictView & { mine: string; theirsSeq?: number }) | null>(null);
   const [conflictErr, setConflictErr] = useState<string | null>(null);
-  const conflictRef = useRef(conflict); conflictRef.current = conflict;
+  const conflictRef = useRef(conflict);
   /** What the open note looked like when this person last saw it in sync (see conflict.ts). */
   const baseRef = useRef<(Base & { id: string }) | null>(null);
   const lastBy = useRef<string | undefined>(undefined);
@@ -279,7 +279,8 @@ export function App() {
   const use = (r: NotesRoom | null) => { roomRef.current = r; store.current = r ? roomStore(r, ifSeqFor) : api; setRoom(r); };
   const unsynced = (id: string) => pending.current !== null || saving.current || !!roomRef.current?.get(id)?.pending;
   const showConflict = (c: ConflictView & { mine: string; theirsSeq?: number }) => {
-    if (conflictRef.current?.id === c.id) return;
+    const current = conflictRef.current;
+    if (current?.id === c.id && current.deleted === c.deleted && current.theirsSeq === c.theirsSeq && current.theirs === c.theirs) return;
     conflictRef.current = c; setConflict(c); setConflictErr(null);
     window.clearTimeout(timer.current);
     announce(c.sentence);
@@ -428,11 +429,19 @@ export function App() {
   };
 
   /** Settle an edit conflict: the chosen text becomes the note and is saved on top of the version that was refused. */
-  const settle = async (choice: Choice) => {
+  const settle = async (choice: Choice, reviewed: NonNullable<typeof conflict>) => {
     const c = conflictRef.current;
-    if (!c) return;
-    const mine = pending.current ?? c.mine;
     const open = selRef.current;
+    if (!c || c !== reviewed || open.kind !== "note" || open.id !== c.id || workspace.current !== mini.context?.workspace) return;
+    const mine = pending.current ?? c.mine;
+    const remote = remoteOf(c.id);
+    if (roomRef.current?.status === "live" && !remote?.pending &&
+        (c.deleted !== !remote || (remote && (remote.seq !== c.theirsSeq || remote.text !== c.theirs)))) {
+      showConflict({ ...c, mine, theirs: remote?.text ?? "", deleted: !remote, theirsSeq: remote?.seq,
+        sentence: conflictSentence(remote?.by ?? lastBy.current, !remote, false) });
+      setConflictErr("The note changed again. Review the current version before choosing.");
+      return;
+    }
     if (c.deleted) {
       // Their delete: "Keep mine" brings the text back as a new note; accepting the deletion closes this one.
       clearConflict();
@@ -451,7 +460,7 @@ export function App() {
     if (!r.ok) { setConflictErr(r.reason); return; }
     clearConflict();
     // From here the note is measured against their version, so the chosen text is saved on top of it.
-    baseRef.current = open.kind === "note" ? { id: open.id, text: c.theirs, ...(c.theirsSeq !== undefined ? { seq: c.theirsSeq } : {}) } : null;
+    baseRef.current = { id: open.id, text: c.theirs, ...(c.theirsSeq !== undefined ? { seq: c.theirsSeq } : {}) };
     setDraft(r.text);
     pending.current = r.text === c.theirs ? null : r.text;
     if (pending.current === null) { setSave("saved"); setSaveErr(null); } else if (!await flush()) return;
@@ -1562,6 +1571,11 @@ export function App() {
         // What a teammate typed replaces the text only while nothing of mine is waiting to be saved.
         if (mine) {
           const remote: Remote = { seq: mine.seq, text: mine.value.text, ...(mine.pending ? { pending: true } : {}), ...(lastBy.current ? { by: lastBy.current } : {}) };
+          if (conflictRef.current?.id === mine.id && !remote.pending) {
+            showConflict({ id: mine.id, mine: pending.current ?? draftRef.current, theirs: remote.text, deleted: false,
+              sentence: conflictSentence(remote.by, false, wasOffline), theirsSeq: remote.seq });
+            return;
+          }
           const v = detect({ base: baseFor(mine.id), remote, mine: draftRef.current, unsynced: unsynced(mine.id) });
           if (v.kind === "adopt") { setDraft(v.text); rebase(mine.id, v.text); }
           else if (v.kind === "conflict") showConflict({ id: mine.id, mine: v.mine, theirs: v.theirs, deleted: false, sentence: conflictSentence(v.by, false, wasOffline), theirsSeq: mine.seq });
@@ -2029,7 +2043,7 @@ export function App() {
                     }}
                     onUndo={batonUndoTake} onClose={() => setBatonReview(false)} />
                 )}
-                {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c)} error={conflictErr} />}
+                {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} />}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
                   {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite} onInput={(e) => { if (!readOnlyRef.current) { batonTyped(); onInput((e.target as HTMLTextAreaElement).value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
                   {showPreview && (

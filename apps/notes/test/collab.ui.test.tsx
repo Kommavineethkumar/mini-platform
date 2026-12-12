@@ -185,6 +185,30 @@ describe("Notes in a team workspace", () => {
     expect(textarea().value).toBe("My latest edit after conflict");
   });
 
+  it("updates a Notes conflict review when the teammate edits again", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    await act(() => {
+      const ta = textarea();
+      ta.value = "Unsaved local draft";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate first revision"));
+    const review = () => host.querySelector('[aria-label="Their version"]')?.textContent ?? "";
+    await vi.waitFor(() => expect(review()).toContain("Teammate first revision"));
+    await asha.update("n_a", note("n_a", "Teammate current revision"));
+    await tick();
+    expect(review()).toContain("Teammate current revision");
+    expect(textarea().value).toBe("Unsaved local draft");
+    const writes = net.log.length;
+    await click(byText("Keep theirs"));
+    expect(textarea().value).toBe("Teammate current revision");
+    expect(asha.get("n_a")?.value.text).toBe("Teammate current revision");
+    expect(net.log).toHaveLength(writes);
+  });
+
   it("syncs notes and the pinned order between teammates", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Asha's plan"));
