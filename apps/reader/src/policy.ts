@@ -8,7 +8,9 @@ const blockedParts = new Set([".ssh", ".gnupg", ".aws", ".kube", "keychains", ".
 export function normalizePath(input: unknown, workspace = WORKSPACE): string {
   if (typeof input !== "string") throw new Error('"path" must be a string');
   if (input.includes("\0")) throw new Error("This path contains an invalid NUL byte.");
-  let path = input.trim().replace(/\\/g, "/");
+  // A supplied path can be an exact filename. Trimming must not silently open another document.
+  if (input !== input.trim()) throw new Error("This PDF path starts or ends with whitespace. Choose the file with Open file… instead.");
+  let path = input.replace(/\\/g, "/");
   const root = workspace.replace(/\\/g, "/").replace(/\/$/, "");
   if (path === root) path = "";
   else if (path.startsWith(`${root}/`)) path = path.slice(root.length + 1);
