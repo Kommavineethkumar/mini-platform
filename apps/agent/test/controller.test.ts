@@ -2688,6 +2688,52 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
 });
 
 describe("opening run history", () => {
+  it.each(["open", "inspector"].flatMap(source =>
+    ["newer result", "deleted", "append", "unchanged"].map(change => ({ source, change })),
+  ))("refreshes background output without overwriting newer runs ($source, $change)", async ({ source, change }) => {
+    const { c, data, done, mini } = await make();
+    try {
+      await c.send("seed");
+      await c.session.idle();
+      const [seed] = Object.values(c.state.runs);
+      assert(seed);
+      const task = { taskId: "job", runId: seed.id, command: "fixture", state: "running" as const, outputCursor: 0, tail: "" };
+      const run = { ...seed, bgTasks: [task] };
+      const key = `run:${seed.id}`;
+      data.set(key, structuredClone(run));
+      c.set({ runs: { [run.id]: run } });
+      const cap = mini.cap;
+      let reads = 0;
+      let writes = 0;
+      Object.assign(mini, { cap: async (service: string, op: string, args?: { key?: string }) => {
+        if (service === "storage.kv" && args?.key === key && op !== "get") writes++;
+        if (service === "host.process" && op === "status") return { state: "running" };
+        if (service === "host.process" && op === "read") {
+          reads++;
+          if (change === "unchanged") return { data: "", cursor: 0, truncatedBefore: false };
+          if (change === "deleted") data.delete(key);
+          if (change === "newer result") data.set(key, { ...run, title: "Newer result", bgTasks: [{ ...task, state: "exited", tail: "finished", outputCursor: 8 }] });
+          return { data: "old", cursor: 3, truncatedBefore: false };
+        }
+        return cap(service, op, args);
+      } });
+      if (source === "open") await c.open(seed.conversationId);
+      else await c.refreshBackgroundTasks(run);
+      expect(reads).toBe(1);
+      expect(writes).toBe(change === "unchanged" ? 0 : 1);
+      if (change === "deleted") {
+        expect(data.has(key)).toBe(false);
+        expect(c.state.runs[seed.id]).toBeUndefined();
+        return;
+      }
+      const latest = change === "newer result" ? { title: "Newer result", bgTasks: [{ state: "exited", tail: "finished" }] }
+        : { bgTasks: [{ state: "running", tail: change === "append" ? "old" : "" }] };
+      expect(data.get(key)).toMatchObject(latest);
+      expect(c.state.runs[seed.id]).toMatchObject(latest);
+      expect(task.tail).toBe("");
+    } finally { await done(); }
+  });
+
   it("opens a chat with the readable runs when one history read rejects", async () => {
     const { c, data, done, mini } = await make();
     const toast = vi.fn();
