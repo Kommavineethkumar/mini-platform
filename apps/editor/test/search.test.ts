@@ -46,10 +46,10 @@ it("uses original columns and highlight ranges after Unicode lowercase expansion
 
 it("matches both Greek sigma forms without changing exact-case results or their columns", () => {
   const line = "İ ΟΣ — οσ — ος";
-  const hit = findInText(line, "Σ").hits[0]!;
+  const hit = must(findInText(line, "Σ").hits[0]);
   expect(hit.col).toBe(line.indexOf("Σ") + 1);
   expect(hit.ranges.map(([start, end]) => hit.text.slice(start, end))).toEqual(["Σ", "σ", "ς"]);
-  const exact = findInText(line, "Σ", { caseSensitive: true }).hits[0]!;
+  const exact = must(findInText(line, "Σ", { caseSensitive: true }).hits[0]);
   expect(exact.ranges.map(([start, end]) => exact.text.slice(start, end))).toEqual(["Σ"]);
   expect(groupResults([{ path: "docs/ΟΣ-plan.md", text: "body" }], "Σ-plan").groups).toMatchObject([
     { path: "docs/ΟΣ-plan.md", nameOnly: true },

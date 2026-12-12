@@ -38,7 +38,7 @@ export function findInText(text: string, query: string, opts: SearchOptions = {}
   const needle = opts.caseSensitive ? query : foldCase(query);
   const lines = text.split(/\r\n?|\n/);
   for (let n = 0; n < lines.length; n++) {
-    const line = lines[n]!, hay = opts.caseSensitive ? line : foldCase(line);
+    const line = lines[n] ?? "", hay = opts.caseSensitive ? line : foldCase(line);
     const starts: number[] = [];
     for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) starts.push(at);
     if (!starts.length) continue;
