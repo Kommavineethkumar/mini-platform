@@ -57,7 +57,7 @@ export async function markPopupOpener(opener: OpenerTab, popupTabId: string, anc
   if (!popupOpenerHolds(popupFroms.peek(), m)) return false;
   let raw: unknown;
   try {
-    raw = await run(opener.id, beforeMarkScript({ requestId: popupOpenerRequest(popupTabId), origin, perms: [], decision: "allow", glyphs: [POPUP_GLYPH], quiet: true, at: anchor.box }));
+    raw = await run(opener.id, beforeMarkScript({ requestId: popupOpenerRequest(popupTabId), origin, perms: [], decision: "allow", glyphs: [POPUP_GLYPH], quiet: true, at: anchor.box, name: anchor.name }));
   } catch { return false; }
   if (!beforeMarkDrawn(raw)) return false;
   const mine = [...marks.values()].filter((x) => x.openerTabId === opener.id && x.id !== m.id);

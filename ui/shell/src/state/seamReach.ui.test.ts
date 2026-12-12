@@ -32,14 +32,22 @@ describe("seamReach", () => {
     expect(seamReach("t", [a, n, e], t, [a], t)).toEqual({ dividers: [0, 1], dock: true, far: [1] });
     // From the third column, a drop into the dock goes over both dividers, as a drop into the first column does.
     expect(seamReach("e", [a, n, e], t, [a], t)).toEqual({ dividers: [0, 1], dock: false, far: [0] });
-    // With the first column empty, the dock under it has no pane beside a divider to cross into.
-    expect(seamReach("n", [null, n], t, [null], t)).toEqual({ dividers: [], dock: false });
-    expect(seamReach("t", [null, n], t, [null], t)).toEqual({ dividers: [], dock: false });
+    // With the first column empty, the dock under it still stands for that column (round sixty-eight): the divider's low end
+    // lies between it and the second column, and a drop either way is drawn there.
+    expect(seamReach("n", [null, n], t, [null], t)).toEqual({ dividers: [0], dock: false });
+    expect(seamReach("t", [null, n], t, [null], t)).toEqual({ dividers: [0], dock: false });
     // A dock under every column borders them through its top edge only.
     expect(seamReach("t", [a, n, e], t, [a, n, e])).toEqual({ dividers: [], dock: true });
   });
-  it("leaves out a divider beside an empty slot, and a pane alone has none", () => {
-    expect(seamReach("a", [a, null, e], null, [])).toEqual({ dividers: [], dock: false });
+  it("lights both dividers beside an empty slot when a pane lies beyond it (round sixty-eight)", () => {
+    expect(seamReach("a", [a, null, e], null, [])).toEqual({ dividers: [0, 1], dock: false, far: [1] });
+    expect(seamReach("e", [a, null, e], null, [])).toEqual({ dividers: [0, 1], dock: false, far: [0] });
+    // The dock under the first column reaches over the empty middle too.
+    expect(seamReach("t", [a, null, e], t, [a], t)).toEqual({ dividers: [0, 1], dock: true, far: [1] });
+  });
+  it("leaves out a divider with only an empty slot past it, and a pane alone has none", () => {
+    expect(seamReach("a", [a, null], null, [])).toEqual({ dividers: [], dock: false });
+    expect(seamReach("e", [null, null, e], null, [])).toEqual({ dividers: [], dock: false });
     expect(seamReach("a", [a], null, [])).toEqual({ dividers: [], dock: false });
   });
   it("lights the dock's top edge for the dock and for a pane right above it", () => {

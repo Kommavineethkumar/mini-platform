@@ -90,8 +90,8 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
       try {
         const opened = await open();
         if (gone || closed.current) { opened.close(); return; }
-        r = opened; s = briefSession(opened, draftStore(kv, opened.scope.key));
-        const read = () => { void s!.drafts().then((d) => { if (!gone) setDrafts(d); }); };
+        r = opened; const live = briefSession(opened, draftStore(kv, opened.scope.key)); s = live;
+        const read = () => { void live.drafts().then((d) => { if (!gone) setDrafts(d); }); };
         off = s.onDraftsChanged(read); read();
         setRoom(opened); setSession(s);
       } catch (e) {
@@ -231,7 +231,7 @@ export function BriefPanel({ open, kv, share, publishShare, onShareDone, onClose
   }
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
-    if (closed.current || !session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
+    if (closed.current || !readable() || !session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
     recovering.current = true;
     setBusy(true);
     try {

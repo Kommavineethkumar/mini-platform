@@ -12,7 +12,8 @@ import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 import { PLACE_HOME_ACTION, placeAway } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
 import { askingOf } from "../../state/askPulse";
-import { PlacesSection } from "./Places";
+import { openPlace, PlacesSection } from "./Places";
+import { TilePage, tileSpotOf } from "./PinSpot";
 import "./places.css";
 
 /** A folder keeps its hue but is pulled toward the row ink, so a yellow or orange folder still reads (3:1) on a white or a glass sidebar. */
@@ -119,21 +120,36 @@ export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
   useBump(mark, badge); // a count that changes pops once (kit bump.ts)
   // Rides on Gravity's switch (queue row 12 is "Gravity, with Pins as places").
   const away = labGravity.value ? placeAway(e) : null;
+  // The kept spot drawn on the tile (PinSpot.tsx): only while Gravity is on and the Browser said where the spot is.
+  const spot = labGravity.value ? tileSpotOf(e) : null;
+  const name = away ? `${e.title}, away from ${away.place}` : e.title;
+  const tip = away ? `${e.title}\nAway from ${away.place}` : e.title;
   const tile = (
-    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={`${away ? `${e.title}, away from ${away.place}` : e.title}${waits ? `, ${waits}` : ""}`} title={away ? `${e.title}\nAway from ${away.place}` : e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
+    <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={`${name}${spot ? `, ${spot.said}` : ""}${waits ? `, ${waits}` : ""}`} title={spot ? `${tip}\n${spot.line}` : tip} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
       <EntryIcon e={e} size={22} />
       {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num">{badge}</span>}
       {waits && <span class="sb-badge sb-ask-pin" aria-hidden="true" />}
     </button>
   );
-  if (!away) return tile;
+  if (!away && !spot) return tile;
+  // At the place, the small page goes back to the kept spot on a press; away, it only shows and the corner pin goes back.
+  const page = spot && (spot.back
+    ? (
+      <button type="button" class="sb-pin-spot" aria-label={spot.back} title={spot.back} onClick={() => void openPlace(spot.place)}>
+        <TilePage at={spot.at} others={spot.others} />
+      </button>
+    )
+    : <span class="sb-pin-spot"><TilePage at={spot.at} others={spot.others} /></span>);
   // A pinned tab that followed a link elsewhere: the tile still opens it where it is now; the corner takes it back in one press.
   return (
-    <span class="sb-pinw" data-away="">
+    <span class="sb-pinw" data-away={away ? "" : undefined} data-spot={spot ? "" : undefined}>
       {tile}
-      <button type="button" class="sb-place-back" aria-label={away.back} title={away.back} onClick={() => void backToPlace(e)}>
-        <Icon name="pin" size={9} stroke={2} />
-      </button>
+      {page}
+      {away && (
+        <button type="button" class="sb-place-back" aria-label={away.back} title={away.back} onClick={() => void backToPlace(e)}>
+          <Icon name="pin" size={9} stroke={2} />
+        </button>
+      )}
     </span>
   );
 }

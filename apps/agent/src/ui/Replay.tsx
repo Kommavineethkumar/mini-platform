@@ -14,6 +14,7 @@ import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
 import { stepUndoHeadline, stepUndoSub } from "../core/replay-step-undo";
 import { pendingTell } from "../core/replay-tell";
 import { LEASH_BEFORE, leashHeadline, leashLedgerParams, leashOpenLabel, leashSub } from "../core/replay-leash";
+import { PEEK_WORDS } from "../core/replay-peek";
 import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
 import { appsUndoneLine, stopLine } from "./ReplayToStep";
@@ -243,6 +244,8 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
   const told = tell && hear && (step || u) ? " Your next message also tells the agent what went back, so it checks again." : "";
   const leash = lab && s.replayLeash && s.replayLeash.convId === s.conv?.id ? s.replayLeash : undefined;
   const leashText = leashHeadline(leash);
+  // A switch made from the look at a set-aside branch (ReplayBranchPeek): Switch back while the chat has not moved on.
+  const peekBack = lab && typeof c.replayPeekBackReady === "function" ? c.replayPeekBackReady() : undefined;
   const items = [
     ...(tell && hear && !step && !u && tell !== hidTell ? [{
       id: "replay-tell", icon: "info", kind: "neutral" as const,
@@ -273,6 +276,14 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
       text: st.u.text ? `Undo rewind is no longer possible for “${st.u.text}”` : "Undo rewind is no longer possible",
       sub: st.reason,
     }] : []),
+    ...(peekBack ? [{
+      id: `replay-peek-back-${peekBack.n}`, icon: "branch", kind: "neutral" as const,
+      text: PEEK_WORDS.switched(peekBack.toLabel), sub: PEEK_WORDS.switchSub,
+      actions: [{ label: "Switch back", kind: "primary" as const, run: async () => {
+        const line = await c.replayPeekSwitchBack();
+        setNote({ id: Date.now(), text: line });
+      } }],
+    }] : []),
     ...(note ? [{ id: `replay-note-${note.id}`, text: note.text, kind: "neutral" as const }] : []),
     // What Trust did with the last take-back: a lasting yes that let a step run without asking now asks again.
     // Its press opens the Trust ledger at the first shortened line, where its rewind shows; it changes nothing in Trust.
@@ -283,5 +294,5 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
   ];
   // With the lab off the toast is there only for the picker's rewinds: nothing at all while it has nothing to say.
   if (!lab && !items.length) return null;
-  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else if (id === "replay-tell") setHidTell(tell); else if (String(id).startsWith("replay-leash-")) c.dismissReplayLeash(); else if (String(id).startsWith("replay-step-")) void c.replayForgetStepUndo(); else void c.forgetRewind(); }} />;
+  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else if (id === "replay-tell") setHidTell(tell); else if (String(id).startsWith("replay-leash-")) c.dismissReplayLeash(); else if (String(id).startsWith("replay-peek-back-")) c.dismissReplayPeekBack(); else if (String(id).startsWith("replay-step-")) void c.replayForgetStepUndo(); else void c.forgetRewind(); }} />;
 }

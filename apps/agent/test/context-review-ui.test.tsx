@@ -271,6 +271,19 @@ describe("controller review steps (Prompt 35)", () => {
     expect(other.state.contextReview).toBeUndefined();
   });
 
+  it("Cancel forgets the exact saved review after Review again cannot refresh it", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    await reviews.openReview(h, "Private context draft to cancel");
+    vi.spyOn(h, "runOptions").mockImplementationOnce(() => { throw new Error("Fixture preview refused"); });
+    await reviews.refreshReview(h);
+    expect(h.state.contextReview?.error).toContain("Fixture preview refused");
+    await reviews.discardReview(h);
+    await reviews.restoreReview(h, "c1");
+    expect(h.state.contextReview).toBeUndefined();
+    expect(sent).toEqual([]);
+  });
+
   it("Cancel still forgets the exact saved review after its recheck fails", async () => {
     const p = agentsHost({ current: "ALPHA-RULES" });
     const { h } = fakeHost(p, conv);

@@ -83,7 +83,11 @@ export async function refreshReview(h: ContextReviewHost, expected?: ContextRevi
     h.set({ contextReview: next });
     await persist(h, next);
   } catch (e) {
-    if (current()) h.set({ contextReview: { ...shown, error: `Could not preview the run's context: ${errText(e)}` } });
+    if (!current()) return;
+    const failed = { ...shown, error: `Could not preview the run's context: ${errText(e)}` };
+    const draft = persisted.get(shown);
+    if (draft) persisted.set(failed, draft);
+    h.set({ contextReview: failed });
   }
 }
 

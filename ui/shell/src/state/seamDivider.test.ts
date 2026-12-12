@@ -35,9 +35,30 @@ describe("dividerSeams", () => {
     const [d] = dividerSeams(seamPairs(log), [right, left], [left, right]);
     expect(d).toMatchObject({ index: 0, left: "p2", right: "p1", ltr: 0, rtl: 3 });
   });
-  it("draws nothing for panes not on screen, or across an empty slot", () => {
+  it("draws nothing for panes not on screen, or beside an empty slot with no pane past it", () => {
     expect(dividerSeams(seamPairs(log), [left, null], [left])).toEqual([]);
-    expect(dividerSeams(seamPairs(log), [left, null, right], [left, right])).toEqual([]);
+    expect(dividerSeams(seamPairs(log), [null, left, null], [left])).toEqual([]);
+  });
+  it("draws a crossing over an empty slot on both dividers beside it, naming the nearest panes (round sixty-eight)", () => {
+    const ds = dividerSeams(seamPairs(log), [left, null, right], [left, right]);
+    expect(ds.map((d) => d.index)).toEqual([0, 1]);
+    for (const d of ds) {
+      expect(d).toMatchObject({ left: "p1", right: "p2", count: 3, ltr: 3, rtl: 0, gap: true, lefts: ["p1"], rights: ["p2"], contents: { link: 2, file: 1 } });
+      expect(crossedFar(d)).toBe(true);
+      expect(ledgerRows(log, d, [left, right]).rows).toHaveLength(3);
+    }
+    // The other way round, and a full split has no gap.
+    expect(dividerSeams(seamPairs(log), [right, null, left], [left, right])[0]).toMatchObject({ left: "p2", right: "p1", ltr: 0, rtl: 3, gap: true });
+    expect(dividerSeams(seamPairs(log), [left, right], [left, right])[0]?.gap).toBeUndefined();
+  });
+  it("lets the first column's dock stand for that column when it is empty (round sixty-eight)", () => {
+    const dock = { id: "t", appId: A };
+    const s = [seam({ from: { app: A, item: "t" }, to: { app: N, item: "p2" }, kind: "paste", content: "text" }, 1000)];
+    const [d, ...rest] = dividerSeams(seamPairs(s), [null, right], [right, dock], dock);
+    expect(rest).toEqual([]);
+    expect(d).toMatchObject({ index: 0, left: "t", right: "p2", ltr: 1, gap: true });
+    // Without that dock, nothing sits left of the divider.
+    expect(dividerSeams(seamPairs(s), [null, right], [right, dock])).toEqual([]);
   });
   it("draws a crossing between panes that are not neighbours on every divider it went over (round forty-eight)", () => {
     const mid = { id: "m", appId: A };

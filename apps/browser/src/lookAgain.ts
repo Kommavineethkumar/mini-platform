@@ -32,6 +32,7 @@ import {
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
 import { HISTORY_CLEARED_COMMAND, HISTORY_TIE_GRACE_MS, clearedVerdict, readHistoryCleared, tieVerdict, visitBook, visitFor, type HistoryCleared } from "./core/lookAgainHistoryTie";
 import { addSeen, changeIds, unseenCount } from "./core/lookAgainSeen";
+import { forgottenBetween, lookStorageChange } from "./core/lookAgainElsewhere";
 import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
 import { rewritePairs } from "./core/lookAgainBefore";
 import { gapStops, type GapStop } from "./core/lookAgainGaps";
@@ -219,6 +220,9 @@ export async function keepSiteAgain(host: string): Promise<void> {
 function withNotes(s: SnapshotStore): SnapshotStore {
   return {
     ...s,
+    // Readings this view keeps are counted, so a word from another view that crosses one is read again (syncKeptFromElsewhere).
+    record: (cap) => countedKeep(() => s.record(cap)),
+    refresh: (cap, expectAt) => countedKeep(() => s.refresh(cap, expectAt)),
     async forgetPage(url, profile) {
       await s.forgetPage(url, profile);
       const u = normalisePageUrl(url);
@@ -258,6 +262,94 @@ function dropForgotten(match: (url: string, profile: string | undefined) => bool
   const pr = placeReturn.peek();
   if (pr && match(pr.url, pr.profile)) placeReturn.value = null;
   tell((l) => l.forgot?.(match));
+}
+
+// ---------------------------------------------------------------- forgotten in another Browser view (core/lookAgainElsewhere.ts)
+//
+// Another pane, a popped-out window or another Mini window forgot kept pages (Forget, Never keep this site, a sign-in, its History
+// check, the 30 days): the host says the store changed, this view reads the index once and drops what it shows for the pages that
+// went, the old text of an open diff panel included. Only ever drops what is shown; never reads a page, fetches or writes.
+
+/** Readings this view started keeping, and how many are under way: a word read across one of them is read again. */
+let keepsStarted = 0;
+let keepsOpen = 0;
+async function countedKeep<T>(fn: () => Promise<T>): Promise<T> {
+  keepsStarted++;
+  keepsOpen++;
+  try { return await fn(); } finally { keepsOpen--; }
+}
+/** The keys this view last saw in the index (null: not looked yet). */
+let knownKept: Set<string> | null = null;
+let elsewhereRun: Promise<void> | null = null;
+let elsewhereAgain = false;
+let elsewhereTimer: ReturnType<typeof setTimeout> | null = null;
+/** How long to wait before reading again when this view was keeping a page at the same moment. */
+export const ELSEWHERE_RETRY_MS = 300;
+
+function retryElsewhere(): void {
+  if (elsewhereTimer) return;
+  elsewhereTimer = setTimeout(() => { elsewhereTimer = null; void syncKeptFromElsewhere().catch(() => {}); }, ELSEWHERE_RETRY_MS);
+}
+
+async function syncKeptOnce(): Promise<void> {
+  if (!lookAgainOn.peek()) return;
+  if (!knownKept) {
+    // The first look (start-up, the switch going on) only notes what is kept, so a page another view forgets later is known.
+    const kept = await snapshots().keptKeys();
+    if (lookAgainOn.peek()) knownKept ??= kept;
+    return;
+  }
+  if (keepsOpen) { retryElsewhere(); return; }
+  const started = keepsStarted;
+  const kept = await snapshots().keptKeys();
+  if (!lookAgainOn.peek()) return;
+  // This view kept a page while the index was being read: the answer may be from before it, so look again shortly.
+  if (keepsOpen || keepsStarted !== started) { retryElsewhere(); return; }
+  const known = new Set(knownKept);
+  for (const n of Object.values(changeNotes.peek())) known.add(snapshotKey(n.url, n.profile));
+  for (const k of Object.values(keptPages.peek())) known.add(snapshotKey(k.url, k.profile));
+  const pr = placeReturn.peek();
+  if (pr) known.add(snapshotKey(pr.url, pr.profile));
+  knownKept = kept;
+  const gone = forgottenBetween(known, kept);
+  if (gone) dropForgotten(gone);
+}
+
+/**
+ * The kept pages changed in storage (this view or another): drop what this view shows for pages no longer kept. Runs one at a
+ * time; a word that comes while one runs runs it once more after.
+ */
+export function syncKeptFromElsewhere(): Promise<void> {
+  if (elsewhereRun) { elsewhereAgain = true; return elsewhereRun; }
+  const run = (async () => {
+    do {
+      elsewhereAgain = false;
+      try { await syncKeptOnce(); } catch { /* the index would not read: keep what is shown */ }
+    } while (elsewhereAgain);
+  })();
+  elsewhereRun = run;
+  const done = () => { if (elsewhereRun === run) elsewhereRun = null; };
+  run.then(done, done);
+  return run;
+}
+
+/**
+ * The sites never kept changed in storage (Never keep this site, or a sign-in, in this view or another): read the lists again and
+ * drop what this view shows for every site on them. Idempotent, since nothing of a listed site may show.
+ */
+export async function syncSitesFromElsewhere(): Promise<void> {
+  if (!lookAgainOn.peek()) return;
+  await loadNeverList();
+  if (!lookAgainOn.peek()) return;
+  for (const host of neverHosts.peek()) dropSite(host);
+}
+
+function stopElsewhere(): void {
+  if (elsewhereTimer) clearTimeout(elsewhereTimer);
+  elsewhereTimer = null;
+  elsewhereRun = null;
+  elsewhereAgain = false;
+  knownKept = null;
 }
 
 // ---------------------------------------------------------------- kept text goes with its history (core/lookAgainHistoryTie.ts)
@@ -322,6 +414,9 @@ export function resetTieForTests(): void {
 /** Tests: start again with another kv (and, optionally, a clock). */
 export function resetSnapshotsForTests(kv?: SnapshotKv, now?: () => number) {
   resetTieForTests();
+  stopElsewhere();
+  keepsStarted = 0;
+  keepsOpen = 0;
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
   changeNotes.value = {};
@@ -916,9 +1011,12 @@ export function startLookAgain(): () => void {
       void loadNeverList();
       // At start-up and when the switch goes on: what is past 30 days goes, then what History no longer has a visit for.
       void snapshots().expireStored().catch(() => 0).then(() => tieToHistory()).catch(() => {});
+      // And note what the index holds now, so a page another view forgets later is known to have gone.
+      void syncKeptFromElsewhere();
       return;
     }
     if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }
+    stopElsewhere();
     leaveReads.clear();
     for (const id of [...timers.keys()]) forgetTabRead(id);
     dropMarks(undefined, true);
@@ -953,6 +1051,14 @@ export function startLookAgain(): () => void {
     const word = readHistoryCleared(cmd.args);
     if (word) tieOnClear(word);
   });
+  // Another Browser view (a pane, a popped-out window, another Mini window) changed what is kept or which sites are never kept:
+  // what this view shows for pages that went goes too (core/lookAgainElsewhere.ts). The event names the key, never a value.
+  const offStored = mini.on?.("storage.changed", (e: unknown) => {
+    if (!ready.peek() || !lookAgainOn.peek()) return;
+    const change = lookStorageChange(e, mini.app?.id, mini.context?.workspace);
+    if (change === "kept") void syncKeptFromElsewhere();
+    else if (change === "sites") void syncSitesFromElsewhere().catch(() => {});
+  });
   const onFocus = () => tieOnReturn();
   if (typeof window !== "undefined") window.addEventListener("focus", onFocus);
   // A sign-in through the Browser's own controls: that site's pages are kept no more (core/lookAgainSignedIn.ts).
@@ -962,6 +1068,8 @@ export function startLookAgain(): () => void {
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onHidden);
     if (typeof offVisible === "function") offVisible();
     if (typeof offCleared === "function") offCleared();
+    if (typeof offStored === "function") offStored();
+    stopElsewhere();
     if (typeof window !== "undefined") window.removeEventListener("focus", onFocus);
     if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }
   };

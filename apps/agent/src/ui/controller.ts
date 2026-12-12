@@ -107,6 +107,7 @@ import type { UndoHint } from "../core/undo-hint";
 import { snapshotLabel, type ReapplyResult } from "../core/replay";
 import { leashLedgerParams, reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
 import { RUN_WORDS, chatOfRun, parseReplayRunLaunch, placeOfRun, topRun } from "../core/replay-ledger";
+import { PEEK_RUNS_READ, PEEK_WORDS, branchRunIds, branchView } from "../core/replay-peek";
 import { dropStepUndo, forgetStepUndos, liveStepUndo, pushStepUndo, runStepUndo, stepUndoLadder, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
 import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
@@ -6218,10 +6219,84 @@ export class Controller {
     if (!this.replayEnabled()) { this.set({ error: RUN_WORDS.off }); return true; }
     if (replayLocked(this.state)) { this.set({ error: RUN_WORDS.busy }); return true; }
     const place = placeOfRun(conv, run);
-    if (place.kind === "branch") this.set({ error: RUN_WORDS.branch(place.label) });
-    else if (place.kind === "gone") this.set({ error: RUN_WORDS.left });
+    if (place.kind === "branch") {
+      // Laid out read only where it stands; switching to it waits for the person's press.
+      if (!(await this.openReplayPeek(place.id, run.id)) && !this.state.error) this.set({ error: RUN_WORDS.branch(place.label) });
+    } else if (place.kind === "gone") this.set({ error: RUN_WORDS.left });
     else this.focusReplay({ turn: place.turn, ...(place.step ? { step: place.step } : {}) });
     return true;
+  }
+
+  /**
+   * Replay: look at a branch of the open chat a rewind set aside, without switching to it (core/replay-peek.ts). Reads the
+   * branch's runs for the look only; the chat, its branch and `state.runs` stay as they are. False when it can't open.
+   */
+  async openReplayPeek(branchId: string, runId?: string): Promise<boolean> {
+    const conv = this.state.conv;
+    if (!conv || !this.replayEnabled()) return false;
+    if (!branchView(conv, branchId)) { this.set({ error: PEEK_WORDS.gone }); return false; }
+    const runs: Record<string, Run> = {};
+    for (const id of branchRunIds(conv, branchId).slice(-PEEK_RUNS_READ)) {
+      const r = this.state.runs[id] ?? (await this.store.getRun(id).catch(() => undefined));
+      if (r) runs[id] = r;
+    }
+    if (this.state.conv?.id !== conv.id || !this.replayEnabled()) return false;
+    this.set({ replayPeek: { convId: conv.id, branchId, ...(runId ? { runId } : {}), runs, n: (this.state.replayPeek?.n ?? 0) + 1 } });
+    return true;
+  }
+
+  /** Close the look at a set-aside branch; nothing was changed. */
+  closeReplayPeek(): void {
+    if (this.state.replayPeek) this.set({ replayPeek: undefined });
+  }
+
+  /**
+   * The look's Switch to this branch, on the person's press: the chat moves to that branch (the existing switch, refused
+   * while a run goes), Replay opens at the run it was looked at for, and Switch back is kept until the chat moves on.
+   */
+  async replayPeekSwitch(): Promise<boolean> {
+    const p = this.state.replayPeek;
+    const conv = this.state.conv;
+    if (!p || !conv || conv.id !== p.convId || !this.replayEnabled()) return false;
+    if (replayLocked(this.state)) { this.set({ error: PEEK_WORDS.busy }); return false; }
+    const from = conv.activeBranchId ?? MAIN_BRANCH_ID;
+    const labelOf = (id: string) => (conv.branches?.find((b) => b.id === id)?.label ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || "the branch you were on";
+    const fromLabel = labelOf(from);
+    const toLabel = labelOf(p.branchId);
+    if (!(await this.switchChatBranch(p.branchId))) return false;
+    const now = this.state.conv;
+    if (!now || now.id !== p.convId) return false;
+    this.set({ replayPeek: undefined, replayPeekBack: { convId: now.id, from, fromLabel, to: p.branchId, toLabel, items: now.items.length, n: (this.state.replayPeekBack?.n ?? 0) + 1 } });
+    const run = p.runId ? this.state.runs[p.runId] ?? p.runs[p.runId] : undefined;
+    const place = run ? placeOfRun(now, run) : undefined;
+    if (place?.kind === "turn") this.focusReplay({ turn: place.turn, ...(place.step ? { step: place.step } : {}) });
+    return true;
+  }
+
+  /** The look's Switch back while it can still run: same chat, still on that branch, no message since. */
+  replayPeekBackReady(): UiState["replayPeekBack"] {
+    const b = this.state.replayPeekBack;
+    const conv = this.state.conv;
+    if (!b || !conv || conv.id !== b.convId || !this.replayEnabled()) return undefined;
+    if ((conv.activeBranchId ?? MAIN_BRANCH_ID) !== b.to || conv.items.length !== b.items) return undefined;
+    if (!conv.branches?.some((x) => x.id === b.from)) return undefined;
+    return b;
+  }
+
+  /** Switch back to the branch the person was on before the look's switch, on their press. Says what happened. */
+  async replayPeekSwitchBack(): Promise<string> {
+    const b = this.replayPeekBackReady();
+    if (!b) return "Switch back is no longer possible.";
+    if (replayLocked(this.state)) return PEEK_WORDS.busy;
+    const ok = await this.switchChatBranch(b.from);
+    if (!ok) return "Could not switch back.";
+    this.set({ replayPeekBack: undefined, error: undefined });
+    return PEEK_WORDS.back(b.fromLabel);
+  }
+
+  /** Put the Switch back note away; the chat stays on the branch it is on. */
+  dismissReplayPeekBack(): void {
+    if (this.state.replayPeekBack) this.set({ replayPeekBack: undefined });
   }
 
   // ---------------------------------------------------------------- v2: pinned context, rules, templates, mentions

@@ -123,6 +123,14 @@ export function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lo
     confirmation.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     void checkFiles(review);
   }, [armed, review, cp.id, c]);
+  // "Yes, undo" waits for the file check; once it is ready, focus moves onto it, unless focus has left the question.
+  useLayoutEffect(() => {
+    const box = confirmation.current;
+    if (!armed || !plan || !box) return;
+    const at = document.activeElement;
+    if (at && at !== document.body && !box.contains(at)) return;
+    box.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+  }, [armed, plan]);
   const disarm = () => {
     if (!review || consent.current !== review) return;
     consent.current = null;

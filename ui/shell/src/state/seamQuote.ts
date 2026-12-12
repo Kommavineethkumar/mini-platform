@@ -60,17 +60,19 @@ export type QuoteSide = "left" | "right" | "dock" | "above";
 export interface QuoteTarget { item: string; app: string; side: QuoteSide; column?: number }
 
 /**
- * The panes across a seam from pane `from`: the column before and after it (not an empty slot), the dock under it when its
- * top edge borders `from`, or, from the dock, every pane above that edge. Left to right; none when `from` is not on screen.
+ * The panes across a seam from pane `from`: the nearest column before and after it, passing an empty slot (round sixty-eight:
+ * a crossing over an empty slot is drawn on the dividers beside it), the dock under it when its top edge borders `from`, or,
+ * from the dock, every pane above that edge. Left to right; none when `from` is not on screen.
  */
 export function seamNeighbours(from: string | null | undefined, l: SeamLayout | null): QuoteTarget[] {
   if (!from || !l) return [];
   const out: QuoteTarget[] = [];
-  for (let i = 0; i + 1 < l.slots.length; i++) {
-    const a = l.slots[i], b = l.slots[i + 1];
-    if (!a || !b) continue;
-    if (b.id === from && a.id !== from) out.push({ item: a.id, app: a.appId, side: "left" });
-    if (a.id === from && b.id !== from) out.push({ item: b.id, app: b.appId, side: "right" });
+  const col = l.slots.findIndex((p) => p?.id === from);
+  if (col >= 0) {
+    const before = l.slots.slice(0, col).reverse().find((p): p is ShownPane => !!p && p.id !== from);
+    const after = l.slots.slice(col + 1).find((p): p is ShownPane => !!p && p.id !== from);
+    if (before) out.push({ item: before.id, app: before.appId, side: "left" });
+    if (after) out.push({ item: after.id, app: after.appId, side: "right" });
   }
   const dock = l.dock;
   if (dock) {

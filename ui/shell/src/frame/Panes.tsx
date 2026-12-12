@@ -51,7 +51,7 @@ import { seamDragFrom } from "../state/seamsCrossed";
 import "../state/seamsAgent";
 // Living seams, the pop-out tether: a pane that moves to its own window and back keeps its crossings.
 import "../state/seamTether";
-import { SeamMark } from "./SeamMark";
+import { SeamMark, seamKey } from "./SeamMark";
 import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
 import { CableLayer } from "./CableLayer";
@@ -769,7 +769,7 @@ export function Panes() {
   const seamsOn = labSeams.value && dragId === null && !tabDrag.value && !extOn;
   // A crossing between panes further apart is on every divider it went over; a dock under the first column counts as that column.
   const seams = seamsOn ? dividerSeams(seamPairsNow.value, slots.slice(0, vis), rendered, dock && !spanAll ? dock : null).filter((sm) => sm.index < vis - 1) : [];
-  const seamNames = seams.some((sm) => sm.far)
+  const seamNames = seams.some((sm) => sm.far || sm.gap)
     ? paneNames(slots.slice(0, vis).map((p) => (p ? { id: p.id, name: itemTitle(p).app } : null)), dock && !spanAll ? { id: dock.id, name: itemTitle(dock).app } : null)
     : {};
   // The dock's top edge counts as a seam: it borders every column side by side, or the first one only.
@@ -808,7 +808,8 @@ export function Panes() {
         );
       })}
       {seams.map((sm) => (
-        <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)} names={seamNames} shown={rendered}
+        // Beside an empty slot the divider's sides are the nearest panes past it, named as the ledger names them.
+        <SeamMark key={`seam:${seamKey(sm)}`} seam={sm} leftName={sm.gap ? seamNames[sm.left] ?? "" : nameOf(sm.index)} rightName={sm.gap ? seamNames[sm.right] ?? "" : nameOf(sm.index + 1)} names={seamNames} shown={rendered}
           style={{ gridColumn: 2 * sm.index + 2, gridRow: spanAll ? "1" : "1 / -1" }} />
       ))}
       {reach?.dividers.map((i) => <SeamReach key={`reach:${i}`} far={reach.far?.includes(i)} style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }} />)}
