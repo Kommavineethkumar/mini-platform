@@ -15,10 +15,14 @@ import type { GatewayReconcile, GatewayRequest, GatewayRequestLog } from "../typ
 export function GatewayRequests({ org }: { org: string }) {
   const { account, me } = useSession();
   const person = me?.user?.id ?? "";
+  return <ScopedGatewayRequests key={JSON.stringify([account, person, org])} account={account} person={person} org={org} />;
+}
+
+function ScopedGatewayRequests({ account, person, org }: { account: string; person: string; org: string }) {
   const res = useResource<GatewayRequestLog | null>(() => api.gatewayRequests(org, {}, account), [account, org]);
   return (
     <Async res={res} rows={3}>
-      {(log) => (log === null ? null : <RequestLog key={JSON.stringify([account, person, org])} account={account} person={person} org={org} log={log} onRefresh={() => res.reload()} />)}
+      {(log) => (log === null ? null : <RequestLog account={account} person={person} org={org} log={log} onRefresh={() => res.reload()} />)}
     </Async>
   );
 }
