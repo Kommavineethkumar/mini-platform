@@ -470,7 +470,7 @@ describe("Thumbnails", () => {
     }
   });
 
-  it("puts the tab stop back on the current page for a new document, but not for a rotation", async () => {
+  it("returns the tab stop and active list focus to the current page for a new document, not a rotation", async () => {
     const a = fakeDoc(Array(6).fill(LETTER)), b = fakeDoc(Array(6).fill(LETTER));
     const stops = () => [...host.querySelectorAll("[role=option][tabindex='0']")].map((e) => (e as HTMLElement).dataset.page);
     await show({ doc: a.doc, current: 3, gen: 1 });
@@ -480,8 +480,12 @@ describe("Thumbnails", () => {
     await show({ doc: a.doc, current: 3, gen: 1, rotation: 90 });
     await flush();
     expect(stops()).toEqual(["5"]);
+    expect(document.activeElement).toBe(item(5));
     await show({ doc: b.doc, current: 3, gen: 2, rotation: 90 });
     await flush();
     expect(stops()).toEqual(["3"]);
+    expect(document.activeElement).toBe(item(3));
+    await act(() => { item(3).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(onPick).toHaveBeenLastCalledWith(3);
   });
 });

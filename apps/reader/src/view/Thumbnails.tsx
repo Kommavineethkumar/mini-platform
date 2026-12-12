@@ -236,7 +236,17 @@ export function Thumbnails(p: ThumbnailsProps) {
   currentRef.current = current;
   /** The item holding the tab stop: the current page, until the keys move the focus, and again for a new document. */
   const [stop, setStop] = useState(current);
-  useEffect(() => { setStop(currentRef.current); }, [doc, gen]);
+  useEffect(() => {
+    const n = currentRef.current;
+    setStop(n);
+    const list = listRef.current;
+    // When an option survives the document change, its old focus must not make Enter pick that page in the new PDF.
+    if (!list?.contains(list.ownerDocument.activeElement)) return;
+    const el = itemOf(n);
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    reveal(list, el);
+  }, [doc, gen]);
   const tabStop = stop >= 1 && stop <= pages ? stop : current;
   const [cell, setCell] = useState<Cell | null>(null);
   const ready = !!cell && cell.doc === doc && cell.gen === gen && cell.rotation === rotation;
