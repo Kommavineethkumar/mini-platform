@@ -75,7 +75,8 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
 
   return {
     async "reader.open.v1"(input: { path?: string; page?: number }) {
-      const s = await target(input?.path, 1);
+      // Omitted page resumes the saved place; an explicit page is checked once the new PDF's page count is known.
+      const s = await target(input?.path, input?.page === undefined ? undefined : 1);
       requireDocument(s.generation);
       if (input?.page !== undefined) session.goto(pageIn(input.page, s.pages));
       const model = await modelIn(s);

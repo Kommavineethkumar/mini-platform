@@ -17,16 +17,15 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const api = useMemo(() => apiFor(ctx), [ctx.account, ctx.org, ctx.workspace, ctx.project]);
   const [tasks, setTasks] = useState<MyTask[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [canWrite, setCanWrite] = useState(false);
-  const [meId, setMeId] = useState("");
+  const [quickAddUser, setQuickAddUser] = useState("");
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
 
-  const scope = useMemo(() => ({ active: false, ticket: 0 }), [api]);
+  const scope = useMemo(() => ({ active: false, ticket: 0, accessTicket: 0 }), [api]);
   useLayoutEffect(() => {
     scope.active = true;
-    return () => { scope.active = false; scope.ticket++; };
+    return () => { scope.active = false; scope.ticket++; scope.accessTicket++; };
   }, [scope]);
 
   const load = useCallback(async () => {
@@ -44,18 +43,29 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     }
   }, [api, scope]);
 
+  const refreshQuickAdd = useCallback(async () => {
+    if (!scope.active) return;
+    const ticket = ++scope.accessTicket;
+    try {
+      const [user, board] = await Promise.all([whoAmI(ctx.account ?? ""), api.board({ assignee: "me" })]);
+      if (scope.active && ticket === scope.accessTicket) setQuickAddUser(board.can.write ? user.id : "");
+    } catch {
+      if (scope.active && ticket === scope.accessTicket) setQuickAddUser("");
+    }
+  }, [api, ctx.account, scope]);
+  const refresh = () => { void load(); void refreshQuickAdd(); };
+
   // a task assigned to me, moved or finished anywhere in the organisation shows up as it happens
   const live = useLiveSync({ enabled: true, scope: { account: ctx.account, orgId: bare(ctx.org) }, onChange: () => void load() });
 
   useEffect(() => {
     void load();
-    whoAmI(ctx.account ?? "").then((u) => { if (scope.active) setMeId(u.id); }).catch(() => {});
-    api.board({ assignee: "me" }).then((b) => { if (scope.active) setCanWrite(b.can.write); }).catch(() => {});
+    void refreshQuickAdd();
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
     const offVis = mini.on("visibility", (v) => { if (v) void load(); });
     return () => { window.removeEventListener("focus", onFocus); offVis(); };
-  }, [load, scope]);
+  }, [load, refreshQuickAdd]);
   // polling stays as the safety net: slower while live events flow, and idle while the panel is hidden
   useEffect(() => {
     // No timer at all while the shell has this pane parked; the resume handlers above reload once when it is shown, then the cadence resumes.
@@ -81,11 +91,11 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   const add = async (draft: string) => {
     const title = draft.trim();
-    if (!scope.active || !title || submission.current || !meId || !canWrite) return;
+    if (!scope.active || !title || submission.current || !quickAddUser) return;
     submission.current = true;
     setAdding(true);
     try {
-      await api.createTask({ title, assignee: userAddress(meId) });
+      await api.createTask({ title, assignee: userAddress(quickAddUser) });
       if (!scope.active) return;
       setText(current => current === draft ? "" : current);
       mini.ui.toast("Task added.");
@@ -121,10 +131,10 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         {inShell() ? <h1 class="sr-only">My tasks</h1> : <span class="panel-title">My tasks</span>}
         {tasks && <Badge>{open.length}</Badge>}
         <span class="grow" />
-        <IconButton icon="refresh" label="Refresh my tasks" onClick={() => void load()} />
+        <IconButton icon="refresh" label="Refresh my tasks" onClick={refresh} />
         <IconButton icon="kanban" label="Open the team board" onClick={() => mini.ui.openView({ view: "main" })} />
       </div>
-      {canWrite && (
+      {quickAddUser && (
         <div class="panel-add">
           <input class="inp" aria-label="Add a task for yourself" placeholder="Add a task for yourself" value={text} maxLength={200} readOnly={adding} aria-busy={adding}
             onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => {
@@ -135,7 +145,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         </div>
       )}
       <div class="panel-scroll">
-        {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => void load()}>Try again</Button></div></div>}
+        {error && <div class="tb-pad"><ErrorNote error={tasks === null ? error : `${error} Showing your last confirmed tasks.`} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={refresh}>Try again</Button></div></div>}
         {tasks === null && !error && <div class="panel-skel" aria-busy="true" aria-label="Loading your tasks">{[0, 1, 2].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "85%"} height={11} /><div style={{ height: 6 }} /><Skeleton width="40%" height={9} /></div>)}</div>}
         {tasks && !error && open.length === 0 && <Empty icon="check" title="Nothing assigned to you" sub="Tasks assigned to you on any board in this organisation show up here." />}
         {groups.map((g) => (

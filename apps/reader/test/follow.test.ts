@@ -108,6 +108,24 @@ describe("findDest and landing", () => {
     expect(await at([0, name("XYZ"), 100, 700, null], 90, { pages })).toStrictEqual({ page: 1, pos: { x: 512 / 612, y: 700 / 792 } });
   });
 
+  it("resolves page-only destinations without waiting for an unread page", async () => {
+    const { doc, getPage } = fakeDoc({ names: { chapter: [1, name("XYZ"), null, null, null] } });
+    let completePageRead: (() => void) | undefined;
+    getPage.mockImplementation(() => new Promise<PdfPage>(resolve => {
+      completePageRead = () => resolve(fakePage(2));
+    }));
+    const targets = ["chapter", [1, name("FitH"), null]];
+    for (const target of targets) {
+      const onFound = vi.fn();
+      const finding = findDest(doc, target).then(onFound);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      try {
+        expect(onFound).toHaveBeenCalledWith({ page: 2 });
+        expect(getPage).not.toHaveBeenCalled();
+      } finally { completePageRead?.(); await finding; }
+    }
+  });
+
   it("gives a null or missing coordinate no position on its screen axis, and no point when both are", async () => {
     expect(await at([0, name("XYZ"), null, null, null])).toStrictEqual({ page: 1 });
     expect(await at([0, name("XYZ"), null, 700])).toStrictEqual({ page: 1, pos: { y: 92 / 792 } });

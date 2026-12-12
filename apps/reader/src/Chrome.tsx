@@ -297,7 +297,12 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
   const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
   return (
-    <aside class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => { if (e.key === "Escape") p.onClose(); }}>
+    <aside class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      e.stopPropagation();
+      p.onClose();
+    }}>
       <div class="side-head" data-mini-region="sidebar/header" data-mini-region-label="Sidebar header">
         <div role="tablist" aria-label="Sidebar">
           <button type="button" role="tab" aria-selected={tab === "outline"} class={tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>

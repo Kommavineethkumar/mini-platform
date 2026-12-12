@@ -207,6 +207,26 @@ describe("App keys act on the state the previous key left", () => {
     expect(h.saved.at(-1)).toEqual({ view: "reflow", fontPx: DEFAULT_PREFS.fontPx + FONT_STEP });
   });
 
+  it("closes only the focused sidebar on Escape, keeping Find open", async () => {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]');
+    if (!field) throw new Error("Find did not open");
+    // The PDF's Find field does not need focus to stay open while browsing sidebar tabs.
+    field.blur();
+    if (!host.querySelector(".side")) await pressAll("s");
+    const tab = host.querySelector<HTMLButtonElement>('.side [role="tab"]');
+    if (!tab) throw new Error("Sidebar did not open");
+    tab.focus();
+    const dispatchEscape = (isComposing = false) => tab.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true, isComposing,
+    }));
+    await act(() => { dispatchEscape(true); });
+    expect(host.querySelector(".side")).not.toBeNull();
+    await act(() => { dispatchEscape(); });
+    expect(host.querySelector(".side")).toBeNull();
+    expect(host.querySelector('input[aria-label="Find in PDF"]')).toBe(field);
+  });
+
   it("Escape right after s closes the sidebar s opened", async () => {
     await pressAll("s", "Escape");
     expect(host.querySelector(".side")).toBeNull();

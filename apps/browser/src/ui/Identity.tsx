@@ -99,19 +99,31 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
   const [busy, setBusy] = useState(false);
   const live = useRef(false);
   const pending = useRef(false);
+  const reading = useRef(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   useLayoutEffect(() => {
     live.current = true;
     return () => { live.current = false; };
   }, []);
   const current = () => live.current && mini.context?.account === account;
-  useEffect(() => {
-    if (!account) return;
-    projectChoices(mini.portal, account).then((c) => {
-      if (current()) setChoices(c);
-    }, (e) => {
-      if (current()) { setChoices([]); setError(e instanceof Error ? e.message : String(e)); }
-    });
-  }, [account]);
+  const load = async () => {
+    if (!account || !current() || reading.current) return;
+    reading.current = true;
+    setLoadFailed(false);
+    setError(null);
+    setChoices(null);
+    try {
+      const result = await projectChoices(mini.portal, account);
+      if (current()) setChoices(result);
+    } catch (e) {
+      if (current()) {
+        setChoices([]);
+        setLoadFailed(true);
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    } finally { reading.current = false; }
+  };
+  useEffect(() => { void load(); }, [account]);
   const open = (choices ?? []).filter((c) => !profiles.value.some((p) => p.projectId === c.projectId));
   const close = () => {
     if (pending.current || !current()) return;
@@ -143,6 +155,7 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
       {account && choices === null && <p class="muted">Loading your projects…</p>}
       {choices && account && !open.length && !error && !busy && <p class="muted">Every project you belong to already has a profile here.</p>}
       {error && <p class="err" role="alert">{error}</p>}
+      {loadFailed && <Button size="sm" onClick={() => void load()}>Retry loading projects</Button>}
       <div role="list">{open.map((c) => <div role="listitem" class="id-row" key={c.projectId}><span>{c.projectName} <span class="muted">· {c.orgName}</span></span><Button disabled={busy} size="sm" onClick={() => void make(c)}>Add</Button></div>)}</div>
     </Dialog>
   );

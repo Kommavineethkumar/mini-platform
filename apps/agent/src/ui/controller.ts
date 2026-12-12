@@ -967,7 +967,7 @@ export class Controller {
     // A chat the person opened or started while this loads (`navSeq` moved) is kept: the last one is not restored over it.
     const nav = this.navSeq;
     await this.refreshInterrupted();
-    let [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort(), this.unsent.load()]);
+    let [convs] = await Promise.all([this.store.listConversations().catch(() => undefined), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort(), this.unsent.load()]);
     // The chat list is in hand: fetch the turn engine now, off the first paint, so the first send or bot run does not wait
     // for its chunk. It stays out of the entry bundle; a failure here is retried on first use.
     void loadEngine().catch(() => undefined);
@@ -975,7 +975,7 @@ export class Controller {
     void this.settleAllTransfers();
     // A kept message names the chat it went to: one whose record was saved while the list was not (its save failed after
     // the record, `ConversationIndexError`) is put back in the list, so "check your chats" finds the message there.
-    const listed = new Set(convs.map((c) => c.id));
+    const listed = new Set(convs?.map((c) => c.id));
     // A deleted chat whose kept messages outlived its deletion (it stopped before their purge, whether or not it is still
     // listed as the way back to finish it): they are purged now, and the chat fenced in the shared list.
     const named = this.unsent.chatsNamed();
@@ -985,7 +985,7 @@ export class Controller {
       const found = await Promise.all(missing.map((id) => this.store.reindexConversation(id).catch(() => false)));
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
-    this.set({ convs, ready: true });
+    this.set({ convs: convs ?? [], ready: true });
     this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
@@ -995,8 +995,8 @@ export class Controller {
       this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
     ]);
     let id = opts.conversationId;
-    if (!id && opts.openLast) id = await this.restoredConv(convs);
-    if (id && nav === this.navSeq) await this.open(id);
+    if (!id && opts.openLast && convs && !this.disposed && nav === this.navSeq) id = await this.restoredConv(convs);
+    if (id && !this.disposed && nav === this.navSeq) await this.open(id);
     this.startLiveSync();
     await bgBoot;
   }
@@ -1006,14 +1006,17 @@ export class Controller {
 
   /**
    * The chat that was in front in this workspace, if it is still listed. A saved one that is gone (deleted meanwhile)
-   * opens nothing and is forgotten, so the list shows with no error. Without a saved one the newest chat opens.
+   * opens nothing and is forgotten, so the list shows with no error. Only call with a successfully read list:
+   * an unreadable list is not evidence that the chosen chat is gone. Without a saved one the newest chat opens.
    * Only ever opens it for reading: nothing is sent and no run is resumed (an unfinished run shows as interrupted).
    */
   private async restoredConv(convs: ConversationSummary[]): Promise<string | undefined> {
-    const saved = await readSelection(this.mini.kv, this.selWorkspace);
+    const workspace = this.selWorkspace, nav = this.navSeq;
+    const saved = await readSelection(this.mini.kv, workspace);
+    if (this.disposed || workspace !== this.selWorkspace || nav !== this.navSeq) return undefined;
     if (!saved) return convs[0]?.id;
     if (convs.some((c) => c.id === saved)) return saved;
-    void clearSelection(this.mini.kv, this.selWorkspace);
+    void clearSelection(this.mini.kv, workspace);
     return undefined;
   }
 
@@ -1034,10 +1037,13 @@ export class Controller {
     this.enterNewChat(false);
     this.set({ conv: undefined, runs: {}, convs: [], error: undefined,
       tasks: { loaded: false, runs: [], queued: [], days: [], totals: { runs: 0, input: 0, output: 0 }, pausing: [] } });
-    await this.refreshList().catch(() => undefined);
+    const nav = this.navSeq;
+    const convs = await this.refreshList().catch(() => undefined);
     this.tasksChanged();
-    const id = await this.restoredConv(this.state.convs);
-    if (id && !this.disposed && this.selWorkspace === next) await this.open(id);
+    const current = () => !this.disposed && this.selWorkspace === next && nav === this.navSeq;
+    if (!convs || !current()) return;
+    const id = await this.restoredConv(convs);
+    if (id && current()) await this.open(id, () => !this.disposed && this.selWorkspace === next);
   }
 
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
@@ -8522,10 +8528,11 @@ export class Controller {
   }
 
   private async refreshList() {
-    const convs = await this.store.listConversations().catch(() => this.state.convs);
-    this.set({ convs });
+    const convs = await this.store.listConversations().catch(() => undefined);
+    if (convs) this.set({ convs });
     void this.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
     this.schedulePoll();
+    return convs;
   }
 
   // ---------------------------------------------------------------- live sync: no idle work

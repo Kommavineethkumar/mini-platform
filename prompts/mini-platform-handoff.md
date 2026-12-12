@@ -17126,3 +17126,107 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Prevent sending or selecting a mention while composing a reply body or mail subject; send the completed text only on a deliberate action.
 
 **Verification:** b6c8cef1b; both synthetic early sends reproduced, then 23 focused Inbox tests and strict TypeScript passed. Nothing sent to Portal.
+
+## Prompt 1993: Agent keeps the selected chat and unsent draft on reopen
+
+**Status:** Verified on main (dcdd6d5a2). Not deployed.
+
+**Prompt:** Do not treat a temporary chat-list failure as a missing conversation. Preserve newer manual selections if restoration returns late.
+
+**Verification:** dcdd6d5a2; three intended regressions, 186 focused tests and full Agent TypeScript passed. Original draft recovered with no send. Installed Host opt-in skipped.
+
+## Prompt 1994: Browser profile setup retries the project list
+
+**Status:** Verified on main (359b2e9cc). Not deployed.
+
+**Prompt:** Offer a read-only retry in the same Add a project profile dialog. Coalesce repeat clicks and do not create or close a profile during retry.
+
+**Verification:** 359b2e9cc; reproduced the missing retry; 21 focused tests and full Browser TypeScript passed. No live Portal or native test.
+
+## Prompt 1995: Portal can retry loading older shared snapshots
+
+**Status:** Verified on main (31ca8e4a2). Not deployed.
+
+**Prompt:** Keep displayed snapshots visible on an older-page error. Offer a clear retry that reads the same page once instead of clearing or mutating snapshots.
+
+**Verification:** 31ca8e4a2; reproduced missing inline error, 21 focused synthetic tests and scoped Portal TypeScript passed, six opt-in live tests skipped.
+
+## Prompt 1996: Reader follows page-only PDF destinations immediately
+
+**Status:** Verified on main (dc5adefd2). Not deployed.
+
+**Prompt:** Skip geometry for destinations that specify only a page. Keep geometry handling for real coordinates.
+
+**Verification:** dc5adefd2; baseline waited on the mocked geometry read, then 53 focused destination tests and full Reader TypeScript passed. No native or real PDF test.
+
+## Prompt 1997: Team Board cancels a Timeline drag after pointer capture loss
+
+**Status:** Verified on main (1d8232c1b). Not deployed.
+
+**Prompt:** Cancel only the affected drag, ignore a late pointer release, and let the next deliberate drag reschedule the task normally.
+
+**Verification:** 1d8232c1b; reproduced the lingering drag, then 34 focused timeline/plan tests and strict TypeScript passed. No real task or native pointer test.
+
+## Prompt 1998: Canvas Add a bot recovers from a failed bot-list read
+
+**Status:** Verified on main (628fb9d4f). Not deployed.
+
+**Prompt:** Retry the list read in the existing picker or when reopening after a failure. A healthy reopen reuses the list. Retrying does not attach, fire, or write anything.
+
+**Verification:** 628fb9d4f; two intended regressions and 50 focused tests, with full Canvas TypeScript on the latest scoped inputs. No native or real bot actions.
+
+## Prompt 1999: Browser close controls follow tab ownership
+
+**Status:** Verified on main (2b0e89759). Not deployed.
+
+**Prompt:** Ignore Close and middle-click from an old pane when a tab has already moved. Current controls still close normally.
+
+**Verification:** 2b0e89759; two intended reds, 31 focused rendered tests and full Browser TypeScript passed. No native test.
+
+## Prompt 2000: Portal branding refresh preserves unrelated unsaved fields
+
+**Status:** Verified on main (585a464b8). Not deployed.
+
+**Prompt:** Keep an edited name when an unrelated saved colour changes in the same account and organisation. A new saved name or account change still takes precedence.
+
+**Verification:** 585a464b8; reproduced lost unsaved name, four synthetic tests and strict scoped Portal TypeScript passed. No live writes.
+
+## Prompt 2001: Reader sidebar Escape leaves Find open
+
+**Status:** Verified on main (873cbc101). Not deployed.
+
+**Prompt:** Leave the sidebar open during text composition. A deliberate Escape from inside the sidebar closes only that surface and does not close Find.
+
+**Verification:** 873cbc101; intended baseline failure, 90 focused tests, full Reader TypeScript and unchanged lint diagnostics. No native input test.
+
+## Prompt 2002: Team Board My Tasks restores Quick Add on refresh
+
+**Status:** Verified on main (6453ee641). Not deployed.
+
+**Prompt:** Recheck Quick Add permission for the current account and project after a failed lookup. Refresh creates nothing; deliberate Enter creates one self-assigned task.
+
+**Verification:** 6453ee641; reproduced the missing control, then 10 focused tests and strict TypeScript passed. One live Portal opt-in skipped.
+
+## Prompt 2003: Agent worktree branch picker recovers without losing the draft
+
+**Status:** Verified on main (49afeb081). Not deployed.
+
+**Prompt:** Offer a read-only branch-list retry on failure, keep the title, branch, and typed base, and do not create a worktree until separately requested.
+
+**Verification:** 49afeb081; both intended failures reproduced, then 126 focused synthetic tests and full Agent TypeScript passed. No actual worktree created.
+
+## Prompt 2004: Browser Peek promotes only the address the user saw
+
+**Status:** Verified on main (6180a726a). Not deployed.
+
+**Prompt:** Ignore Keep tab and Open in split actions from an earlier preview address after it navigates. A fresh action still promotes the current address.
+
+**Verification:** 6180a726a; reproduced both stale controls, then eight focused tests and full Browser TypeScript passed. No live browsing or native test.
+
+## Prompt 2005: Portal Agent services needs a fresh directory before Manage
+
+**Status:** Verified on main (4a2ebee27). Not deployed.
+
+**Prompt:** Hide Manage services if a Browse refresh fails. Restore it only after a successful read; management's own refresh behavior is unchanged.
+
+**Verification:** 4a2ebee27; reproduced stale access to the management view, 15 mock tests and scoped strict Portal TypeScript passed. No live activity.

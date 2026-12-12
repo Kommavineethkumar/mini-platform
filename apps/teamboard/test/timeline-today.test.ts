@@ -63,6 +63,40 @@ it("never moves another task when a second pointer releases during a timeline dr
   }
 });
 
+it("discards a timeline drag after losing its owning pointer capture", async () => {
+  const today = "2026-12-09";
+  const task: Task = {
+    id: "first", title: "First", due: today, boardId: "fixture", workspaceId: "fixture", projectId: null,
+    column: "todo", notes: "", order: 0, assignee: null, assigneeLabel: null, labels: [], fields: {},
+    createdBy: { id: "fixture", name: "Fixture" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
+  };
+  const onReschedule = vi.fn();
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(h(TimelineView, { today, tasks: [task], selected: null, narrow: false,
+      milestones: [], columns: [{ id: "todo", name: "To Do" }], onReschedule, onOpen() {}, onOpenMilestone() {} }), root));
+    const pill = root.querySelector('[data-task="first"]');
+    const grid = root.querySelector<HTMLElement>(".tl-grid");
+    if (!pill?.parentElement || !grid) throw new Error("Expected the timeline task");
+    pill.parentElement.getBoundingClientRect = () => new DOMRect(0, 0, Number(grid.style.getPropertyValue("--days")) * 20, 100);
+    const fire = (type: string, pointerId: number, clientX: number) =>
+      pill.dispatchEvent(new PointerEvent(type, { pointerId, button: 0, clientX, bubbles: true }));
+    await act(() => { fire("pointerdown", 1, 0); fire("pointermove", 1, 20); });
+    expect(pill.classList.contains("dragging")).toBe(true);
+    await act(() => { fire("lostpointercapture", 2, 20); });
+    expect(pill.classList.contains("dragging")).toBe(true);
+    await act(() => { fire("lostpointercapture", 1, 20); });
+    expect(pill.classList.contains("dragging")).toBe(false);
+    await act(() => { fire("pointerup", 1, 20); });
+    expect(onReschedule).not.toHaveBeenCalled();
+    await act(() => { fire("pointerdown", 3, 0); fire("pointermove", 3, 20); fire("pointerup", 3, 20); });
+    expect(onReschedule).toHaveBeenCalledExactlyOnceWith(task, "2026-12-10");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("does not shift a teammate's new due date using a drag begun from the prior date", async () => {
   const today = "2026-12-09";
   const old: Task = { id: "task", title: "Launch", due: today, boardId: "fixture", workspaceId: "fixture", projectId: null,

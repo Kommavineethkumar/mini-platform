@@ -10,7 +10,7 @@ import type { WireOp } from "@mini/types";
 import { BoardBotsBar } from "../src/BoardBotsBar";
 import { FeedbackPanel, type FeedbackProps, type FeedbackRoom } from "../src/FeedbackPanel";
 import { FEEDBACK_ROOM, newReply, newThread, resolution, threads, validNote, type Note, type Reply, type ReplyId, type Thread, type ThreadId, type ThreadView } from "../src/feedback";
-import { BOT_TRIGGER, boardBotsKey, type BoardBot, type TagStatus } from "../src/boardBots";
+import { BOTS_LIST, BOT_TRIGGER, boardBotsKey, type BoardBot, type TagStatus } from "../src/boardBots";
 import { useBoardBots, type BoardBotsView } from "../src/useBoardBots";
 import { fakeCollab, relay, teamScope } from "./teamNet";
 
@@ -87,6 +87,39 @@ it("keeps a late personal bot list off the next Canvas board", async () => {
   expect(el.querySelector("output")?.textContent).toBe("Current bot");
   await act(async () => { reply({ bots: [{ id: "old", title: "Previous account bot" }] }); await pending; });
   expect(el.querySelector("output")?.textContent).toBe("Current bot");
+});
+
+it.each(["Retry", "Cancel and reopen"])("recovers a failed Canvas bot list through %s", async (recovery) => {
+  const room = fakeRoom([]);
+  const mini = { on: () => () => {}, call: vi.fn().mockRejectedValueOnce(new Error("Agent is briefly unavailable"))
+    .mockResolvedValueOnce({ bots: [{ id: "fresh", title: "Checklist helper" }] }) };
+  function Probe() {
+    const view = useBoardBots({ on: true, mini, room, me: ME, entries: [], kv: undefined, frameName: () => "Fixture" });
+    return <BoardBotsBar view={view} readOnly={false} />;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  const button = (title: string) => need([...el.querySelectorAll("button")].find(b => b.textContent === title), title);
+  await act(() => render(<Probe />, el));
+  await act(async () => { button("Add a bot").click(); });
+  expect(el.textContent).toContain("Mini could not list your bots.");
+  expect(el.textContent).not.toContain("You have no bots yet");
+  expect(mini.call).toHaveBeenCalledExactlyOnceWith(BOTS_LIST, { limit: 100 });
+  if (recovery === "Retry") {
+    await act(async () => { button("Retry bot list").click(); });
+  } else {
+    await act(() => { button("Cancel").click(); });
+    await act(async () => { button("Add a bot").click(); });
+  }
+  expect(mini.call.mock.calls).toEqual([[BOTS_LIST, { limit: 100 }], [BOTS_LIST, { limit: 100 }]]);
+  expect(el.querySelector("select")?.textContent).toContain("Checklist helper");
+  expect(el.textContent).not.toContain("Mini could not list your bots.");
+  expect(el.querySelector(".fb-bots-row")?.textContent).not.toContain("@Checklist helper");
+  await act(() => { button("Cancel").click(); });
+  await act(() => { button("Add a bot").click(); });
+  expect(mini.call).toHaveBeenCalledTimes(2);
+  expect(room.update).not.toHaveBeenCalled();
 });
 
 describe("a board bot's reply across two Canvas sessions", () => {

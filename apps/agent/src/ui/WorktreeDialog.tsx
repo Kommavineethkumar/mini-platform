@@ -14,8 +14,22 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
     draft.current = { ...draft.current, [field]: value };
     setDraft(draft.current);
   };
-  const [branches, setBranches] = useState<string[]>([]);
-  useEffect(() => { let active = true; void c.gitBranches().then((r) => { if (active) setBranches(r.branches.map((b) => b.name)); }).catch(() => {}); return () => { active = false; }; }, [c]);
+  const [branchAttempt, retryBranches] = useState(0);
+  const [branchList, setBranchList] = useState<{ at: "loading" | "unavailable" } | { at: "ready"; names: string[] }>({ at: "loading" });
+  const branches = branchList.at === "ready" ? branchList.names : [];
+  useEffect(() => {
+    let here = true;
+    setBranchList({ at: "loading" });
+    void (async () => {
+      try {
+        const result = await c.gitBranches();
+        if (here) setBranchList({ at: "ready", names: result.branches.map((b) => b.name) });
+      } catch {
+        if (here) setBranchList({ at: "unavailable" });
+      }
+    })();
+    return () => { here = false; };
+  }, [c, branchAttempt]);
   // What `.mini/worktree.json` asks for, when the lab is on and the repository has the file. `run` is the person's
   // answer to "run the script": ticked from the start only for a script they have approved before.
   const [plan, setPlan] = useState<WorktreeSeedPlan | null>(null);
@@ -80,7 +94,14 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
         <label><span>What is it for?</span><input class="inp" disabled={busy} autoFocus value={title} placeholder="Fix the login redirect" onInput={(e) => edit("title", e.currentTarget.value)} /></label>
         <label><span>Branch</span><input class="inp" disabled={busy} value={branch} placeholder={shown || `${WORKTREE_PREFIX}task`} spellcheck={false} aria-invalid={bad} onInput={(e) => edit("branch", e.currentTarget.value)} /></label>
         {bad && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-meta)" }}>Use letters, digits, “-”, “_”, “.” and “/” only.</div>}
-        <label><span>Base branch</span><select class="inp" disabled={busy} aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => edit("base", e.currentTarget.value)}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
+        <label><span>Base branch</span><select class="inp" disabled={busy || branchList.at !== "ready"} aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => edit("base", e.currentTarget.value)}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
+        {branchList.at === "loading" && <div role="status">Checking base branches…</div>}
+        {branchList.at === "unavailable" && <div>
+          <span role="status">Could not list base branches. You can still enter a revision below.</span>{" "}
+          <Button type="button" size="sm" disabled={busy} onClick={() => {
+            if (active.current && !making.current) retryBranches(n => n + 1);
+          }}>Retry branch list</Button>
+        </div>}
         <label><span>Start from</span><input class="inp" disabled={busy} value={base} placeholder="The current branch" spellcheck={false} onInput={(e) => edit("base", e.currentTarget.value)} /></label>
         {plan && (
           <section class="ag-wt-seed" aria-label={`From ${WORKTREE_CONFIG_PATH}`}>

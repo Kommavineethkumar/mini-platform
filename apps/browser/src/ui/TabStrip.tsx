@@ -36,6 +36,10 @@ function activateStripTab(id: string) {
   if (currentStripTab(id)) void activate(id);
 }
 
+function closeStripTab(id: string) {
+  if (currentStripTab(id)) void closeTabWithUndo(id);
+}
+
 /**
  * The strip takes no props and reads its own signals, so `memo` keeps it out of the shell's re-renders; each chip is
  * memoised too, so a change to one tab re-renders that chip only (perf plan #3).
@@ -108,7 +112,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
         e.preventDefault();
         if (!e.repeat) activateStripTab(t.id);
       }}
-      onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTabWithUndo(t.id); }}>
+      onAuxClick={(e: MouseEvent) => { if (e.button === 1) closeStripTab(t.id); }}>
       {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
       {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
       <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
@@ -116,7 +120,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
       {asking && <AskMark line={asking} />}
       <MuteButton tab={t} />
       {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-      <button type="button" class="x" aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTabWithUndo(t.id); }}><Icon name="x" size={10} /></button>
+      <button type="button" class="x" aria-label={t.private ? "Close private tab" : `Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); closeStripTab(t.id); }}><Icon name="x" size={10} /></button>
     </div>
   );
 });

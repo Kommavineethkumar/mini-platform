@@ -70,7 +70,7 @@ export async function findDest(doc: PdfDocument, dest: unknown): Promise<Found |
   let point: ReturnType<typeof pointOf>;
   // The array is the PDF's: an entry that throws when read makes the destination unusable rather than the follow reject.
   try { point = pointOf(explicit); } catch { return null; }
-  if (!point) return { page };
+  if (!point || (point[0] === null && point[1] === null)) return { page };
   try { return { page, at: { pdfPage: await doc.getPage(page), point } }; } catch { return { page }; }
 }
 
