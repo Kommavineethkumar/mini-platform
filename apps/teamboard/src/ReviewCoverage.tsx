@@ -23,6 +23,7 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const [missingCheck, setMissingCheck] = useState(false);
   const [receiptReady, setReceiptReady] = useState(!receiptStore);
   const [receiptError, setReceiptError] = useState("");
+  const retryReceipt = useRef<() => void>();
   const [offer, setOffer] = useState<CoverageOffer | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,13 +54,31 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const recipient = candidates.find(p => p.id === recipientId);
   useEffect(() => {
     if (!receiptStore) return;
-    let current = true;
-    void receiptStore.read().then(saved => {
-      if (current) { setUncertainSend(saved); setReceiptReady(true); }
-    }, () => {
-      if (current) setReceiptError("Mini could not read the saved review offer check. Reopen this task to try again.");
-    });
-    return () => { current = false; };
+    let current = true, reading = false, failed = false;
+    setReceiptReady(false);
+    setReceiptError("");
+    const read = async () => {
+      if (!current || !open.current || reading) return;
+      reading = true;
+      try {
+        const saved = await receiptStore.read();
+        if (current && open.current) {
+          failed = false; setUncertainSend(saved); setReceiptError(""); setReceiptReady(true);
+        }
+      } catch {
+        if (current && open.current) {
+          failed = true;
+          setReceiptError("Mini could not read the saved review offer check.");
+        }
+      } finally { reading = false; }
+    };
+    const retry = () => { if (failed) void read(); };
+    retryReceipt.current = retry;
+    void read();
+    return () => {
+      current = false;
+      if (retryReceipt.current === retry) retryReceipt.current = undefined;
+    };
   }, [receiptStore]);
   useEffect(() => {
     if (!enabled) return;
@@ -260,10 +279,14 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       : preview.completionReference && <p>Linked review is unavailable.</p>}
   </section>;
 
+  const receiptProblem = receiptError && <>
+    <p role="alert">{receiptError}</p>
+    <Button size="sm" onClick={() => retryReceipt.current?.()}>Retry saved offer check</Button>
+  </>;
   if (uncertainSend || !enabled) {
     if (!uncertainSend && !note && !receiptError) return null;
     return <section class="decision-panel" aria-label="Saved review offer check">
-      {receiptError && <p role="alert">{receiptError}</p>}
+      {receiptProblem}
       {note && <p class="muted" role="status">{note}</p>}
       {uncertainSend && <>
         <p>Check the review offer saved on this device without sending it again.</p>
@@ -284,7 +307,7 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     const awaiting = (activeOffer?.status === "offered");
     return <section class="decision-panel" aria-label="Send review coverage">
       {note && <p class="muted" role="status">{note}</p>}
-      {receiptError && <p role="alert">{receiptError}</p>}
+      {receiptProblem}
       {receiptStore === null && canOffer && <p>Mini cannot save review offer checks for this task here.</p>}
       {activeOffer ? <>
         <p role="status">{awaiting ? `Waiting for ${named?.name ?? "the teammate"} to accept this review.`

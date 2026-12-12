@@ -498,3 +498,25 @@ it("retries an unavailable Team Board coverage read without accepting or resendi
   expect(root.textContent).not.toContain("Could not check review coverage");
   expect(request.mock.calls.map(([method, path]) => [method, path])).toEqual(Array.from({ length: 2 }, () => ["GET", "/tasks/task/review-coverage"]));
 });
+
+it("recovers an unreadable private coverage check without asking Portal or rewriting the receipt", async () => {
+  const receipt = { toUserId: "backup", requestId: "review_request_fixture", reviewedTaskRevision: revision, workflowRevision: "rule" };
+  const storage: CoverageReceiptStore = {
+    read: vi.fn().mockRejectedValueOnce(new Error("Temporary private storage refusal")).mockResolvedValueOnce(receipt),
+    save: vi.fn().mockResolvedValue(false),
+    clear: vi.fn().mockResolvedValue(false),
+  };
+  const request = vi.fn();
+  await mount({ request }, "lead", { ...task, column: "done" }, "new-rule", undefined, storage, false);
+  await vi.waitFor(() => expect(root.textContent).toContain("could not read the saved review offer check"));
+  expect(find("Check sent offer")).toBeUndefined();
+  const retry = find("Retry saved offer check");
+  if (!retry) throw new Error("Missing retry for private coverage check");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(find("Check sent offer")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("could not read the saved review offer check");
+  expect(storage.read).toHaveBeenCalledTimes(2);
+  expect(storage.save).not.toHaveBeenCalled();
+  expect(storage.clear).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+});
