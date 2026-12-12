@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
 import { Popup } from "./common";
-import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity, type PickerState } from "../core/identity";
+import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity } from "../core/identity";
 import type { Tab } from "../core/types";
 import type { OpenedBy } from "../core/kinOpened";
 import { mini } from "../mini";
@@ -23,24 +23,27 @@ const ICON: Record<Identity["kind"], string> = { personal: "user", project: "fol
 export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) {
   const choices = pickerChoices(profiles.value);
   const current = Math.max(0, choices.findIndex((c) => sameIdentity(c, newTabIdentity.value)));
-  const [s, setS] = useState<PickerState>({ index: current, open: true });
+  const [highlighted, setHighlighted] = useState(() => choices[current]!);
+  const index = choices.findIndex((c) => sameIdentity(c, highlighted));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
-    const r = pickerKey(s, e.key, choices.length);
+    const start = index < 0 && e.key === "ArrowUp" ? 0 : index;
+    const r = pickerKey({ index: start, open: true }, e.key, choices.length);
     if (!r.handled) return;
     e.preventDefault(); e.stopPropagation();
-    if (e.repeat && r.chose !== undefined) return;
-    setS({ ...r.state, open: true });
+    if ((e.repeat && r.chose !== undefined) || (index < 0 && (e.key === "Enter" || e.key === " "))) return;
+    if (e.key === "Escape") return;
+    setHighlighted(choices[r.state.index]!);
     if (r.chose !== undefined) onChose(choices[r.chose]!);
   };
   return (
-    <div ref={ref} class="id-list" role="listbox" tabIndex={0} aria-label="Profile for new tabs" aria-activedescendant={`id-opt-${s.index}`} onKeyDown={onKey}>
+    <div ref={ref} class="id-list" role="listbox" tabIndex={0} aria-label="Profile for new tabs" aria-activedescendant={index < 0 ? undefined : `id-opt-${index}`} onKeyDown={onKey}>
       {choices.map((c, i) => {
         const l = labelOf(c, profiles.value);
         return (
-          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === s.index} onClick={() => onChose(c)}
+          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === index} onClick={() => onChose(c)}
             lead={<Icon name={ICON[l.kind]} size={12} />} title={l.label} meta={i < 9 ? <kbd>{i + 1}</kbd> : undefined}
             trail={sameIdentity(c, newTabIdentity.value) ? <Icon name="check" size={12} /> : undefined} />
         );
