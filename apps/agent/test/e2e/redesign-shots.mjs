@@ -426,6 +426,9 @@ try {
     });
     await t.shot("7-done");
     await step("chat: the top of the reply, where the cards are", async () => {
+      // A finished run's steps fold to their head: open every folded block first, so the cards are on screen.
+      await t.frame().evaluate(() => { for (const b of document.querySelectorAll('.steps-toggle[aria-expanded="false"]')) b.click(); });
+      await sleep(200);
       await t.frame().evaluate(() => { const el = document.querySelector(".sub-card, .fan-card"); el?.scrollIntoView({ block: "start" }); });
       await sleep(400);
     });
@@ -437,6 +440,9 @@ try {
     await step("chat narrow: the stored chat opens", async () => { await n.f.getByText("Here is what I found across").first().waitFor({ timeout: 20000 }); await sleep(800); });
     await n.shot("7-done");
     await step("chat narrow: the cards", async () => {
+      // A finished run's steps fold to their head: open every folded block first, so the cards are on screen.
+      await n.frame().evaluate(() => { for (const b of document.querySelectorAll('.steps-toggle[aria-expanded="false"]')) b.click(); });
+      await sleep(200);
       await n.frame().evaluate(() => { const el = document.querySelector(".sub-card, .fan-card"); el?.scrollIntoView({ block: "start" }); });
       await sleep(400);
     });

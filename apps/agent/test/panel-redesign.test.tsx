@@ -114,6 +114,9 @@ describe("the panel's transcript, as words", () => {
     const still = [step("a", "Read", { startedAt: T0, endedAt: undefined, status: "waiting" })];
     expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined }), still)).toBe("Interrupted · 1 step");
     expect(activitySummary(run("r", { status: "done", endedAt: T0 + 300 }), [must(seven[0])])).toBe("Worked for under 1s · 1 step");
+    // Failed tool calls are counted at the end of the line, with an end or without.
+    expect(activitySummary(run("r"), [...two.slice(0, 1), step("x", "Write", { status: "error" })])).toMatch(/· 1 failed$/);
+    expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined }), [step("x", "Write", { status: "error", endedAt: undefined })])).toBe("Interrupted · 1 step · 1 failed");
     expect(liveLine({ status: "running" }, [step("a", "Read the page"), step("b", "Search the notes", { status: "running" })])).toBe("Search the notes");
     expect(liveLine({ status: "running" }, [])).toBe("Thinking");
     expect(liveLine({ status: "waiting" }, [])).toBe("Waiting for you");

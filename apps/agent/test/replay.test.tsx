@@ -574,6 +574,8 @@ describe("Replay: from a step of the run view", () => {
   const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent ?? "";
   const stepRow = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button.step")].find((b) => b.textContent?.includes(title));
   const entry = () => root.querySelector<HTMLElement>(".ag-replay-step");
+  // A finished run's steps fold to their head: open every folded block before looking for a row.
+  const openSteps = () => act(() => root.querySelectorAll<HTMLButtonElement>('.steps-toggle[aria-expanded="false"]').forEach((b) => b.click()));
   const inEntry = (text: string) => [...(entry()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
   // Turn 1's run made src/b.ts, so its step has a turn after it to rewind to.
   // The run view lists a run's steps from its segments.
@@ -583,6 +585,7 @@ describe("Replay: from a step of the run view", () => {
   it("off: an opened step row offers no way into Replay", async () => {
     const { c } = await setup({}, { runs: withFirstStep() });
     await show(c);
+    await openSteps();
     await click(stepRow("Edit a.ts"));
     expect(entry()).toBeNull();
     expect(stepRow("Make b.ts")!.getAttribute("aria-expanded")).toBeNull();
@@ -594,6 +597,7 @@ describe("Replay: from a step of the run view", () => {
     const rewind = c.rewindToMessage.bind(c);
     c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
     await show(c);
+    await openSteps();
     // A step with no detail of its own opens to the way into Replay.
     const row = stepRow("Make b.ts")!;
     expect(row.getAttribute("aria-expanded")).toBe("false");
@@ -617,6 +621,7 @@ describe("Replay: from a step of the run view", () => {
     const rewind = c.rewindToMessage.bind(c);
     c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
     await show(c);
+    await openSteps();
     await click(stepRow("Make b.ts"));
     await click(inEntry("Rewind to here"));
     await settleUntil(() => !!slider() && document.activeElement?.textContent?.trim() === "Rewind to here");
@@ -635,6 +640,7 @@ describe("Replay: from a step of the run view", () => {
   it("on the newest turn offers only the world view, and waits while a run goes", async () => {
     const { c } = await setup(undefined, { runs: withFirstStep() });
     await show(c);
+    await openSteps();
     await click(stepRow("Edit a.ts"));
     expect(inEntry("Rewind to here")).toBeUndefined();
     expect(entry()!.textContent).toContain("This is the newest turn, so there is nothing after it to rewind.");

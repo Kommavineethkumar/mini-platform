@@ -417,7 +417,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-starters li { min-width: 0; max-width: 100%; }
 .bot-starter { max-width: 100%; height: auto; min-height: 28px; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .bot-turn { align-self: flex-start; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); margin-bottom: -6px; }
-.run-working { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
+.run-working { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .bs-access { font-size: 11.5px; }
 
 /* ---------------------------------------------------------------- making a bot: the steps beside the chat it will open with */
@@ -974,44 +974,74 @@ button.bot-working-open:hover { background: var(--wash); }
 @media (forced-colors: active) {
   .bs-sidebar, .bs-card, .bs-stat, .bs-trigger-card, .bs-handoff-row, .bs-dlq-row, .bs-preview-card, .bs-circuit, .bs-badge, .bs-table-wrap,
   .ag-inspector, .ag-inspector-sheet, .ag-palette, .ag-plus-menu, .ag-mention-menu, .ag-queue-chip, .ag-fork-badge, .ag-ctx-bar,
-  .diff-card, .plan-card, .review-card, .review-finding, .ag-wt-done, .term-view, .read-view, .subagent-card, .sub-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
+  .diff-card, .plan-card, .review-card, .review-finding, .ag-wt-done, .term-view, .read-view, .subagent-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
   .bs-bot[aria-current="true"], .bs-tpl[aria-pressed="true"], .bs-day[aria-pressed="true"], .ag-palette-item[aria-selected="true"], .ag-filter-bar button[aria-pressed="true"], .ag-imode-seg button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .bs-dot, .ag-status-dot { border: 1px solid CanvasText; }
   .diff-add { border-left: 3px solid Highlight; }
   .diff-del { border-left: 3px dashed CanvasText; }
+  .sdot { border: var(--bw) solid CanvasText; }
 }
 
 /* ---------------------------------------------------------------- Workspace 2.0: run timeline */
 .run-clock { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
-.run-clock[data-live] { color: var(--agent-ink); }
-.run-escalated { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--warn-ink); }
+.run-escalated { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .run-waiting { padding: var(--sp-05) 0; }
 .run-steps { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.step-escalate { display: flex; align-items: center; gap: var(--sp-15); padding: 5px 9px; border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: inset 2px 0 0 var(--warn-ink); font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.step-escalate { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .explore-head { display: flex; align-items: center; gap: var(--sp-15); width: 100%; min-width: 0; border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; padding: var(--sp-1) var(--sp-15); color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .explore-head:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .explore-body { display: flex; flex-direction: column; gap: var(--sp-05); margin: var(--sp-05) 0 var(--sp-05) var(--sp-2); padding-left: var(--sp-2); border-left: 1px solid var(--hair2); min-width: 0; }
 
-/* parallel sub-agents */
-.fan-card { padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 0 var(--agent-line); font-size: var(--fs-sm); min-width: 0; }
-.fan-top { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-15); }
-.fan-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--sp-15); }
-.fan-child { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--canvas-shadow); }
-.fan-child.error { box-shadow: var(--canvas-shadow), inset 2px 0 0 var(--danger); }
-/* The head is one line in every card (the face, the name, the status word; a long name is cut), so the task under it
-   starts at the same height across a row of cards. The model and the two links are the card's last row, held to its
-   foot: the model at the start (cut when long), the links one group at the end. */
-.fan-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+/* The chat's run timeline: no box around a run's steps, rows lined up under the head's chevron, one muted line each.
+   Colour only for failure and for "needs you"; the action id is in the opened detail, not on the row. */
+.steps.steps-chat { --step-indent: calc(var(--sp-1) + var(--sp-4) + var(--sp-2)); container: steps-chat / inline-size; padding: 0; gap: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.steps-chat .steps-head { padding: 0; }
+.steps-label { flex: none; }
+.steps-fam, .steps-now { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps-now { color: var(--ink2); }
+.steps-failed { flex: none; color: var(--danger-ink); }
+.steps-list { display: flex; flex-direction: column; gap: 0; min-width: 0; padding-top: var(--sp-05); }
+.steps-trace { flex: none; margin-inline-start: auto; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.steps-chat:is(:hover, :focus-within) .steps-trace { opacity: 1; pointer-events: auto; }
+.steps-chat .step { gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); }
+.steps-chat .step:is(.running, .waiting) { color: var(--ink); }
+.steps-chat .step:not([aria-expanded]) { cursor: default; }
+.steps-chat .step:not([aria-expanded]):hover { background: transparent; }
+.steps-chat .step .a { display: none; }
+.steps-chat .result { background: var(--wash); box-shadow: none; }
+.steps-chat .explore-head { gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.steps-chat .explore-body { margin: 0 0 var(--sp-1) var(--step-indent); padding-left: 0; border-left: 0; gap: 0; }
+/* One spinner per run: a running row nested in a sub-agent or an explore batch shows a static dot. */
+:is(.sub-steps, .explore-body) .step.running .sicon > .mini-spin { display: none; }
+:is(.sub-steps, .explore-body) .step.running .sicon::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); }
+
+/* parallel sub-agents: a list under the row with one hairline, not a grid of cards. Each child is up to three lines:
+   the head (face, name, state word), the time and steps, the links; then the task; then the report. */
+.fan-card { position: relative; min-width: 0; margin: 0 0 var(--sp-15) var(--step-indent, calc(var(--sp-1) + var(--sp-4) + var(--sp-25))); padding: var(--sp-05) 0 var(--sp-05) var(--sp-25); border-inline-start: var(--bw) solid var(--hair2); font-size: var(--fs-sm); }
+/* Visually hidden, read aloud (the same clip as .visually-hidden): the top line repeats the row, tokens and model are detail. */
+.fan-top, .fan-model, .fan-tok { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.fan-grid { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.fan-child { position: relative; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto; grid-template-areas: "head meta foot" "task task task" "report report report"; align-items: center; column-gap: var(--sp-2); min-width: 0; padding: var(--sp-05) 0; }
+.fan-head { grid-area: head; display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .fan-name { font-weight: var(--fw-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fan-status { font-size: var(--fs-meta); color: var(--muted); flex: none; white-space: nowrap; }
-.fan-task { color: var(--ink2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.fan-meta { display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; min-width: 0; font-size: var(--fs-meta); }
+.fan-status[data-state="waiting"]:not([data-queued]) { color: var(--agent-ink); }
+.fan-status:is([data-state="failed"], [data-state="lost"]) { color: var(--danger-ink); }
+.fan-task { grid-area: task; font-size: var(--fs-meta); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.fan-meta { grid-area: meta; color: var(--muted); display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; min-width: 0; font-size: var(--fs-meta); }
 .fan-meta > * { flex: none; white-space: nowrap; }
-.fan-report { font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.fan-report.error { color: var(--danger-ink); }
-.fan-foot { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; margin-top: auto; padding-top: var(--sp-05); font-size: var(--fs-meta); }
+.fan-report { grid-area: report; font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.fan-report.error { color: var(--danger-ink); -webkit-line-clamp: 2; }
+.fan-foot { grid-area: foot; display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; margin-top: 0; padding-top: 0; font-size: var(--fs-meta); }
 .fan-model { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fan-acts { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; margin-left: auto; white-space: nowrap; }
+/* A narrow block (a 360px window): no families in the head; a fan-out child drops its task line and puts its time and
+   steps on line 2. After the fan rules so it wins over them. */
+@container steps-chat (max-width: 26rem) {
+  .steps-fam { display: none; }
+  .fan-child { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head foot" "meta meta" "report report"; }
+  .fan-task { display: none; }
+}
 /* Labs: Crew. One lead, its crew and the merged summary, joined by rails in each sub-agent's colour. */
 .crew { --rail: var(--hair2); --n: 1; display: flex; flex-direction: column; gap: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: var(--fs-sm); min-width: 0; }
 .crew-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding-bottom: var(--sp-2); margin-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); }
@@ -1158,7 +1188,12 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-cp-files { font-size: var(--fs-meta); }
 .ag-cp-mark { padding-left: var(--sp-2); color: var(--agent-ink); }
 .ag-ctx-file { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); }
-.explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible, .step:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Secondary actions shown on hover or focus are always shown on touch (no hover) and in forced colours (below). */
+@media (hover: none), (pointer: coarse) { :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { opacity: 1; pointer-events: auto; } }
+@media (forced-colors: active) { :is(.steps-trace, .sub-more, .fan-trace) { opacity: 1; pointer-events: auto; } }
+:root[data-motion="reduced"] :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.steps-trace, .step-chev, .sub-more, .fan-trace) { transition: none; } }
 
 /* ---------------------------------------------------------------- backdrop and the hero composer (a new chat)
    The dithered forest sits behind everything in the main pane. A new chat shows all of it with the composer as a
@@ -1198,6 +1233,7 @@ button.todo-strip:hover { background: var(--hover); }
    message is re-sampled on every scrolled frame, so the messages use a denser fill and no blur: the same reading
    surface, drawn once. */
 .ag-art-thread .msg-agent { background: var(--cushion-msg); box-shadow: 0 0 0 1px var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-25) var(--sp-35); margin-inline: -14px; }
+.ag-art-thread .steps-chat { background: var(--cushion-msg); box-shadow: 0 0 0 var(--bw) var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-35); margin-inline: calc(-1 * var(--sp-35)); }
 .ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-msg-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .note-line > span { padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--cushion-msg); }
 .ag-art-thread .think summary { background: var(--cushion-msg); }

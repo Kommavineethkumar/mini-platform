@@ -91,15 +91,15 @@
 .ag-panel .pn-act[data-live] .pn-act-t { animation: pn-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
 /* Opened: plain rows of a small icon and a quiet label. No panel behind the list and no rule down its side. */
 .ag-panel .pn-act-steps { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
-.ag-panel .pn-act-steps .steps { padding: 0; gap: 0; background: transparent; box-shadow: none; }
+.ag-panel .pn-act-steps .steps { --step-indent: calc(var(--sp-4) + var(--sp-15)); padding: 0; gap: 0; background: transparent; box-shadow: none; }
 .ag-panel .pn-act-steps .step { gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-15) 0 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .ag-panel .pn-act-steps .step:hover { color: var(--ink); }
-.ag-panel .pn-act-steps .step.ok .sicon > * { color: var(--faint); }
-.ag-panel .pn-act-steps .step .a { font-weight: var(--fw-regular); color: var(--faint); }
+.ag-panel .pn-act-steps .step .a { display: none; }
 .ag-panel .pn-act-steps .explore-head { padding: 0 var(--sp-15) 0 0; min-height: var(--hit-sm); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .ag-panel .pn-act-steps .explore-body { margin-left: var(--sp-4); padding-left: 0; border-left: 0; }
-/* The tool call in hand shimmers in the opened list too. */
-.ag-panel .pn-act-steps :is(.step.running, .explore.live .explore-head) .t { animation: pn-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
+/* The live line holds the one spinner: the call in hand shows a static muted dot in the opened list. */
+.ag-panel .pn-act-steps :is(.step.running .sicon, .explore.live .explore-head .sicon) > .mini-spin { display: none; }
+.ag-panel .pn-act-steps :is(.step.running .sicon, .explore.live .explore-head .sicon)::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); }
 @keyframes pn-breathe { from { opacity: 1; } to { opacity: .6; } }
 
 /* What an ended run left: one compact card each for its files, its sources and its sub-agents. Each is a button. */
@@ -156,10 +156,10 @@
 .ag-panel .composer:not(.hero) .send:not(.stop):disabled { background: var(--fill2); color: var(--faint); }
 
 /* Reduce Motion (the in-app setting, or the system's unless the person picked Full): the loops stop. */
-:root[data-motion="reduced"] .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps :is(.step.running, .explore.live .explore-head) .t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-jump > .btn) { animation: none; }
+:root[data-motion="reduced"] .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-jump > .btn) { animation: none; }
 :root[data-motion="reduced"] .ag-panel .pn-card > svg { transition: none; transform: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps :is(.step.running, .explore.live .explore-head) .t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-jump > .btn) { animation: none; }
+  :root:not([data-motion="full"]) .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff, .pn-card, .pn-jump > .btn) { animation: none; }
   :root:not([data-motion="full"]) .ag-panel .pn-card > svg { transition: none; transform: none; }
 }
 @media (forced-colors: active) {

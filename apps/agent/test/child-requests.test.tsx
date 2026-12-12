@@ -257,8 +257,9 @@ describe("a step whose sub-agent is held on the person", () => {
     expect(row.classList.contains("running")).toBe(true);
     expect(row.querySelector(".mini-spin")).not.toBeNull();
     expect(row.querySelector(".step-held")).toBeNull();
-    // Counted from the child's own start, as the Agents list counts it.
-    expect(one(".run-clock", row).textContent).toBe("4s");
+    // The row keeps no clock of its own: the sub-agent's head counts from the child's own start, as the Agents list counts it.
+    expect(row.querySelector(".run-clock")).toBeNull();
+    expect(one(".sub-card .sub-head .run-clock").textContent).toBe("4s");
   });
 
   it("a parallel step with a child that asks: no spinner on the row, and the child's face and word wait for you", async () => {
