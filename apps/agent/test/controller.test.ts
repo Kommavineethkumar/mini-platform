@@ -2780,7 +2780,7 @@ describe("Sending before the model list arrives", () => {
       await dispatched(requests,1);
       await c.session.idle();
       expect(requests).toHaveLength(1);
-      expect(lastUser(requests[0]!)).toContain(changedText);
+      expect(lastUser(requests[0] as CompleteRequest)).toContain(changedText);
     } finally { release(); await c.session.idle(); await c.dispose(); }
   });
 
