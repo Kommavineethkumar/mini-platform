@@ -236,6 +236,34 @@ it("keeps the original Agent plan private when cancelling its reviewer preview",
   expect(f.complete).not.toHaveBeenCalled();
 });
 
+it("retries the private Agent send list without falsely reporting it empty", async () => {
+  const calls = vi.fn(async (_account, method, path) => {
+    expect([method, path]).toEqual(["GET", "/me"]);
+    return { user: { id: seed.assigneeId } };
+  });
+  const f = fixture(seed, calls);
+  const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  const item = hash(seed);
+  const index = "assigned-review-checks.v1." + hash([seed.account, seed.orgId, seed.hostWorkspace, seed.projectId, seed.assigneeId]);
+  f.journal.set(index, [{ id: item, at: Date.now(), ref: seed }]);
+  f.journal.set("assigned-plan.v1." + item, { v: 1, operationId: "d54f97e8-7414-4fae-9c99-e2e6bd40ce86",
+    intentDigest: "a".repeat(64), planSave: { admissionId: "held", digest: "b".repeat(64) },
+    reviewSend: { admissionId: "held", resultId: "result", reviewerId: "reviewer", reviewColumn: "review",
+      previewDigest: "c".repeat(64), workflowRevision: "workflow" } });
+  const original = f.mini.kv.get;
+  const read = vi.fn(original).mockRejectedValueOnce(new Error("Fixture check list unavailable"));
+  f.mini.kv.get = read as typeof original;
+  await act(async () => render(h(AgentSendChecks, { mini: f.mini }), root));
+  await waitText("Agent could not load your checks.");
+  expect(root.textContent).not.toContain("No saved Agent sends to check here.");
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry Agent send list"), "Retry Agent send list");
+  await act(() => { retry.click(); retry.click(); });
+  await waitText("Agent plan send ·");
+  expect(read.mock.calls.filter(([key]) => key === index)).toHaveLength(2);
+  expect(calls.mock.calls).toEqual(Array.from({ length: 2 }, () => [seed.account, "GET", "/me"]));
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
 it("hides the private send checks immediately when the Agent workspace changes", async () => {
   const calls = vi.fn(async (_account, method, path) => {
     expect(method).toBe("GET");
