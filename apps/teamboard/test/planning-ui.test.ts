@@ -711,6 +711,26 @@ describe("the timeline view", () => {
     expect(host.querySelector(".tb-cols")).toBeTruthy();
   });
 
+  it("keeps a view picked before delayed preferences finish loading", async () => {
+    const read = sdk.mini.kv.get.getMockImplementation();
+    if (!read) throw new Error("Expected preference store fixture");
+    const saved = { view: "timeline", sort: { key: "title", dir: "desc" } };
+    let release = () => {};
+    const pending = new Promise(resolve => { release = () => resolve(saved); });
+    sdk.mini.kv.get.mockImplementation(async key => key === "teamboard.view.prj_1" ? pending : read(key));
+    try {
+      await mount();
+      await click(button("Table", byLabel("View", host)));
+      expect(host.querySelector("table.tv")).not.toBeNull();
+      expect(sdk.mini.kv.set).not.toHaveBeenCalledWith("teamboard.view.prj_1", expect.anything(), expect.anything());
+      await act(async () => { release(); });
+      await flush();
+      expect(host.querySelector("table.tv")).not.toBeNull();
+      expect(host.querySelector('th[aria-sort="descending"]')?.textContent).toContain("Title");
+      expect(sdk.mini.kv.set).toHaveBeenCalledExactlyOnceWith("teamboard.view.prj_1", { ...saved, view: "table" }, "acct/ws_1");
+    } finally { release(); sdk.mini.kv.get.mockImplementation(read); }
+  });
+
   it("comes back as the timeline next time", async () => {
     sdk.kv.set("teamboard.view.prj_1", { view: "timeline", sort: null });
     await mount();

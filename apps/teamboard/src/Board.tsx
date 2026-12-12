@@ -27,7 +27,7 @@ import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
 import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, searchTasks, toggleQuick } from "./triage";
 import type { Quick } from "./triage";
 import { DEFAULT_PREFS, nextSort, nextView, parsePrefs, prefsKey } from "./table";
-import type { Sort, ViewMode } from "./table";
+import type { Sort, ViewMode, ViewPrefs } from "./table";
 import { UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoMessage } from "./undo";
 import type { UndoMove } from "./undo";
 import { keyIntent, stepIndex } from "./keys";
@@ -370,13 +370,22 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // the view and sort are remembered for this workspace or project
   const prefs = useMemo(() => viewStore(ctx.workspace), [ctx.workspace]);
-  const prefsLoaded = useRef(false);
+  const prefKey = prefsKey(ctx);
+  const prefsRead = useMemo(() => ({ pending: {} as Partial<ViewPrefs> | undefined }), [prefs, prefKey]);
+  const savePrefs = (value: ViewPrefs) => { void prefs.set(prefKey, value).catch(() => {}); };
   useEffect(() => {
     let off = false;
-    prefs.get(prefsKey(ctx)).then((raw) => { if (!off) { const p = parsePrefs(raw); setView(p.view); setSort(p.sort); } }).catch(() => {}).finally(() => { prefsLoaded.current = true; });
+    prefs.get(prefKey).then((raw) => {
+      if (off) return;
+      const pending = prefsRead.pending;
+      const resolved = { ...parsePrefs(raw), ...pending };
+      prefsRead.pending = undefined;
+      setView(resolved.view); setSort(resolved.sort);
+      // A click made while storage was loading wins for just that preference.
+      if (pending && Object.keys(pending).length) savePrefs(resolved);
+    }).catch(() => { if (!off) prefsRead.pending = undefined; });
     return () => { off = true; };
-  }, [prefs, ctx.project]);
-  const savePrefs = (v: ViewMode, s: Sort | null) => { if (prefsLoaded.current) void prefs.set(prefsKey(ctx), { view: v, sort: s }).catch(() => {}); };
+  }, [prefs, prefKey, prefsRead]);
   const keepPendingAdd = () => {
     if (!quickAddFlight.current) return false;
     say("Wait for the task creation to finish before switching.");
@@ -385,9 +394,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const startAdding = (column: string) => { if (!keepPendingAdd()) setAdding(column); };
   const chooseView = (v: ViewMode) => {
     if (v === view || keepPendingAdd()) return;
-    setView(v); savePrefs(v, sort);
+    setView(v);
+    if (prefsRead.pending) prefsRead.pending.view = v;
+    else savePrefs({ view: v, sort });
   };
-  const chooseSort = (key: string) => { const s = nextSort(sort, key); setSort(s); savePrefs(view, s); };
+  const chooseSort = (key: string) => {
+    const s = nextSort(sort, key);
+    setSort(s);
+    if (prefsRead.pending) prefsRead.pending.sort = s;
+    else savePrefs({ view, sort: s });
+  };
 
   // A task named in view params opens after its board loads.
   const initialTask = taskParam(mini.view.params);
