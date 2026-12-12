@@ -74,7 +74,7 @@ describe("going to a page", () => {
     }
   });
   it("refuses an out-of-range page even when a valid passage id was supplied", () => {
-    const block = model.blocks.find((b) => b.page === 5)!;
+    const block = model.blocks.find((b) => b.page === 5) as (typeof model.blocks)[number];
     expect(dry("reader.goto.v1", { page: 40, blockId: block.id }).run).toMatchObject({ refused: true, page: null });
   });
   it("the page you are on says so", () => {
