@@ -9,7 +9,7 @@ const overlay = vi.fn();
 const stored = vi.fn();
 const network = vi.fn();
 vi.mock("../webview", () => ({ wv: { origins, overlay, stored, network } }));
-const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], letThrough: [] as string[], letThroughOutside: [] as string[], lets: [] as [string, string, boolean][], every: [] as [string, string, boolean][], everySites: [] as [string, string[], boolean][], widens: [] as [string, string[], boolean][], calls: [] as [string, string, boolean][], noted: [] as [string, unknown][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
+const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], letThrough: [] as string[], letThroughOutside: [] as string[], lets: [] as [string, string, boolean][], every: [] as [string, string, boolean][], everySites: [] as [string, string[], boolean][], widens: [] as [string, string[], boolean][], calls: [] as [string, string, boolean][], noted: [] as [string, unknown][], onOther: [] as [string, string, string[], boolean, boolean][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
 vi.mock("../xrayCuts", async () => {
   const { signal } = await import("@preact/signals");
   return {
@@ -33,6 +33,9 @@ vi.mock("../xrayCuts", async () => {
     setCuts: (id: string, sites: string[], cut: boolean) => { for (const site of sites) cutState.calls.push([id, site, cut]); },
     blockedHostsFor: (now: { paused: boolean; sites: string[]; everywhere: string[] }) => (now.paused ? [] : [...new Set([...now.sites, ...now.everywhere])].sort()),
     noteStopped: (id: string, r: unknown) => { cutState.noted.push([id, r]); },
+    setCutsOn: (page: string, sites: string[], cut: boolean, isPrivate: boolean) => { cutState.onOther.push(["cuts", page, [...sites], cut, isPrivate]); },
+    setLetThroughOn: (page: string, sites: string[], on: boolean, isPrivate: boolean) => { cutState.onOther.push(["let", page, [...sites], on, isPrivate]); },
+    liftEverywhere: (site: string, isPrivate: boolean) => { cutState.onOther.push(["lift", site, [], false, isPrivate]); return () => { cutState.onOther.push(["unlift", site, [], true, isPrivate]); }; },
   };
 });
 const copied = vi.hoisted(() => ({ texts: [] as string[], ok: true }));
@@ -510,6 +513,28 @@ describe("X-ray in site information", () => {
     expect(root.querySelector(".xray-threads-done")).toBeNull();
     xrayThreadsOn.value = false;
     cutState.page = ""; cutState.everywhere = []; cutState.everywhereOutside = []; cutState.isPrivate = false; cutState.calls = []; cutState.widens = [];
+    mocked.cuts.value = {}; mocked.everywhere.value = [];
+  });
+
+  it("lists cuts kept for other sites from this page, and lifts one only on the person's press, with Undo", async () => {
+    cutState.page = "news.test"; cutState.onOther = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [] });
+    await act(async () => { mocked.cuts.value = { "news.test": ["ads.test"], "shop.test": ["px.test", "ads.test"] }; mocked.everywhere.value = ["doubleclick.net"]; });
+    await show();
+    const open = found([...root.querySelectorAll(".xray-allcuts button")].find((b) => b.textContent === "Cuts on other sites, 2")) as HTMLButtonElement;
+    expect(root.querySelector(".xray-allcuts-sites"), "closed until pressed").toBeNull();
+    await act(async () => { open.click(); });
+    expect([...root.querySelectorAll(".xray-allcuts-sites li")].map((li) => li.textContent)).toEqual(["shop.test · 2 sites cut: px.test and ads.testUncut all"]);
+    expect([...root.querySelectorAll(".xray-allcuts-everywhere li")].map((li) => li.textContent)).toEqual(["doubleclick.netUncut"]);
+    expect(cutState.onOther, "opening the list changes nothing").toEqual([]);
+    await act(async () => { (found([...root.querySelectorAll(".xray-allcuts-sites button")].find((b) => b.textContent === "Uncut all")) as HTMLButtonElement).click(); });
+    expect(cutState.onOther).toEqual([["cuts", "shop.test", ["px.test", "ads.test"], false, false]]);
+    expect(root.querySelector(".xray-allcuts-done")?.textContent).toContain("Uncut 2 sites on shop.test.");
+    await act(async () => { (found(root.querySelector(".xray-allcuts-done button")) as HTMLButtonElement).click(); });
+    expect(cutState.onOther[1]).toEqual(["cuts", "shop.test", ["px.test", "ads.test"], true, false]);
+    await act(async () => { (found([...root.querySelectorAll(".xray-allcuts-everywhere button")].find((b) => b.textContent === "Uncut")) as HTMLButtonElement).click(); });
+    expect(cutState.onOther[2]).toEqual(["lift", "doubleclick.net", [], false, false]);
+    cutState.page = ""; cutState.onOther = [];
     mocked.cuts.value = {}; mocked.everywhere.value = [];
   });
 
