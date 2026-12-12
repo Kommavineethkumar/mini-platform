@@ -46,7 +46,13 @@ export interface PlanCardProps {
 
 export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardProps) {
   const [risksOpen, setRisksOpen] = useState(false);
-  const [revising, setRevising] = useState(false);
+  const [revising, showRevision] = useState(false);
+  const revisionOpen = useRef(false);
+  const setRevising = (open: boolean) => {
+    revisionOpen.current = open;
+    composingFeedback.current = false;
+    showRevision(open);
+  };
   const [feedback, setFeedback] = useState("");
   const [sent, setSent] = useState("");
   const decided = useRef(false);
@@ -65,7 +71,7 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   };
   const revise = (value: string) => {
     const t = value.trim();
-    if (!canAct || !t || busy || decided.current || composingFeedback.current || !onRevisePlan) return;
+    if (!canAct || !revisionOpen.current || !t || busy || decided.current || composingFeedback.current || !onRevisePlan) return;
     decided.current = true;
     setSent("Sent back for changes.");
     setRevising(false);
@@ -125,7 +131,7 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
         <div class="plan-acts" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", alignItems: "center" }}>
           {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy} onClick={() => approve()}>Approve & Execute</Button>}
           {onApprovePlan && <Button size="sm" disabled={busy} onClick={() => approve("full")}>Approve (Full auto)</Button>}
-          {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy} expanded={revising} onClick={() => setRevising(!revising)}>Revise…</Button>}
+          {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy} expanded={revising} onClick={() => setRevising(!revisionOpen.current)}>Revise…</Button>}
         </div>
       )}
       {canAct && revising && onRevisePlan && (
