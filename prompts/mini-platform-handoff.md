@@ -17214,3 +17214,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer a read-only branch-list retry on failure, keep the title, branch, and typed base, and do not create a worktree until separately requested.
 
 **Verification:** 49afeb081; both intended failures reproduced, then 126 focused synthetic tests and full Agent TypeScript passed. No actual worktree created.
+
+## Prompt 2004: Browser Peek promotes only the address the user saw
+
+**Status:** Verified on main (6180a726a). Not deployed.
+
+**Prompt:** Ignore Keep tab and Open in split actions from an earlier preview address after it navigates. A fresh action still promotes the current address.
+
+**Verification:** 6180a726a; reproduced both stale controls, then eight focused tests and full Browser TypeScript passed. No live browsing or native test.
