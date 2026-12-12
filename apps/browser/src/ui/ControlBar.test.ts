@@ -171,6 +171,21 @@ it("does not claim Stop succeeded until the tab release finishes", async () => {
   expect(toast).toHaveBeenCalledWith("The tab is yours now.");
 });
 
+it("does not issue Stop twice while waiting for the same tab to release", async () => {
+  let release = () => {};
+  agent.stopAgent.mockReturnValueOnce(new Promise<void>(resolve => { release = resolve; }));
+  await show(h(ControlBar, { tab: tab() }));
+  const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Stop");
+  if (!button) throw new Error("Missing Stop button");
+  try {
+    await act(() => { button.click(); button.click(); });
+    expect(agent.stopAgent).toHaveBeenCalledExactlyOnceWith("ag");
+    expect(button.disabled).toBe(true);
+    expect(toast).not.toHaveBeenCalled();
+  } finally { await act(async () => release()); }
+  expect(toast).toHaveBeenCalledExactlyOnceWith("The tab is yours now.");
+});
+
 it("reports an unconfirmed Stop without showing success if tab release fails", async () => {
   agent.stopAgent.mockRejectedValueOnce(new Error("Test release was not confirmed"));
   await show(h(ControlBar, { tab: tab() }));

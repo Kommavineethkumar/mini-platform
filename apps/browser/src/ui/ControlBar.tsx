@@ -2,6 +2,7 @@
 // back, or stop it. It drives the tab's control state (Tab.control / Tab.paused), which the agent actions check before every
 // step (agentGuard.ts). The page itself carries the agent's cursor, highlight and frame (overlay.ts).
 import { useEffect, useRef, useState } from "preact/hooks";
+import { signal } from "@preact/signals";
 import { Button, Icon } from "@mini/kit";
 import { accessGranted, accessRequests, answerAccess, grants, revokeAccess, type AccessRequest } from "../access";
 import type { Tab } from "../core/types";
@@ -14,11 +15,21 @@ const RECENT_MS = 15_000;
 /** A step older than this is no longer what the agent is doing: it is deciding what comes next. */
 const QUIET_MS = 6_000;
 
-const stop = (id: string) => {
-  void stopAgent(id).then(
-    () => mini.ui.toast("The tab is yours now."),
-    () => mini.ui.toastError("Browser couldn’t confirm Stop. Check who controls the tab before continuing."),
-  );
+const stopping = signal<ReadonlySet<string>>(new Set());
+
+const stop = async (id: string) => {
+  if (stopping.peek().has(id)) return;
+  stopping.value = new Set(stopping.peek()).add(id);
+  try {
+    await stopAgent(id);
+    mini.ui.toast("The tab is yours now.");
+  } catch {
+    mini.ui.toastError("Browser couldn’t confirm Stop. Check who controls the tab before continuing.");
+  } finally {
+    const rest = new Set(stopping.peek());
+    rest.delete(id);
+    stopping.value = rest;
+  }
 };
 
 /**
@@ -64,7 +75,7 @@ export function ControlBar({ tab }: { tab: Tab }) {
         <div class="ab-actions">
           <Button size="sm" kind="ghost" icon="pause" onClick={() => void pauseAgent(tab.id)}>Pause</Button>
           <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>
-          <Button size="sm" kind="ghost" icon="stop" class="ab-stop" onClick={() => stop(tab.id)}>Stop</Button>
+          <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={stopping.value.has(tab.id)} onClick={() => void stop(tab.id)}>Stop</Button>
         </div>
       </div>
     );
@@ -80,7 +91,7 @@ export function ControlBar({ tab }: { tab: Tab }) {
       <div class="ab-actions">
         <Button size="sm" kind="primary" icon="play" onClick={() => void resume(tab.id)}>{paused ? "Resume" : "Hand back"}</Button>
         {paused && <Button size="sm" icon="hand" onClick={() => void takeOver(tab.id)}>Take over</Button>}
-        <Button size="sm" kind="ghost" icon="stop" class="ab-stop" onClick={() => stop(tab.id)}>Stop</Button>
+        <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={stopping.value.has(tab.id)} onClick={() => void stop(tab.id)}>Stop</Button>
       </div>
     </div>
   );
@@ -107,7 +118,7 @@ function ActivePersonalTabBar({ tab, step }: { tab: Tab; step: { text: string; a
       </div>
       <div class="ab-actions">
         <Button size="sm" onClick={() => { revokeAccess(); mini.ui.toast("The agent can't use your tabs now."); }}>Take back access</Button>
-        <Button size="sm" kind="ghost" icon="stop" class="ab-stop" onClick={() => stop(tab.id)}>Stop</Button>
+        <Button size="sm" kind="ghost" icon="stop" class="ab-stop" disabled={stopping.value.has(tab.id)} onClick={() => void stop(tab.id)}>Stop</Button>
       </div>
     </div>
   );
