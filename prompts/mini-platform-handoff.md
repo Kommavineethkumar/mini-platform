@@ -16744,3 +16744,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the existing local removal scoped to the original reviewed tab, address and profile, and do not show its late result on a page opened afterward.
 
 **Verification:** 38 rendered Browser tests and full TypeScript passed. No live page data touched.
+
+## Prompt 1946: Attach exact Editor review evidence to a Team Board task without sharing a workspace
+
+**Status:** Planned. An unregistered preview-only prototype passed four focused tests and Editor TypeScript at its scratch source pin. It did not read actual files, publish, or call Portal. Recheck against the latest shared UI dependencies before integration. The existing generic snapshot operation is not an atomic task attachment and does not provide the required receipt.
+
+**Prompt:** Start with an Editor preview that shows one exact destination project and task and only the diff hunks the author deliberately selects. Show which parts will be shared, omit absolute paths, transcripts, unselected lines and incidental workspace context, and render the content as text. The first implementation can be preview-only. For publishing, introduce an explicit bounded operation that confirms task-edit rights, binds the immutable evidence digest to the exact task and project, and records one observable receipt. Do not simulate attachment by publishing a generic snapshot and then posting an unrelated task comment. A teammate with task access should be able to view the evidence without access to the author's local files. Viewing never implies Apply, Run or Approve.
+
+**Acceptance:** Use two ordinary synthetic members and an unrelated project control. Distinguish same-titled tasks and same-named files. Assert only the selected hunks appear, a switched destination requires review again, and Cancel performs no mutation. In the later publication slice, verify the exact receipt across a lost response without sending twice; uphold access, expiry and revocation; no task-state change or filesystem grant. Keep installed acceptance separate from mock or API results.
