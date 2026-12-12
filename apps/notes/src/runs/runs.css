@@ -31,9 +31,39 @@
 .notes .run-state.tone-ok, .notes .run-examples .tone-ok { color: var(--ok-ink); }
 .notes .run-state.tone-warn { color: var(--warn-ink); }
 .notes .run-state.tone-danger, .notes .run-examples .tone-danger { color: var(--danger-ink); }
-.notes .run-code, .notes .run-out { margin: 0; padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-sm); background: var(--wash); color: var(--ink2); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9.5em; overflow: auto; }
+/* Output never scrolls inside the block: long output is cut with "Show all" (Output.tsx), so Tab reaches all of it. */
+.notes .run-code, .notes .run-out { margin: 0; padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-sm); background: var(--wash); color: var(--ink2); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes .run-out.run-out-text { font-family: inherit; font-size: var(--fs-sm); color: var(--ink); }
+.notes .run-output, .notes .run-clip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.notes .run-output > *, .notes .run-clip > .run-out { align-self: stretch; }
+.notes .run-output > .btn, .notes .run-clip > .btn { align-self: flex-start; }
+.notes .run-records { list-style: none; margin: 0; padding: 0; border-radius: var(--r-sm); background: var(--wash); font-size: var(--fs-sm); }
+.notes .run-records li { display: flex; flex-direction: column; gap: 1px; padding: 5px var(--sp-2); border-top: 1px solid var(--hair-0); overflow-wrap: anywhere; }
+.notes .run-records li:first-child { border-top: 0; }
+.notes .run-rec-title { color: var(--ink); font-weight: var(--fw-medium); }
+.notes .run-rec-fields { color: var(--muted); }
+.notes .run-rec-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.notes .run-fields { margin: 0; padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-sm); background: var(--wash); display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 2px var(--sp-25, 10px); font-size: var(--fs-sm); }
+.notes .run-field { display: contents; }
+.notes .run-field dt { color: var(--muted); overflow-wrap: anywhere; }
+.notes .run-field dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+/* A recipe note's schedule (Schedule.tsx). */
+.notes .run-sched { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15, 6px) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); color: var(--ink); font-size: var(--fs-sm); }
+.notes .run-sched.paused { background: var(--warn-wash); color: var(--warn-ink); }
+.notes .run-sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15, 6px); }
+.notes .run-sched-row > svg { flex: none; }
+.notes .run-sched-what { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.notes .run-sched-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-left: auto; }
+.notes .run-sched-changed { margin: 0; color: var(--warn-ink); }
+.notes .run-sched-form { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-lg); }
+.notes .run-sched-form legend { padding: 0 var(--sp-1); font-weight: var(--fw-semibold); }
+.notes .run-sched-when { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.notes .run-sched-when > * { flex: 1 1 140px; min-width: 0; }
+.notes .run-sched-days { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-25, 10px); }
+.notes .run-sched-facts { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .notes .run-examples { list-style: none; margin: 0; padding: 0; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
-.notes .run-answer { padding: var(--sp-2); border-radius: var(--r-md); background: var(--agent-wash); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14em; overflow: auto; }
+.notes .run-answer { padding: var(--sp-2); border-radius: var(--r-md); background: var(--agent-wash); color: var(--ink); overflow-wrap: anywhere; }
+.notes .run-answer .run-out { padding: 0; background: none; }
 .notes .run-ask { margin: 0; padding: var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-lg); }
 .notes .run-ask legend { padding: 0 var(--sp-1); font-weight: var(--fw-semibold); }
 .notes .run-ask ul { margin: var(--sp-1) 0 var(--sp-2); padding-left: 18px; }

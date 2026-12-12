@@ -8,18 +8,19 @@ import { act } from "preact/test-utils";
 import { NOTEBOOK_STARTER, RECIPE_STARTER, RUN_ACTIONS } from "@mini/sdk/runs";
 
 type Row = { id: string; text: string; title: string; pinned: boolean; kind?: string; createdAt: number; updatedAt: number };
-const note = (id: string, text: string, updatedAt: number, kind?: string): Row => ({ id, text, title: text.split("\n")[0]!.replace(/^#\s*/, ""), pinned: false, ...(kind ? { kind } : {}), createdAt: 1, updatedAt });
+const note = (id: string, text: string, updatedAt: number, kind?: string): Row => ({ id, text, title: (text.split("\n")[0] ?? "").replace(/^#\s*/, ""), pinned: false, ...(kind ? { kind } : {}), createdAt: 1, updatedAt });
 const RECIPE = note("n_5", RECIPE_STARTER.replace("# New recipe", "# Weekly report"), 5_000, "recipe");
 const PLAIN = note("n_1", "Plan\nthe plan", 4_000);
 
+type Patch = { text?: string; pinned?: boolean; kind?: string };
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
-  search: vi.fn(async () => [] as any[]),
-  create: vi.fn(async (_text: string, _pinned?: boolean, _ws?: string) => ({}) as any),
-  update: vi.fn(async (_id: string, _patch: { text?: string; pinned?: boolean; kind?: string }, _ws?: string) => ({}) as any),
+  list: vi.fn(async (): Promise<unknown[]> => []),
+  search: vi.fn(async (): Promise<unknown[]> => []),
+  create: vi.fn(async (_text: string, _pinned?: boolean, _ws?: string): Promise<{ id?: string; note?: unknown }> => ({})),
+  update: vi.fn(async (_id: string, _patch: Patch, _ws?: string): Promise<unknown> => ({})),
   remove: vi.fn(), restore: vi.fn(),
-  trash: vi.fn(async () => [] as any[]),
-  revisions: vi.fn(async () => [] as any[]),
+  trash: vi.fn(async (): Promise<unknown[]> => []),
+  revisions: vi.fn(async (): Promise<unknown[]> => []),
   restoreRevision: vi.fn(),
   get: vi.fn(),
 }));
@@ -35,7 +36,7 @@ vi.mock("@mini/sdk", () => ({
 }));
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 const host = document.createElement("div");
 document.body.append(host);
 let library: Row[] = [];
@@ -46,7 +47,9 @@ beforeEach(() => {
   apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]); apiMocks.revisions.mockResolvedValue([]);
   apiMocks.create.mockImplementation(async (text) => { const n = note(`n_${library.length + 10}`, text, 9_000); library = [n, ...library]; return { id: n.id, note: n }; });
   apiMocks.update.mockImplementation(async (id, patch) => {
-    const next = { ...library.find((n) => n.id === id)!, ...patch };
+    const found = library.find((n) => n.id === id);
+    if (!found) throw new Error(`no note ${id}`);
+    const next = { ...found, ...patch };
     library = library.map((n) => (n.id === id ? next : n));
     return next;
   });
@@ -86,7 +89,7 @@ describe("a note that runs, in Notes", () => {
     await click(menuItem("Note"));
     expect(apiMocks.update).toHaveBeenCalledTimes(1);
     expect(apiMocks.update).toHaveBeenCalledWith("n_5", { kind: "note" }, "local:ws_1");
-    expect(library.find((n) => n.id === "n_5")!.text).toBe(RECIPE.text);
+    expect(library.find((n) => n.id === "n_5")?.text).toBe(RECIPE.text);
     expect(host.querySelector<HTMLTextAreaElement>(".editor textarea")?.value).toBe(RECIPE.text);
     expect(block()).toBeNull();
     // and back: the same text runs again
@@ -100,7 +103,7 @@ describe("a note that runs, in Notes", () => {
     await mount();
     await click(button("New recipe"));
     expect(apiMocks.create).toHaveBeenCalledWith(RECIPE_STARTER, false, "local:ws_1");
-    const made = apiMocks.create.mock.results[0]!.value as Promise<{ id: string }>;
+    const made = apiMocks.create.mock.results[0]?.value as Promise<{ id: string }>;
     expect(apiMocks.update).toHaveBeenCalledWith((await made).id, { kind: "recipe" }, "local:ws_1");
     await tick();
     expect(block()?.getAttribute("aria-label")).toBe("Recipe: run");

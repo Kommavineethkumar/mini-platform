@@ -1,7 +1,7 @@
 // Notes' side of a note that runs (src/runs/client.ts): is the engine here, what a failed call means in plain words, and
-// that a run, a stop and the history go to the exact engine actions with the input given and nothing else.
+// that a run, a stop, the history and a schedule go to the exact engine actions with the input given and nothing else.
 import { describe, expect, it, vi } from "vitest";
-import { createRunsClient, engineIn, failureOf, newRunKey, type RunsDeps } from "../src/runs/client";
+import { createRunsClient, engineIn, failureOf, newRunKey, scheduleFailureOf, type RunsDeps } from "../src/runs/client";
 
 const RUN = { id: "r_1", at: 5, durationMs: 3, status: "ok", summary: "1 of 1 steps ok", steps: [{ action: "recipes.activity.v1", status: "ok" }] };
 const NB = { id: "m_1", at: 5, durationMs: 3, status: "ok", cells: [{ index: 1, kind: "script", status: "ok", value: "16", type: "number" }], pass: 0, fail: 0 };
@@ -55,10 +55,10 @@ describe("createRunsClient", () => {
     expect(r).toEqual({ ok: true, run: RUN });
     expect(await c.run("notebook", { text: "x", noteId: "n_1" })).toEqual({ ok: true, run: NB });
     expect(await c.stop("recipe", "abcdefgh12345678")).toBe(true);
-    expect(await c.history("recipe", "n_1")).toEqual([RUN]);
+    expect(await c.history("recipe", "n_1")).toEqual({ runs: [RUN], schedule: null });
     expect(d.calls.map(([a]) => a)).toEqual(["recipes.note.run.v1", "moldable.notebook.run.v1", "recipes.note.stop.v1", "recipes.note.runs.v1"]);
-    expect(d.calls[2]![1]).toEqual({ runKey: "abcdefgh12345678" });
-    expect(d.calls[3]![1]).toEqual({ noteId: "n_1" });
+    expect(d.calls[2]?.[1]).toEqual({ runKey: "abcdefgh12345678" });
+    expect(d.calls[3]?.[1]).toEqual({ noteId: "n_1" });
   });
 
   it("never rejects: a denied answer, a throw, an answer it cannot read and a pending request are failures", async () => {
@@ -74,9 +74,9 @@ describe("createRunsClient", () => {
     const noCatalog = createRunsClient(deps({ catalog: async () => { throw new Error("no"); } }));
     expect(await noCatalog.available("recipe")).toBe("unknown");
     const badHistory = createRunsClient(deps({ invoke: async () => { throw new Error("no"); } }));
-    expect(await badHistory.history("recipe", "n_1")).toEqual([]);
+    expect(await badHistory.history("recipe", "n_1")).toEqual({ runs: [], schedule: null });
     const deniedHistory = createRunsClient(deps({ invoke: async () => ({ status: "denied", error: { code: "forbidden" } }) }));
-    expect(await deniedHistory.history("notebook", "n_1")).toEqual([]);
+    expect(await deniedHistory.history("notebook", "n_1")).toEqual({ runs: [], schedule: null });
   });
 
   it("a run the person stopped while it waited for a decision is cancelled, not an error", async () => {
@@ -86,8 +86,41 @@ describe("createRunsClient", () => {
   });
 
   it("history drops rows it cannot read", async () => {
-    const c = createRunsClient(deps({ invoke: async () => ({ status: "ok", output: { runs: [RUN, { id: 5 }, "x", null] } }) }));
-    expect(await c.history("recipe", "n_1")).toEqual([RUN]);
+    const c = createRunsClient(deps({ invoke: async () => ({ status: "ok", output: { runs: [RUN, { id: 5 }, "x", null], schedule: { routineId: "<b>" } } }) }));
+    expect(await c.history("recipe", "n_1")).toEqual({ runs: [RUN], schedule: null });
+  });
+
+  it("history reads a recipe note's schedule, never a notebook's", async () => {
+    const schedule = { routineId: "rt_1", form: { kind: "daily", at: "08:00" }, enabled: true, digest: "abc-1", savedAt: 1, mode: "ask", inputs: {} };
+    const c = createRunsClient(deps({ invoke: async () => ({ status: "ok", output: { runs: [], schedule } }) }));
+    expect((await c.history("recipe", "n_1")).schedule).toEqual(schedule);
+    expect((await c.history("notebook", "n_1")).schedule).toBeNull();
+  });
+
+  it("schedules, changes and stops through recipes.note.schedule.v1 only, waiting for the person's OK when a rule asks", async () => {
+    const schedule = { routineId: "rt_1", form: { kind: "weekdays", at: "08:00" }, enabled: true, digest: "abc-1", savedAt: 1, mode: "ask", inputs: {} };
+    const waits: boolean[] = [];
+    const d = deps({ invokeOrWait: vi.fn(async (a: string, i: unknown, _s?: AbortSignal, waiting?: (now: boolean) => void) => {
+      d.calls.push([a, i]);
+      waiting?.(true); waiting?.(false);
+      return { status: "ok" as const, output: { schedule: (i as { stop?: boolean }).stop ? null : schedule } };
+    }) });
+    const c = createRunsClient(d);
+    const request = { noteId: "n_1", text: "# A", schedule: { kind: "weekdays" as const, at: "08:00" }, inputs: {}, tzOffsetMinutes: 60 };
+    expect(await c.schedule(request, (now) => waits.push(now))).toEqual({ ok: true, schedule });
+    expect(await c.schedule({ noteId: "n_1", stop: true })).toEqual({ ok: true, schedule: null });
+    expect(d.calls).toEqual([["recipes.note.schedule.v1", request], ["recipes.note.schedule.v1", { noteId: "n_1", stop: true }]]);
+    expect(waits).toEqual([true, false]);
+  });
+
+  it("a schedule that fails never rejects and says why about scheduling", async () => {
+    const thrown = createRunsClient(deps({ invokeOrWait: async () => { throw Object.assign(new Error("This version of Mini cannot run routines."), { code: "not_found" }); } }));
+    expect(await thrown.schedule({ noteId: "n_1", stop: true })).toEqual({ ok: false, reason: "error", message: "This version of Mini cannot run routines." });
+    const odd = createRunsClient(deps({ invokeOrWait: async () => ({ status: "ok", output: { schedule: { routineId: 3 } } }) }));
+    expect(await odd.schedule({ noteId: "n_1", stop: true })).toMatchObject({ ok: false, reason: "error" });
+    expect(scheduleFailureOf({ code: "forbidden", detail: { reason: "action_not_declared" } }).message).toBe("Notes may not schedule a note in Recipes yet. Update Notes and allow what it asks for.");
+    expect(scheduleFailureOf({ code: "request_denied" }).message).toBe("You said no, so nothing was scheduled.");
+    expect(scheduleFailureOf({ code: "not_found", message: "gone" }).reason).toBe("absent");
   });
 });
 
