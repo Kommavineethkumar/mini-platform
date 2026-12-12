@@ -3,15 +3,15 @@ import type { SearchEngine } from "./types";
 
 export interface ParsedUrl { href: string; protocol: string; host: string; pathname: string; search: string }
 
-/**
- * `new URL()` where it exists (browsers), a small http(s) parser where it does not (the worker's QuickJS has no URL).
- * Returns null for anything that is not a well-formed http(s) URL.
- */
-const PARSE_URL_CACHE_MAX = 4096;
-const parseUrlCache = new Map<string, ParsedUrl | null>();
+// Bound both keys and normalized URLs. Escaping non-ASCII paths can greatly expand them.
+const PARSE_URL_CACHE_MAX = 2048;
+const CACHE_URL_LENGTH = 512;
+const parseUrlCache = new Map<string, ParsedUrl>();
 
+/** Use the native URL parser where available and an HTTP(S) subset in QuickJS. */
 export function parseUrl(raw: string): ParsedUrl | null {
-  const hit = parseUrlCache.get(raw);
+  const short = raw.length <= CACHE_URL_LENGTH;
+  const hit = short ? parseUrlCache.get(raw) : undefined;
   if (hit !== undefined) return hit;
   let parsed: ParsedUrl | null;
   const URLCtor = (globalThis as { URL?: typeof URL }).URL;
@@ -23,15 +23,19 @@ export function parseUrl(raw: string): ParsedUrl | null {
       parsed = null;
     } else {
       const protocol = `${m[1].toLowerCase()}:`;
-      const authority = m[2].toLowerCase();
-      const host = authority.replace(/^[^@]*@/, "");
+      const hostStart = m[2].lastIndexOf("@") + 1;
+      const host = m[2].slice(hostStart).toLowerCase();
+      const authority = m[2].slice(0, hostStart) + host;
       const pathname = (m[3] || "/").replace(/ /g, "%20");
       const search = (m[4] ?? "").replace(/ /g, "%20");
       parsed = { href: `${protocol}//${authority}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
     }
   }
-  if (parseUrlCache.size >= PARSE_URL_CACHE_MAX) parseUrlCache.clear();
-  parseUrlCache.set(raw, parsed);
+  // Keep credentials, search terms and fragments out of the shared cache.
+  if (short && parsed && parsed.href.length <= CACHE_URL_LENGTH && isWebUrl(raw) && !/[?#@]/.test(raw)) {
+    if (parseUrlCache.size >= PARSE_URL_CACHE_MAX) parseUrlCache.clear();
+    parseUrlCache.set(raw, parsed);
+  }
   return parsed;
 }
 
