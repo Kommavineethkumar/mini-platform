@@ -16926,3 +16926,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retain the exact selected rectangle on clipboard refusal for explicit Retry. Clear only that selection after success, block duplicate copies in flight and leave a replacement selection alone.
 
 **Verification:** The old clipboard mock immediately discarded the region. All 18 focused tests and full Browser TypeScript passed after the fix. No real clipboard or native capture ran.
+
+## Prompt 1968: Refresh Files once after folder watching reconnects
+
+**Status:** Verified on main (2a6de3f01). Not deployed.
+
+**Prompt:** After a failed watch successfully reconnects, schedule one normal refresh once an in-flight listing finishes. Do not add an extra read on first success or keep polling.
+
+**Verification:** The synthetic file created during the outage was missing before the fix. All 12 focused watcher tests and Files TypeScript passed.
