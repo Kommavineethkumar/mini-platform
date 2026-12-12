@@ -305,8 +305,10 @@ export async function pollPageAudio(getPages: () => Record<string, PageInfo>, ge
     if (info.loading || !info.wvId || info.adapter === "offscreen" || authoritativeAudio.has(info.wvId)) continue;
     try {
       const playing = await evaluate<boolean>(id, audibleScript);
-      // An event can arrive during eval; merge into the latest state instead of replacing other tabs' reports.
-      if (authoritativeAudio.has(info.wvId) || getPages()[id]?.wvId !== info.wvId) continue;
+      // Native events take precedence. Navigation may replace the document without replacing its WebView.
+      const currentPage = getPages()[id];
+      if (authoritativeAudio.has(info.wvId) || currentPage?.wvId !== info.wvId || currentPage.loading
+        || currentPage.loadStart !== info.loadStart || currentPage.loadCompletion !== info.loadCompletion) continue;
       const hears = !!playing && !(getTabs().find((t) => t.id === id)?.muted && muteSettled(id));
       setAudible(id, hears);
     } catch { /* keep the last known state */ }
