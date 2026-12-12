@@ -181,7 +181,15 @@ export const addToTopbar = (w: { app: string; widget: string; input?: Record<str
 export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));
 export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => save(addSidebarWidget(sidebarWidgets.value, w));
 export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
-export const moveInSidebar = (id: string, delta: number) => save(moveSidebarWidget(sidebarWidgets.value, id, delta));
+export function moveInSidebar(id: string, delta: number) {
+  const stored = sidebarWidgets.value;
+  const visible = stored.filter((w) => appById.value.has(w.app));
+  const moved = moveSidebarWidget(visible, id, delta);
+  if (moved === visible) return;
+  // Only reorder the visible slots. Widgets from other workspaces keep their positions.
+  let i = 0;
+  save(stored.map((w) => appById.value.has(w.app) ? moved[i++] ?? w : w));
+}
 /** The per-widget theme control: `patch` is `{mode?, tint?, split?, preset?}` (`tint: null` removes the tint), `null` resets to the default look. */
 export const styleInSidebar = (id: string, patch: Parameters<typeof setSidebarWidgetStyle>[2]) => { const next = setSidebarWidgetStyle(sidebarWidgets.value, id, patch); if (next !== sidebarWidgets.value) save(next); };
 export const resizeInSidebar = (id: string, size: "s" | "m") => save(sidebarWidgets.value.map((x) => (x.id === id ? { ...x, size } : x)));

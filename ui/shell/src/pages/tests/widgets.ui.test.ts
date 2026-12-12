@@ -12,7 +12,7 @@ import { api, bootstrap, HostError } from "../../api/client";
 import { apps, contexts, eventTaps, layout } from "../../state/store";
 import { orgAudience, presenting, widgetsWhenLocked } from "../../state/audience";
 import { protection } from "../../state/lock";
-import { readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
+import { moveInSidebar, readWidget, resumeWidget, sidebarWidgets, UNOBSERVED_WIDGETS_MAX, unwatchWidgets, watchWidgets, widgetNow, widgetStates, wireWidgets } from "../../state/widgets";
 import { instanceKey } from "../../state/widgetsModel";
 import { SidebarWidgets, runWidgetButton } from "../../frame/sidebar/Widgets";
 import { usageInfo, widgetTaps } from "../../state/usage";
@@ -296,6 +296,17 @@ describe("the sidebar widget block", () => {
     expect(read.mock.calls.every((c) => c[0] === NOTES.id)).toBe(true);
     // The entry stays in the setting, for the workspace that has the app.
     expect(sidebarWidgets.value).toHaveLength(2);
+  });
+
+  it("moves across a hidden widget without changing its saved position", async () => {
+    sidebarWidgets.value = [
+      { id: "a", app: NOTES.id, widget: "recent" },
+      { id: "b", app: "dev.elsewhere.board", widget: "cards" },
+      { id: "c", app: SYS.id, widget: "cpu" },
+    ];
+    moveInSidebar("a", 1);
+    await settle();
+    expect(sidebarWidgets.value.map((w) => w.id)).toEqual(["c", "b", "a"]);
   });
 
   it("opens the app while loading and after the initial read fails", async () => {
