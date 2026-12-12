@@ -10,6 +10,13 @@
 // press does (appAskFirst.ts plans it). Its Undo is kept for 10 minutes in this window's memory (askFirstPutBack.ts), so it
 // stays after the sheet closes and shows on the Library page too, and the toast's Undo is the same one. A yes for every
 // app, an organisation's and a harness's stay and are named. It only takes away and puts back the same lines.
+// Round sixty-seven, two gaps rounds sixty-three and sixty-five left. The trial note: while the update that put this version
+// in is recent, the sheet marks the tiles it added as Added and says, as the Library page does (library/trialTouch.ts),
+// what the update asked for, what is not allowed, how long Mini tries it out and what goes back if it fails to start. It
+// only shows, from the app's update history and the probation list the shell already holds. And the narrower press: beside
+// Ask me first, "Ask me first for what went unused" takes back only the yeses here given 30 or more days ago that the host
+// counted no use for (appAskFirst.ts `appUnusedPlan`), shown only when it would leave some in place, with the same
+// 10-minute Undo kept in this window's memory. Neither grants or widens anything.
 import type { ActivityEvent, Grant, InstalledApp, TrustLine as HostTrustLine } from "@mini/types";
 import { Button, Dialog, ErrorNote } from "@mini/kit";
 import { useAction } from "../pages/common/hooks";
@@ -23,6 +30,12 @@ import { appAskFirstLabel, appAskFirstPlan, appAskFirstRestoredText, appAskFirst
 import { askedFor, keepAsked, undoAsked, type AskedPress } from "../pages/library/askFirstPutBack";
 import { TOUCH_UNDO_MS } from "../pages/common/touchMap";
 import { openCore, toast } from "../state/store";
+import { labLibRollBack } from "../state/labs";
+import { probation, type ProbationRow } from "../state/probation";
+import type { HistoryRow } from "../state/updatesModel";
+import { recentUpdate, updateNote, withUpdateMarks, type RecentUpdate, type UpdateNote } from "../pages/library/trialTouch";
+import { UpdateTrialNote } from "../pages/library/UpdateTrialNote";
+import { appUnusedLabel, appUnusedPlan, appUnusedText } from "../pages/library/appAskFirst";
 import "../pages/common/touchMap.css";
 
 /** What the sheet reads and the one change it can make (a revoke and its put-back). Nothing that grants is here. */
@@ -54,6 +67,18 @@ export function paneAgentLine(lines: readonly HostTrustLine[] | null | undefined
   return plan.stay.length ? `${summary} The press below takes back the ones that reach only ${a.manifest.name}.` : summary;
 }
 
+/** The app as the host reads it, with the update history GET /apps/{id} also sends. */
+type HistoryApp = InstalledApp & { updateHistory?: HistoryRow[] };
+
+/**
+ * What the update that put this version in added, while it is recent, and the note that says it, as the Library page's
+ * (library/trialTouch.ts). `held` is the map's lines. Nothing when the newest update is not recent. Reads only.
+ */
+export function paneUpdate(a: HistoryApp, held: Parameters<typeof updateNote>[2], rows: readonly ProbationRow[], now: number, rollBack: boolean): { recent: RecentUpdate; note: UpdateNote } | undefined {
+  const recent = recentUpdate(Array.isArray(a.updateHistory) ? a.updateHistory : undefined, a, rows, now);
+  return recent ? { recent, note: updateNote(recent, a.manifest.name, held, now, rollBack) } : undefined;
+}
+
 /** The line under a press whose Undo still stands, here or on the Library page. */
 export const paneAskedText = (app: string, struck: readonly AppAgentYes[]): string =>
   `${appAskFirstStruckText(app, struck)} You can undo this for 10 minutes, here or on the app's Library page.`;
@@ -73,6 +98,9 @@ export function PaneTouchSheet(props: { appId: string; onClose: () => void; api?
   const agents = a ? paneAgentLine(ledger.data?.lines, a) : undefined;
   const yeses = a ? paneAgentYeses(ledger.data?.lines, a) ?? [] : [];
   const lines = a ? heldLines(a.manifest.capabilities ?? [], a.grants) : [];
+  // Round sixty-seven: the newest update's added access and the trial note, while that update is recent.
+  const now = Date.now();
+  const update = a ? paneUpdate(a, lines, probation.value, now, labLibRollBack.value) : undefined;
   const open = () => {
     props.onClose();
     if (props.openLibrary) props.openLibrary(props.appId);
@@ -87,8 +115,9 @@ export function PaneTouchSheet(props: { appId: string; onClose: () => void; api?
       <div data-testid="pane-touch" style={{ display: "grid", gap: "var(--sp-2)" }}>
         {!a && app.error && <ErrorNote error={`Mini couldn't read what this app can reach. ${app.error}`} />}
         {!a && !app.error && <p class="muted" style={{ margin: 0 }}>Reading what it can reach…</p>}
+        {update && <UpdateTrialNote note={update.note} />}
         {a && (lines.length
-          ? <CapabilityMap lines={lines} appName={name} compact busy={mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+          ? <CapabilityMap lines={withUpdateMarks(lines, update?.recent)} appName={name} compact busy={mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
               recent={mapRevoke.recent} lastUsed={use.data?.last} use={use.data?.use} heldSince={heldSince(a.grants)} />
           : <p class="muted" style={{ margin: 0 }} data-testid="pane-touch-none">{name} holds no access you gave it. It asks before it reaches anything.</p>)}
         <ErrorNote error={mapRevoke.error} />
@@ -123,11 +152,11 @@ function PaneAskFirst(props: {
     props.reload();
   };
   // One line at a time; a failure stops there, and what was struck keeps its Undo while the error is said.
-  const ask = async () => {
-    if (act.busy || !plan.strike.length) return;
+  const ask = async (strike: readonly AppAgentYes[]) => {
+    if (act.busy || !strike.length) return;
     const struck: AppAgentYes[] = [];
     await act.run(async () => {
-      for (const y of plan.strike) {
+      for (const y of strike) {
         await client.revokeTrust(y.hold.line.id);
         struck.push(y);
       }
@@ -138,6 +167,9 @@ function PaneAskFirst(props: {
   };
   const stay = plan.strike.length ? appAskFirstStayText(appName, plan.stay) : "";
   const n = asked?.struck.length ?? 0;
+  // The narrower press only when it would leave some yeses standing; when every yes went unused, the line alone says so.
+  const unused = appUnusedPlan(props.yeses);
+  const narrower = unused.length > 0 && unused.length < plan.strike.length;
   return (
     <div data-testid="pane-ask-first" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       {asked && (
@@ -150,10 +182,22 @@ function PaneAskFirst(props: {
       )}
       {plan.strike.length > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <Button size="sm" disabled={act.busy} onClick={() => { void ask(); }} title={appAskFirstLabel(appName, plan.strike)}>
+          <Button size="sm" disabled={act.busy} onClick={() => { void ask(plan.strike); }} title={appAskFirstLabel(appName, plan.strike)}>
             Ask me first in {appName}
           </Button>
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="pane-ask-first-text">{appAskFirstText(appName)}</span>
+        </div>
+      )}
+      {unused.length > 0 && (
+        <div data-testid="pane-unused" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          {narrower && (
+            <Button size="sm" disabled={act.busy} onClick={() => { void ask(unused); }} title={appUnusedLabel(appName, unused)}>
+              Ask me first for what went unused
+            </Button>
+          )}
+          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="pane-unused-text">
+            {appUnusedText(appName, unused)}{narrower ? " The yeses agents use stay." : ""}
+          </span>
         </div>
       )}
       {stay && <span class="muted" style={{ fontSize: "var(--fs-meta)" }} data-testid="pane-ask-first-stay">{stay}</span>}

@@ -16,6 +16,8 @@ import { PANE_TOUCH_SUB, PaneTouchSheet, paneAgentLine, type PaneTouchApi } from
 import { putBacksFor, resetPutBacksForTest } from "../pages/common/touchPutBack";
 import { askedPresses, resetAskedForTest } from "../pages/library/askFirstPutBack";
 import { AppAgentTouch } from "../pages/library/AppAgentTouch";
+import { probation, resetProbationForTest } from "../state/probation";
+import { paneUpdate } from "./PaneTouchSheet";
 
 const APP = "dev.mini.notes";
 const NOW = Date.now();
@@ -25,14 +27,14 @@ let root: HTMLElement;
 let savedApps: typeof apps.value;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
-  resetLabsForTest(); resetPutBacksForTest(); resetAskedForTest();
+  resetLabsForTest(); resetPutBacksForTest(); resetAskedForTest(); resetProbationForTest();
   savedApps = apps.peek();
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 }));
 });
 afterEach(() => {
   act(() => render(null, root)); root.remove();
   paneTouchFor.value = null; apps.value = savedApps;
-  vi.restoreAllMocks(); vi.useRealTimers(); resetLabsForTest(); resetPutBacksForTest(); resetAskedForTest();
+  vi.restoreAllMocks(); vi.useRealTimers(); resetLabsForTest(); resetPutBacksForTest(); resetAskedForTest(); resetProbationForTest();
 });
 
 function must<T>(v: T | null | undefined): T { if (v == null) throw new Error("missing"); return v; }
@@ -324,5 +326,105 @@ describe("Ask me first in Notes, from the sheet", () => {
     await flush();
     expect(testid("pane-ask-first")).toBeNull();
     expect(testid("pane-touch-agents")?.textContent).toContain("You can take them back in the Library.");
+  });
+});
+
+// Round sixty-seven: the trial note in the sheet (round sixty-one's note, on the Library page only until now).
+describe("what the newest update added, in the sheet", () => {
+  beforeEach(() => { labTouch.value = true; });
+  const HOUR = 3_600_000;
+  const withHistory = (host: ReturnType<typeof fakeHost>, history: unknown[]) => {
+    host.app.mockImplementation(async (id: string) => ({ id, version: "1.0.0", manifest, scope: { kind: "user" }, enabled: true, required: false, grants: host.grants, updateHistory: history }) as never);
+  };
+  const UPDATE = { from: "0.9.0", to: "1.0.0", at: NOW - 2 * HOUR, via: "review", result: "updated", added: ["net.fetch", "host.pty"] };
+
+  it("marks the access the update added, says what is not allowed and how long Mini tries it out, and changes nothing", async () => {
+    const host = fakeHost([grant("g1", "net.fetch", "request")]);
+    withHistory(host, [UPDATE]);
+    probation.value = [{ appId: APP, version: "1.0.0", scope: { kind: "user" }, at: NOW - 2 * HOUR }];
+    act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: host as unknown as PaneTouchApi, notify: () => {} }), root));
+    await flush();
+    const note = must(root.querySelector("[data-testid=touch-update-note]"));
+    expect(note.textContent).toContain("2 hours ago, the update to 1.0.0 asked for more access");
+    expect(note.textContent).toContain("Notes holds network, marked Added on the map.");
+    expect(note.textContent).toContain("is not allowed.");
+    expect(must(root.querySelector("[data-testid=touch-update-trial]")).textContent).toBe(
+      "Mini is trying 1.0.0 out for 22 more hours and keeps 0.9.0 ready. If 1.0.0 fails to start, Mini puts 0.9.0 back with the access it had then, so network would go.");
+    expect(tile("net.fetch").getAttribute("data-since")).toBe("1.0.0");
+    expect(tile("host.pty").getAttribute("data-since")).toBeNull();
+    expect(host.calls).toEqual([]);
+    expect(host.never).not.toHaveBeenCalled();
+  });
+
+  it("names Roll back only when the Library offers it", () => {
+    const a = { id: APP, version: "1.0.0", scope: { kind: "user" }, manifest, updateHistory: [UPDATE] } as never;
+    const rows = [{ appId: APP, version: "1.0.0", at: NOW - HOUR }];
+    expect(paneUpdate(a, [], rows, NOW, true)?.note.trial).toContain("Roll back in the Library's Installed list does the same, on your press.");
+    expect(paneUpdate(a, [], rows, NOW, false)?.note.trial).not.toContain("Roll back");
+  });
+
+  it("shows no note for an old update, a roll back, or an app with no history", async () => {
+    const old = { id: APP, version: "1.0.0", manifest, updateHistory: [{ ...UPDATE, at: NOW - 3 * DAY }] } as never;
+    const back = { id: APP, version: "1.0.0", manifest, updateHistory: [{ ...UPDATE, result: "rolled-back" }] } as never;
+    const none = { id: APP, version: "1.0.0", manifest } as never;
+    for (const a of [old, back, none]) expect(paneUpdate(a, [], [], NOW, false)).toBeUndefined();
+    const host = fakeHost([grant("g1", "net.fetch", "request")]);
+    withHistory(host, [{ ...UPDATE, at: NOW - 3 * DAY }]);
+    act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: host as unknown as PaneTouchApi, notify: () => {} }), root));
+    await flush();
+    expect(root.querySelector("[data-testid=touch-update-note]")).toBeNull();
+    expect(tile("net.fetch").getAttribute("data-since")).toBeNull();
+  });
+});
+
+// Round sixty-seven: the narrower press in the sheet, as on the Library page.
+describe("Ask me first for what went unused, from the sheet", () => {
+  beforeEach(() => { labTouch.value = true; });
+  // r1 in use; r6 given 40 days ago and never used; r7 given 60 days ago, last used 45 days ago.
+  const LEDGER = () => [
+    ledgerLine("rule:r1"),
+    ledgerLine("rule:r6", { action: "notes.create.v1", kind: "other", givenAt: NOW - 40 * DAY, uses: 0, lastUsedAt: undefined } as Partial<HostTrustLine>),
+    ledgerLine("rule:r7", { givenAt: NOW - 60 * DAY, uses: 3, lastUsedAt: NOW - 45 * DAY }),
+  ];
+  const sheet = (host: ReturnType<typeof fakeHost>, notify = vi.fn()) => {
+    act(() => render(h(PaneTouchSheet, { appId: APP, onClose: () => {}, api: host as unknown as PaneTouchApi, notify }), root));
+    return notify;
+  };
+  const narrower = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Ask me first for what went unused");
+  const testid = (id: string) => root.querySelector(`[data-testid="${id}"]`);
+
+  it("names the unused yeses, strikes only those on a press, and one Undo puts back exactly those", async () => {
+    const host = fakeHost([], LEDGER());
+    const notify = sheet(host);
+    await flush();
+    expect(testid("pane-unused-text")?.textContent).toBe(
+      "2 yeses here were not used by any agent in the last 30 days: Agent's yes for Create note (not used) and Agent's yes for Delete note (last used 45 days ago). The yeses agents use stay.");
+    expect(must(narrower()).getAttribute("title")).toContain("Yeses in use stay. You can undo it for 10 minutes.");
+    expect(host.calls).toEqual([]);
+    await act(async () => { must(narrower()).click(); });
+    await flush();
+    expect(host.calls).toEqual(["strike rule:r6", "strike rule:r7"]);
+    expect(notify).toHaveBeenCalledWith("Agent will ask before it uses Notes. 2 yeses revoked.", expect.objectContaining({ action: "Undo" }));
+    // The yes in use stays, and the full press still offers it.
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Ask me first in Notes")).toBe(true);
+    await act(async () => { must(root.querySelector<HTMLButtonElement>("[data-testid=pane-ask-first-done] button")).click(); });
+    await flush();
+    expect(host.calls).toEqual(["strike rule:r6", "strike rule:r7", "restore rule:r6", "restore rule:r7"]);
+    expect(host.never).not.toHaveBeenCalled();
+  });
+
+  it("offers no narrower press when every yes went unused, only the line", async () => {
+    const host = fakeHost([], LEDGER().filter((l) => l.id !== "rule:r1"));
+    sheet(host);
+    await flush();
+    expect(narrower()).toBeUndefined();
+    expect(testid("pane-unused-text")?.textContent).toContain("2 yeses here were not used by any agent in the last 30 days");
+    expect(testid("pane-unused-text")?.textContent).not.toContain("The yeses agents use stay.");
+  });
+
+  it("says nothing about unused yeses when every yes is in use", async () => {
+    sheet(fakeHost([], [ledgerLine("rule:r1")]));
+    await flush();
+    expect(testid("pane-unused")).toBeNull();
   });
 });
