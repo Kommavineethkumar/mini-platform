@@ -17400,3 +17400,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If a preview returns after its team leaves the available plan, discard the stale result and keep the current team picker selected.
 
 **Verification:** bd8b0fcd5; reproduced the obsolete counted preview, then 11 mock tests and exact strict Portal TypeScript passed. No policy changes or live calls.
+
+## Prompt 2027: Team Board Undo respects a newer visible task move
+
+**Status:** Verified on main (761eb8c2d). Not deployed.
+
+**Prompt:** Consume the reversal once, refuse expired or stale Undo after a known column change, and leave unseen or same-column conflicts to a future server-side guard.
+
+**Verification:** 761eb8c2d; reproduced stale and duplicate reversal requests, then 11 focused tests and strict Team Board TypeScript passed. No live writes.
+
+## Prompt 2028: Reader page Retry restores links after temporary annotation failure
+
+**Status:** Verified on main (606f661c9). Not deployed.
+
+**Prompt:** Retry failed annotation extraction on deliberate page Retry without automatically retrying or refetching successful empty results.
+
+**Verification:** 606f661c9; reproduced the missing annotation retry, then 171 focused tests, full Reader TypeScript and unchanged lint diagnostics. No live PDF.
