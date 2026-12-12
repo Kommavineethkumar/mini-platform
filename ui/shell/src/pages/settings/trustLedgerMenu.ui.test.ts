@@ -341,7 +341,7 @@ describe("legacy yeses (step 13)", () => {
     expect(keepTrust).toHaveBeenCalledWith({ ids: ["rule:a", "rule:b"], days: 30 });
     expect(createRule).not.toHaveBeenCalled();
     expect(deleteRule).not.toHaveBeenCalled();
-    expect(said()).toMatch(/^Kept 2 yeses for 30 days\. They end on /);
+    expect(said()).toMatch(/^Gave 2 yeses 30 days\. They end on /);
   });
 
   it("keeps one legacy yes from its row, and says how many when one is skipped", async () => {
@@ -353,7 +353,7 @@ describe("legacy yeses (step 13)", () => {
     keepTrust.mockImplementationOnce(async () => ({ kept: [legacy("a")], skipped: [{ id: "rule:b", reason: "has_end" }] }));
     await act(async () => { button("Give them 30 days")!.click(); await Promise.resolve(); });
     await flush();
-    expect(said()).toBe("Kept 1 of 2 yeses for 30 days. The rest still have no end.");
+    expect(said()).toMatch(/^Gave 1 of 2 yeses 30 days\. It ends on .+\. The rest still have no end\.$/);
   });
 
   it("keeps a legacy yes with limits too: the host keeps its limits", async () => {

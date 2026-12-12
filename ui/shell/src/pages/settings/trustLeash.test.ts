@@ -162,7 +162,7 @@ describe("rewind ticks and forgive (TRUST-HOST.md Part 6)", () => {
   });
   it("says a forgiven rewind counts as clean and widens nothing by itself", () => {
     const l = line({ decision: "allow", leash: meta({ level: 3 }) });
-    expect(forgivenMessage(l, { at: NOW - DAY, forgiven: false }, fmt)).toBe(`Forgiven: the rewind on ${fmt(NOW - DAY)} for ${l.sentence}. It counts as a clean use. Nothing widens unless you accept a proposal.`);
+    expect(forgivenMessage(l, { at: NOW - DAY, forgiven: false }, fmt)).toBe(`Forgave the rewind on ${fmt(NOW - DAY)}: ${l.sentence}. It counts as clean; nothing is widened.`);
     const refused = (reason: string) => Object.assign(new Error("x"), { detail: { reason } });
     expect(forgiveRefusal(refused("no_rewind"))).toEqual({ text: "That rewind is already forgiven, or it is no longer counted.", reload: true });
     expect(forgiveRefusal(refused("surface_not_allowed"))?.reload).toBe(false);

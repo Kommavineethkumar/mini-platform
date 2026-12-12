@@ -502,12 +502,23 @@ export const LEGACY_KEEP_DAYS = 30;
 export const isLegacyLine = (l: TrustLine): boolean =>
   !!l.fromHost && !!l.legacy && l.ref.store === "rule" && l.decision === "allow" && !l.locked && l.status !== "revoked" && l.expiresAt === null;
 
-/** What keeping legacy yeses announces: how many, and the day they now end. */
-export function keptMessage(done: number, total: number, now: number): string {
-  const end = dayWords(now + LEGACY_KEEP_DAYS * DAY);
+/** The end keeping legacy yeses gave them: the latest end the host sent back, else 30 days from the press. */
+export function keptEnd(kept: readonly { expiresAt?: number | null }[], at: number): number {
+  const ends = kept.map((k) => k.expiresAt).filter((e): e is number => typeof e === "number");
+  return ends.length ? Math.max(...ends) : at + LEGACY_KEEP_DAYS * DAY;
+}
+
+/** What keeping one legacy yes from its row announces: the line and the day it now ends. */
+export const keptLineMessage = (l: Pick<TrustLine, "sentence">, end: number): string =>
+  `Kept for ${LEGACY_KEEP_DAYS} days: ${l.sentence}. It ends on ${dayWords(end)}.`;
+
+/** What "Give them 30 days" announces: how many, and the day they now end. One row's Keep that kept nothing says so too. */
+export function gaveMessage(done: number, total: number, end: number): string {
+  if (done === 0) return total === 1 ? "This yes could not be kept. Strike it if you don't need it." : "None of these yeses could be kept. Strike any you don't need.";
   const yeses = (n: number) => `${n} ${n === 1 ? "yes" : "yeses"}`;
-  if (done === total) return `Kept ${yeses(done)} for ${LEGACY_KEEP_DAYS} days. ${done === 1 ? "It ends" : "They end"} on ${end}.`;
-  return `Kept ${done} of ${yeses(total)} for ${LEGACY_KEEP_DAYS} days. The rest still have no end.`;
+  const ends = `${done === 1 ? "It ends" : "They end"} on ${dayWords(end)}.`;
+  if (done === total) return `Gave ${yeses(done)} ${LEGACY_KEEP_DAYS} days. ${ends}`;
+  return `Gave ${done} of ${yeses(total)} ${LEGACY_KEEP_DAYS} days. ${ends} The rest still have no end.`;
 }
 
 // ---------------------------------------------------------------- Earned leash (spec 6.12, step 9c; TRUST-HOST.md Part 4)
@@ -682,9 +693,9 @@ export const replayRunLabel = (r: { at: number }, several: boolean, fmt: (ms: nu
 /** The Agent's view params that open Replay at a rewound run. It only opens the chat there; nothing is rewound or changed. */
 export const replayRunParams = (run: string): { replay: { runId: string; from: "ledger" } } => ({ replay: { runId: run, from: "ledger" } });
 
-/** What forgiving a rewind announces. It counts as clean again; nothing widens unless the person accepts a proposal. */
-export const forgivenMessage = (l: TrustLine, t: LeashTick, fmt: (ms: number) => string = defaultFormatDay): string =>
-  `Forgiven: the rewind on ${fmt(t.at)} for ${l.sentence}. It counts as a clean use. Nothing widens unless you accept a proposal.`;
+/** What forgiving a rewind announces. It counts as clean again; nothing widens by it (a proposal still waits for the person). */
+export const forgivenMessage = (l: Pick<TrustLine, "sentence">, t: LeashTick, fmt: (ms: number) => string = defaultFormatDay): string =>
+  `Forgave the rewind on ${fmt(t.at)}: ${l.sentence}. It counts as clean; nothing is widened.`;
 
 /** A refused forgive in plain words, and whether to read the lines again. Undefined for any other error. */
 export function forgiveRefusal(e: unknown): { text: string; reload: boolean } | undefined {
