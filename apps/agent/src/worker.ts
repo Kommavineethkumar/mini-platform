@@ -40,7 +40,8 @@ import {
 import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
 import { writeBotImport } from "./core/bot-import";
 import { exportBotPack, importBotPack } from "./core/bot-pack";
-import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
+import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, replaceBotMemoryFor, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
+import { botMemCustomsNote, botMemoryFor } from "./core/customs-botmem";
 import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
@@ -2095,13 +2096,24 @@ export default {
     const store = new AgentStore(kv);
     if (!(await store.getConversation(conversationId))?.bot) throw notFound("That bot does not exist.");
     const locked = <T>(fn: () => Promise<T>) => store.withBotLock(conversationId, fn, true);
+    // Customs (labs), round sixty-three: this action is called directly (another app, an agent, the bar), never from a run
+    // in a Room, so with the lab on it keeps to the hallway like the memory actions (round twenty-six): it reads only the
+    // shared values, writes shared ones, and never reads, changes or deletes a value a run kept in a Room. Lab off: as before.
+    const here = await backgroundRoom(kv);
+    const writeAs = here ? { room: null } : {};
+    const view = (d: BotMemoryDoc) => (here ? botMemoryFor(d, here.id) : { doc: d, walled: [] });
+    const stateNow = async () => (here ? JSON.stringify(flattenBotMemory(view(await readBotMemoryDoc(kv, conversationId)).doc)) : await readBotState(kv, conversationId) ?? "{}");
     if (input.op === undefined) {
       if (input.clear) {
-        await locked(() => clearBotState(kv, conversationId));
+        await locked(() => (here ? clearBotMemoryFor(kv, conversationId, null) : clearBotState(kv, conversationId)));
       } else if (input.value !== undefined) {
         let value: unknown;
         try { value = JSON.parse(input.value); } catch { throw invalid("value must be a JSON object"); }
         if (!value || typeof value !== "object" || Array.isArray(value) || new TextEncoder().encode(input.value).byteLength > 4096) throw invalid("value must be a JSON object no larger than 4 KB");
+        if (here) {
+          await locked(async () => syncLegacyBotState(kv, conversationId, await replaceBotMemoryFor(kv, conversationId, value as Record<string, unknown>, null)));
+          return { conversationId, state: await stateNow() };
+        }
         await locked(async () => {
           const prior = await readBotMemoryDoc(kv, conversationId);
           const now = Date.now();
@@ -2112,7 +2124,7 @@ export default {
           await kv.set(botStateKey(conversationId), value);
         });
       }
-      return { conversationId, state: await readBotState(kv, conversationId) ?? "{}" };
+      return { conversationId, state: await stateNow() };
     }
     const op = input.op;
     if (!BOT_STATE_OPS.includes(op)) throw invalid(`op must be one of ${BOT_STATE_OPS.join(", ")}`);
@@ -2124,7 +2136,9 @@ export default {
     switch (op) {
       case "get":
       case "list": {
-        doc = await readBotMemoryDoc(kv, conversationId);
+        const seen = view(await readBotMemoryDoc(kv, conversationId));
+        doc = seen.doc;
+        if (here && seen.walled.length) extra.customs = botMemCustomsNote(seen.walled, here.id);
         if (op === "get" && (key || keys)) {
           const wanted = keys ?? [key!];
           extra.entries = Object.fromEntries(wanted.filter((k) => k in doc.keys).map((k) => [k, doc.keys[k]]));
@@ -2149,7 +2163,7 @@ export default {
         if (jsonSize(input.entryValue) > MAX_MEMORY_VALUE_BYTES) throw invalid(`entryValue must be JSON of at most ${MAX_MEMORY_VALUE_BYTES / 1024} KB`);
         if (input.kind !== undefined && !MEMORY_KINDS.includes(input.kind)) throw invalid(`kind must be one of ${MEMORY_KINDS.join(", ")}`);
         if (input.ttlMs !== undefined && (typeof input.ttlMs !== "number" || !Number.isInteger(input.ttlMs) || input.ttlMs < 1000 || input.ttlMs > MAX_MEMORY_TTL_MS)) throw invalid("ttlMs must be a whole number of milliseconds from 1000 to 31536000000");
-        doc = await locked(() => setBotMemoryEntry(kv, conversationId, key, input.entryValue, { ...(input.kind ? { kind: input.kind } : {}), ...(input.ttlMs ? { ttlMs: input.ttlMs } : {}) }));
+        doc = await locked(() => setBotMemoryEntry(kv, conversationId, key, input.entryValue, { ...(input.kind ? { kind: input.kind } : {}), ...(input.ttlMs ? { ttlMs: input.ttlMs } : {}), ...writeAs }));
         extra.key = key;
         break;
       }
@@ -2160,7 +2174,7 @@ export default {
         }
         if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw invalid("patch needs entryValue (or value) as an object of keys to set; null deletes a key");
         if (Object.keys(patch).length > 100 || jsonSize(patch) > MAX_MEMORY_VALUE_BYTES) throw invalid(`a patch sets at most 100 keys in at most ${MAX_MEMORY_VALUE_BYTES / 1024} KB`);
-        doc = await locked(() => patchBotMemoryObject(kv, conversationId, patch as Record<string, unknown>));
+        doc = await locked(() => patchBotMemoryObject(kv, conversationId, patch as Record<string, unknown>, Date.now(), here ? null : undefined));
         extra.patched = Object.keys(patch);
         break;
       }
@@ -2169,14 +2183,14 @@ export default {
         if (!wanted.length) throw invalid("key or keys is required to delete");
         const deleted: string[] = [];
         await locked(async () => {
-          for (const k of wanted) if (await deleteBotMemoryEntry(kv, conversationId, k)) deleted.push(k);
+          for (const k of wanted) if (await deleteBotMemoryEntry(kv, conversationId, k, undefined, undefined, writeAs)) deleted.push(k);
         });
         extra.deleted = deleted;
         doc = await readBotMemoryDoc(kv, conversationId);
         break;
       }
       case "clear": {
-        await locked(() => clearBotState(kv, conversationId));
+        await locked(() => (here ? clearBotMemoryFor(kv, conversationId, null) : clearBotState(kv, conversationId)));
         doc = await readBotMemoryDoc(kv, conversationId);
         break;
       }
@@ -2195,7 +2209,9 @@ export default {
       }
     }
     if (op !== "get" && op !== "list" && !(op === "seen" && input.dryRun === true)) await syncLegacyBotState(kv, conversationId, doc);
-    return { conversationId, op, ...extra, value: flattenBotMemory(doc), doc, state: await readBotState(kv, conversationId) ?? "{}" };
+    // What it answers is what the hallway reads (with the lab on): never a value kept in a Room, nor the Rooms' `others`.
+    const shown = op === "get" || op === "list" ? doc : view(doc).doc;
+    return { conversationId, op, ...extra, value: flattenBotMemory(shown), doc: shown, state: await stateNow() };
   },
 
   /** Fire one of a bot's triggers (or a webhook / event aimed at it); see `fireBotTrigger`. */
@@ -2513,7 +2529,10 @@ export default {
     if (input?.includeState === true) {
       states = {};
       for (const b of bots) {
-        const doc = await readBotMemoryDoc(kv, b.id);
+        // Customs (labs), round sixty-three: with the lab on, a pack another caller exports carries only the shared values.
+        const room = await backgroundRoom(kv);
+        const read = await readBotMemoryDoc(kv, b.id);
+        const doc = room ? botMemoryFor(read, room.id).doc : read;
         const flat = Object.fromEntries(Object.entries(doc.keys).map(([k, e]) => [k, e.value]));
         if (Object.keys(flat).length && jsonSize(flat) <= MAX_LEGACY_STATE_BYTES) states[b.id] = flat;
       }

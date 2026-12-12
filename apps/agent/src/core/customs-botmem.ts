@@ -13,13 +13,15 @@
 // in the hallway or by the person stay shared; the Room that wrote a value reads it as before; a run with no Room (the
 // lab off) reads everything, as before.
 //
-// Writing is unchanged: a key is one slot, so a run that sets a key held in another Room replaces that value (it never
-// read it) and the new value takes the writer's tag, as the last writer always won. A value the person edits keeps its tag.
+// Round sixty-three: a key keeps one value per Room and one shared value (`bot-state.ts` `botMemorySlots`), so a run that
+// sets or deletes a key another Room also uses touches only its own value (or the shared one it reads), never the value
+// kept behind the wall. A run in a Room reads its own value first, else the shared one. A value the person edits keeps
+// its tag.
 // The bot's seen-lists hold ids it has handled, not words, and stay shared so a bot never handles the same thing twice.
 // This only narrows what a run reads; nothing here widens it.
-import { SEALED_BOTMEM_ROOM } from "./bot-state";
+import { SEALED_BOTMEM_ROOM, botMemorySlots, readableSlot } from "./bot-state";
 import type { CustomsStop } from "./memory/customs";
-import { inRoom, isHallway } from "./memory/rooms";
+import { isHallway } from "./memory/rooms";
 import type { BotMemoryDoc } from "./types";
 
 /** The stop's item id for walled bot memory: never a key's name, which a run in that Room chose and may carry words. */
@@ -41,15 +43,20 @@ export function botMemoryFor(doc: BotMemoryDoc, room: string | undefined): { doc
   const keys: BotMemoryDoc["keys"] = {};
   const walls = new Map<string, BotMemWall>();
   for (const [k, e] of Object.entries(doc.keys)) {
-    if (inRoom(e, room)) {
-      keys[k] = e;
+    // The value this run reads (its own Room's, else the shared one), without the other Rooms' values of the same key.
+    const read = readableSlot(e, room);
+    if (read) {
+      keys[k] = read;
       continue;
     }
-    const id = e.room ?? SEALED_BOTMEM_ROOM;
-    const w = walls.get(id) ?? { room: id, count: 0 };
-    if (!w.roomName && e.roomName) w.roomName = e.roomName;
-    w.count++;
-    walls.set(id, w);
+    // Every value of this key sits in another Room: each of those Rooms keeps one key from this run.
+    for (const s of botMemorySlots(e)) {
+      const id = s.room ?? SEALED_BOTMEM_ROOM;
+      const w = walls.get(id) ?? { room: id, count: 0 };
+      if (!w.roomName && s.roomName) w.roomName = s.roomName;
+      w.count++;
+      walls.set(id, w);
+    }
   }
   return { doc: { ...doc, keys }, walled: [...walls.values()] };
 }
@@ -57,7 +64,7 @@ export function botMemoryFor(doc: BotMemoryDoc, room: string | undefined): { doc
 /** The wall on one key for a run in `room`, or none when it may read it (or the key is not there). */
 export function walledKey(doc: BotMemoryDoc, key: string, room: string | undefined): BotMemWall | undefined {
   const e = Object.hasOwn(doc.keys, key) ? doc.keys[key] : undefined;
-  if (!room || !e || inRoom(e, room)) return undefined;
+  if (!room || !e || readableSlot(e, room)) return undefined;
   return { room: e.room ?? SEALED_BOTMEM_ROOM, ...(e.roomName ? { roomName: e.roomName } : {}), count: 1 };
 }
 

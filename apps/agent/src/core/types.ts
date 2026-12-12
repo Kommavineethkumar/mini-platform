@@ -1600,6 +1600,12 @@ export interface BotMemoryEntry {
   room?: string;
   /** That Room's name when the value was written. */
   roomName?: string;
+  /**
+   * Customs (labs), round sixty-three: the values the same key holds in other Rooms (and the shared one), older than this
+   * one, each with its own tag and never an `others` of its own (`core/bot-state.ts` `botMemorySlots`). Absent for a key
+   * with one value.
+   */
+  others?: BotMemoryEntry[];
 }
 
 export interface BotMemoryDoc {
