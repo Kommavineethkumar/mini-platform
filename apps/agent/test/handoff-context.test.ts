@@ -187,6 +187,24 @@ it("routes a restricted request to the named bot before offering follow-up app a
   expect(p.requests[4].tools?.some(t => t.name === "notes__read__v1")).toBe(true);
 });
 
+it.each(["recovers", "still missing", "question", "ambiguous"])("nudges a skipped read-only handoff at most once (%s)", async kind => {
+  const p = new FakePlatform({ script: [
+    [text(kind === "question" ? "Which ticket should I use?" : "No review code available."), done()],
+    kind === "recovers" ? [tool("h", "handoff_to_bot", { botId: "desk", task: "SHIP-22" }), done("tool_use")] : [text("Still unavailable."), done()],
+    [text("Approved."), done()],
+    [text("Approved."), done()],
+  ] });
+  const store = new AgentStore(p.store);
+  const desk = { id: "desk", title: "Review desk", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [] };
+  await store.saveConversation(desk);
+  if (kind === "ambiguous") await store.saveConversation({ ...desk, id: "other" });
+  const turn = await runTurn(p, { text: "Ask the Review desk bot for a review. Share only SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  expect(p.requests).toHaveLength(kind === "recovers" ? 4 : kind === "still missing" ? 2 : 1);
+  expect(turn.run.steps.filter(s => s.virtual === "handoff")).toHaveLength(kind === "recovers" ? 1 : 0);
+  if (kind === "recovers") expect(turn.text).toBe("Approved.");
+});
+
 it.each(["wrong recipient", "duplicate title", "outside workspace"])("does not let a model guess a named bot (%s)", async kind => {
   const p = new FakePlatform({ script: [
     [tool("h", "handoff_to_bot", { botId: "guess", task: "Review SHIP-22" }), done("tool_use")],

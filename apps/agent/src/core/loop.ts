@@ -3971,10 +3971,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         }
         // A reply whose last words announce an action ("Let me do that now.") with no tool call behind it leaves the
         // task undone while reading as if it were under way. One nudge: make the call, or say what was not done.
-        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && promisesAction(turn.text)) {
+        const skippedBot = awaitingHandoff && requestedBotId && guard.mode === "read" &&
+          run.steps.length === 1 && !/[?？؟]/u.test(turn.text);
+        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || promisesAction(turn.text))) {
           promiseNudged = true;
-          appendUser(conv.history, promiseNote());
-          run.segments.push({ type: "notice", kind: "info", text: "Asked the agent to do what its reply said it was about to do." });
+          // Keep the unverified first draft out of the final answer and saved task outcome.
+          if (skippedBot && textSeg) run.segments = run.segments.filter(s => s !== textSeg);
+          appendUser(conv.history, skippedBot
+            ? "The requested bot has not been contacted. Use handoff_to_bot with the specified bot ID and only the permitted details. If anything is unclear, ask the person."
+            : promiseNote());
+          run.segments.push({ type: "notice", kind: "info", text: skippedBot
+            ? "Asked the agent to contact the requested bot."
+            : "Asked the agent to do what its reply said it was about to do." });
           textSeg = undefined;
           thinkSeg = undefined;
           await saveConv();
