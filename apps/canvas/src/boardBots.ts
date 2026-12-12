@@ -470,14 +470,23 @@ export class BoardBotsEngine {
   /** A run that needs the person's OK or more time: looked at every few seconds until it ends or `FOLLOW_MS` passes. */
   private async follow(runId: string, at: (s: NewStatus) => void, label: string): Promise<string | null> {
     const until = this.deps.now() + FOLLOW_MS;
+    let readUnavailable = false;
     while (!this.closed && this.deps.now() < until) {
       await this.deps.sleep(FOLLOW_EVERY_MS);
-      const r = readRun(await this.deps.call(RUN_GET, { task: runId }).catch(() => null));
+      if (this.closed || this.deps.now() >= until) break;
+      const raw = await this.deps.call(RUN_GET, { task: runId }).catch(() => undefined);
+      if (this.closed) return null;
+      // A failed read is not an outcome. Keep following this run, never trigger the bot again.
+      readUnavailable = raw === undefined;
+      if (readUnavailable) continue;
+      const r = readRun(raw);
       if (r.kind === "answer") return r.text;
       if (r.kind === "failed") { at({ kind: "failed", bot: label, why: r.why }); return null; }
       at(r.paused ? { kind: "waiting", bot: label } : { kind: "answering", bot: label });
     }
-    if (!this.closed) at({ kind: "failed", bot: label, why: "is still working. Its answer will be in the Agent" });
+    if (!this.closed) at({ kind: "failed", bot: label, why: readUnavailable
+      ? "could not be checked. Look for its answer in the Agent"
+      : "is still working. Its answer will be in the Agent" });
     return null;
   }
 
