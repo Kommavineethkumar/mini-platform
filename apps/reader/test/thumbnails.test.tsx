@@ -424,13 +424,14 @@ describe("Thumbnails", () => {
   });
 
   /** Presses each of the list's keys on item 3 with `init` added and says whether any was handled. */
-  const pressAllWith = async (init: KeyboardEventInit) => {
+  const pressAllWith = async (init: KeyboardEventInit, legacyIme = false) => {
     const { doc } = fakeDoc(Array(5).fill(LETTER));
     await show({ doc, current: 3 });
     item(3).focus();
     const prevented: string[] = [];
     for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "Enter", " "]) {
       const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      if (legacyIme) Object.defineProperty(e, "keyCode", { value: 229 });
       await act(() => { item(3).dispatchEvent(e); });
       if (e.defaultPrevented) prevented.push(key);
     }
@@ -442,6 +443,8 @@ describe("Thumbnails", () => {
   it("leaves its keys alone with Meta held", () => pressAllWith({ metaKey: true }));
   it("leaves its keys alone with Alt held", () => pressAllWith({ altKey: true }));
   it("leaves its keys alone while an input method is composing", () => pressAllWith({ isComposing: true }));
+
+  it("leaves legacy IME keys alone even without the composing flag", () => pressAllWith({}, true));
 
   it("without IntersectionObserver draws nothing but still lists, labels and picks every page", async () => {
     vi.stubGlobal("IntersectionObserver", undefined);

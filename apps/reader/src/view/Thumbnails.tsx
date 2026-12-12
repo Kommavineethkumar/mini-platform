@@ -333,7 +333,7 @@ export function Thumbnails(p: ThumbnailsProps) {
 
   const onKeyDown = (e: KeyboardEvent) => {
     // Modified keys and input-method composition belong to someone else (Shift alone is not a modifier here).
-    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.keyCode === 229) return;
     const at = Number((e.target as HTMLElement).closest?.("[data-page]")?.getAttribute("data-page")) || tabStop;
     const action = thumbKey(e.key, at, pages);
     if (!action) return;
