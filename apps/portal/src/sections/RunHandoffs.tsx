@@ -42,6 +42,8 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
   if (res.error) hidingAfterFailure.current = true;
   else if (!res.loading) hidingAfterFailure.current = false;
   const view = hidingAfterFailure.current ? { ...res, data: undefined, loadedAt: undefined } : res;
+  const latestList = useRef(view.data);
+  latestList.current = view.data;
   const rows = view.data?.[direction] ?? [];
   const current = rows.find((row) => row.id === open?.id);
   const [lastChecked, setLastChecked] = useState(0);
@@ -76,10 +78,12 @@ function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
         refreshing={res.loading} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         onEvidence={(snapshot) => s.go("shared", { snapshot })}
         onReceipt={(receipt) => {
-          const data = res.data;
+          const data = latestList.current;
           if (!data) return;
-          res.set({ received: data.received.map((h) => h.id === receipt.id ? receipt : h),
-            sent: data.sent.map((h) => h.id === receipt.id ? receipt : h) });
+          const patch = (row: RunHandoff) => row.id === receipt.id && row.version < receipt.version ? receipt : row;
+          const next = { received: data.received.map(patch), sent: data.sent.map(patch) };
+          latestList.current = next;
+          res.set(next);
         }} />}
     </Section>
   );

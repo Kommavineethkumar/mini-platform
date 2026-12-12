@@ -236,6 +236,30 @@ it("keeps refused Portal handoffs hidden until Retry has a fresh list", async ()
   expect(posts()).toEqual([]);
 });
 
+it("patches only the acknowledged Portal handoff without undoing a newer list refresh", async () => {
+  const unrelated: RunHandoff = { ...offer, id: "unrelated", task: "Older teammate handoff" };
+  const newest: RunHandoff = { ...unrelated, task: "Updated teammate handoff", version: 2 };
+  fx.request.mockImplementationOnce(async () => ({ received: [offer, unrelated], sent: [] }));
+  await open(); await choose("Release notes");
+  const receipt: RunHandoff = { ...offer, status: "accepted", version: 2 };
+  let finish!: (r: { handoff: RunHandoff }) => void;
+  const held = new Promise<{ handoff: RunHandoff }>(resolve => { finish = resolve; });
+  fx.request.mockImplementationOnce(() => held);
+  try {
+    await click("Accept handoff");
+    expect(posts()).toHaveLength(1);
+    fx.request.mockImplementationOnce(async () => ({ received: [offer, newest], sent: [] }));
+    await click("Refresh handoffs");
+    await waitText("Updated teammate handoff");
+  } finally {
+    await act(async () => { finish({ handoff: receipt }); await held; });
+  }
+  await waitText("No Agent run was started");
+  expect(root.textContent).toContain("Updated teammate handoff");
+  expect(root.textContent).not.toContain("Older teammate handoff");
+  expect(posts()).toHaveLength(1);
+});
+
 // Opt-in: render the actual review UI against a disposable Portal binary and two independently signed-in people.
 // MINI_P43_FIXTURE_BINARY=/absolute/path/to/mini pnpm --filter @mini-app/portal exec vitest run src/handoff-review-ui.test.ts
 const binary = process.env.MINI_P43_FIXTURE_BINARY;
