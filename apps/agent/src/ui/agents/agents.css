@@ -25,7 +25,8 @@
 /* What a sub-agent started hangs under it on a line down from its face. */
 .ag-agents-list .ag-agents-list { margin: var(--sp-05) 0 0 var(--sp-4); padding-left: var(--sp-2); border-left: 1px solid var(--hair2); }
 .ag-agent-row { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--c-row-r, var(--r-sm)); }
-.ag-agent-row:hover, .ag-agent-row:focus-within { background: var(--c-row-hov-c, var(--hover)); }
+.ag-agent-row:hover { background: var(--c-row-hov-c, var(--hover)); }
+.ag-agent-row:focus-within { background: var(--hover); }
 .ag-agent-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .ag-agent-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ag-agent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -72,7 +73,7 @@
 .ag-strip-open { padding: var(--sp-1) var(--sp-15); border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); }
 .ag-strip-open:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .ag-strip-chips { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
-.ag-strip-chip { padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--fill2)); color: var(--ink); max-width: 100%; }
+.ag-strip-chip { padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--ink); max-width: 100%; }
 .ag-strip-chip:hover { color: var(--agent-ink); }
 .ag-strip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-strip-time, .ag-strip-more { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
