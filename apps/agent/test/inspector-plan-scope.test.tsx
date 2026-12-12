@@ -14,7 +14,7 @@ it("does not carry an unsent Inspector revision between plans or chats", async (
   const root = document.createElement("div");
   document.body.append(root);
   const revisePlan = vi.fn(async () => {});
-  const c = { todoItems: () => [], canPreviewTaskGraphProgress: () => false, revisePlan } as unknown as Controller;
+  const c = { mini: { context: {} }, todoItems: () => [], canPreviewTaskGraphProgress: () => false, revisePlan } as unknown as Controller;
   const draw = (conv: Conversation) => act(() => {
     const s = { inspectorOpen: true, inspectorTab: "plan", conv, session: { running: false }, runs: {} } as UiState;
     render(<Inspector c={c} s={s} />, root);
