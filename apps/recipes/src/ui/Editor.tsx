@@ -38,6 +38,8 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [steps, setSteps] = useState<StepDraft[]>(base.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })));
   const [prompt, setPrompt] = useState(base.prompt);
   const currentText = useRef({ title, description, prompt });
+  const composingText = useRef(new Set<keyof typeof currentText.current>());
+  const [isComposing, setIsComposing] = useState(false);
   const [picked, setPicked] = useState<string[]>(base.actions);
   // Simple first: a new recipe is a title, a line and what the agent should do. Inputs, steps, actions,
   // category and icon wait under "More options", open from the start when this recipe already uses them.
@@ -52,6 +54,15 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
     if (pending.current || retired.current) return;
     currentText.current[key] = value;
     ({ title: setTitle, description: setDescription, prompt: setPrompt })[key](value);
+  };
+  const startComposition = (key: keyof typeof currentText.current) => {
+    composingText.current.add(key);
+    setIsComposing(true);
+  };
+  const finishComposition = (key: keyof typeof currentText.current, value: string) => {
+    setText(key, value);
+    composingText.current.delete(key);
+    setIsComposing(composingText.current.size > 0);
   };
   const changeMode = (next: Mode) => {
     if (pending.current || retired.current) return;
@@ -119,7 +130,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   };
 
   const save = async () => {
-    if (retired.current || pending.current || review.current) return;
+    if (retired.current || pending.current || review.current || composingText.current.size) return;
     setError(null);
     let r: Recipe;
     try { r = build(); } catch (e) { setError((e as Error).message); return; }
@@ -140,10 +151,14 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
 
   return (
     <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
-      footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
-      <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} placeholder="Summarise this page into a note" />
-      <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} placeholder="One line on what it does" />
-      <TextArea label="What should the agent do?" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
+      footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || isComposing}>{busy ? "Saving…" : "Save"}</Button></>}>
+      <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder="Summarise this page into a note" />
+      <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} onCompositionStart={() => startComposition("description")} onCompositionEnd={value => finishComposition("description", value)} placeholder="One line on what it does" />
+      <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={event => {
+        if (event.target instanceof HTMLTextAreaElement) finishComposition("prompt", event.target.value);
+      }}>
+        <TextArea label="What should the agent do?" value={prompt} disabled={busy} onInput={(v) => setText("prompt", v)} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
+      </div>
       <div class="rc-sub" style={{ marginTop: "calc(-1 * var(--sp-2))" }}>{`{{name}}`} puts in an input; {`{{today}}`} and {`{{steps.0.output.text}}`} work too.</div>
       <div>
         <div class="lbl">Mode</div>
