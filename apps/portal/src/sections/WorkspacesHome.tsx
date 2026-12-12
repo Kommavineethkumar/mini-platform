@@ -107,6 +107,13 @@ function MemberWorkspaces() {
     });
   }, [asks.data]);
   const pending = useRef(new Set<string>());
+  const confirmedPending = useRef(new Set<string>());
+  const unconfirmed = useRef(new Set<string>());
+  const [unconfirmedIds, setUnconfirmedIds] = useState<string[]>([]);
+  const markUnconfirmed = (id: string, waiting: boolean) => {
+    if (waiting) unconfirmed.current.add(id); else unconfirmed.current.delete(id);
+    setUnconfirmedIds([...unconfirmed.current]);
+  };
   const [busyIds, setBusyIds] = useState<string[]>([]);
   const hold = (id: string) => {
     if (!active.current || pending.current.has(id)) return false;
@@ -119,15 +126,42 @@ function MemberWorkspaces() {
     if (active.current) setBusyIds([...pending.current]);
   };
   const request = async (o: AccessOption) => {
-    if (!hold(o.workspaceId)) return;
+    if (unconfirmed.current.has(o.workspaceId) || confirmedPending.current.has(o.workspaceId) || !hold(o.workspaceId)) return;
     try {
       const r = await requestWorkspaceAccess(s.account, o.workspaceId);
       if (!active.current) return;
+      confirmedPending.current.add(o.workspaceId);
       const approvers = r.approvers.length ? r.approvers : o.approvers;
       setSent((m) => ({ ...m, [o.workspaceId]: { approvers, ...(r.requestId ? { requestId: r.requestId } : {}) } }));
       setWithdrawn((w) => { const next = new Set(w); next.delete(o.workspaceId); return next; });
       toast(sentWords(approvers), "ok");
       asks.reload();
+    } catch (error) {
+      if (!active.current) return;
+      const e = toPortalError(error);
+      if (!e.status || e.status === 408 || e.status >= 500) markUnconfirmed(o.workspaceId, true);
+      toast(e.message, "error");
+    } finally {
+      release(o.workspaceId);
+    }
+  };
+  const checkRequest = async (o: AccessOption) => {
+    if (!unconfirmed.current.has(o.workspaceId) || !hold(o.workspaceId)) return;
+    try {
+      const latest = await workspaceAccess(s.account, org);
+      if (!active.current) return;
+      const option = latest.available.find(candidate => candidate.workspaceId === o.workspaceId);
+      if (!option || (option.requested && !option.requestId)) {
+        toast("Portal did not confirm the current request status for this workspace.", "error");
+        return;
+      }
+      if (option.requested) {
+        confirmedPending.current.add(o.workspaceId);
+        setSent(m => ({ ...m, [o.workspaceId]: { approvers: option.approvers, requestId: option.requestId } }));
+      } else {
+        toast("Portal shows no pending request. It does not confirm what happened to the earlier attempt.");
+      }
+      markUnconfirmed(o.workspaceId, false);
     } catch (error) {
       if (active.current) toast(toPortalError(error).message, "error");
     } finally {
@@ -142,6 +176,7 @@ function MemberWorkspaces() {
       if (!ok || !active.current) return;
       await withdrawWorkspaceAccess(s.account, bare(o.workspaceId), requestId);
       if (!active.current) return;
+      confirmedPending.current.delete(o.workspaceId);
       setSent((m) => { const { [o.workspaceId]: _gone, ...rest } = m; return rest; });
       setWithdrawn((w) => new Set(w).add(o.workspaceId));
       toast("Request withdrawn", "ok");
@@ -169,11 +204,14 @@ function MemberWorkspaces() {
     const st = askState(o, sent, withdrawn);
     const busy = busyIds.includes(o.workspaceId);
     const requestId = st.asked ? st.requestId : undefined;
-    const words = st.asked ? pendingWords(st.approvers) : approverWords(o.approvers);
+    const checking = unconfirmedIds.includes(o.workspaceId);
+    const words = checking ? "Request status not confirmed." : st.asked ? pendingWords(st.approvers) : approverWords(o.approvers);
     return {
       sub: [facts, words].filter(Boolean).join(" · "),
-      trail: <Chip tone={st.asked ? "warn" : "neutral"}>{st.asked ? "Pending" : "Needs access"}</Chip>,
-      actions: !st.asked
+      trail: <Chip tone={checking || st.asked ? "warn" : "neutral"}>{checking ? "Unconfirmed" : st.asked ? "Pending" : "Needs access"}</Chip>,
+      actions: checking
+        ? <LinkButton label={`Check request status for ${o.name}`} disabled={busy} busy={busy} onClick={() => void checkRequest(o)}>Check request status</LinkButton>
+        : !st.asked
         ? <LinkButton label={`Request access to ${o.name}`} disabled={busy} busy={busy} onClick={() => void request(o)}>Request access</LinkButton>
         : requestId
           ? <LinkButton label={`Withdraw your request to join ${o.name}`} disabled={busy} busy={busy} onClick={() => void withdraw(o, requestId)}>Withdraw</LinkButton>
