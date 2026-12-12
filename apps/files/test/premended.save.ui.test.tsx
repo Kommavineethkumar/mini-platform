@@ -18,8 +18,8 @@ const apiMocks = vi.hoisted(() => ({
   rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
-const sdk = vi.hoisted(() => ({ toast: vi.fn() }));
-vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "ws-pm" }, view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: () => {}, toast: sdk.toast }, intents: { send: vi.fn() } } }));
+const sdk = vi.hoisted(() => ({ toast: vi.fn(), context: { workspace: "ws-pm" } }));
+vi.mock("@mini/sdk", () => ({ mini: { context: sdk.context, view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: () => {}, toast: sdk.toast }, intents: { send: vi.fn() } } }));
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 
 let App: typeof import("../src/App").App;
@@ -41,6 +41,7 @@ async function editAndSave(text = "# Mine") {
 
 beforeEach(async () => {
   vi.resetModules();
+  sdk.context.workspace = "ws-pm";
   ({ App } = await import("../src/App"));
   premended = await import("../src/premended");
   apiMocks.write.mockReset(); apiMocks.checkpoints.mockReset().mockResolvedValue({ checkpoints: [] }); sdk.toast.mockReset();
@@ -76,6 +77,22 @@ describe("a failed save in Files", () => {
     expect(apiMocks.write).toHaveBeenCalledTimes(2);
     expect(apiMocks.write).toHaveBeenLastCalledWith("README.md", "# Mine", contentHash("# Welcome"));
     expect(card()).toBeNull();
+  });
+
+  it("does not inspect another workspace after a Files save failure", async () => {
+    act(() => premended.setPremended(true));
+    let refuse = (_error: Error) => {};
+    const held = new Promise<never>((_resolve, reject) => { refuse = reject; });
+    apiMocks.write.mockImplementationOnce(() => held);
+    await editAndSave("# Private unfinished save");
+    expect(apiMocks.write).toHaveBeenCalledTimes(1);
+    sdk.context.workspace = "different-workspace";
+    await act(() => { refuse(coded("internal", "No space left on device")); });
+    await flush();
+    expect(apiMocks.checkpoints).not.toHaveBeenCalledWith("README.md");
+    expect(card()).toBeNull();
+    expect(root.querySelector("textarea")?.value).toBe("# Private unfinished save");
+    expect(root.textContent).toContain("The workspace changed.");
   });
 
   it("names no checkpoint when none holds the opened version", async () => {

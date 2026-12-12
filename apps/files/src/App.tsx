@@ -129,6 +129,9 @@ export function App() {
   const [edit, setEdit] = useState(false);
   const [draft, paintDraft] = useState("");
   const currentDraft = useRef("");
+  const editText = useRef<HTMLTextAreaElement>(null);
+  const composingFile = useRef<HTMLTextAreaElement | null>(null);
+  const fileTextComposing = (): boolean => !!composingFile.current && composingFile.current === editText.current;
   const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
   const openedWorkspace = useRef<string>();
@@ -173,7 +176,7 @@ export function App() {
     currentPendingNav.current = review;
     paintPendingNav(() => review);
   }, []);
-  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
+  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string; sourcePreview?: number } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
   const composingName = useRef(false);
   const setNameDialog = (next: typeof nameDialog) => {
@@ -439,7 +442,20 @@ export function App() {
     dirtyRef.current = false;
     pendingNav();
   };
-  const openNameDialog = (mode: NameMode, target: string) => { setNameDialog({ mode, target, workspace: mini.context?.workspace }); setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : ""); setNameError(""); };
+  const openNameDialog = (mode: NameMode, target: string) => {
+    const workspace = mini.context?.workspace;
+    if (mode === "copy") {
+      if (!mounted.current || !edit || selection !== target || renderedEditEpoch !== editActionEpoch.current) return;
+      if (openedWorkspace.current !== workspace) {
+        setSaveFail(null);
+        setSaveError("The workspace changed. Return to the original workspace to save a copy of this draft.");
+        return;
+      }
+    }
+    setNameDialog({ mode, target, workspace, ...(mode === "copy" ? { sourcePreview: previewRequest.current } : {}) });
+    setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : "");
+    setNameError("");
+  };
   const restoreNow = async ({ checkpoint: target, review, workspace }: RestoreChoice) => {
     if (!mounted.current || restoreFlight.current || workspace !== mini.context?.workspace) return;
     restoreFlight.current = true;
@@ -481,6 +497,10 @@ export function App() {
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
   const submitName = async () => {
     if (!nameDialog || activeNameDialog.current !== nameDialog || submittingName.current || composingName.current) return;
+    if (nameDialog.mode === "copy" && fileTextComposing()) {
+      setNameError("Finish composing the file text before creating a copy.");
+      return;
+    }
     submittingName.current = true;
     setNamePending(true);
     setNameError("");
@@ -506,7 +526,8 @@ export function App() {
       } else if (nameDialog.mode === "copy") {
         const original = nameDialog.target;
         const workspace = nameDialog.workspace, originalView = previewRequest.current;
-        if (workspace !== mini.context?.workspace || !edit || selection !== original) {
+        if (workspace !== mini.context?.workspace || workspace !== openedWorkspace.current ||
+            originalView !== nameDialog.sourcePreview || !edit || selection !== original) {
           throw new Error("The file or workspace changed. Reopen Save a copy from the file you are editing.");
         }
         const folder = parent(original);
@@ -544,11 +565,17 @@ export function App() {
     } catch (e) { setNameError(explain(e)); }
     finally { submittingName.current = false; setNamePending(false); }
   };
+  const updateFileText = (text: string) => {
+    draftRevision.current++;
+    dirtyRef.current = text !== (rawText(preview) ?? "");
+    setDraft(text);
+  };
   const saveEdit = async () => {
-    if (!selection || !edit || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
+    if (!selection || !edit || fileTextComposing() || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
     const workspace = openedWorkspace.current;
+    const scopeChanged = "The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.";
     if (workspace !== mini.context?.workspace) {
-      setSaveError("The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.");
+      setSaveError(scopeChanged);
       return;
     }
     if (!openedRevision || !/^[0-9a-f]{16}$/.test(openedRevision)) {
@@ -559,13 +586,20 @@ export function App() {
     const revision = draftRevision.current;
     const text = currentDraft.current;
     const view = previewRequest.current;
+    const sameView = () => mounted.current && view === previewRequest.current;
+    const canReport = () => {
+      if (!sameView()) return false;
+      if (workspace === mini.context?.workspace) return true;
+      setSaveError(scopeChanged);
+      return false;
+    };
     writingFile.current = true;
     setSavingFile(true);
     setSaveError("");
     setSaveFail(null);
     try {
       const saved = await api.write(selection, text, openedRevision);
-      if (view !== previewRequest.current || workspace !== mini.context?.workspace) return;
+      if (!canReport()) return;
       setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const unchanged = revision === draftRevision.current;
@@ -573,14 +607,14 @@ export function App() {
       setError("");
       mini.ui.toast(unchanged ? (saved.checkpointId ? "Saved with a checkpoint" : "File saved") : "Earlier edit saved. Newer typing is still unsaved.");
     } catch (e) {
-      if (view !== previewRequest.current) return;
+      if (!canReport()) return;
       const text = explain(e);
       if (premendedOn()) {
         // Only a checkpoint with exactly the version the person opened lets the card say the file can be got back.
         const opened = openedRevision;
         const checkpoint = await api.checkpoints(selection)
           .then(({ checkpoints }) => checkpoints.some((c) => c.path === selection && c.hash === opened), () => false);
-        if (view !== previewRequest.current) return;
+        if (!canReport()) return;
         setSaveFail({ path: selection, text, card: filesSaveFailureCard({ name: basename(selection), error: e, checkpoint }) });
       }
       setSaveError(text);
@@ -589,21 +623,26 @@ export function App() {
   };
   const compareWithDisk = async () => {
     const opened = rawText(preview);
-    if (!selection || opened === undefined) return;
+    if (!selection || opened === undefined || !mounted.current || renderedEditEpoch !== editActionEpoch.current) return;
+    const workspace = openedWorkspace.current;
+    const changed = "The workspace changed. Reopen the file in its original workspace to compare.";
     const request = ++diskReviewRequest.current;
     const view = previewRequest.current;
+    const currentView = () => mounted.current && request === diskReviewRequest.current && view === previewRequest.current;
+    if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
     setDiskReview({ pending: true });
     try {
       const current = await api.read(selection);
-      if (request !== diskReviewRequest.current || view !== previewRequest.current) return;
+      if (!currentView()) return;
+      if (workspace !== mini.context?.workspace) { setDiskReview({ text: changed }); return; }
       const disk = current.revision ? rawText(current.preview) : undefined;
       const text = disk === undefined ? "The current file is not readable as text."
         : disk === opened ? "The current file matches the text you opened."
         : unifiedDiff(opened, disk, 500).replace(/^--- checkpoint\n\+\+\+ current/, "--- Opened version\n+++ Disk version");
       setDiskReview({ text });
     } catch (e) {
-      if (request === diskReviewRequest.current && view === previewRequest.current) {
-        setDiskReview({ text: `Could not read the current file: ${explain(e)}` });
+      if (currentView()) {
+        setDiskReview({ text: workspace === mini.context?.workspace ? `Could not read the current file: ${explain(e)}` : changed });
       }
     }
   };
@@ -717,7 +756,14 @@ export function App() {
     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</div>;
-    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => { const text = e.currentTarget.value; draftRevision.current++; dirtyRef.current = text !== (rawText(preview) ?? ""); setDraft(text); }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
+    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={draft}
+        onInput={e => updateFileText(e.currentTarget.value)}
+        onCompositionStart={e => { composingFile.current = e.currentTarget; }}
+        onCompositionEnd={e => {
+          if (composingFile.current !== e.currentTarget) return;
+          composingFile.current = null;
+          updateFileText(e.currentTarget.value);
+        }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
   };
 
   const shell = inShell();

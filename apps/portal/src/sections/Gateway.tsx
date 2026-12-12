@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, IconButton, Pill, Section, Select, SettingRow, Table, TextArea, Toggle, Field } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, run, useBusy, useResource, PageHead } from "../kitx";
@@ -58,6 +58,8 @@ function CapacityDetail({ capacity }: { capacity: GatewayCapacity }) {
   </div>;
 }
 
+const providerKey = (p: ProviderDraft): string => p.id ? `saved:${p.id}` : `draft:${p.draftKey}`;
+
 function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refreshing }: {
   view: GatewayView; account: string; org: string; workspaces: Workspace[]; onSaved: (v: GatewayView) => void; onRefresh: () => void; refreshing: boolean;
 }) {
@@ -67,6 +69,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
   const saved = view.gateway;
   const [edit, renderEdit] = useState<{ base: GatewayConfig; draft: GatewayDraft }>();
   const latestEdit = useRef<typeof edit>();
+  const providerSequence = useRef(0);
   const setEdit = (next: typeof edit) => { latestEdit.current = next; renderEdit(next); };
   const [recovery, setRecovery] = useState<"stale" | "unknown">();
   const [compared, setCompared] = useState<number | null>();
@@ -76,6 +79,13 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
   const [showErrors, setShowErrors] = useState(false);
   const [busy, wrap] = useBusy();
   const lock = useRef(false);
+  const [lifetime] = useState(() => new AbortController());
+  const signal = lifetime.signal;
+  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
+  const inScope = () => {
+    if (api.getAccount() !== account) lifetime.abort();
+    return !signal.aborted;
+  };
   const guarded = canEdit && view.supportsConditionalSave;
   const editable = guarded && !busy;
   const draft = (canEdit ? edit?.draft : undefined) ?? draftFromConfig(saved);
@@ -84,35 +94,41 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
   const dirty = !!edit && isDirty(draft, edit.base);
   const leaveBlocked = busy || dirty || stale || !!recovery;
   const update = (next: (form: GatewayDraft) => GatewayDraft) => {
-    if (!editable || lock.current) return;
+    if (!editable || lock.current || !inScope()) return;
     const prior = latestEdit.current;
     const base = prior?.base ?? saved;
     setEdit({ base, draft: next(prior?.draft ?? draftFromConfig(base)) });
   };
   const set = <K extends keyof GatewayDraft>(k: K, v: GatewayDraft[K]) => update((d) => ({ ...d, [k]: v }));
-  const setProvider = (i: number, patch: Partial<ProviderDraft>) => update((d) => ({ ...d, providers: d.providers.map((p, j) => (j === i ? { ...p, ...patch } : p)) }));
+  const setProvider = (key: string, patch: Partial<ProviderDraft>) => update(d => ({
+    ...d, providers: d.providers.map(p => providerKey(p) === key ? { ...p, ...patch } : p),
+  }));
+  const removeProvider = (key: string) => update(d => ({ ...d, providers: d.providers.filter(p => providerKey(p) !== key) }));
+  const addProvider = () => update(d => d.providers.length >= 10 ? d : ({
+    ...d, providers: [...d.providers, { ...blankProvider(), draftKey: ++providerSequence.current }],
+  }));
   const err = (e?: string) => (showErrors ? e : undefined);
   const whenCurrent = (action: () => Promise<void>) => {
-    if (!canEdit || lock.current || api.getAccount() !== account) return;
+    if (!canEdit || lock.current || !inScope()) return;
     lock.current = true;
     return wrap(async () => {
       try { await action(); } finally { lock.current = false; }
     });
   };
   const acceptSaved = (next: GatewayView) => {
-    if (api.getAccount() !== account) return;
+    if (!inScope()) return;
     setEdit(undefined); setRecovery(undefined); setCompared(undefined); setShowErrors(false); onSaved(next);
   };
   const loadCurrent = () => whenCurrent(async () => {
-    await run({ done: "Current Gateway settings loaded" }, async () => {
+    await run({ done: "Current Gateway settings loaded", signal }, async () => {
       acceptSaved(await api.gateway(org, account));
     });
   });
   const compareCurrent = () => whenCurrent(async () => {
     setCompared(undefined);
-    await run({ done: "Current Gateway budgets checked" }, async () => {
+    await run({ done: "Current Gateway budgets checked", signal }, async () => {
       const current = await api.gateway(org, account);
-      if (api.getAccount() !== account) throw new Error("The Portal account changed. Reopen Gateway settings.");
+      if (!inScope()) return;
       const revision = current.gateway.updatedAt ?? null;
       if ((revision ?? -1) < (latestVersion.current ?? -1)) throw new Error("Portal settings changed during the check. Compare again.");
       onSaved(current); // Refresh saved facts, not the administrator's draft.
@@ -126,11 +142,12 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
     setShowErrors(true);
     if (hasErrors(validateGateway(current.draft))) return;
     return whenCurrent(async () => {
-      await run({ done: "AI Gateway saved" }, async () => {
+      await run({ done: "AI Gateway saved", signal }, async () => {
         try {
           const next = await api.putGateway(org, { ...gatewayBody(current.draft), expectedUpdatedAt: current.base.updatedAt ?? null }, account);
           acceptSaved(next);
         } catch (error) {
+          if (!inScope()) return;
           const e = toPortalError(error);
           if (e.status === 409 && (e.detail as { reason?: string } | undefined)?.reason === "gateway_changed") setRecovery("stale");
           else if (e.status === 0 || e.status === 408 || e.status >= 500) setRecovery("unknown");
@@ -187,7 +204,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               <Button size="sm" disabled={leaveBlocked || rehearsal} onClick={() => {
                 const current = latestEdit.current;
                 if (current && isDirty(current.draft, current.base)) return;
-                if (!leaveBlocked && !rehearsal && !lock.current && api.getAccount() === account) s.go("workspaces");
+                if (!leaveBlocked && !rehearsal && !lock.current && inScope()) s.go("workspaces");
               }}>Find shared rehearsal reviews</Button>
             </div>
             <p class="hint">In Workspaces, choose the team and open Rehearsal reviews. To share a new comparison, open Agent services and prepare it from a service you own.</p>
@@ -211,9 +228,13 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
             <div class="hint">Leave empty to allow any model your providers offer.</div>
           </Section>
 
-          <Section title="Upstream providers" sub="keys stay on the portal" right={editable && draft.providers.length < 10 ? <Button size="sm" icon="plus" onClick={() => set("providers", [...draft.providers, blankProvider()])}>Add provider</Button> : undefined}>
+          <Section title="Upstream providers" sub="keys stay on the portal" right={editable && draft.providers.length < 10 ? <Button size="sm" icon="plus" onClick={addProvider}>Add provider</Button> : undefined}>
             {draft.providers.length === 0 && <EmptyState icon="key" title="No provider yet" sub="Add the provider whose models your organisation pays for. Members never see its key." />}
-            {draft.providers.map((p, i) => <ProviderCard key={p.id ?? `new${i}`} p={p} index={i} editable={editable} error={err(errors.provider?.[i])} onChange={(patch) => setProvider(i, patch)} onRemove={() => set("providers", draft.providers.filter((_, j) => j !== i))} />)}
+            {draft.providers.map((p, i) => {
+              const key = providerKey(p);
+              return <ProviderCard key={key} p={p} index={i} editable={editable} error={err(errors.provider?.[i])}
+                onChange={patch => setProvider(key, patch)} onRemove={() => removeProvider(key)} />;
+            })}
           </Section>
         </div>
 
