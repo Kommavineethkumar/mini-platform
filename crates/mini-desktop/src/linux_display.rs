@@ -185,10 +185,14 @@ pub fn prepare(profile: &Path) -> Plan {
 }
 
 /// Once the window is up: this start worked, so a counted Wayland start is forgotten.
-pub fn window_up(profile: &Path) {
+pub fn window_up(profile: &Path, plan: &Plan) {
+    // X11 and externally selected backends do not prove that Wayland recovered.
+    if plan.backend != Some(Backend::Wayland) {
+        return;
+    }
     let before = read_mark(profile);
     let after = after_window_up(before);
-    if after != before {
+    if before == plan.mark && after != before {
         write_mark(profile, after);
     }
 }
@@ -286,6 +290,26 @@ mod tests {
     }
 
     #[test]
+    fn only_a_matching_wayland_start_clears_the_failure_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path();
+        write_mark(profile, Mark::Starting(1));
+        for pairs in [
+            &[("DISPLAY", ":0")][..],
+            &[("WAYLAND_DISPLAY", "wayland-0"), ("GDK_BACKEND", "x11")],
+            &[("WAYLAND_DISPLAY", "wayland-0"), ("DISPLAY", ":0"), (OVERRIDE_VAR, "x11")],
+        ] {
+            let plan = decide(&env(pairs), read_mark(profile));
+            window_up(profile, &plan);
+            assert_eq!(read_mark(profile), Mark::Starting(1));
+        }
+        let stale = decide(&env(WAYLAND), Mark::Clean);
+        write_mark(profile, Mark::Starting(2));
+        window_up(profile, &stale);
+        assert_eq!(read_mark(profile), Mark::Starting(2));
+    }
+
+    #[test]
     fn the_mark_file_follows_two_failed_starts_then_a_recovery() {
         let dir = tempfile::tempdir().unwrap();
         let profile = dir.path();
@@ -303,16 +327,17 @@ mod tests {
         let p = decide(&env(WAYLAND), read_mark(profile));
         assert_eq!(p.backend, Some(Backend::X11));
         write_mark(profile, p.mark);
-        window_up(profile);
+        window_up(profile, &p);
         assert_eq!(read_mark(profile), Mark::AvoidWayland);
         assert_eq!(decide(&env(WAYLAND), read_mark(profile)).reason, Reason::FellBack);
 
         // A good Wayland start leaves no file behind.
-        write_mark(profile, Mark::Starting(1));
-        window_up(profile);
+        let p = decide(&env(WAYLAND), Mark::Clean);
+        write_mark(profile, p.mark);
+        window_up(profile, &p);
         assert_eq!(read_mark(profile), Mark::Clean);
         assert!(!profile.join(MARK_FILE).exists());
-        window_up(profile);
+        window_up(profile, &p);
         assert!(!profile.join(MARK_FILE).exists());
     }
 }
