@@ -226,6 +226,7 @@ export function sidebarEntries(places: Places, stateOf: (p: PinnedBoard) => Plac
 export interface PlacesKv {
   get(key: string, expectedWorkspace?: string): Promise<unknown>;
   set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
+  compareExchange?(key: string, expected: unknown, replacement: unknown, expectedWorkspace?: string): Promise<boolean | undefined>;
 }
 
 /** What is kept for `workspace`; nothing (an empty list) when nothing was ever pinned there. `stored` says whether a value exists. */
@@ -235,3 +236,22 @@ export async function loadPlaces(kv: PlacesKv, workspace: string): Promise<{ pla
 }
 
 export const savePlaces = (kv: PlacesKv, workspace: string, places: Places): Promise<void> => kv.set(placesKey(workspace), places, workspace);
+
+/** Apply one explicit pin change without overwriting another Canvas pane's newer pins. */
+export async function updatePlaces(kv: PlacesKv, workspace: string, current: () => boolean, change: (p: Places) => Places): Promise<Places> {
+  const key = placesKey(workspace);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (!current()) throw new Error("The workspace changed. Try again.");
+    const raw = await kv.get(key, workspace);
+    if (!current()) throw new Error("The workspace changed. Try again.");
+    const next = change(readPlaces(raw));
+    if (!kv.compareExchange) {
+      await savePlaces(kv, workspace, next);
+      return next;
+    }
+    const saved = await kv.compareExchange(key, raw, next, workspace);
+    if (saved === true) return next;
+    if (saved !== false) throw new Error("Mini could not confirm the change. Try updating Mini or checking the saved pins.");
+  }
+  throw new Error("Another Canvas pane kept changing the pins. Try again.");
+}

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CANVAS_ROOM, type CanvasRoom } from "./collab";
 import type { ShapeId } from "./model";
-import { type BoardRef, type Places, type PlaceState, type PlacesKv, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
+import { type BoardRef, type Places, type PlaceState, type PlacesKv, loadPlaces, pinnable, placeStateOf, resolveSpot, sidebarEntries, spotAt, spotNote, updatePlaces, withPin, withoutPin, withoutSpot } from "./place";
 import type { Layout } from "./spatial";
 import type { Mode, Viewport } from "./tools";
 import type { ViewportApi } from "./useViewport";
@@ -12,6 +12,8 @@ import type { ViewportApi } from "./useViewport";
 export const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: r.scope.label.project ?? r.scope.label.workspace, kind: r.scope.kind });
 /** Only the scope's own board is a place: a board in another room (a copy on this device) is not pinned or published. */
 export const placeBoard = (r: CanvasRoom | null | undefined): r is CanvasRoom => !!r && r.name === CANVAS_ROOM;
+const placeBoardIn = (r: CanvasRoom | null, ws: string): r is CanvasRoom =>
+  placeBoard(r) && !!ws && r.scope.workspaceId === ws && r.status !== "closed" && r.status !== "loading";
 
 type Sidebar = { set(entries: unknown[]): Promise<unknown>; on(command: string, fn: (args: { id: string; action?: string }) => unknown): () => void };
 
@@ -58,14 +60,16 @@ export function usePins(host: PinsHost): PinsApi {
   const [pinnedKeys, setPinnedKeys] = useState<ReadonlySet<string>>(() => new Set());
   /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
   const placeTurn = useRef<Promise<unknown>>(Promise.resolve());
+  const pinFlight = useRef(new Set<string>());
   /** Only the newest sidebar publish is sent. */
   const publishSeq = useRef(0);
   /** The places last published, and how each pinned board stood then (to publish again only when the open board's changes). */
   const placesRef = useRef<Places | null>(null);
+  const placesWorkspace = useRef("");
   const placeStates = useRef<ReadonlyMap<string, PlaceState>>(new Map());
   const placeActs = useRef<{
     refreshPlaces: () => Promise<unknown>; openPlace: (id: string) => Promise<boolean>; placeAction: (id: string, action: string) => Promise<unknown>;
-    publishPlaces: (p: Places) => Promise<void>; stateOf: (key: string, spot: unknown) => PlaceState;
+    publishPlaces: (p: Places, workspace: string) => Promise<void>; stateOf: (key: string, spot: unknown) => PlaceState;
   } | null>(null);
 
   // Pinned boards in Mini's sidebar (Pins as places): a press shows the board, the menu goes back to the spot, keeps or forgets one, or unpins.
@@ -83,12 +87,14 @@ export function usePins(host: PinsHost): PinsApi {
   // The open pinned board changed: publish again only when its kept spot came or went (a teammate deleted what it was on).
   useEffect(() => {
     const key = placeBoard(room) ? room.scope.key : undefined;
-    if (!key || !placesRef.current?.pins.some((p) => p.key === key && p.spot)) return;
+    const ws = placesWorkspace.current;
+    if (!key || !ws || workspaceNow() !== ws || !placesRef.current?.pins.some((p) => p.key === key && p.spot)) return;
     const t = setTimeout(() => {
+      if (workspaceNow() !== ws || placesWorkspace.current !== ws) return;
       const acts = placeActs.current, places = placesRef.current;
       const pin = places?.pins.find((p) => p.key === key);
       if (!acts || !places || !pin) return;
-      if (acts.stateOf(key, pin.spot) !== placeStates.current.get(key)) void acts.publishPlaces(places);
+      if (acts.stateOf(key, pin.spot) !== placeStates.current.get(key)) void acts.publishPlaces(places, ws);
     }, 500);
     return () => clearTimeout(t);
   }, [rs.entries, room]);
@@ -115,9 +121,11 @@ export function usePins(host: PinsHost): PinsApi {
     return placeStateOf(spot, placeBoard(r) && r.scope.key === key && r.status !== "loading" ? boundsNow : null);
   };
   /** Publish every pinned board to Mini's sidebar. Never fails: the sidebar is a view. */
-  const publishPlaces = async (places: Places) => {
+  const publishPlaces = async (places: Places, ws: string) => {
+    if (workspaceNow() !== ws) return;
     const mine = ++publishSeq.current, sb = sidebarApi();
     placesRef.current = places;
+    placesWorkspace.current = ws;
     const states = new Map(places.pins.map((p) => [p.key, stateOf(p.key, p.spot)] as const));
     placeStates.current = states;
     if (!sb) return;
@@ -132,7 +140,7 @@ export function usePins(host: PinsHost): PinsApi {
       try { r = await loadPlaces(kv, ws); } catch { return; }
       if (workspaceNow() !== ws) return;
       setPinnedKeys(new Set(r.places.pins.map((p) => p.key)));
-      if (r.stored) await publishPlaces(r.places);
+      if (r.stored) await publishPlaces(r.places, ws);
     });
   };
   /** Change this workspace's places (a press: pin, unpin, keep or forget a spot), keep them, and publish them. */
@@ -140,54 +148,66 @@ export function usePins(host: PinsHost): PinsApi {
     const ws = workspaceNow(), kv = kvApi();
     return inTurn(async () => {
       if (!kv || !ws) throw new Error("Canvas can't keep places here.");
-      const { places } = await loadPlaces(kv, ws);
-      if (workspaceNow() !== ws) throw new Error("The workspace changed. Try again.");
-      const next = change(places);
-      await savePlaces(kv, ws, next);
+      const next = await updatePlaces(kv, ws, () => workspaceNow() === ws, change);
+      if (workspaceNow() !== ws) return false;
       setPinnedKeys(new Set(next.pins.map((p) => p.key)));
-      await publishPlaces(next);
-      return next;
+      await publishPlaces(next, ws);
+      return workspaceNow() === ws;
     });
   };
   /** Where the person is on the open board now. */
   const spotHere = () => spotAt(vpRef.current, stageSize(), selRef.current, store.current.doc.keys(), boundsNow);
   /** The toolbar's Pin button: pinning keeps where the person is on the board, quietly, before the sidebar row is published. */
   const togglePin = async () => {
-    const r = roomRef.current;
-    if (!placeBoard(r)) return;
+    const r = roomRef.current, ws = workspaceNow();
+    if (!placeBoardIn(r, ws)) return;
     const board = boardOf(r);
     if (!pinnable(board.key)) { setToast("This board can't be pinned: its name is too long for the sidebar."); return; }
+    const intent = JSON.stringify([ws, board.key]);
+    if (pinFlight.current.has(intent)) return;
+    pinFlight.current.add(intent);
     const was = pinnedKeys.has(board.key);
-    const spot = was ? null : spotHere();
     try {
-      await changePlaces((p) => (was ? withoutPin(p, board.key) : withPin(p, board, spot)));
+      const spot = was ? null : spotHere();
+      if (!await changePlaces((p) => (was ? withoutPin(p, board.key) : withPin(p, board, spot))) || roomRef.current !== r) return;
       tell(was ? `Unpinned ${board.title}` : `Pinned ${board.title} to the sidebar`);
-    } catch (e) { setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`); }
+    } catch (e) {
+      if (workspaceNow() === ws && roomRef.current === r) setToast(`Could not ${was ? "unpin" : "pin"} this board: ${explain(e)}`);
+    } finally { pinFlight.current.delete(intent); }
   };
   /** A pinned board that is not the one open here: Canvas shows the board of where you are, and never switches by itself. */
   const elsewhere = (id: string) => {
-    const title = placesRef.current?.pins.find((p) => p.key === id)?.title ?? "That board";
+    const places = placesWorkspace.current === workspaceNow() ? placesRef.current : null;
+    const title = places?.pins.find((p) => p.key === id)?.title ?? "That board";
     tell(`${title} is not the board open here. Open Canvas there to go back to it.`);
   };
   /** `sidebar.activate` on a pinned board: it is the board open here, or nothing opens. */
   const openPlace = async (id: string): Promise<boolean> => {
+    const ws = workspaceNow();
     const r = await boardReady();
-    if (!placeBoard(r)) return false;
+    if (workspaceNow() !== ws || !placeBoardIn(r, ws)) return false;
     if (r.scope.key !== id) { elsewhere(id); return false; }
     return true;
   };
   /** The place actions on a pinned board's row (CONTRACT § 3.4), each the person's press in the sidebar. */
   const placeAction = async (id: string, action: string): Promise<unknown> => {
     if (action === "place") {
+      const ws = workspaceNow();
       const r = await boardReady();
-      if (!placeBoard(r)) return { done: false };
+      if (workspaceNow() !== ws || !placeBoardIn(r, ws)) return { done: false };
       if (r.scope.key !== id) { elsewhere(id); return { done: false }; }
-      const ws = workspaceNow(), kv = kvApi();
+      const kv = kvApi();
       let spot: unknown;
-      try { spot = kv && ws ? (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.key === id)?.spot : undefined; } catch { spot = undefined; }
+      try {
+        if (!kv || !ws) throw new Error("Saved places are unavailable.");
+        spot = (await inTurn(() => loadPlaces(kv, ws))).places.pins.find((p) => p.key === id)?.spot;
+      } catch {
+        if (workspaceNow() === ws && roomRef.current === r) setToast("Could not read the saved spot. Try again.");
+        return { done: false };
+      }
       // A drag, resize or marquee under way is the person's: going back waits for it rather than cut it short (text being
       // typed is left to finish as their own edit when the canvas takes focus).
-      if (roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
+      if (workspaceNow() !== ws || roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return { done: false };
       if (!spot) return { done: true, found: "none" };
       const at = resolveSpot(spot as Parameters<typeof resolveSpot>[0], stageSize(), boundsNow);
       setSelection(at.sel as ShapeId[]);
@@ -200,11 +220,12 @@ export function usePins(host: PinsHost): PinsApi {
     }
     if (action === "spot") {
       const r = roomRef.current;
-      if (!placeBoard(r) || r.scope.key !== id || r.status === "loading") throw new Error("Open this board first, then remember a spot on it.");
+      if (!placeBoardIn(r, workspaceNow())) return { done: false };
+      if (r.scope.key !== id) throw new Error("Open this board first, then remember a spot on it.");
       if (!pinnedKeys.has(id)) throw new Error("Pin this board first: a pin is a place.");
       const spot = spotHere(), board = boardOf(r);
-      await changePlaces((p) => (p.pins.some((x) => x.key === id) ? withPin(p, board, spot) : p));
-      tell(spot.sel.length ? `Mini will bring you back to this selection on ${board.title}` : `Mini will bring you back here on ${board.title}`);
+      const current = await changePlaces((p) => (p.pins.some((x) => x.key === id) ? withPin(p, board, spot) : p));
+      if (current && roomRef.current === r) tell(spot.sel.length ? `Mini will bring you back to this selection on ${board.title}` : `Mini will bring you back here on ${board.title}`);
       return { done: true };
     }
     if (action === "forgetSpot") { await changePlaces((p) => withoutSpot(p, id)); return { done: true }; }

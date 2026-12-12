@@ -47,6 +47,12 @@ function when(at: number, now = Date.now()): string {
 
 const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
 
+function throughReadMark(c: MailItem, reader: Address, seq: number): MailItem {
+  return { ...c, mine: c.mine.map(m => m.address === reader && m.readSeq < seq
+    ? { ...m, readSeq: seq, unread: Math.max(0, c.head - seq) }
+    : m) };
+}
+
 // ---------------------------------------------------------------- the section
 
 export function Messages() {
@@ -87,43 +93,75 @@ export function Messages() {
   }, [directory, extraNames, me]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
+  const listRead = useRef(0);
+  const observedHeads = useMemo(() => new Map<string, number>(), [msgs, me]);
+  const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me, s.account, org]);
+  const activeReadScope = useRef<typeof confirmedReads>();
+  useLayoutEffect(() => {
+    activeReadScope.current = confirmedReads;
+    return () => { activeReadScope.current = undefined; };
+  }, [confirmedReads]);
   const load = useCallback(async () => {
+    const read = ++listRead.current;
     try {
       const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      if (read !== listRead.current) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
-      setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
+      setConvs(list.map(c => {
+        observedHeads.set(c.id, Math.max(c.head, observedHeads.get(c.id) ?? 0));
+        const row = { ...c, last: (c as MailItem).last ?? last.get(c.id) };
+        const ack = confirmedReads.get(c.id);
+        if (ack === undefined) return row;
+        // Do not redo the badge after a lagging read. Once a list has caught up, its member row is authoritative.
+        if (readSeqOf(c, me) >= ack) { confirmedReads.delete(c.id); return row; }
+        return throughReadMark(row, me, ack);
+      }).sort(byRecent));
       setState("ready");
       setError("");
-    } catch (e) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
-  }, [msgs]);
-  useEffect(() => { setState("loading"); void load(); }, [load]);
+    } catch (e) {
+      if (read === listRead.current) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
+    }
+  }, [msgs, me, confirmedReads, observedHeads]);
+  useEffect(() => {
+    setState("loading"); void load();
+    return () => { listRead.current++; };
+  }, [load]);
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
   const fetched = useRef(new Map<string, number>());
+  const previewReads = useMemo(() => new Map<string, Promise<ChatMessage | undefined>>(), [msgs]);
   useEffect(() => {
     let live = true;
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
-        const batch: Record<string, ChatMessage> = {};
-        let count = 0;
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
-          fetched.current.set(c.id, c.head);
-          const h = msgs.open(c.id);
+          // A refresh of the list may leave this conversation's head unchanged. Keep one read for that exact head.
+          const key = JSON.stringify([c.id, c.head]);
+          let read = previewReads.get(key);
+          if (!read) {
+            read = (async () => {
+              const h = msgs.open(c.id);
+              try {
+                const page = await h.history(Math.max(0, c.head - 1), 1);
+                return page.find(m => !m.pending && m.seq === c.head);
+              } finally { h.close(); }
+            })().finally(() => previewReads.delete(key));
+            previewReads.set(key, read);
+          }
           try {
-            const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (live && page.length) {
-              batch[c.id] = page[page.length - 1]!;
-              count++;
+            const message = await read;
+            if (live && message) {
+              fetched.current.set(c.id, c.head);
+              setPreviews((before) => ({ ...before, [c.id]: message }));
             }
-          } catch { fetched.current.delete(c.id); } finally { h.close(); }
+          } catch { /* A later list refresh may retry; an old request must not clear the current preview. */ }
         }));
-        if (live && count > 0) setPreviews((p) => ({ ...p, ...batch }));
       }
     })();
     return () => { live = false; };
-  }, [convs, msgs]);
+  }, [convs, msgs, previewReads]);
 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
   const [focus, setFocus] = useState<string | null>(s.nav.params.message || null);
@@ -137,32 +175,47 @@ export function Messages() {
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const soon = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => { timer = null; void load(); }, 400); };
+    const soon = () => {
+      // A live change is newer than any snapshot already in flight, even before the debounced read begins.
+      listRead.current++;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; void load(); }, 400);
+    };
     const ours = (e: any) => (!e?.account || e.account === s.account) && bare(e?.orgId) === org;
     const offs: (() => void)[] = [];
     try {
       offs.push(mini.on("portal.message.created", (e: any) => {
         if (!ours(e)) return;
         const d = e.data ?? {};
-        const m = d.message as Message | undefined;
+        const id = d.conversation;
+        const seq = Number(d.seq);
+        if (typeof id !== "string" || !Number.isSafeInteger(seq) || seq <= 0) { soon(); return; }
+        // Replays cannot move a row back or replace the line for a newer sequence, even within one render turn.
+        if (seq < (observedHeads.get(id) ?? 0)) return;
+        observedHeads.set(id, seq);
+        const value = d.message as Message | undefined;
+        const m = value?.conversation === id && value.seq === seq && typeof value.body === "string" ? value : undefined;
         setConvs((list) => {
-          const at = list.findIndex((c) => c.id === d.conversation);
+          const at = list.findIndex((c) => c.id === id);
           if (at < 0) return list;
           const c = list[at]!;
-          const next = { ...c, head: Math.max(c.head, Number(d.seq) || 0), lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
+          const next = { ...c, head: Math.max(c.head, seq), lastAt: Math.max(c.lastAt ?? 0, m?.at ?? Date.now()), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
-        if (m && d.conversation) { fetched.current.set(d.conversation, m.seq); setPreviews((p) => ({ ...p, [d.conversation]: m })); }
+        if (m) { fetched.current.set(id, seq); setPreviews((p) => ({ ...p, [id]: m })); }
         soon();
       }));
       offs.push(mini.on("portal.resync", (e: any) => { if (ours(e)) soon(); }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); offs.forEach((f) => f()); };
-  }, [s.account, org, load]);
+  }, [s.account, org, load, observedHeads]);
 
   const markedRead = useCallback((id: string, seq: number) => {
-    setConvs((list) => list.map((c) => (c.id !== id ? c : { ...c, mine: c.mine.map((x) => (x.address === me ? { ...x, readSeq: Math.max(x.readSeq, seq), unread: Math.max(0, c.head - Math.max(x.readSeq, seq)) } : x)) })));
-  }, [me]);
+    if (activeReadScope.current !== confirmedReads) return;
+    const through = Math.max(confirmedReads.get(id) ?? 0, seq);
+    confirmedReads.set(id, through);
+    setConvs(list => list.map(c => c.id === id ? throughReadMark(c, me, through) : c));
+  }, [me, confirmedReads]);
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");
@@ -383,10 +436,11 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     setReadMarkFailed(false);
     try {
       await h.markRead({ seq });
+      // The named row can settle after this thread closes; only thread-local state requires the original open handle.
+      onRead(id, seq);
       if (handle.current !== h) return;
       readRefused.current = null;
       setReadSeq(current => Math.max(seq, current));
-      onRead(id, seq);
     } catch {
       if (handle.current === h) {
         readRefused.current = h;

@@ -23,6 +23,8 @@ const world = vi.hoisted(() => ({
   sendResult: null as null | ((body: any) => unknown),
   linkHistoryGate: null as Promise<void> | null,
   listError: null as null | Error,
+  blockedList: null as Promise<void> | null,
+  previewGate: null as Promise<void> | null,
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
@@ -44,7 +46,15 @@ vi.mock("./host", async (orig) => {
   const call = (...a: unknown[]) => world.calls.push(a);
   const convOf = (id: string) => world.convs.find((c) => c.id === id);
   const messages: any = {
-    async conversations() { call("conversations"); if (world.listError) throw world.listError; return world.convs.map((c) => ({ ...c, last: undefined })); },
+    async conversations() {
+      call("conversations");
+      const value = world.convs.map((c) => ({ ...c, last: undefined }));
+      const blocked = world.blockedList;
+      world.blockedList = null;
+      if (blocked) await blocked;
+      if (world.listError) throw world.listError;
+      return value;
+    },
     async get(id: string) { call("get", id); const c = convOf(id); return { ...c, names: { "user:amy": "Amy", "user:bea": "Bea Lund", "user:cal": "Cal", "bot:bea/scout": "scout" } }; },
     async create(o: any) {
       call("create", o);
@@ -61,6 +71,7 @@ vi.mock("./host", async (orig) => {
         async history(since?: number, limit?: number) {
           call("history", id, since, limit);
           if (id === "c1" && since === 0 && limit === 10) await world.linkHistoryGate;
+          if (id === "c2" && since === 0 && limit === 1) await world.previewGate;
           const all = world.messages[id] ?? [];
           const page = since === undefined ? all.slice(-(limit ?? 200)) : all.filter((m) => m.seq > since).slice(0, limit ?? 200);
           return [...page, ...(world.pending[id] ?? [])];
@@ -109,7 +120,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.blockedList = null; world.previewGate = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -200,6 +211,68 @@ describe("the list", () => {
     expect(rows()[0]!.querySelector(".msg-row-title")?.textContent).toBe("Launch notes");
   });
 
+  it.each(["stale list","stale error"])("keeps the current message list when a superseded refresh returns (%s)", async (outcome) => {
+    let reply!: () => void, fail!: (error: Error) => void;
+    world.blockedList = new Promise<void>((resolve,reject) => { reply=resolve; fail=reject; });
+    await mount();
+    expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(1);
+    world.convs[0] = { ...world.convs[0], title:"Latest design decisions" };
+    await act(async () => {
+      world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+      await new Promise(resolve => setTimeout(resolve,430));
+    });
+    await settle();
+    expect(rowFor(/^Channel: Latest design decisions/)).toBeTruthy();
+    await act(async () => {
+      if (outcome === "stale error") fail(new Error("Old network result"));
+      else reply();
+    });
+    await settle();
+    expect(rowFor(/^Channel: Latest design decisions/)).toBeTruthy();
+    expect(root.textContent).not.toContain("Old network result");
+  });
+
+  it("keeps a single pending message preview across an unrelated list refresh", async () => {
+    let released!: () => void;
+    world.previewGate = new Promise<void>(resolve => { released=resolve; });
+    const reads = () => world.calls.filter(([kind,id,since,limit]) => kind==="history" && id==="c2" && since===0 && limit===1);
+    try {
+      await mount();
+      expect(reads()).toHaveLength(1);
+      world.convs[0] = { ...world.convs[0], title:"New workspace channel title" };
+      await act(async () => {
+        world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+        await new Promise(resolve => setTimeout(resolve,430));
+      });
+      await settle();
+      expect(rowFor(/^Channel: New workspace channel title/)).toBeTruthy();
+      expect(reads()).toHaveLength(1);
+      await act(async () => released());
+      await settle();
+      expect(rowFor(/^Direct message: Bea Lund/).querySelector(".msg-row-line")?.textContent).toBe("Bea Lund: Lunch?");
+      expect(reads()).toHaveLength(1);
+    } finally { released(); }
+  });
+
+  it.each(["channel","mail"])("keeps the newest row and preview when an older live message arrives (%s)", async (kind) => {
+    await mount();
+    const id = kind==="channel" ? "c1" : "c3";
+    const title = kind==="channel" ? "# design" : "Launch notes";
+    const created = (seq: number,body: string,at: number) => {
+      const message = stored(id,seq,{ body,at });
+      world.listeners.get("portal.message.created")!.forEach(cb => cb({
+        account:"acct",orgId:"org1",data:{ conversation:id,seq,kind,message },
+      }));
+    };
+    await act(() => {
+      created(64,"Newest collaboration update",9000);
+      created(63,"Older delayed preview",100);
+    });
+    expect(rows()[0]!.querySelector(".msg-row-title")?.textContent).toBe(title);
+    expect(rows()[0]!.querySelector(".msg-row-line")?.textContent).toContain("Newest collaboration update");
+    expect(root.textContent).not.toContain("Older delayed preview");
+  });
+
   it("says which grant is missing when Portal may not use team messages, and tries again", async () => {
     const { MiniApiError } = await import("@mini/sdk");
     world.listError = new MiniApiError("capability_not_granted", "capability not granted", 403);
@@ -255,6 +328,82 @@ describe("a thread", () => {
     await act(() => { const retry = button(/^Retry read mark$/); retry.click(); retry.click(); });
     await vi.waitFor(() => expect(row().getAttribute("aria-label")).not.toContain("unread"));
     expect(marks()).toEqual([["markRead", "c1", { seq: 60 }], ["markRead", "c1", { seq: 60 }]]);
+  });
+
+  it("does not restore unread messages after Portal has acknowledged their read mark", async () => {
+    await mount();
+    let answer!: () => void;
+    world.blockedList = new Promise<void>(resolve => { answer=resolve; });
+    const row = () => rowFor(/^Channel: design/);
+    try {
+      await act(async () => {
+        world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+        await new Promise(resolve => setTimeout(resolve,430));
+      });
+      expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(2);
+      expect(row().getAttribute("aria-label")).toContain("3 unread");
+      await open(/^Channel: design/);
+      await vi.waitFor(() => expect(row().getAttribute("aria-label")).not.toContain("unread"));
+      expect(world.calls).toContainEqual(["markRead","c1",{ seq:60 }]);
+      await act(async () => answer());
+      await settle();
+      expect(row().getAttribute("aria-label")).not.toContain("unread");
+      const unread = (head: number, readSeq: number) => [{ address:me, readSeq, unread:head-readSeq }];
+      world.convs[0] = { ...world.convs[0], head:61, mine:unread(61,57) };
+      world.convs[1] = { ...world.convs[1], head:2, mine:unread(2,1) };
+      world.messages.c1.push(stored("c1",61));
+      world.messages.c2.push(stored("c2",2));
+      await act(async () => {
+        world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+        await new Promise(resolve => setTimeout(resolve,430));
+      });
+      await settle();
+      expect(row().getAttribute("aria-label")).toContain("1 unread");
+      expect(rowFor(/^Direct message: Bea Lund/).getAttribute("aria-label")).toContain("1 unread");
+      expect(world.calls.filter(([kind]) => kind==="markRead")).toEqual([["markRead","c1",{ seq:60 }]]);
+    } finally { answer(); }
+  });
+
+  it("clears only the original unread badge when its acknowledged mark returns after switching threads", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish=resolve; });
+    world.readMark = () => pending;
+    try {
+      await mount();
+      const design = () => rowFor(/^Channel: design/);
+      const dm = () => rowFor(/^Direct message: Bea Lund/);
+      await open(/^Channel: design/);
+      expect(world.calls).toContainEqual(["markRead","c1",{ seq:60 }]);
+      expect(design().getAttribute("aria-label")).toContain("3 unread");
+      await open(/^Direct message: Bea Lund/);
+      expect(dm().getAttribute("aria-current")).toBe("true");
+      expect(design().getAttribute("aria-label")).toContain("3 unread");
+      await act(async () => finish());
+      await settle();
+      expect(design().getAttribute("aria-label")).not.toContain("unread");
+      expect(dm().getAttribute("aria-current")).toBe("true");
+      expect(items()).toEqual(["Lunch?"]);
+      expect(world.calls.filter(([x]) => x==="markRead")).toEqual([["markRead","c1",{ seq:60 }]]);
+    } finally { finish(); }
+  });
+
+  it("leaves a matching row in another Portal untouched by an old read confirmation", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish=resolve; });
+    world.readMark = () => pending;
+    try {
+      await mount();
+      await open(/^Channel: design/);
+      expect(world.calls).toContainEqual(["markRead","c1",{ seq:60 }]);
+      await act(() => render(null,root));
+      const other = session();
+      await mount({ ...other, account:"other", org:{ ...other.org, id:"other/org2" } });
+      expect(rowFor(/^Channel: design/).getAttribute("aria-label")).toContain("3 unread");
+      await act(async () => finish());
+      await settle();
+      expect(rowFor(/^Channel: design/).getAttribute("aria-label")).toContain("3 unread");
+      expect(world.calls.filter(([kind]) => kind==="markRead")).toHaveLength(1);
+    } finally { finish(); }
   });
 
   it("pages back to the start of the thread", async () => {
