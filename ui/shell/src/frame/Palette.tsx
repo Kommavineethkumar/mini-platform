@@ -77,9 +77,10 @@ import { codePoint, symbolWords } from "./palette/symbols";
 import { caretSpot, deliverText, snippetSaid, symbolSaid, type CaretSpot, type Said } from "./palette/insert";
 import { SnippetFill } from "./palette/SnippetFill";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
-import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallThingItems } from "./recallCommands";
+import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallRowForget, recallThingItems } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
+import { RecallForgotLine, RecallRowForgetButton, alreadyGoneLine, forgetFromPalette, isRecallForgetKey, undoPaletteForget, type PaletteForgot } from "./recallPaletteForget";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
 import {
   clearClipboardHistory, clipboardHeld, clipboardKeep, closeFloatingPalette, dispatchPalettePayload, shownClipboard,
@@ -439,6 +440,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     setEditingSnippet(false);
     setFilling(null);
     setClue(false);
+    setRecallLine(null);
     hideCalls();
     // Half-remembered (labs.recall) in the floating palette: the switch, the record and "Not it" are read afresh each time
     // it is shown, since this window stays alive while hidden and the main window is the one that records.
@@ -548,6 +550,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const keepConfirmBox = useRef((el: HTMLElement | null) => { confirmBox.current = el; }).current;
   // What the bar last did that the list does not show by itself (a pin), for screen readers.
   const [said, setSaid] = useState("");
+  // Half-remembered's Forget on a typed row (frame/recallPaletteForget.tsx): what went, with Undo while this stays open
+  // (memory only); `recallRev` reads the rows again after a Forget or its Undo.
+  const [recallLine, setRecallLine] = useState<{ text: string; forgot?: PaletteForgot } | null>(null);
+  const [recallRev, setRecallRev] = useState(0);
   /** A row that moved (pinned or unpinned): the selection follows it to its new place. */
   const follow = useRef<string | null>(null);
   /** A pinnable row's menu (SRC-15): a right click on the row, or the menu key / Shift+F10 on the selected one. */
@@ -735,7 +741,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const undoAct = barOn && !query && scope === "all" && !locked ? undoAction(undoNow, actions, ws, now) : null;
     const undo = undoNow && undoAct ? [undoItem(undoNow, undoAct, now)] : [];
     return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch, answers, undo, skills };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane]);
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn, recallOn, recallRev, barApp, answerList, undoNow, scopedOn, paneSkills, skillPane]);
 
   const groups = useMemo(() => {
     if (scopedOn) return groupByApp(ranked.items, (id) => installedApps.get(id)?.manifest.name);
@@ -1330,6 +1336,28 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return true;
   };
 
+  // Half-remembered: Forget on a typed "Layouts I had" or "Things I had" row, only on the person's press (the detail's
+  // Forget, or Shift+Delete). Nothing is restored or opened; Undo puts it back while this palette stays open.
+  const forgetRecallRow = (it: PaletteItem) => {
+    const t = recallRowForget(it);
+    if (!t) return;
+    const f = forgetFromPalette(t, standalone);
+    setRecallRev((n) => n + 1);
+    const text = f ? f.line : alreadyGoneLine(t);
+    setRecallLine(f ? { text, forgot: f } : { text });
+    setSaid(text);
+    input.current?.focus();
+  };
+  const undoRecallForget = () => {
+    const f = recallLine?.forgot;
+    if (!f) return;
+    const text = undoPaletteForget(f, standalone);
+    setRecallRev((n) => n + 1);
+    setRecallLine({ text });
+    setSaid(text);
+    input.current?.focus();
+  };
+
   const onKey = (e: KeyboardEvent) => {
     // ⌥C copies the selected row's call line (the `code` is read, since ⌥C types "ç" on a Mac keyboard); with the calls
     // shown, so does the copy key while nothing is selected in the field.
@@ -1362,6 +1390,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       // The dialog's focus trap sees Tab first (capture) and may already have wrapped focus to its far end: keep it here.
       e.preventDefault(); input.current?.focus(); return;
     }
+    // Half-remembered (labs.recall): Shift+Delete on a "Layouts I had" or "Things I had" row forgets it on this device.
+    if (cur && isRecallForgetKey(e) && recallRowForget(cur)) { e.preventDefault(); e.stopPropagation(); forgetRecallRow(cur); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(flat.length - 1, s + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -1613,6 +1643,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </div>
       )}
       {isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} />}
+      {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
       {appPreview && (
         <div class="pal-app-preview" data-action={appPreview.actionId}>
@@ -1709,6 +1740,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <textarea class="inp" aria-label="Snippet text" placeholder="Text; {date}, {time} and {clipboard} fill in, and {name} or any {word} asks before it is used" value={snippetText} onInput={(e) => setSnippetText(e.currentTarget.value)} />
           <Button type="submit" size="sm">Save snippet</Button>
         </form>}
+        {recallLine && !clue && <RecallForgotLine text={recallLine.text} forgot={recallLine.forgot ?? null} onUndo={undoRecallForget} />}
         <div class="pal-body">
           {filling ? <SnippetFill key={filling.snippet.id} snippet={filling.snippet} fields={filling.fields} clipboard={latestClipboard(clipEntries) ?? ""}
             target={whereTextGoes() ? "insert" : "copy"} onBack={() => { setFilling(null); input.current?.focus(); }}
