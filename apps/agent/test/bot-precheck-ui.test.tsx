@@ -127,6 +127,38 @@ describe("check first, in Bot Studio", () => {
     expect(row()?.textContent).toContain("off");
   });
 
+  it("Cancel retires the old Save and Run buttons before repaint", async () => {
+    const { data, id, procs } = await setup();
+    await click("Add a check");
+    await type("test -f harmless.fixture");
+    const cancel = button("Cancel")!, save = button("Save check")!, run = button("Run check now")!;
+    await act(() => { cancel.click(); run.click(); save.click(); });
+    await settle();
+    expect(procs).toHaveLength(0);
+    expect(data.has(botPrecheckKey(id))).toBe(false);
+    await click("Add a check");
+    await type("test -f fresh.fixture");
+    await click("Save check");
+    expect(data.get(botPrecheckKey(id))).toMatchObject({ trg_hourly: { command: "test -f fresh.fixture" } });
+  });
+
+  it("a rapid double click runs the reviewed check just once", async () => {
+    const { host, procs } = await setup();
+    await click("Add a check");
+    await type("test -f harmless.fixture");
+    let finish!: (result: unknown) => void;
+    host.result = new Promise(resolve => { finish = resolve; });
+    try {
+      const run = button("Run check now")!;
+      await act(() => { run.click(); run.click(); });
+      await settle();
+      expect(procs).toHaveLength(1);
+      expect(row()?.textContent).toContain("Running…");
+    } finally {
+      await act(() => finish({ code: 0, signal: null, stdout: "", stderr: "", timedOut: false, truncated: false }));
+    }
+  });
+
   it("says why a command is not valid and writes nothing", async () => {
     const { data, id } = await setup();
     await click("Add a check");
