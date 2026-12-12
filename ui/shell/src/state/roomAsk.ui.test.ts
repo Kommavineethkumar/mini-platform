@@ -188,8 +188,8 @@ describe("the shell's card", () => {
     expect(m.store.openView).not.toHaveBeenCalled();
     root = document.createElement("div");
     document.body.appendChild(root);
-    await act(() => render(h(m.Card, {}), root!));
-    const dlg = document.querySelector("[role=dialog]")!;
+    await act(() => render(h(m.Card, {}), root as HTMLElement));
+    const dlg = document.querySelector("[role=dialog]") as Element;
     expect(dlg.textContent).toContain("Start fresh in Client Birch?");
     expect(dlg.textContent).toContain("Nothing crosses, not even your question.");
     expect(document.querySelector("[data-testid=room-ask-question]")).toBeNull();
@@ -206,8 +206,9 @@ describe("the shell's card", () => {
     m.rooms.currentRoomId.value = null;
     const agent = frame("dev.mini.agent");
     agent.send({ type: "room.ask", id: "w1", room: BIRCH.id, text: Q });
-    m.ask.roomAskCard.value!.settle(true);
-    const params = vi.mocked(m.store.openView).mock.calls[0]![0].params as Record<string, unknown>;
+    m.ask.roomAskCard.value?.settle(true);
+    const call = vi.mocked(m.store.openView).mock.calls[0];
+    const params = call?.[0].params as Record<string, unknown>;
     expect(params).toMatchObject({ prefill: Q, source: "customs" });
     expect(params).not.toHaveProperty("from");
   });

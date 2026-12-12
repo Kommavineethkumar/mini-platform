@@ -40,7 +40,7 @@ function makeController(o: { answer?: { ok: true } | { ok: false; reason: "decli
     invoke: vi.fn(async () => ({ status: "ok", output: {} })),
   };
   const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "w" }, theme: "light" } as never);
-  const command = (name: string, args: unknown) => commands.forEach((cb) => cb({ name, args }));
+  const command = (name: string, args: unknown) => { for (const cb of commands) cb({ name, args }); };
   return { c, mini, askInRoom, command };
 }
 
@@ -139,7 +139,8 @@ describe("the chat's runs record how it began", () => {
     expect(await readArrival(p.store, first.conversation.id)).toEqual({ from: "Client Atlas", chars: 51, fresh: false });
     const next = await runTurn(p, { text: "And the renewal date?", conversationId: first.conversation.id, options: opts({ context: ctx }) });
     expect(next.run.carrying?.crossed).toEqual({ from: "Client Atlas", chars: 51, fresh: false });
-    const c = cleanCarrying(next.run.carrying)!;
+    const c = cleanCarrying(next.run.carrying);
+    if (!c) throw new Error("missing carrying");
     expect(carryingLines(c).lines[0]).toEqual({ kind: "crossed", text: "This chat began with your customs note from Client Atlas: 51 characters, and nothing else from there." });
     expect(carryingSummary(c)).toContain("This chat began with only your note from Client Atlas.");
   });
@@ -206,11 +207,11 @@ describe("Start fresh in the other Room", () => {
     await act(() => render(<StepRow step={stopStep()} c={c as never} />, root));
     const buttons = () => [...root.querySelectorAll(".customs-note button")] as HTMLButtonElement[];
     expect(buttons().map((b) => b.textContent)).toEqual(["Ask in Client Birch", "Copy", "Start fresh in Client Birch", "Cancel"]);
-    await act(() => buttons()[2]!.click());
+    await act(() => buttons()[2]?.click());
     expect(c.startFresh).toHaveBeenCalledTimes(1);
     const done2 = fake({ ...base, state: "started", fresh: true });
     await act(() => render(<StepRow step={stopStep()} c={done2 as never} />, root));
-    expect(root.querySelector(".customs-note [role=status]")!.textContent).toBe(freshDoneText({ roomName: "Client Birch" }));
+    expect(root.querySelector(".customs-note [role=status]")?.textContent).toBe(freshDoneText({ roomName: "Client Birch" }));
   });
 
   it("the arrival line over the new chat", async () => {

@@ -48,8 +48,12 @@ export interface Crossing extends Arrival {
 /** A Room's name from untrusted input: one line, no control characters, bounded; empty is none. */
 function cleanName(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
-  // eslint-disable-next-line no-control-regex
-  const name = raw.replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_ROOM_NAME);
+  const name = [...raw]
+    .map((ch) => {
+      const n = ch.codePointAt(0) ?? 0;
+      return n < 0x20 || n === 0x7f || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069) ? " " : ch;
+    })
+    .join("").replace(/\s+/g, " ").trim().slice(0, MAX_ROOM_NAME);
   return name || undefined;
 }
 
