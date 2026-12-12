@@ -156,6 +156,7 @@ async fn exercise(n: usize, rounds: usize, pause: Duration) {
         }
         let started = Instant::now();
         perf_bench::send(&w, round % members, "channel-only").await;
+        let channel_ms = started.elapsed().as_millis();
         let user = w.users[n - 1 - round % n].clone();
         let room = collab::RoomPath {
             org: "o".into(),
@@ -177,6 +178,7 @@ async fn exercise(n: usize, rounds: usize, pause: Duration) {
             .unwrap();
         let head = w.store.events().head("o");
         assert_eq!(head, cursor + 2);
+        let room_ms = started.elapsed().as_millis() - channel_ms;
         let rejoined: Vec<_> = stream::iter(
             w.tokens[first..last]
                 .iter()
@@ -186,6 +188,7 @@ async fn exercise(n: usize, rounds: usize, pause: Duration) {
         .collect()
         .await;
         feeds.splice(first..first, rejoined);
+        let reconnect_ms = started.elapsed().as_millis() - channel_ms - room_ms;
         let mut times: Vec<_> =
             stream::iter(feeds.iter_mut().enumerate().map(|(i, feed)| async move {
                 if i < members {
@@ -206,7 +209,12 @@ async fn exercise(n: usize, rounds: usize, pause: Duration) {
             .collect()
             .await;
         times.sort_unstable();
-        eprintln!("round={round} room={n} channel={members} resumed={resume} p50_ms={} p95_ms={} max_ms={}",times[n/2],times[n*95/100],times[n-1]);
+        // The client drains its sockets only after all reconnects. Break out that wait
+        // so an expensive reconnect is distinguishable from slow publication or delivery.
+        eprintln!(
+            "round={round} room={n} channel={members} resumed={resume} p50_ms={} p95_ms={} max_ms={} channel_ms={channel_ms} room_ms={room_ms} reconnect_ms={reconnect_ms}",
+            times[n / 2], times[n * 95 / 100], times[n - 1]
+        );
     }
     assert!(w.store.events().stats().buffered_events <= crate::events::REPLAY_CAPACITY);
     // Race every identity for the same unclaimed card. Exactly one wins. All other

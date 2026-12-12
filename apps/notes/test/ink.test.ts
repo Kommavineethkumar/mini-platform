@@ -1,7 +1,7 @@
 // Circle it in Notes, the pure part: what a block is, finding it again, cutting it and putting it back exactly.
 import { describe, expect, it } from "vitest";
 import { blockAtLine, blockAtOffset, blockForRange, blockId, blockLabel, cutBlock, findBlock, followRange, noteBlocks, uncutBlock } from "../src/ink";
-import { plainBlock } from "../src/inkView";
+import { makeInkActs, plainBlock } from "../src/inkView";
 
 /** Item `i`, or the test fails here. */
 const at = <T,>(a: readonly T[], i: number): T => { const v = a[i]; if (v === undefined) throw new Error(`nothing at ${i}`); return v; };
@@ -53,6 +53,21 @@ describe("noteBlocks", () => {
     expect(blockLabel(at(b, 4))).toBe("const fares = [14, 17]; ```");
     expect(blockLabel({ kind: "paragraph", text: "x".repeat(80) }, 20)).toHaveLength(20);
     expect(blockLabel({ kind: "paragraph", text: "a‮b\u0007c" })).toBe("a b c");
+  });
+
+  it.each([
+    ["```js", "const final = 2;"],
+    ["````js", "```"], // a shorter fence is code content
+    ["~~~js", "```"], // the wrong delimiter is code content
+  ])("keeps the final line of unfinished code picked or followed from Notes", (opener, final) => {
+    const content = `const first = 1;\n${final}`;
+    const text = `${opener}\n${content}`;
+    const b = at(noteBlocks(text), 0);
+    const ink = makeInkActs({ text: () => text, noteId: () => "n_fixture", ta: () => null, preview: () => null,
+      refusal: () => null, edit: () => {}, announce: () => {} });
+    expect(b.kind).toBe("code");
+    expect(ink.pick({ id: blockId(b), select: false })).toEqual({ ok: true, text: content });
+    expect(ink.follow({ id: blockId(b) })).toMatchObject({ ok: true, text: content });
   });
 
   it("gives a block's text without its marks to carry", () => {

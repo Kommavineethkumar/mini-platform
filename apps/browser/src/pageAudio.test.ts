@@ -345,6 +345,22 @@ describe("request correlation", () => {
     expect(status("t1")).toEqual({ muted: true, state: "pending" });
   });
 
+  it("makes an unmatched mute reply retryable without accepting anonymous confirmation", async () => {
+    vi.useFakeTimers();
+    hear("t1");
+    setMuted.mockResolvedValueOnce({ ok: true, muted: true, state: "confirmed", requestId: "old-request" });
+    await A.mutePage("wv1", true, "t1");
+    const owner = requestOf(-1);
+    A.handleMuteState("wv1", { muted: true, state: "confirmed" });
+    expect(status("t1")?.state).toBe("pending");
+    vi.advanceTimersByTime(A.MUTE_CONFIRM_TIMEOUT);
+    expect(status("t1")).toEqual({ muted: true, state: "failed", error: A.UNCONFIRMED });
+    expect(A.audible.value.has("t1")).toBe(true);
+    A.handleMuteState("wv1", { muted: true, state: "confirmed", requestId: owner });
+    expect(status("t1")).toBeUndefined();
+    expect(A.audible.value.has("t1")).toBe(false);
+  });
+
   it("shows a superseded answer as not confirmed, with a retry", async () => {
     hear("t1");
     setMuted.mockResolvedValueOnce({ ok: false, muted: true, state: "superseded" });

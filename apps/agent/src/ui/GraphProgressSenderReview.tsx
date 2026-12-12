@@ -1,5 +1,5 @@
 import { Button, Select } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { GraphProgressObservation } from "../core/task-graph";
 import type { Controller } from "./controller";
 import { copyText } from "./copy";
@@ -12,9 +12,10 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
   const [to, paintTo] = useState("");
   const currentRecipient = useRef("");
   const setTo = (id: string) => { currentRecipient.current = id; paintTo(id); };
-  const [reviewed, paintReviewed] = useState<ProgressRecipient>();
-  const currentReview = useRef<ProgressRecipient>();
-  const setReviewed = (next?: ProgressRecipient) => { currentReview.current = next; paintReviewed(next); };
+  type Review = { recipient: ProgressRecipient; snapshot: GraphProgressObservation };
+  const [reviewed, paintReviewed] = useState<Review>();
+  const currentReview = useRef<Review>();
+  const setReviewed = (next?: Review) => { currentReview.current = next; paintReviewed(next); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState<boolean>();
@@ -23,7 +24,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
   const [copyResult, setCopyResult] = useState("");
   const sequence = useRef(0);
   const pending = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const reset = () => {
       const seq = ++sequence.current;
       pending.current = false;
@@ -38,7 +39,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
     };
     const off = c.mini.on("context", reset);
     reset();
-    return () => { sequence.current++; off(); };
+    return () => { sequence.current++; currentReview.current = undefined; off(); };
   }, [c, snapshot]);
   if (!c.canPreviewTaskGraphProgress()) return null;
   const selected = people?.find(person => person.userId === to);
@@ -63,10 +64,10 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
       if (sequence.current === seq) { pending.current = false; setBusy(false); }
     }
   };
-  const send = (recipient: ProgressRecipient) => {
-    if (!snapshot || ended || unconfirmed !== false || pending.current || currentReview.current !== recipient) return;
+  const send = (review: Review) => {
+    if (snapshot !== review.snapshot || ended || unconfirmed !== false || pending.current || currentReview.current !== review) return;
     currentReview.current = undefined;
-    void work(active => c.sendAgentProgress(snapshot, recipient, active), id => { setUnconfirmed(false); setReceipt(id); });
+    void work(active => c.sendAgentProgress(review.snapshot, review.recipient, active), id => { setUnconfirmed(false); setReceipt(id); });
   };
   const check = () => void work(active => c.checkAgentProgressSend(active), id => {
     setUnconfirmed(false); setReceipt(id);
@@ -102,7 +103,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
   if (!snapshot || unconfirmed === undefined) return error ? <p role="alert">{error}</p> : null;
   return <div>
     {reviewed ? <section aria-label="Reviewed progress recipient">
-      <p>Review for {reviewed.name} ({reviewed.email}).</p>
+      <p>Review for {reviewed.recipient.name} ({reviewed.recipient.email}).</p>
       <p role="status">{busy ? "Checking the review and waiting for Portal confirmation…" : "This review is local. No progress was sent."}</p>
       <Button size="sm" disabled={busy} onClick={() => { if (!pending.current) setReviewed(undefined); }}>Change recipient</Button>
       <Button size="sm" kind="primary" disabled={busy} onClick={() => send(reviewed)}>Send progress checkpoint</Button>
@@ -116,7 +117,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
             ...people.map(p => ({value: p.userId, label: `${p.name} · ${p.email}`}))]} />
         <Button size="sm" disabled={busy || !selected} onClick={() => {
           const recipient = people.find(person => person.userId === currentRecipient.current);
-          if (recipient) void work(() => c.reviewProgressRecipient(snapshot, recipient), () => setReviewed(recipient));
+          if (recipient) void work(() => c.reviewProgressRecipient(snapshot, recipient), () => setReviewed({ snapshot, recipient }));
         }}>Review recipient</Button>
       </> : <p role="status">No project teammates are available for this review.</p>)}
     </>}

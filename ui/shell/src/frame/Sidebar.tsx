@@ -235,14 +235,17 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       || toolbarStates.value[view.id]?.items.some((item) => item.id === "menu:newTab"));
   const [workspaceApp, setWorkspaceApp] = useState<string>();
   const tabScope = canFocusTabs && workspaceApp !== appId ? appId : undefined;
-  const [searchOpen, setSearchOpen] = useState(false);
+  // Keep a draft across title and icon updates, but never hide the tab selected by a shortcut.
+  const [searchOrigin, setSearchOrigin] = useState<{ pane?: string; tab?: string }>();
+  const activeTab = () => entries.value.find(e => e.appId === BROWSER_APP && e.kind === "tab" && e.selected)?.id;
+  const searchOpen = !!searchOrigin && tabScope === BROWSER_APP && searchOrigin.pane === view?.id && searchOrigin.tab === activeTab();
   const searchButton = useRef<HTMLButtonElement>(null);
   const closeSearch = () => {
-    setSearchOpen(false);
+    setSearchOrigin(undefined);
     searchButton.current?.focus();
   };
-  const tabSearch = tabScope === BROWSER_APP ? { open: searchOpen, show: () => setSearchOpen(true), close: closeSearch } : undefined;
-  useLayoutEffect(() => { if (tabScope !== BROWSER_APP) setSearchOpen(false); }, [tabScope]);
+  const tabSearch = tabScope === BROWSER_APP ? { open: searchOpen, show: () => setSearchOrigin({ pane: view?.id, tab: activeTab() }), close: closeSearch } : undefined;
+  useLayoutEffect(() => { if (searchOrigin && !searchOpen) setSearchOrigin(undefined); }, [searchOrigin, searchOpen]);
   useLayoutEffect(() => {
     if (!tabScope || sheet || peek) return;
     sidebarTabsFor.value = tabScope;
@@ -309,7 +312,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const onStage = (ev: MouseEvent) => {
     if (!(ev.target instanceof Element)) return;
     if (strip && ev.target.closest(".sb-r, .app-btn")) attachStage();
-    if (tabSearch?.open && !ev.ctrlKey && !ev.metaKey && ev.target.closest(".sb-item:is([data-entry], [data-closed]) > .sb-r")) setSearchOpen(false);
+    if (tabSearch?.open && !ev.ctrlKey && !ev.metaKey && ev.target.closest(".sb-item:is([data-entry], [data-closed]) > .sb-r")) setSearchOrigin(undefined);
   };
 
   // Two-finger horizontal swipe (trackpad wheel) and touch swipe switch workspaces like Arc spaces/profiles.
