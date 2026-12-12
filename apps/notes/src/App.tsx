@@ -211,7 +211,7 @@ export function App() {
   const [focused, setFocused] = useState(false);
   const [pillOpen, setPillOpen] = useState(false);
   /** The project brief replaces the notes view while open; `briefShare` is a personal note waiting for the share confirmation. */
-  const briefIdentity = JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project, scope?.key]);
+  const briefIdentity = JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project, scope?.key, scope?.self?.id]);
   const [briefOwner, setBriefOwner] = useState<string | null>(null);
   const briefOpen = briefOwner === briefIdentity;
   const briefEdits = useRef(new Map<string, BriefEdit>());
@@ -231,7 +231,7 @@ export function App() {
     const c = collabApi();
     if (!c) throw new Error("The project brief needs a team workspace or project.");
     const { BRIEF_ENTRY_BYTES, BRIEF_ROOM, validSection } = await import("./brief");
-    return c.room<Section, BriefArrangement>(BRIEF_ROOM, { validate: validSection, maxEntryBytes: BRIEF_ENTRY_BYTES }) as Promise<BriefRoom>;
+    return c.room<Section, BriefArrangement>(BRIEF_ROOM, { scope: "team", validate: validSection, maxEntryBytes: BRIEF_ENTRY_BYTES }) as Promise<BriefRoom>;
   }, []);
   const [switching, setSwitching] = useState(false);
   const [said, setSaid] = useState({ polite: "", assertive: "" });
@@ -1839,7 +1839,7 @@ export function App() {
       )}
       {team && briefOpen && briefMod && (
         <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
-          publishShare={(room, text) => briefMod.initializeSharedBrief(room, text, () => collabApi()?.scope(), mini.request)}
+          publishShare={(room, text) => briefMod.initializeSharedBrief(room, text, () => collabApi()?.teamScope?.(), mini.request)}
           initialEdit={briefEdits.current.get(briefIdentity)} onEditChange={rememberBriefEdit}
           onShareDone={(outcome) => {
             setBriefShare(current => current === briefShare ? null : current);
