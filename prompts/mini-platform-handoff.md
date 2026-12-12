@@ -16892,3 +16892,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add a versioned, read-only projection for the direct, unlocked local Shell. Start with the Host contract and synthetic tests, with no Search wiring. Reuse the signed-in recipient’s existing Portal enrollment and ordinary project/room read authorization, and verify the exact first-party workspace install and its generation. Accept only the intended project and exact frame identifier, and resolve the enrolled destination server-side. Read the bounded current room only in Host and return the one committed frame’s bounded plain text and revision; never return the full board, create a room, mint an app token, or change context, grants, layout, or board contents. Keep startup and older-Host behavior unchanged; older Host reports unavailable without a fallback that broadens access.
 
 **Acceptance:** Prove one ordinary authorized member read returns only the selected frame, not a same-title decoy or neighboring entries. A locked or stale session, changed install, removed project access, deleted frame or failed read returns no projection. Cancel or a newer selection never reveals a late result. Use no real accounts, no deployment, and no actual clipboard. After the Host contract passes, rerun the two-member synthetic fixture against exact signed Host and app bytes, then make the separate default-off in-window Search pilot. Sender delivery and anchored comments remain separate.
+
+## Prompt 1964: Ask before discarding a Team Board decision draft
+
+**Status:** Verified on main (a283f6e6e). Not deployed.
+
+**Prompt:** Include unsent decision outcome and rationale in the existing task Close warning, including active composition. Keep editing retains the draft, and do not submit while the warning is open.
+
+**Verification:** Two mounted cases reproduced draft loss before the change. Four focused tests and strict Team Board TypeScript passed afterward; no live decision was sent.
