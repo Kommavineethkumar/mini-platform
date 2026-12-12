@@ -64,6 +64,7 @@ export function usePlaces(d: PlacesDeps) {
   const pinsRef = useRef(pins); pinsRef.current = pins;
   /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
   const turn = useRef<Promise<unknown>>(Promise.resolve());
+  const pinChanges = useRef(new Set<string>());
   /** Only the newest sidebar publish is sent: an older one that finishes late is dropped. */
   const publishSeq = useRef(0);
   /** Kin: the other apps' rows PDFs were opened from this session, for the workspace they were opened in. */
@@ -149,13 +150,18 @@ export function usePlaces(d: PlacesDeps) {
     if (!pdf) return;
     const ws = workspaceNow(), { session } = deps.current, generation = session.state.generation;
     const current = () => workspaceNow() === ws && deps.current.session === session && session.state.generation === generation;
+    const key = JSON.stringify([ws, pdf.path]);
+    if (pinChanges.current.has(key)) return;
     const was = pinsRef.current.has(pdf.path);
     const spot = was ? null : spotHere(pdf.path);
+    pinChanges.current.add(key);
     try {
       await changePlaces((p) => (was ? withoutPin(p, pdf.path) : withPin(p, pdf, spot)));
       if (current()) deps.current.tell(was ? `Unpinned ${pdf.title}` : `Pinned ${pdf.title} to the sidebar`);
     } catch (e) {
       if (current()) deps.current.problem(`Could not ${was ? "unpin" : "pin"} ${pdf.title}: ${explain(e)}`);
+    } finally {
+      pinChanges.current.delete(key);
     }
   };
 
