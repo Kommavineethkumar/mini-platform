@@ -253,3 +253,27 @@ it("leaves composed and already-handled shortcuts alone before a deliberate keyb
   expect(update).toHaveBeenCalledExactlyOnceWith(entry.id, { ...entry.value, start: +start + 15 * 60000,
     end: entry.value.end + 15 * 60000 }, { ifSeq: entry.seq });
 });
+
+it("does not shorten a multi-day event when editing only its title", async () => {
+  const start = new Date(); start.setHours(11, 0, 23, 0);
+  const end = new Date(start); end.setDate(end.getDate() + 2); end.setHours(15, 30, 42, 0);
+  const original: CollabEntry<ScheduleEvent> = {
+    id: "multi-day-event", seq: 10, by: "a", at: +start,
+    value: { title: "Three-day gathering", kind: "meeting", start: +start, end: +end,
+      host: { id: "a", name: "Author" }, attendees: [] },
+  };
+  fixture.entries = [original];
+  const update = vi.fn(async () => {});
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    close() {}, update, get: (id: string) => fixture.entries.find(e => e.id === id),
+  }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
+  await openEvent(original.value.title);
+  await fill("Corrected gathering title");
+  await choose("Save");
+  expect(update).toHaveBeenCalledExactlyOnceWith(original.id,
+    { ...original.value, title: "Corrected gathering title" }, { ifSeq: 10 });
+});

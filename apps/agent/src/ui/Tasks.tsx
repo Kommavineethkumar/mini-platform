@@ -4,7 +4,7 @@
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
 import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
 import { inShell, openRunInPane } from "./common";
@@ -48,7 +48,7 @@ function Usage({ s }: { s: UiState }) {
 }
 
 /** A row waiting for a free slot. Remove takes it out of the queue before it starts (only one that waits in this view). */
-function QueuedRow({ c, q }: { c: Controller; q: QueuedTask }) {
+function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove: (q: QueuedTask) => void }) {
   const mine = c.ownsWaiting(q);
   const removable = mine && c.canRemoveWaiting(q);
   return (
@@ -60,7 +60,7 @@ function QueuedRow({ c, q }: { c: Controller; q: QueuedTask }) {
       <Pill kind="neutral" icon="clock">Queued</Pill>
       {removable && (
         <div class="acts">
-          <Button size="sm" kind="ghost" label={`Remove ${q.title} from the queue`} title="Take it out of the queue before it starts. Its message stays in its chat, unsent." onClick={() => void c.removeWaiting(q)}>Remove</Button>
+          <Button size="sm" kind="ghost" label={`Remove ${q.title} from the queue`} title="Take it out of the queue before it starts. Its message stays in its chat, unsent." onClick={() => onRemove(q)}>Remove</Button>
         </div>
       )}
     </div>
@@ -180,6 +180,22 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
 
 export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void }) {
   const s = useCtl(c);
+  // Undo belongs to the Tasks page that removed the message, even when its receipt arrives after that page closes.
+  const removals = useMemo(() => ({ active: false, started: new Set<string>(), pending: new Set<string>() }), [c]);
+  useLayoutEffect(() => {
+    removals.active = true;
+    return () => { removals.active = false; };
+  }, [removals]);
+  const remove = async (q: QueuedTask) => {
+    if (!removals.active || removals.pending.has(q.id) || !c.canRemoveWaiting(q)) return;
+    removals.started.add(q.id);
+    removals.pending.add(q.id);
+    try {
+      if (!await c.removeWaiting(q)) removals.started.delete(q.id);
+    } finally {
+      removals.pending.delete(q.id);
+    }
+  };
   // Loaded when it opens, then kept in step by events (no timer of its own while nothing changes).
   useEffect(() => c.watchTasks(), [c]);
   const t = s.tasks;
@@ -189,7 +205,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const { limit, running, queued } = s.slots;
   // This view's own waiting runs are counted by its slots; the published list adds those of other Agent panes.
   const waiting = queued + t.queued.filter((q) => !c.ownsWaiting(q)).length;
-  const removed = (s.queueRemoved ?? []).filter((r) => c.canUndoRemoveWaiting(r.id));
+  const removed = (s.queueRemoved ?? []).filter((r) => removals.started.has(r.id) && c.canUndoRemoveWaiting(r.id));
   // A row of this view's own that no longer waits (it started, or was just removed) is a stale copy of the published list.
   const shownQueued = t.queued.filter((q) => !c.ownsWaiting(q) || c.canRemoveWaiting(q));
   // Hosted, the shell's top band already reads "Tasks" (Chat sets the title): the heading stays for screen readers only.
@@ -222,7 +238,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
             </Group>
             {(shownQueued.length > 0 || removed.length > 0) && (
               <Group title="Queued for a slot" label="tasks-queued" sub={`${running} of ${limit} slots in use`}>
-                {shownQueued.map((q) => <QueuedRow key={q.id} c={c} q={q} />)}
+                {shownQueued.map((q) => <QueuedRow key={q.id} c={c} q={q} onRemove={q => void remove(q)} />)}
                 {removed.map((r) => <RemovedRow key={`removed-${r.id}`} c={c} id={r.id} title={r.title} />)}
               </Group>
             )}

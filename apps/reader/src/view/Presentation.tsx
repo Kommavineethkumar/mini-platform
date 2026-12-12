@@ -71,7 +71,7 @@ export function Presentation({ page, pages, onGo, onExit, children }: Presentati
     bar.addEventListener("focusin", poke);
     bar.addEventListener("focusout", arm);
     const onKey = (e: KeyboardEvent) => {
-      if (leaving.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (leaving.current || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
       const { page: p, pages: n, onGo: go } = live.current;
       const to = target(e, p, n);
       if (to === undefined) return;

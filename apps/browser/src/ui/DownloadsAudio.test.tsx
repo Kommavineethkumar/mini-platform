@@ -435,3 +435,26 @@ it.skipIf(!process.env.MINI_P188_HOST)("keeps dismissed Browser history out of a
     try { await act(() => render(null, root)); } finally { await fixture.close(); }
   }
 }, 14000);
+
+it("updates the older WebKit download by its exact destination even when both copies share a URL", async () => {
+  const ctx = { wvId: "webkit", private: true };
+  const url = "https://files.example/report.pdf";
+  const olderPath = "/fixture/older.pdf";
+  const newerPath = "/fixture/newer.pdf";
+  const older = live.noteDownload({ state: "started", url, path: olderPath }, ctx);
+  const newer = live.noteDownload({ state: "started", url, path: newerPath }, ctx);
+  await act(() => render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root));
+  await act(() => { live.noteDownload({ state: "completed", url, path: olderPath }, ctx); });
+  expect(live.downloads.value.map(d => [d.id, d.path, d.state])).toEqual([
+    [newer.id, newerPath, "started"],
+    [older.id, olderPath, "completed"],
+  ]);
+  expect(document.body.textContent).toContain("newer.pdf");
+  const reader = buttonWithText("Open in Reader");
+  expect(reader.closest(".dl-row")?.textContent).toContain("older.pdf");
+  await act(() => { live.noteDownload({ state: "completed", url, path: newerPath }, ctx); });
+  expect(live.downloads.value.map(d => [d.id, d.path, d.state])).toEqual([
+    [newer.id, newerPath, "completed"],
+    [older.id, olderPath, "completed"],
+  ]);
+});

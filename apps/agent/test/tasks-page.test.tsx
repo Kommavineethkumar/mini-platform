@@ -198,6 +198,30 @@ describe("AGT-11 · Remove a queued run", () => {
     f.release();
   });
 
+  it("does not carry a late removal receipt into a reopened Tasks view", async () => {
+    const f = await oneRunningOneQueued();
+    const { c } = f;
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const idle = c.session.idle.bind(c.session);
+    const wait = vi.spyOn(c.session, "idle").mockImplementationOnce(async () => { await idle(); await held; });
+    try {
+      await click(btn("Remove", root));
+      expect(wait).toHaveBeenCalledTimes(1);
+      await act(() => render(null, root));
+      await act(() => render(<Tasks c={c} onOpenChat={() => {}} />, root));
+      await act(async () => { finish(); await held; });
+      await until(() => expect(c.state.slots.queued).toBe(0));
+      expect(c.session.snapshot.queue.map(q => q.text)).toEqual(["Archive old chats"]);
+      expect(root.textContent).not.toContain("Removed from the queue");
+      expect(btn("Undo", root)).toBeUndefined();
+      expect(f.streams()).toBe(1);
+    } finally {
+      finish();
+      f.release();
+    }
+  });
+
   it("offers no Undo once the held message is gone", async () => {
     const f = await oneRunningOneQueued();
     const { c } = f;

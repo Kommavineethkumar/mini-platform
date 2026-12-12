@@ -40,7 +40,7 @@ export interface RefineBase {
 
 /** What of a shape a teammate's edit can change under a refine: everything but a box's place and size. */
 function stampOf(s: Shape): string {
-  if (isConnector(s)) return JSON.stringify(["line", attached(s.from) ? s.from.shape : null, attached(s.to) ? s.to.shape : null, s.fromHead, s.toHead, s.text ?? ""]);
+  if (isConnector(s)) return JSON.stringify(["line", attached(s.from) ? s.from.shape : null, attached(s.to) ? s.to.shape : null, s.fromHead, s.toHead, s.text ?? "", s.line ?? "", s.stroke, s.route]);
   return JSON.stringify(["box", s.kind, s.fill, s.stroke, s.text ?? ""]);
 }
 

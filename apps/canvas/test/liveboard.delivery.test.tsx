@@ -320,6 +320,17 @@ describe("Canvas's delivery of edits, on a fake clock", () => {
       expect(calls).toHaveLength(2);
     });
 
+    it("BATCHES: closes without sending edits still waiting behind an in-flight batch", async () => {
+      let release!: () => void;
+      reply = (c, n) => n === 1 ? new Promise<void>(resolve => { release = resolve; }).then(() => ack(c)) : ack(c);
+      await pile();
+      expect(calls.flatMap(ids)).toEqual(ORDER.slice(0, EDITS_PER_CALL));
+      render(null, el);
+      release();
+      await wait(HOUR);
+      expect(calls.flatMap(ids)).toEqual(ORDER.slice(0, EDITS_PER_CALL));
+    });
+
     it("BATCHES: a partly acknowledged round resends only the missing ids, in order, in one call of at most 200", async () => {
       // Round one: the first call is taken for its first 100 ids, the second for its first 20.
       reply = (c, n) => (n === 1 ? { seen: ids(c).slice(0, 100) } : n === 2 ? { seen: ids(c).slice(0, 20) } : ack(c));
