@@ -18,6 +18,31 @@ const button = (label: string) => [...document.querySelectorAll<HTMLButtonElemen
   .find(b => b.textContent?.trim() === label);
 afterEach(() => { render(null, root); root.remove(); });
 
+it("blocks the Team Board comment button until the input method has finished", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = data.tasks[0]!;
+  const addComment = vi.fn(api.addComment);
+  document.body.append(root);
+  await act(async () => {
+    render(<TaskSheet task={task} data={data} api={{ ...api, addComment }} today="2026-12-12" meId="me" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+  });
+  const input = root.querySelector<HTMLInputElement>('[aria-label="Write a comment"]')!;
+  const submit = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+  const fire = (name: string) => input.dispatchEvent(new Event(name, { bubbles: true }));
+  await act(() => { input.value = "Existing comment draft"; fire("input"); });
+  await act(() => { fire("compositionstart"); submit.click(); });
+  expect(addComment).not.toHaveBeenCalled();
+  expect(submit.disabled).toBe(true);
+  await act(() => { input.value = "確認が完了しました"; fire("compositionend"); });
+  await act(async () => submit.click());
+  expect(addComment).toHaveBeenCalledExactlyOnceWith(task.id, "確認が完了しました", undefined, undefined);
+});
+
 it("blocks an old comment action when the Team Board task sheet closes", async () => {
   const store = new Map<string, unknown>();
   const api = personalApi({

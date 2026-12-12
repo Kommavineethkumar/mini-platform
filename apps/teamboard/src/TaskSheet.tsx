@@ -154,6 +154,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const setReplyTo = (value: string | null) => { commentDraft.current.parent = value; renderReplyTo(value); };
   const [posting, setPosting] = useState(false);
   const postingComment = useRef(false);
+  const composingComment = useRef(false);
+  const [unfinishedComment, setUnfinishedComment] = useState(false);
+  const composeComment = (next: boolean) => { composingComment.current = next; setUnfinishedComment(next); };
   const commentWrites = useRef(0);
   const listEnd = useRef<HTMLDivElement>(null);
 
@@ -321,7 +324,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const post = async () => {
     const { text, parent } = commentDraft.current;
     const body = text.trim();
-    if (!sheet.open || !canEdit || !body || postingComment.current) return;
+    if (!sheet.open || !canEdit || !body || postingComment.current || composingComment.current) return;
     postingComment.current = true;
     setPosting(true);
     try {
@@ -568,12 +571,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
             {canEdit && (
               <div><div class="cm-new">
                 <input class="inp" aria-label="Write a comment" placeholder="Write a comment" value={text} maxLength={4000} disabled={posting}
-                  onInput={(e) => { if (!postingComment.current) setText(e.currentTarget.value); }} onKeyDown={(e) => {
-                    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                  onInput={(e) => { if (!postingComment.current) setText(e.currentTarget.value); }}
+                  onCompositionStart={() => composeComment(true)}
+                  onCompositionEnd={e => { if (!postingComment.current) setText(e.currentTarget.value); composeComment(false); }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" || composingComment.current || e.isComposing || e.keyCode === 229) return;
                     e.preventDefault();
                     if (!e.repeat) void post();
                   }} />
-                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting} />
+                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment} />
               </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(`${commentDraft.current.text} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>
