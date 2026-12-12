@@ -304,6 +304,7 @@ export class Controller {
   private queuedWrite: Promise<void> = Promise.resolve();
   /** Runs taken out of the queue on the Tasks page (AGT-11): the session holding each one's message, and that message. */
   private removedQueue = new Map<string, { sess: AgentSession; messageId: string }>();
+  private quietRunCheck = new WeakMap<Run, number>();
   private async pollBackgroundOutput(run: Run, opening = false): Promise<Run | undefined> {
     if (!run.bgTasks?.some(task => task.state === "running")) return run;
     const bgTasks = run.bgTasks.map(task => ({ ...task }));
@@ -316,7 +317,17 @@ export class Controller {
       if (task.state !== before.state || task.outputCursor !== before.outputCursor ||
           task.exitCode !== before.exitCode || task.tail !== before.tail) changed = true;
     }
-    if (!changed) return run;
+    if (!changed) {
+      // A quiet process can outlive its run in another window. Avoid fetching a large
+      // record on every Inspector tick, and leave the live session's draft alone.
+      const session = this.state.sessions[run.conversationId];
+      if (session?.running && session.runId === run.id) return run;
+      const now = performance.now();
+      if (!opening && now < (this.quietRunCheck.get(run) ?? 0)) return run;
+      const latest = await this.store.getRun(run.id);
+      if (latest) this.quietRunCheck.set(latest, now + 10_000);
+      return latest;
+    }
     // Only output changed. A late poll must never replace a newer result or resurrect a deleted run.
     const next = { ...run, bgTasks };
     const kv = this.platform.store;

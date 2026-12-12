@@ -2689,8 +2689,9 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
 
 describe("opening run history", () => {
   it.each(["open", "inspector"].flatMap(source =>
-    ["newer result", "deleted", "append", "unchanged"].map(change => ({ source, change })),
-  ))("refreshes background output without overwriting newer runs ($source, $change)", async ({ source, change }) => {
+    [true, false].flatMap(quiet =>
+      ["newer result", "deleted", quiet ? "unchanged" : "append"].map(change => ({ source, change, quiet }))),
+  ))("refreshes background output without overwriting newer runs ($source, $change, quiet=$quiet)", async ({ source, change, quiet }) => {
     const { c, data, done, mini } = await make();
     try {
       await c.send("seed");
@@ -2710,9 +2711,9 @@ describe("opening run history", () => {
         if (service === "host.process" && op === "status") return { state: "running" };
         if (service === "host.process" && op === "read") {
           reads++;
-          if (change === "unchanged") return { data: "", cursor: 0, truncatedBefore: false };
           if (change === "deleted") data.delete(key);
           if (change === "newer result") data.set(key, { ...run, title: "Newer result", bgTasks: [{ ...task, state: "exited", tail: "finished", outputCursor: 8 }] });
+          if (quiet) return { data: "", cursor: 0, truncatedBefore: false };
           return { data: "old", cursor: 3, truncatedBefore: false };
         }
         return cap(service, op, args);
@@ -2720,7 +2721,7 @@ describe("opening run history", () => {
       if (source === "open") await c.open(seed.conversationId);
       else await c.refreshBackgroundTasks(run);
       expect(reads).toBe(1);
-      expect(writes).toBe(change === "unchanged" ? 0 : 1);
+      expect(writes).toBe(quiet ? 0 : 1);
       if (change === "deleted") {
         expect(data.has(key)).toBe(false);
         expect(c.state.runs[seed.id]).toBeUndefined();
@@ -2731,6 +2732,23 @@ describe("opening run history", () => {
       expect(data.get(key)).toMatchObject(latest);
       expect(c.state.runs[seed.id]).toMatchObject(latest);
       expect(task.tail).toBe("");
+      if (source === "inspector" && change === "unchanged") {
+        const get = vi.spyOn(mini.kv, "get");
+        const clock = vi.spyOn(performance, "now");
+        try {
+          const current = c.state.runs[seed.id];
+          assert(current);
+          data.delete(key);
+          for (let i = 0; i < 9; i++) await c.refreshBackgroundTasks(current);
+          expect(get.mock.calls.filter(([k]) => k === key)).toHaveLength(0);
+          expect(c.state.runs[seed.id]).toBe(current);
+          clock.mockReturnValue(performance.now() + 10_000);
+          await c.refreshBackgroundTasks(current);
+          expect(get.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+          expect(c.state.runs[seed.id]).toBeUndefined();
+          expect(writes).toBe(0);
+        } finally { clock.mockRestore(); get.mockRestore(); }
+      }
     } finally { await done(); }
   });
 
