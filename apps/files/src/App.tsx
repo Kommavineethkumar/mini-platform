@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, Kbd, Pill, RewindScrubber, Select, Sheet, Spinner, useScrollEdges } from "@mini/kit";
@@ -860,15 +860,36 @@ export function App() {
       setBookmarkPending(false);
     }
   };
-  const activate = (index: number) => {
-    const row = shown[index]; if (row) selectEntry(row);
-  };
+  // A keyboard cursor can point at a folder without entering it or changing the file in the preview.
+  type KeyboardRow = { rows: typeof shown; path: string };
+  const [keyboardRow, paintKeyboardRow] = useState<KeyboardRow>();
+  const keyboardRowNow = useRef<KeyboardRow>();
+  const pointAtRow = (row?: KeyboardRow) => { keyboardRowNow.current = row; paintKeyboardRow(row); };
+  const listId = useId();
+  const rowId = (index: number) => `${listId}-file-${index}`;
+  const selectedRow = keyboardRow?.rows === shown ? keyboardRow.path : selection;
+  const selectedIndex = shown.findIndex(item => item.path === selectedRow);
   const onListKey = (event: KeyboardEvent) => {
     if (composingSearch.current || event.isComposing || event.keyCode === 229) return;
+    const cursor = keyboardRowNow.current;
+    const target = event.target instanceof Element ? event.target.closest('[role="option"]') : null;
+    const focused = target && listRef.current?.contains(target) ? shown.find((_, index) => target.id === rowId(index)) : undefined;
+    const current = focused?.path ?? (cursor?.rows === shown ? cursor.path : selection);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault(); const at = shown.findIndex((item) => item.path === selection); activate(Math.max(0, Math.min(shown.length - 1, at + (event.key === "ArrowDown" ? 1 : -1))));
-    } else if (event.key === "Enter" && selection) { const item = shown.find((row) => row.path === selection); if (item) selectEntry(item); }
-    else if (event.key === "Escape" && query) setQuery("");
+      event.preventDefault();
+      const at = shown.findIndex(item => item.path === current);
+      const index = Math.max(0, Math.min(shown.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)));
+      const row = shown[index];
+      if (!row) return;
+      pointAtRow({ rows: shown, path: row.path });
+      if (row.kind !== "dir" && !("blocked" in row && row.blocked)) selectEntry(row);
+      const next = listRef.current?.ownerDocument.getElementById(rowId(index));
+      if (focused) next?.focus({ preventScroll: true });
+      next?.scrollIntoView?.({ block: "nearest" });
+    } else if (event.key === "Enter" && current) {
+      const row = shown.find(item => item.path === current);
+      if (row) { event.preventDefault(); selectEntry(row); }
+    } else if (event.key === "Escape" && query) setQuery("");
     else if (event.key === "Escape" && narrow && showPreview) setShowPreview(false);
   };
   useEffect(() => {
@@ -981,14 +1002,14 @@ export function App() {
         {takenView && <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${takenView.title}.`} attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{takenView.body}</Banner>}
         {storageLine && <Banner class="access-taken" tone="warn" role="status" icon="lock" attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner>}
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
-        {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
+        {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
           {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
-          {shown.map((entry) => {
+          {shown.map((entry, index) => {
             const name = entry.path.split("/").at(-1) || entry.path;
             const blocked = "blocked" in entry && entry.blocked;
-            const selected = selection === entry.path;
+            const selected = selectedRow === entry.path;
             const dry = dryMark && !dryMark.ghost && dryMark.path === entry.path ? dryMark : null;
-            return <button key={entry.path} role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}`} data-dry-row={dry ? "touched" : undefined} onClick={() => selectEntry(entry)} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
+            return <button key={entry.path} id={rowId(index)} role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}`} data-dry-row={dry ? "touched" : undefined} onClick={() => { pointAtRow(); selectEntry(entry); }} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
               <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class={`file-name${dry?.name ? " dry-old" : ""}`}>{name}</span>{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
             </button>;
           })}

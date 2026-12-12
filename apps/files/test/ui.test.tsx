@@ -84,6 +84,50 @@ describe("Files view", () => {
     expect(host.textContent).toContain("Welcome");
     expect(host.textContent).not.toContain("Outdated preview");
   });
+  it("moves past a directory with the arrow keys and opens it only on Enter", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "docs", name: "docs", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false },
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    const before = apiMocks.list.mock.calls.length;
+    const list = host.querySelector<HTMLDivElement>('[role="listbox"][aria-label="Files and folders"]');
+    if (!list) throw new Error("missing file list");
+    const key = async (value: string) => act(async () => {
+      list.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true }));
+    });
+    list.focus();
+    await key("ArrowUp");
+    expect(apiMocks.list).toHaveBeenCalledTimes(before);
+    expect(list.querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain("docs");
+    expect(host.querySelector(".preview-path")?.textContent).toBe("README.md");
+    await key("ArrowDown");
+    expect(apiMocks.list).toHaveBeenCalledTimes(before);
+    expect(list.querySelector('[role="option"][aria-selected="true"]')?.textContent).toContain("README.md");
+
+    await key("ArrowUp");
+    await key("Enter");
+    expect(apiMocks.list.mock.calls.slice(before)).toEqual([["docs", true]]);
+  });
+
+  it("opens the actually focused folder on Enter rather than the file in the preview", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "docs", name: "docs", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false },
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    const before = apiMocks.list.mock.calls.length;
+    const reads = apiMocks.read.mock.calls.length;
+    const folder = [...host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(row => row.textContent?.includes("docs"));
+    if (!folder) throw new Error("missing docs folder");
+    folder.focus();
+    await act(async () => {
+      folder.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(apiMocks.list.mock.calls.slice(before)).toEqual([["docs", true]]);
+    expect(apiMocks.read.mock.calls).toHaveLength(reads);
+  });
+
   it("keeps the newer folder open when an earlier listing arrives late", async () => {
     const entry = (path: string, kind: string) => ({ path, name: path.split("/").at(-1)!, kind, size: 1, mtime: 1, hidden: false, blocked: false });
     let finish!: (v: Awaited<ReturnType<typeof apiMocks.list>>) => void;
