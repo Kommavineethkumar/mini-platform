@@ -76,6 +76,7 @@ export function useFlip<T extends HTMLElement>(keys: readonly string[], containe
     const animate = reordered && !reducedMotion();
     const viewportHeight = window.innerHeight;
     const moved: [HTMLElement, number, number, number][] = [];
+    let resolvedTimeout: number | undefined = duration;
     els.forEach((el, i) => {
       const k = el.dataset?.flipKey ?? keys[i];
       if (k === undefined) return;
@@ -87,7 +88,8 @@ export function useFlip<T extends HTMLElement>(keys: readonly string[], containe
       const dy = was.y - at.y;
       // Keep tracking offscreen rows. Only animate paths that can enter the viewport.
       if (Math.max(r.bottom, r.bottom + dy) <= 0 || Math.min(r.top, r.top + dy) >= viewportHeight) return;
-      moved.push([el, was.x - at.x, dy, duration ?? tokenMs(el)]);
+      if (resolvedTimeout === undefined) resolvedTimeout = tokenMs(root);
+      moved.push([el, was.x - at.x, dy, resolvedTimeout]);
     });
     places.current = next;
     for (const [el, dx, dy, timeout] of moved) {

@@ -92,6 +92,9 @@ impl Chromium {
             let Ok(r) = r else { return };
             let Some(data) = r["data"].as_str() else { return };
             let (width, height, scale) = frame_geometry(data, Some(t.width as f64), Some(t.height as f64), stream_scale(t.scale));
+            let next_seq = seq + 1;
+            let frame = json!({"id":id,"generation":generation,"seq":next_seq,"mime":"image/png","data":data,"width":width,"height":height,"scale":scale});
+            let encoded = me.encode_frame(&t.app_id, frame);
             let mut tabs = me.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(&id).filter(|t| {
                 t.visible
@@ -105,10 +108,13 @@ impl Chromium {
             }) else {
                 return;
             };
-            t.seq += 1;
+            t.seq = next_seq;
             t.rested = true;
-            let frame = json!({"id":id,"generation":generation,"seq":t.seq,"mime":"image/png","data":data,"width":width,"height":height,"scale":scale});
-            me.send_frame(t, frame);
+            if let Some(encoded) = encoded {
+                me.publish_frame(t, encoded);
+            } else {
+                t.sent = None;
+            }
         });
         t.resting = Some(job.abort_handle());
     }
@@ -337,13 +343,26 @@ impl Chromium {
     }
 
     pub(super) async fn update_cursor(&self, id: &str, app: &str, x: f64, y: f64) {
-        let Ok(t) = self.tab_of(id, app) else { return };
-        if let Ok(v) = self.eval(id, app, &format!("({CURSOR_HIT})({x},{y})")).await {
-            let cursor = v.as_str().filter(|s| *s != "auto").unwrap_or("default");
-            if cursor != t.cursor {
-                self.update(id, |t| t.cursor = cursor.to_owned());
-                self.page_event(app, id, "cursor", json!({"cursor":cursor}));
+        let res = self.eval(id, app, &format!("({CURSOR_HIT})({x},{y})")).await;
+        let changed = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id) else { return };
+            t.cursor_busy = false;
+            t.cursor_at = Some(Instant::now());
+            if let Ok(v) = res {
+                let cursor = v.as_str().filter(|s| *s != "auto").unwrap_or("default");
+                if cursor != t.cursor {
+                    t.cursor = cursor.to_owned();
+                    Some(t.cursor.clone())
+                } else {
+                    None
+                }
+            } else {
+                None
             }
+        };
+        if let Some(cursor) = changed {
+            self.page_event(app, id, "cursor", json!({"cursor": cursor}));
         }
     }
 

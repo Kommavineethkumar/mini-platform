@@ -215,11 +215,11 @@ async function checkUrlAction(input: { url?: string; newTab?: boolean; tabId?: s
     const reused = await pickTab(input).catch(() => undefined);
     if (reused) {
       const at = { tabId: reused.id, ...(input.runId ? { runId: input.runId } : {}) };
-      before = {
-        tabId: reused.id,
-        console: await logEnd((since) => consoleAction({ ...at, since, limit: 200 }) as Promise<Logged>),
-        network: await logEnd((since) => networkAction({ ...at, since, limit: 200 }) as Promise<Logged>),
-      };
+      const [consoleEnd, networkEnd] = await Promise.all([
+        logEnd((since) => consoleAction({ ...at, since, limit: 200 }) as Promise<Logged>),
+        logEnd((since) => networkAction({ ...at, since, limit: 200 }) as Promise<Logged>),
+      ]);
+      before = { tabId: reused.id, console: consoleEnd, network: networkEnd };
     }
   }
   const nav = await navigateAction({ ...input, url });
@@ -236,9 +236,11 @@ async function checkUrlAction(input: { url?: string; newTab?: boolean; tabId?: s
     settled = false;
   }
   const missing: string[] = [];
-  const log = await orMissing("console", missing, () => consoleAction({ ...on, ...(since?.console !== undefined ? { since: since.console } : {}), levels: ["error"], limit: 50 }) as Promise<Logged>);
-  const failed = await orMissing("network", missing, () => networkAction({ ...on, ...(since?.network !== undefined ? { since: since.network } : {}), failedOnly: true, limit: 50 }) as Promise<Logged>);
-  const shot = await orMissing("screenshot", missing, () => screenshotAction(on));
+  const [log, failed, shot] = await Promise.all([
+    orMissing("console", missing, () => consoleAction({ ...on, ...(since?.console !== undefined ? { since: since.console } : {}), levels: ["error"], limit: 50 }) as Promise<Logged>),
+    orMissing("network", missing, () => networkAction({ ...on, ...(since?.network !== undefined ? { since: since.network } : {}), failedOnly: true, limit: 50 }) as Promise<Logged>),
+    orMissing("screenshot", missing, () => screenshotAction(on)),
+  ]);
   const errors = log?.entries ?? [];
   const failedRequests = failed?.entries ?? [];
   const injection = scanAll([...errors.map((e) => e.text), ...failedRequests.map((e) => e.url)]);

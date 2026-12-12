@@ -114,8 +114,18 @@ export const hostedBands = computed<ReadonlyMap<string, BandView>>(() => {
   return out;
 });
 
+const placedCache = new WeakMap<readonly ToolbarItem[], { stored: unknown; result: ReturnType<typeof placeItems> }>();
+
 /** Where each of a view's items sits (band, menu, hidden), from what the app published and what the person chose. */
-export const placedFor = (view: BandView) => placeItems(view.state.items, storedItems.value[toolbarSettingKey(view.appId)]);
+export const placedFor = (view: BandView) => {
+  const items = view.state.items;
+  const stored = storedItems.value[toolbarSettingKey(view.appId)];
+  const cached = placedCache.get(items);
+  if (cached && cached.stored === stored) return cached.result;
+  const result = placeItems(items, stored);
+  placedCache.set(items, { stored, result });
+  return result;
+};
 
 /** True while the band carries a toolbar and the window leaves no room for the pane-count buttons that cannot do anything (one pane only). */
 export const bandHidesLayouts = computed(() => !!bandView.value && maxPanes.value === 1);
@@ -200,7 +210,13 @@ export function wireToolbar(): void {
     addressPalette.value = s[ADDRESS_PALETTE_KEY] !== false;
   };
   void load();
-  eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => typeof k === "string" && (k.startsWith(TOOLBAR_ITEMS_PREFIX) || k === TOOLBAR_MULTIPANE_KEY || k === ADDRESS_PALETTE_KEY))) {
+      void load();
+    }
+  });
 }
 
 // ---------------------------------------------------------------- presses

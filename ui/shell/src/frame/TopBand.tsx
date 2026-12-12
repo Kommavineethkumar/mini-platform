@@ -284,10 +284,22 @@ export function TopBand() {
     if (!el) return;
     const root = document.documentElement;
     const free = spaceRef.current, band = headerRef.current;
+    let lastRight = -1;
+    let lastRoom = -1;
     const write = () => {
-      root.style.setProperty("--tb-right-w", `${Math.round(el.getBoundingClientRect().width)}px`);
+      const rw = Math.round(el.getBoundingClientRect().width);
+      if (rw !== lastRight) {
+        lastRight = rw;
+        root.style.setProperty("--tb-right-w", `${rw}px`);
+      }
       // The widest pill that fits in the middle of the band without covering the buttons either side (styles.css `.island-wrap`).
-      if (free && band) root.style.setProperty("--tb-room-w", `${centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect())}px`);
+      if (free && band) {
+        const room = centredRoom(band.getBoundingClientRect(), free.getBoundingClientRect());
+        if (room !== lastRoom) {
+          lastRoom = room;
+          root.style.setProperty("--tb-room-w", `${room}px`);
+        }
+      }
     };
     write();
     // The measure leaves with the band: a theme whose frame draws no top band must not keep Classic's width on the root.

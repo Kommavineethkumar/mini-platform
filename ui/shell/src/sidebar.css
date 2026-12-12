@@ -122,8 +122,8 @@
 .sb-apps { display: flex; gap: var(--sp-05); padding: var(--sp-1) var(--sp-25) 0; flex: none; flex-wrap: wrap; }
 
 /* the list */
-.sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); }
-.sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: var(--c-row-r, var(--r-md)); color: var(--sb-label); white-space: nowrap; flex: none; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); contain: layout style; }
+.sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(32px, var(--row, 28px)); margin: 0 var(--sp-2) 1px; border-radius: var(--c-row-r, var(--r-md)); color: var(--sb-label); white-space: nowrap; flex: none; contain: layout style; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .sb-item:hover { background: var(--c-row-hov-c, var(--sb-fill)); }
 .sb-item.sel { background: var(--c-row-sel-c, var(--sb-sel)); box-shadow: var(--sb-selshadow); }
 .sb-item:has(.sb-r:active):not([data-drop]) { background: var(--sb-fill3); }

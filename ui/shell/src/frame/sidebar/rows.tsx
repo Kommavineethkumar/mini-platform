@@ -1,5 +1,6 @@
 // Shared pieces of the core sidebar: entry icons, entry rows (with lineage), section headers and menus.
 import type { ComponentChildren } from "preact";
+import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { api, hostUrl } from "../../api/client";
@@ -56,7 +57,7 @@ export function EntryIcon({ e, size = 16, agentMark = !!e.state?.agent }: { e: S
   const glyph = KIND_ICON[e.kind] ?? "box";
   return (
     <span class="sb-fw" style={{ width: size, height: size }}>
-      {src && src !== failedSrc ? <img key={src} src={src} alt="" width={size} height={size} draggable={false} onError={() => setFailedSrc(src)} />
+      {src && src !== failedSrc ? <img src={src} alt="" width={size} height={size} draggable={false} onError={() => setFailedSrc(src)} />
         : e.kind === "tab" ? <Icon name="globe" size={size} color="var(--sb-label2)" />
         : <AppIcon src={api.iconUrl(e.appId)} size={size} fallback={glyph} />}
       {agentMark && <i class="sb-fb" aria-hidden="true"><Icon name="zap" size={7} color="var(--on-fb, var(--on-badge))" stroke={2} /></i>}
@@ -96,8 +97,10 @@ export interface MenuAt {
   run?: SbEntry;
 }
 
+type EntryRowProps = { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓, or lifted with Space). */ sibs?: string };
+
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
-export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root" }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓, or lifted with Space). */ sibs?: string }) {
+function EntryRowImpl({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root" }: EntryRowProps) {
   const e = node.entry;
   const key = keyOf(e);
   const [open, setOpen] = useState(true);
@@ -172,6 +175,24 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
     </>
   );
 }
+
+function sameEntryRowProps(a: EntryRowProps, b: EntryRowProps): boolean {
+  return (
+    a.node.entry === b.node.entry &&
+    a.node.children.length === b.node.children.length &&
+    (a.node.children.length === 0 || a.node === b.node) &&
+    a.level === b.level &&
+    a.snooze === b.snooze &&
+    a.meta === b.meta &&
+    a.metaLabel === b.metaLabel &&
+    a.dim === b.dim &&
+    a.back === b.back &&
+    a.pane === b.pane &&
+    a.sibs === b.sibs
+  );
+}
+
+export const EntryRow = memo(EntryRowImpl, sameEntryRowProps);
 
 /** A collapsible section header ("Chats and runs  4"). */
 export function SectionHead({ id, title, count, icon, children, defaultOpen = true }: { id: string; title: string; count?: number; icon?: string; children?: ComponentChildren; defaultOpen?: boolean }) {

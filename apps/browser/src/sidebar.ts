@@ -111,20 +111,29 @@ export const currentEntries = (now = Date.now()): SidebarEntry[] => {
   return [...live, ...closedEntries(closedList.value, { now, icons: siteIcons.value, room: MAX_ENTRIES - live.length })];
 };
 
-const liveEntries = (now: number): SidebarEntry[] =>
-  buildEntries(tabs.value, {
+const liveEntries = (now: number): SidebarEntry[] => {
+  const pageMap = pages.value;
+  let loading: Set<string> | undefined;
+  for (const id in pageMap) {
+    if (pageMap[id]?.loading) {
+      if (!loading) loading = new Set();
+      loading.add(id);
+    }
+  }
+  return buildEntries(tabs.value, {
     now,
     activeId: activeTab.value?.id ?? null,
     owners: entryOwners(now),
-    loading: new Set(Object.entries(pages.value).filter(([, p]) => p.loading).map(([id]) => id)),
+    loading,
     audible: audible.value,
     icons: siteIcons.value,
     thumbs: thumbs.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
-    inspect: (id) => !!pages.value[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
+    inspect: (id) => !!pageMap[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
     mute: tabMuteStatus.value,
     asking: askingLines.value,
   });
+};
 
 /** Send what changed since the last publish. Safe to call often; calls coalesce. */
 export async function publishNow(): Promise<void> {
@@ -267,9 +276,10 @@ export function handleSidebarCommand(name: string, args: unknown) {
 }
 
 async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
-  // Another Browser view may have changed the tab list since this one looked.
-  await refreshTabs().catch(() => {});
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+  const localActivate = name === "sidebar.activate" && typeof a.id === "string" && !isClosedId(a.id) && tabs.peek().tabs.some((t) => t.id === a.id);
+  // Another Browser view may have changed the tab list since this one looked; skip blocking KV read when activating an already-known tab.
+  if (!localActivate) await refreshTabs().catch(() => {});
   // Kin's question before a press: which of these closed tabs Reopen could still bring back. Reads only; publishes nothing.
   if (name === "sidebar.action" && a.action === KIN_KEPT_ACTION) return { ok: true, kept: await keptKinTabs(a.ids) };
   // Kin's "Reopen" names a tab that is closed, so it is not planned against the open tabs.

@@ -73,10 +73,22 @@ export const timeOf = (e: SbEntry) => e.lastActiveAt ?? e.openedAt;
 export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > now;
 
 /** `https://www.example.com/x` → `example.com`. */
+const DOMAIN_CACHE_MAX = 2048;
+const domainCache = new Map<string, string>();
+const DOMAIN_RE = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:]+)/i;
 export function domainOf(url?: string): string {
   if (!url) return "";
-  const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#:]+)/i.exec(url);
-  return (m?.[1] ?? "").replace(/^www\./, "").toLowerCase();
+  const hit = domainCache.get(url);
+  if (hit !== undefined) return hit;
+  const m = DOMAIN_RE.exec(url);
+  let out = m?.[1] ?? "";
+  if (out) {
+    out = out.toLowerCase();
+    if (out.startsWith("www.")) out = out.slice(4);
+  }
+  if (domainCache.size >= DOMAIN_CACHE_MAX) domainCache.clear();
+  domainCache.set(url, out);
+  return out;
 }
 
 // ---------------------------------------------------------------- time
@@ -164,19 +176,41 @@ export function snoozeChoices(now: number): SnoozeChoice[] {
 
 // ---------------------------------------------------------------- shared
 
+function compareOrder(a: SbEntry, b: SbEntry): number {
+  const ao = a.order, bo = b.order;
+  if (ao !== undefined && bo !== undefined) return ao - bo;
+  if (ao !== undefined) return -1;
+  if (bo !== undefined) return 1;
+  return 0;
+}
+
 /**
  * Not snoozed; entries with an `order` first (ascending), the rest as published. A run waiting on the person and its chat float
  * to the top (TAB-22, state/agentRow.ts).
  */
 export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
-  const cmp = (a: { e: SbEntry; i: number }, b: { e: SbEntry; i: number }) => {
-    const ao = a.e.order, bo = b.e.order;
-    if (ao !== undefined && bo !== undefined && ao !== bo) return ao - bo;
-    if (ao !== undefined && bo === undefined) return -1;
-    if (ao === undefined && bo !== undefined) return 1;
-    return a.i - b.i;
-  };
-  return floatWaitingEntries(entries.map((e, i) => ({ e, i })).filter(({ e }) => !isSnoozed(e, now)).sort(cmp).map(({ e }) => e));
+  const out: SbEntry[] = [];
+  let needSort = false;
+  let seenUnordered = false;
+  let prevOrder = -Infinity;
+  let hasWaiting = false;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    if ((e.snoozedUntil ?? 0) > now) continue;
+    out.push(e);
+    const o = e.order;
+    if (o !== undefined) {
+      if (seenUnordered || o < prevOrder) needSort = true;
+      prevOrder = o;
+    } else {
+      seenUnordered = true;
+    }
+    if (!hasWaiting && e.kind === "run" && e.parentId && e.state?.agent && !e.state.loading) {
+      hasWaiting = true;
+    }
+  }
+  if (needSort) out.sort(compareOrder);
+  return hasWaiting ? floatWaitingEntries(out) : out;
 }
 
 export interface Node { entry: SbEntry; children: Node[] }
@@ -188,19 +222,46 @@ export interface Node { entry: SbEntry; children: Node[] }
  */
 export function tree(list: readonly SbEntry[], parents: readonly SbEntry[] = list): Node[] {
   const nodes = new Map<string, Node>();
-  for (const e of [...parents, ...list]) if (!nodes.has(keyOf(e))) nodes.set(keyOf(e), { entry: e, children: [] });
+  const byAppId = new Map<string, SbEntry>();
+  const byId = new Map<string, SbEntry>();
+  for (let i = 0; i < parents.length; i++) {
+    const p = parents[i]!;
+    const k = keyOf(p);
+    if (!nodes.has(k)) nodes.set(k, { entry: p, children: [] });
+    if (!byAppId.has(k)) byAppId.set(k, p);
+    if (!byId.has(p.id)) byId.set(p.id, p);
+  }
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i]!;
+    const k = keyOf(e);
+    if (!nodes.has(k)) nodes.set(k, { entry: e, children: [] });
+  }
   const parentOf = (e: SbEntry): SbEntry | undefined => {
-    if (!e.parentId) return undefined;
-    return parents.find((p) => p.appId === e.appId && p.id === e.parentId) ?? parents.find((p) => p.id === e.parentId && p.appId !== e.appId);
+    const pid = e.parentId;
+    if (!pid) return undefined;
+    const sameApp = byAppId.get(`${e.appId}\u001f${pid}`);
+    if (sameApp) return sameApp;
+    const anyApp = byId.get(pid);
+    if (anyApp && anyApp.appId !== e.appId) return anyApp;
+    return undefined;
   };
   const roots: Node[] = [];
-  for (const e of list) {
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i]!;
     let p = parentOf(e);
-    // Walk up to make sure we do not nest into our own descendant.
-    const seen = new Set([keyOf(e)]);
-    let q = p;
-    while (q) { if (seen.has(keyOf(q))) { p = undefined; break; } seen.add(keyOf(q)); q = parentOf(q); }
-    const n = nodes.get(keyOf(e));
+    const ek = keyOf(e);
+    if (p) {
+      // Walk up to make sure we do not nest into our own descendant.
+      const seen = new Set<string>([ek]);
+      let q: SbEntry | undefined = p;
+      while (q) {
+        const qk = keyOf(q);
+        if (seen.has(qk)) { p = undefined; break; }
+        seen.add(qk);
+        q = parentOf(q);
+      }
+    }
+    const n = nodes.get(ek);
     if (!n) continue;
     const parent = p && p !== e ? nodes.get(keyOf(p)) : undefined;
     if (parent) parent.children.push(n);
@@ -211,8 +272,34 @@ export function tree(list: readonly SbEntry[], parents: readonly SbEntry[] = lis
 }
 
 /** Every entry under a node, the node included. */
-export const flatten = (ns: readonly Node[]): SbEntry[] => ns.flatMap((n) => [n.entry, ...flatten(n.children)]);
-const anyActive = (ns: readonly Node[]) => flatten(ns).some((e) => e.state?.active);
+export const flatten = (ns: readonly Node[]): SbEntry[] => {
+  const out: SbEntry[] = [];
+  const walk = (arr: readonly Node[]) => {
+    for (let i = 0; i < arr.length; i++) {
+      const n = arr[i]!;
+      out.push(n.entry);
+      if (n.children.length) walk(n.children);
+    }
+  };
+  walk(ns);
+  return out;
+};
+const countNodes = (n: Node): number => {
+  let c = 1;
+  for (let i = 0; i < n.children.length; i++) c += countNodes(n.children[i]!);
+  return c;
+};
+const anyActiveNode = (n: Node): boolean => {
+  if (n.entry.state?.active) return true;
+  for (let i = 0; i < n.children.length; i++) if (anyActiveNode(n.children[i]!)) return true;
+  return false;
+};
+const allBeforeCutoff = (n: Node, cutoff: number): boolean => {
+  const t = timeOf(n.entry);
+  if (t === undefined || t >= cutoff) return false;
+  for (let i = 0; i < n.children.length; i++) if (!allBeforeCutoff(n.children[i]!, cutoff)) return false;
+  return true;
+};
 
 // ---------------------------------------------------------------- Arc-style
 
@@ -237,43 +324,106 @@ export const SECTION_TITLES: Record<string, string> = SECTION_TITLE_BY_KIND;
 function folderRows(roots: readonly Node[]): TabRow[] {
   const rows: TabRow[] = [];
   const byGroup = new Map<string, Folder>();
-  for (const n of roots) {
+  for (let i = 0; i < roots.length; i++) {
+    const n = roots[i]!;
     const g = n.entry.group;
     if (!g) { rows.push({ type: "tab", node: n }); continue; }
     let f = byGroup.get(g.id);
     if (!f) { f = { id: g.id, title: g.title, color: g.color, nodes: [], count: 0 }; byGroup.set(g.id, f); rows.push({ type: "folder", folder: f }); }
     f.nodes.push(n);
-    f.count += flatten([n]).length;
+    f.count += countNodes(n);
   }
   return rows;
 }
 
 export function buildArc(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a): ArcModel {
   const live = present(entries, now);
-  const pins = live.filter((e) => e.pinned && (e.kind === "tab" || e.kind === "item"));
-  const pinKeys = new Set(pins.map(keyOf));
-  const rest = live.filter((e) => !pinKeys.has(keyOf(e)));
-  const tabs = rest.filter((e) => e.kind === "tab");
-  const chatsAndRuns = rest.filter((e) => e.kind === "chat" || e.kind === "run");
+  const pins: SbEntry[] = [];
+  const tabs: SbEntry[] = [];
+  const chatsAndRuns: SbEntry[] = [];
+  const tasks: SbEntry[] = [];
+  const sessions: SbEntry[] = [];
+  const itemsByApp = new Map<string, SbEntry[]>();
+  const chatIds = new Set<string>();
+  const tabKeys = new Set<string>();
+
+  for (let i = 0; i < live.length; i++) {
+    const e = live[i]!;
+    if (e.pinned && (e.kind === "tab" || e.kind === "item")) {
+      pins.push(e);
+      continue;
+    }
+    switch (e.kind) {
+      case "tab":
+        tabs.push(e);
+        tabKeys.add(keyOf(e));
+        break;
+      case "chat":
+      case "run":
+        chatsAndRuns.push(e);
+        chatIds.add(e.id);
+        break;
+      case "task":
+        tasks.push(e);
+        break;
+      case "session":
+        sessions.push(e);
+        break;
+      case "item": {
+        let arr = itemsByApp.get(e.appId);
+        if (!arr) { arr = []; itemsByApp.set(e.appId, arr); }
+        arr.push(e);
+        break;
+      }
+    }
+  }
   // Tabs opened by a chat nest under it in "Chats and runs" (lineage); the rest form the tab list.
-  const chatKids = tabs.filter((t) => t.parentId && chatsAndRuns.some((c) => c.id === t.parentId) && !tabs.some((p) => p.appId === t.appId && p.id === t.parentId));
-  const ownTabs = tabs.filter((t) => !chatKids.includes(t));
+  const chatKids: SbEntry[] = [];
+  const ownTabs: SbEntry[] = [];
+  for (let i = 0; i < tabs.length; i++) {
+    const t = tabs[i]!;
+    if (t.parentId && chatIds.has(t.parentId) && !tabKeys.has(`${t.appId}\u001f${t.parentId}`)) {
+      chatKids.push(t);
+    } else {
+      ownTabs.push(t);
+    }
+  }
   const roots = tree(ownTabs);
   const cutoff = foldCutoff(now);
-  const old = (n: Node) => !n.entry.group && !anyActive([n]) && flatten([n]).every((e) => { const t = timeOf(e); return t !== undefined && t < cutoff; });
-  const earlier = roots.filter(old);
-  const fresh = roots.filter((n) => !old(n));
-  const earliest = Math.min(...flatten(earlier).map((e) => timeOf(e) ?? now));
+  const earlier: Node[] = [];
+  const fresh: Node[] = [];
+  let earliest = Infinity;
+  const minTime = (n: Node) => {
+    const t = timeOf(n.entry) ?? now;
+    if (t < earliest) earliest = t;
+    for (let i = 0; i < n.children.length; i++) minTime(n.children[i]!);
+  };
+  for (let i = 0; i < roots.length; i++) {
+    const n = roots[i]!;
+    if (!n.entry.group && !anyActiveNode(n) && allBeforeCutoff(n, cutoff)) {
+      earlier.push(n);
+      minTime(n);
+    } else {
+      fresh.push(n);
+    }
+  }
   const earlierLabel = earlier.length && earliest < startOfDay(now) ? "Earlier" : "Earlier today";
 
   const sections: Section[] = [];
-  const push = (id: string, title: string, nodes: Node[]) => { if (nodes.length) sections.push({ id, title, nodes, count: flatten(nodes).length }); };
-  push("task", SECTION_TITLE_BY_KIND.task, tree(rest.filter((e) => e.kind === "task")));
-  push("session", SECTION_TITLE_BY_KIND.session, tree(rest.filter((e) => e.kind === "session")));
-  const chats = [...chatsAndRuns].sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
-  push("chat", SECTION_TITLE_BY_KIND.chat, tree([...chats, ...chatKids], [...chats, ...chatKids]));
-  const items = rest.filter((e) => e.kind === "item");
-  for (const appId of [...new Set(items.map((e) => e.appId))]) push(`item:${appId}`, appName(appId), tree(items.filter((e) => e.appId === appId)));
+  const push = (id: string, title: string, nodes: Node[]) => {
+    if (!nodes.length) return;
+    let count = 0;
+    for (let i = 0; i < nodes.length; i++) count += countNodes(nodes[i]!);
+    sections.push({ id, title, nodes, count });
+  };
+  if (tasks.length) push("task", SECTION_TITLE_BY_KIND.task, tree(tasks));
+  if (sessions.length) push("session", SECTION_TITLE_BY_KIND.session, tree(sessions));
+  if (chatsAndRuns.length || chatKids.length) {
+    chatsAndRuns.sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
+    const combined = chatKids.length ? [...chatsAndRuns, ...chatKids] : chatsAndRuns;
+    push("chat", SECTION_TITLE_BY_KIND.chat, tree(combined, combined));
+  }
+  for (const [appId, appItems] of itemsByApp) push(`item:${appId}`, appName(appId), tree(appItems));
   return { pins, tabs: folderRows(fresh), earlier, earlierLabel, sections };
 }
 
@@ -296,37 +446,58 @@ export interface DayModel {
 
 /** Snoozed entries, soonest first, with the words for when they come back (Day's and Thread's "Later"). */
 export function laterOf(entries: readonly SbEntry[], now: number): { entry: SbEntry; label: string }[] {
-  return entries
-    .filter((e) => isSnoozed(e, now))
-    .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0))
-    .map((entry) => ({ entry, label: snoozeLabel(entry.snoozedUntil ?? now, now) }));
+  const snoozed: SbEntry[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    if ((e.snoozedUntil ?? 0) > now) snoozed.push(e);
+  }
+  if (!snoozed.length) return [];
+  snoozed.sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0));
+  return snoozed.map((entry) => ({ entry, label: snoozeLabel(entry.snoozedUntil ?? now, now) }));
 }
 
 export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
   const later = laterOf(entries, now);
   // Pinned tabs stay in the favourites (they are kept every day); everything else sits on the spine.
-  const live = present(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
+  const live = present(entries, now);
   const cutoff = foldCutoff(now);
-  const hourStart = (t: number) => { const d = new Date(t); d.setMinutes(0, 0, 0); return d.getTime(); };
-  const thisHour = hourStart(now);
+  const dNow = new Date(now);
+  dNow.setMinutes(0, 0, 0);
+  const localThisHour = dNow.getTime();
+  const sameTz = dNow.getTimezoneOffset() === new Date(cutoff).getTimezoneOffset();
+  const hourStart = sameTz
+    ? (t: number) => localThisHour - Math.ceil((localThisHour - t) / HOUR) * HOUR
+    : (t: number) => {
+        const d = new Date(t);
+        d.setMinutes(0, 0, 0);
+        return d.getTime();
+      };
   const foldedList: SbEntry[] = [];
   const slots = new Map<number, SbEntry[]>();
   const current: SbEntry[] = [];
-  for (const e of live) {
+  for (let i = 0; i < live.length; i++) {
+    const e = live[i]!;
+    if (e.pinned && e.kind === "tab") continue;
     const t = timeOf(e);
-    if (t === undefined || t >= thisHour || e.state?.active) current.push(e);
+    if (t === undefined || t >= localThisHour || e.state?.active) current.push(e);
     else if (t < cutoff) foldedList.push(e);
-    else { const h = hourStart(t); slots.set(h, [...(slots.get(h) ?? []), e]); }
+    else {
+      const h = hourStart(t);
+      let arr = slots.get(h);
+      if (!arr) { arr = []; slots.set(h, arr); }
+      arr.push(e);
+    }
   }
   const byTime = (a: SbEntry, b: SbEntry) => (timeOf(a) ?? Infinity) - (timeOf(b) ?? Infinity);
   foldedList.sort(byTime);
   current.sort(byTime);
   const firstFolded = foldedList[0] ? (timeOf(foldedList[0]) ?? now) : now;
-  const foldName = firstFolded < startOfDay(now) ? "Earlier" : dayPart(firstFolded) === dayPart(cutoff - 1) ? PART_NAME[dayPart(firstFolded)] : "Earlier today";
+  const dayStart = startOfDay(now);
+  const foldName = firstFolded < dayStart ? "Earlier" : dayPart(firstFolded) === dayPart(cutoff - 1) ? PART_NAME[dayPart(firstFolded)] : "Earlier today";
   return {
     title: "Today",
     date: dateLabel(now),
-    folded: foldedList.length ? { label: foldName, time: firstFolded < startOfDay(now) ? "" : hourLabel(firstFolded), entries: foldedList } : null,
+    folded: foldedList.length ? { label: foldName, time: firstFolded < dayStart ? "" : hourLabel(firstFolded), entries: foldedList } : null,
     slots: [...slots.entries()].sort((a, b) => a[0] - b[0]).map(([hour, list]) => ({ hour, label: hourLabel(hour), entries: list.sort(byTime) })),
     now: { label: nowLabel(now) },
     current,
@@ -360,14 +531,44 @@ const NAMED: Record<string, string> = { grey: "#8e8e93", gray: "#8e8e93", red: "
 export function colorOf(seed: string, named?: string): string {
   if (named) return NAMED[named.toLowerCase()] ?? named;
   let h = 0;
-  for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
   return PILE_COLORS[h % PILE_COLORS.length] ?? "#5e6ad2";
 }
 
 function pile(id: string, title: string, list: SbEntry[], noun: string, appName: (a: string) => string, color?: string): Pile {
-  const sites = [...new Set(list.map((e) => (e.kind === "tab" ? prettySite(domainOf(e.url)) : appName(e.appId))).filter(Boolean))].slice(0, 2);
-  const front = [...list].sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)).slice(0, 3);
-  return { id, title, entries: list, sites, noun, color: colorOf(id, color), thumbs: front.map((e) => ({ thumbnail: e.thumbnail, icon: e.iconUrl ?? e.icon, color: colorOf(domainOf(e.url) || e.appId + e.id, color), entry: e })) };
+  // Collect up to 2 unique site/app labels and top-3 newest entries in a single O(N) pass (no full sort).
+  const sites: string[] = [];
+  let s0 = "", s1 = "";
+  let f0: SbEntry | undefined, t0 = -1;
+  let f1: SbEntry | undefined, t1 = -1;
+  let f2: SbEntry | undefined, t2 = -1;
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i]!;
+    if (sites.length < 2) {
+      const label = e.kind === "tab" ? prettySite(domainOf(e.url)) : appName(e.appId);
+      if (label && label !== s0 && label !== s1) {
+        if (!s0) s0 = label; else s1 = label;
+        sites.push(label);
+      }
+    }
+    const t = timeOf(e) ?? 0;
+    if (t > t0) { f2 = f1; t2 = t1; f1 = f0; t1 = t0; f0 = e; t0 = t; }
+    else if (t > t1) { f2 = f1; t2 = t1; f1 = e; t1 = t; }
+    else if (t > t2) { f2 = e; t2 = t; }
+  }
+  const front: SbEntry[] = [];
+  if (f0) front.push(f0);
+  if (f1) front.push(f1);
+  if (f2) front.push(f2);
+  return {
+    id,
+    title,
+    entries: list,
+    sites,
+    noun,
+    color: colorOf(id, color),
+    thumbs: front.map((e) => ({ thumbnail: e.thumbnail, icon: e.iconUrl ?? e.icon, color: colorOf(domainOf(e.url) || e.appId + e.id, color), entry: e })),
+  };
 }
 
 /** `github.com` → `GitHub`-ish: the registrable name, capitalised. Good enough for a subtitle. */
@@ -383,18 +584,53 @@ export function prettySite(domain: string): string {
  * without a group are "loose". `live` is what is on the list already (not snoozed, no favourites).
  */
 export function pilesOf(live: readonly SbEntry[], appName: (appId: string) => string = (a) => a): { piles: Pile[]; loose: SbEntry[] } {
-  const tabs = live.filter((e) => e.kind === "tab");
   const piles: Pile[] = [];
   const groups = new Map<string, SbEntry[]>();
-  for (const t of tabs) if (t.group) { const k = `g:${t.appId}:${t.group.id}`; groups.set(k, [...(groups.get(k) ?? []), t]); }
+  const loose: SbEntry[] = [];
+  const tasks: SbEntry[] = [];
+  const chats: SbEntry[] = [];
+  const sessions: SbEntry[] = [];
+  const itemsByApp = new Map<string, SbEntry[]>();
+
+  for (let i = 0; i < live.length; i++) {
+    const e = live[i]!;
+    switch (e.kind) {
+      case "tab":
+        if (e.group) {
+          const k = `g:${e.appId}:${e.group.id}`;
+          let arr = groups.get(k);
+          if (!arr) { arr = []; groups.set(k, arr); }
+          arr.push(e);
+        } else {
+          loose.push(e);
+        }
+        break;
+      case "task":
+        tasks.push(e);
+        break;
+      case "chat":
+      case "run":
+        chats.push(e);
+        break;
+      case "session":
+        sessions.push(e);
+        break;
+      case "item": {
+        let arr = itemsByApp.get(e.appId);
+        if (!arr) { arr = []; itemsByApp.set(e.appId, arr); }
+        arr.push(e);
+        break;
+      }
+    }
+  }
   for (const [k, list] of groups) piles.push(pile(k, list[0]!.group!.title, list, "tab", appName, list[0]!.group!.color));
-  const loose = tabs.filter((t) => !t.group);
-  const cat = (id: string, title: string, list: SbEntry[], noun: string) => { if (list.length) piles.push(pile(id, title, list, noun, appName)); };
-  cat("k:task", "Tasks", live.filter((e) => e.kind === "task"), "task");
-  cat("k:chat", "Chats and runs", live.filter((e) => e.kind === "chat" || e.kind === "run").sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)), "item");
-  cat("k:session", "Sessions", live.filter((e) => e.kind === "session"), "session");
-  const items = live.filter((e) => e.kind === "item");
-  for (const appId of [...new Set(items.map((e) => e.appId))]) cat(`i:${appId}`, appName(appId), items.filter((e) => e.appId === appId), "item");
+  if (tasks.length) piles.push(pile("k:task", "Tasks", tasks, "task", appName));
+  if (chats.length) {
+    chats.sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
+    piles.push(pile("k:chat", "Chats and runs", chats, "item", appName));
+  }
+  if (sessions.length) piles.push(pile("k:session", "Sessions", sessions, "session", appName));
+  for (const [appId, appItems] of itemsByApp) piles.push(pile(`i:${appId}`, appName(appId), appItems, "item", appName));
   return { piles, loose };
 }
 
@@ -428,19 +664,35 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
   ].join("\n");
 }
 
+const FAST_HOST_RE = /^https?:\/\/([a-z0-9.-]+(?::\d+)?)(?:[/?#]|$)/i;
+
 // Group only by the exact published host: no guessed registrable domain or private URL.
 export function buildSites(entries: readonly SbEntry[], now: number) {
   const sites = new Map<string, SbEntry[]>();
   const other: SbEntry[] = [];
-  for (const e of present(entries, now)) {
+  const live = present(entries, now);
+  for (let i = 0; i < live.length; i++) {
+    const e = live[i]!;
     let host = "";
     if (e.kind === "tab" && !e.redacted && e.url) {
-      try { host = new URL(e.url).host; } catch { /* Invalid URLs stay in Everything else. */ }
+      const m = FAST_HOST_RE.exec(e.url);
+      if (m) {
+        const raw = m[1]!;
+        // Normalize default ports via URL only if a port or uppercase/special char is present
+        if (raw.indexOf(":") === -1) host = raw.toLowerCase();
+        else { try { host = new URL(e.url).host; } catch { host = ""; } }
+      } else {
+        try { host = new URL(e.url).host; } catch { /* Invalid URLs stay in Everything else. */ }
+      }
     }
     if (!host) other.push(e);
-    else sites.set(host, [...(sites.get(host) ?? []), e]);
+    else {
+      let arr = sites.get(host);
+      if (!arr) { arr = []; sites.set(host, arr); }
+      arr.push(e);
+    }
   }
-  return { sites: [...sites].map(([host, entries]) => ({ host, entries })), other };
+  return { sites: [...sites].map(([host, list]) => ({ host, entries: list })), other };
 }
 
 export function buildInbox(entries: readonly SbEntry[], now: number) {

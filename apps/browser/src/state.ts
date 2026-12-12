@@ -60,7 +60,27 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 // ---------------------------------------------------------------- tabs persistence
 
 const writeTabs = tabWriter(async (cap, op, args) => mini.cap?.(cap, op, args), (key, value) => mini.kv.set(key, value));
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const ao = a as Record<string, unknown>;
+  const bo = b as Record<string, unknown>;
+  let ak = 0;
+  for (const k in ao) {
+    if (ao[k] === undefined) continue;
+    ak++;
+    if (!same(ao[k], bo[k])) return false;
+  }
+  let bk = 0;
+  for (const k in bo) if (bo[k] !== undefined) bk++;
+  return ak === bk;
+}
 
 /**
  * The saved tabs (shared and private), checked by restoreTabs: a corrupt or oversized saved value reads as no tabs, never a throw.

@@ -235,12 +235,30 @@ export function Main() {
     stops.push(startSidebarPublisher());
     registerSidebarCommands();
     stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || activeReader.value)); }));
+    let lastTitle = "";
+    let lastSub = "";
     stops.push(effect(() => {
       const t = activeTab.value;
-      const title = (a: string, b: string) => { try { mini.ui?.setTitle?.(a, b); } catch { /* the title is a nicety */ } };
-      if (!t) { title("Browser", `${tabs.value.tabs.length} tabs`); return; }
-      const g = tabs.value.groups.find((x) => x.id === t.group);
-      title(t.private ? "Private tab" : titleOf(t), `${t.private ? "Private" : g?.name ?? "Browser"} · ${tabs.value.tabs.filter((x) => !x.private && !x.snoozedUntil).length} tabs`);
+      const s = tabs.value;
+      let a: string;
+      let b: string;
+      if (!t) {
+        a = "Browser";
+        b = `${s.tabs.length} tabs`;
+      } else {
+        const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
+        let openCount = 0;
+        for (let i = 0; i < s.tabs.length; i++) {
+          const x = s.tabs[i]!;
+          if (!x.private && !x.snoozedUntil) openCount++;
+        }
+        a = t.private ? "Private tab" : titleOf(t);
+        b = `${t.private ? "Private" : g?.name ?? "Browser"} · ${openCount} tabs`;
+      }
+      if (a === lastTitle && b === lastSub) return;
+      lastTitle = a;
+      lastSub = b;
+      try { mini.ui?.setTitle?.(a, b); } catch { /* the title is a nicety */ }
     }));
     stops.push(effect(() => {
       // Keep at least one tab, and always a selected one.

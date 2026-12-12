@@ -519,6 +519,7 @@ impl PageAuto {
     }
     pub fn bump_nav(&self) {
         self.st.lock().unwrap().nav_started += 1;
+        self.signal.notify_waiters();
     }
 
     // ---- one-time permission grants (revoked when the page leaves the origin)

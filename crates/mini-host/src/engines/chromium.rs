@@ -173,6 +173,8 @@ struct Tab {
     /// A "loaded" is held until those are out, so the app has the document's address before it hears the load ended.
     owed: bool,
     cursor: String,
+    cursor_at: Option<Instant>,
+    cursor_busy: bool,
     muted: bool,
     audio: HashMap<(String,i64),bool>,
     /// Per session: the mute script registered for new documents, with the [`Tab::mute_seq`] of the `setMuted` that
@@ -423,11 +425,15 @@ impl Chromium {
         }
     }
 
-    /// Send a `webview.frame` of `t`, kept as its newest. Called under the page table's lock, as every frame is sent (see
-    /// [`Chromium::latest_frames`]).
-    fn send_frame(&self, t: &mut Tab, frame: Value) {
-        let ev = Event::new(crate::state::FRAME_EVENT, frame).for_app(&t.app_id);
-        t.sent = self.state.get().and_then(|w| w.upgrade()).and_then(|s| s.send_frame(ev));
+    /// Encode a `webview.frame` outside the page table lock so base64 decoding never stalls other tabs.
+    fn encode_frame(&self, app_id: &str, frame: Value) -> Option<Arc<crate::state::Frame>> {
+        let ev = Event::new(crate::state::FRAME_EVENT, frame).for_app(app_id);
+        self.state.get().and_then(|w| w.upgrade()).and_then(|s| s.encode_frame(ev))
+    }
+
+    /// Publish a pre-encoded frame under the page table's lock, keeping it as `t.sent` (see [`Chromium::latest_frames`]).
+    fn publish_frame(&self, t: &mut Tab, frame: Arc<crate::state::Frame>) {
+        t.sent = self.state.get().and_then(|w| w.upgrade()).and_then(|s| s.publish_frame(frame));
     }
 
     fn page_event(&self, app: &str, id: &str, kind: &str, fields: Value) {
@@ -636,7 +642,7 @@ impl Chromium {
                         }
                         _ => return Seen::Ended,
                     },
-                    _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                    _ = tokio::time::sleep(Duration::from_millis(15)) => {
                         if let Some(u) = launchcheck::read_active_port(&user_data) {
                             return Seen::Address(u);
                         }
@@ -689,16 +695,28 @@ impl Chromium {
                 return Err(launchcheck::start_error(&issue, None, None, &e.message, os));
             }
         };
-        let product = cdp.send("Browser.getVersion", json!({}), None).await.ok().and_then(|v| v["product"].as_str().map(String::from)).unwrap_or_default();
-        let _ = cdp.send("Target.setDiscoverTargets", json!({ "discover": true }), None).await;
         let downloads_dir = downloads::directory(&launch.root);
-        match std::fs::create_dir_all(&downloads_dir) {
-            Ok(()) => {
-                if let Err(e) = cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "allowAndName", "downloadPath": downloads_dir, "eventsEnabled": true }), None).await {
-                    tracing::warn!(error = %e.message, "could not configure browser downloads");
+        let dir_ok = match std::fs::create_dir_all(&downloads_dir) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not create Downloads directory");
+                false
+            }
+        };
+        let (ver, _, dl) = tokio::join!(
+            cdp.send("Browser.getVersion", json!({}), None),
+            cdp.send("Target.setDiscoverTargets", json!({ "discover": true }), None),
+            async {
+                if dir_ok {
+                    cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "allowAndName", "downloadPath": downloads_dir, "eventsEnabled": true }), None).await
+                } else {
+                    Ok(Value::Null)
                 }
             }
-            Err(e) => tracing::warn!(error = %e, "could not create Downloads directory"),
+        );
+        let product = ver.ok().and_then(|v| v["product"].as_str().map(String::from)).unwrap_or_default();
+        if let Err(e) = dl {
+            tracing::warn!(error = %e.message, "could not configure browser downloads");
         }
         let (kill_tx, kill_rx) = oneshot::channel::<bool>();
         let (done_tx, done_rx) = watch::channel(false);
@@ -1148,6 +1166,8 @@ impl Chromium {
                         announcing: 0,
                         owed: false,
                         cursor: String::new(),
+                        cursor_at: None,
+                        cursor_busy: false,
                         muted: false,
                         audio: HashMap::new(),
                         media_scripts: HashMap::new(),
@@ -1174,11 +1194,16 @@ impl Chromium {
         }
         let setup = async {
             let s = Some(session.as_str());
-            b.cdp.send("Page.enable", json!({}), s).await?;
-            let _ = b.cdp.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }), s).await;
-            b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), s).await?;
-            self.auto_setup(b, &id, &session).await;
-            if let Ok(tree) = b.cdp.send("Page.getFrameTree", json!({}), s).await {
+            let (page_en, _, dev_metrics, tree_res, _) = tokio::join!(
+                b.cdp.send("Page.enable", json!({}), s),
+                b.cdp.send("Emulation.setFocusEmulationEnabled", json!({ "enabled": true }), s),
+                b.cdp.send("Emulation.setDeviceMetricsOverride", metrics(size, scale), s),
+                b.cdp.send("Page.getFrameTree", json!({}), s),
+                self.auto_setup(b, &id, &session),
+            );
+            page_en?;
+            dev_metrics?;
+            if let Ok(tree) = tree_res {
                 if let Some(f) = tree["frameTree"]["frame"]["id"].as_str() {
                     if let Some(t) = self.tabs.lock().unwrap().get_mut(&id) {
                         t.main_frame = Some(f.to_string());
@@ -1320,22 +1345,27 @@ impl Chromium {
     /// Start the frame stream, or restart it when its size or quality changed (a resize, a scroll's start or end).
     /// `force` restarts it anyway (an explicit `show`: a fresh stream with a fresh ack window). Called under the stream lock.
     async fn start_screencast(self: &Arc<Self>, id: &str, force: bool) -> MiniResult<()> {
-        let t = self.tabs.lock().unwrap().get_mut(id).and_then(|t| {
+        let prepared = self.tabs.lock().unwrap().get_mut(id).and_then(|t| {
             // Already streaming as it should: nothing to do (and the ack window stays as it is).
             if !force && t.streaming == Some(t.stream_spec()) {
                 return None;
             }
+            let was_streaming = t.streaming.is_some();
             t.streaming = None;
             t.new_stream();
             t.restarting = true;
-            Some(t.clone())
+            // Brand-new page (`generation == 1` and never started): Chrome has no active screencast to stop.
+            let need_stop = was_streaming || t.generation > 1;
+            Some((t.clone(), need_stop))
         });
-        let Some(t) = t else { return Ok(()) };
+        let Some((t, need_stop)) = prepared else { return Ok(()) };
         let b = self.browser_of(&t)?;
         let spec = t.stream_spec();
         // Stop even after a failed/cancelled start, when host bookkeeping may no longer reflect Chrome's stream.
         let started = async {
-            b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await?;
+            if need_stop {
+                b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await?;
+            }
             b.cdp.send("Page.startScreencast", spec.screencast_params(), Some(&t.session)).await
         }.await;
         // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
@@ -1371,7 +1401,8 @@ impl Chromium {
             }
         }
         if visible {
-            let _ = b.cdp.send("Target.activateTarget", json!({ "targetId": t.target }), None).await;
+            // CDP messages on the same socket are processed in FIFO order; post activateTarget so it pipelines with startScreencast.
+            b.cdp.post("Target.activateTarget", json!({ "targetId": t.target }), None);
             self.start_screencast(id, true).await
         } else {
             let _ = b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await;
@@ -1536,10 +1567,22 @@ impl Chromium {
             wait_guarded(&t, last).await?;
         }
         if let Some(e) = events.iter().rev().find(|e| e["type"] == "mouse" && e["action"] == "move") {
-            let (me, id, app, x, y) = (self.clone(), id.to_owned(), app.to_owned(), num(e, "x"), num(e, "y"));
-            tokio::spawn(async move {
-                me.update_cursor(&id, &app, x, y).await;
-            });
+            let should_probe = {
+                let mut tabs = self.tabs.lock().unwrap();
+                match tabs.get_mut(id) {
+                    Some(t) if !t.cursor_busy && t.cursor_at.is_none_or(|at| at.elapsed() >= Duration::from_millis(33)) => {
+                        t.cursor_busy = true;
+                        true
+                    }
+                    _ => false,
+                }
+            };
+            if should_probe {
+                let (me, id, app, x, y) = (self.clone(), id.to_owned(), app.to_owned(), num(e, "x"), num(e, "y"));
+                tokio::spawn(async move {
+                    me.update_cursor(&id, &app, x, y).await;
+                });
+            }
         }
         if acts {
             // Headless Chromium reports some `document.title` changes late or not at all: look again
@@ -1697,7 +1740,7 @@ impl Chromium {
             Drop,
             /// Held back for the resting capture in flight.
             Held,
-            Send { seq: u64, generation: u64, ack_now: bool, scale: f64, p: Value },
+            Send { app_id: String, seq: u64, generation: u64, ack_now: bool, scale: f64, p: Value },
         }
         let fate = {
             let mut tabs = self.tabs.lock().unwrap();
@@ -1730,7 +1773,7 @@ impl Chromium {
                 if !ack_now {
                     t.held_ack.push(frame_sid.clone());
                 }
-                Fate::Send { seq: t.seq, generation: t.generation, ack_now, scale: stream_scale(t.scale), p }
+                Fate::Send { app_id: t.app_id.clone(), seq: t.seq, generation: t.generation, ack_now, scale: stream_scale(t.scale), p }
             }
         };
         let ack_now = match &fate {
@@ -1742,7 +1785,7 @@ impl Chromium {
                 b.cdp.post("Page.screencastFrameAck", json!({ "sessionId": frame_sid }), session);
             }
         }
-        let Fate::Send { seq, generation, scale, p: mut p_send, .. } = fate else { return };
+        let Fate::Send { app_id, seq, generation, scale, p: mut p_send, .. } = fate else { return };
         let (width, height, scale) = {
             let m = &p_send["metadata"];
             // `width`/`height` are the picture's own pixels and `scale` is pixels per CSS pixel, as the picture really is: a
@@ -1756,16 +1799,21 @@ impl Chromium {
             Some(m) => (m.remove("offsetTop").unwrap_or(Value::Null), m.remove("pageScaleFactor").unwrap_or(Value::Null)),
             None => (Value::Null, Value::Null),
         };
-        let mut tabs = self.tabs.lock().unwrap();
-        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && t.generation == generation && t.seq == seq) else { return };
-        self.send_frame(
-            t,
+        let encoded = self.encode_frame(
+            &app_id,
             json!({
                 "id": id, "seq": seq, "generation": generation, "mime": "image/jpeg", "data": data,
                 "width": width, "height": height, "scale": scale,
                 "offsetTop": offset_top, "pageScale": page_scale,
             }),
         );
+        let mut tabs = self.tabs.lock().unwrap();
+        let Some(t) = tabs.get_mut(id).filter(|t| t.visible && t.generation == generation && t.seq == seq) else { return };
+        if let Some(encoded) = encoded {
+            self.publish_frame(t, encoded);
+        } else {
+            t.sent = None;
+        }
         drop(tabs);
         self.resting_frame(id);
     }

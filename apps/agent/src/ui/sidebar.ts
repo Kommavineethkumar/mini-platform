@@ -182,10 +182,11 @@ export interface SidebarMarks { lab?: GravityWord; post?: PostMarks }
  */
 export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = {}): () => void {
   if (!mini.sidebar) return () => {};
-  let last = "";
+  let lastIds: string[] | null = null;
+  let lastById = new Map<string, string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
-  const schedule = () => { if (stopped) return; clearTimeout(timer); timer = setTimeout(push, 250); };
+  const schedule = () => { if (stopped) return; if (timer !== undefined) return; timer = setTimeout(() => { timer = undefined; push(); }, 16); };
   // Pins as places: the kept spots (this device only) and, for a pinned chat not open here, whether its kept message is
   // still in it, read once per change of the chat or the spot. Only the state goes in the row, never the spot.
   // More places in one chat are named from where they are in it ("the reply to message 3"), from the items' ids and kinds
@@ -221,10 +222,11 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
   // lab is on, and only when they change. From the same one read of each chat's items as its row's state.
   const teller = marksTeller(marks.lab ?? gravityLab, marks.post ?? postToShell);
   let listed = 0;
+  const resetSent = () => { lastIds = null; lastById = new Map(); };
   const push = () => {
     const s = c.state;
     // A workspace switch empties the list first: the host's storage is per workspace, so read its spots again.
-    if (!s.convs.length && listed) { checked.clear(); void places.load(true); }
+    if (!s.convs.length && listed) { checked.clear(); resetSent(); void places.load(true); }
     listed = s.convs.length;
     const shown = shownChats(s.convs);
     const byId = new Map(shown.map((cv) => [cv.id, cv]));
@@ -233,10 +235,36 @@ export function publishSidebar(mini: Mini, c: Controller, marks: SidebarMarks = 
       return cv ? itemsOf(cv)?.map((i) => i.id) ?? null : null;
     }));
     const entries = withFound(chatEntries(s.convs, s.conv?.id, c.runningConversations(), placeOf, s.runs, moreRows), s.convs, s.runs);
-    const json = JSON.stringify(entries);
-    if (json === last) return;
-    last = json;
-    mini.sidebar.set(entries).catch((e) => { last = ""; console.warn("[agent] could not update the sidebar", e); });
+    const nextById = new Map<string, string>();
+    const nextIds: string[] = new Array(entries.length);
+    const changed: SidebarEntry[] = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i]!;
+      const serialized = JSON.stringify(e);
+      nextIds[i] = e.id;
+      nextById.set(e.id, serialized);
+      if (lastById.get(e.id) !== serialized) changed.push(e);
+    }
+    const removed: string[] = [];
+    if (lastIds) {
+      for (let i = 0; i < lastIds.length; i++) {
+        const id = lastIds[i]!;
+        if (!nextById.has(id)) removed.push(id);
+      }
+    }
+    const sameOrder = lastIds !== null && lastIds.length === nextIds.length && lastIds.every((id, i) => id === nextIds[i]);
+    if (sameOrder && !changed.length) return;
+    const prevIds = lastIds;
+    lastIds = nextIds;
+    lastById = nextById;
+    const onErr = (e: unknown) => { resetSent(); console.warn("[agent] could not update the sidebar", e); };
+    if (prevIds && sameOrder && changed.length && mini.sidebar?.upsert) {
+      mini.sidebar.upsert(changed).catch(onErr);
+    } else if (prevIds && !changed.length && removed.length && mini.sidebar?.remove) {
+      mini.sidebar.remove(removed).catch(onErr);
+    } else {
+      mini.sidebar.set(entries).catch(onErr);
+    }
   };
   const unsub = c.subscribe(schedule);
   const unPlaces = places.subscribe(schedule);

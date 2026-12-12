@@ -166,28 +166,58 @@ export const LOOSE_COLOR = "var(--sb-label3)";
 export function buildThread(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT, chosen?: string | null, closed: readonly SbEntry[] = []): ThreadModel {
   const live = listed(entries, now);
   const { piles, loose } = pilesOf(live, appName);
-  const timed = piles
-    .map((pile, i) => ({ pile, i, time: Math.max(...pile.entries.map((e) => stamp(e, now))) }))
-    .sort((a, b) => b.time - a.time
-      || Number(b.pile.entries.some((e) => e.selected)) - Number(a.pile.entries.some((e) => e.selected))
-      || pileRank(ctx, a.pile) - pileRank(ctx, b.pile)
-      || a.i - b.i);
+  const timed = piles.map((pile, i) => {
+    let maxT = -Infinity;
+    let hasSel = 0;
+    let hasAct = false;
+    for (let j = 0; j < pile.entries.length; j++) {
+      const e = pile.entries[j]!;
+      const t = stamp(e, now);
+      if (t > maxT) maxT = t;
+      if (e.selected) hasSel = 1;
+      if (e.state?.active) hasAct = true;
+    }
+    return { pile, i, time: maxT, hasSel, hasAct, rank: pileRank(ctx, pile) };
+  });
+  timed.sort((a, b) => b.time - a.time || b.hasSel - a.hasSel || a.rank - b.rank || a.i - b.i);
 
   let openId: string | null = null;
   if (chosen === NO_PILE) openId = null;
   else if (chosen && piles.some((p) => p.id === chosen)) openId = chosen;
   else {
-    openId = (piles.find((p) => p.entries.some((e) => e.selected)) ?? piles.find((p) => p.entries.some((e) => e.state?.active)))?.id ?? null;
+    let firstSel: string | null = null;
+    let firstAct: string | null = null;
+    for (let i = 0; i < piles.length; i++) {
+      const p = piles[i]!;
+      for (let j = 0; j < p.entries.length; j++) {
+        const e = p.entries[j]!;
+        if (!firstSel && e.selected) firstSel = p.id;
+        if (!firstAct && e.state?.active) firstAct = p.id;
+      }
+      if (firstSel) break;
+    }
+    openId = firstSel ?? firstAct;
     if (!openId && !loose.some(isActive)) openId = timed[0]?.pile.id ?? null;
   }
 
-  const beads: Bead[] = timed.map(({ pile, time }) => ({
-    id: pile.id, pile, time, label: hourLabel(time), color: pile.color, open: pile.id === openId, live: isLive(pile), forward: pileForward(ctx, pile),
-  }));
   const cutoff = foldCutoff(now);
-  const old = beads.filter((b) => !b.open && b.time < cutoff);
-  const fresh = beads.filter((b) => !old.includes(b));
-  const earliest = Math.min(...old.map((b) => b.time));
+  const beads: Bead[] = [];
+  const old: Bead[] = [];
+  const fresh: Bead[] = [];
+  let earliest = Infinity;
+  for (let i = 0; i < timed.length; i++) {
+    const { pile, time } = timed[i]!;
+    const b: Bead = {
+      id: pile.id, pile, time, label: hourLabel(time), color: pile.color, open: pile.id === openId, live: isLive(pile), forward: pileForward(ctx, pile),
+    };
+    beads.push(b);
+    if (!b.open && b.time < cutoff) {
+      old.push(b);
+      if (b.time < earliest) earliest = b.time;
+    } else {
+      fresh.push(b);
+    }
+  }
 
   return {
     now: { label: nowLabel(now) },
@@ -204,29 +234,42 @@ export function buildThread(entries: readonly SbEntry[], now: number, appName: (
 function ribbonOf(beads: readonly Bead[], loose: readonly SbEntry[], now: number, closed: readonly SbEntry[] = []): RibbonHour[] {
   const day = startOfDay(now);
   const perHour = new Map<number, Map<string, { color: string; n: number }>>();
+  let minHour = 24;
   const add = (e: SbEntry, id: string, color: string) => {
     const t = timeOf(e);
     if (t === undefined || t < day || t > now) return;
-    const h = new Date(t).getHours();
-    const m = perHour.get(h) ?? new Map<string, { color: string; n: number }>();
-    const seg = m.get(id) ?? { color, n: 0 };
+    const h = Math.floor((t - day) / 3_600_000);
+    const hour = h >= 0 && h < 24 ? h : new Date(t).getHours();
+    if (hour < minHour) minHour = hour;
+    let m = perHour.get(hour);
+    if (!m) { m = new Map(); perHour.set(hour, m); }
+    let seg = m.get(id);
+    if (!seg) { seg = { color, n: 0 }; m.set(id, seg); }
     seg.n++;
-    m.set(id, seg);
-    perHour.set(h, m);
   };
-  for (const b of beads) for (const e of b.pile.entries) add(e, b.id, b.color);
-  for (const e of loose) add(e, "loose", LOOSE_COLOR);
+  const beadColor = closed.length ? new Map<string, string>() : null;
+  for (let i = 0; i < beads.length; i++) {
+    const b = beads[i]!;
+    if (beadColor) beadColor.set(b.id, b.color);
+    const es = b.pile.entries;
+    for (let j = 0; j < es.length; j++) add(es[j]!, b.id, b.color);
+  }
+  for (let i = 0; i < loose.length; i++) add(loose[i]!, "loose", LOOSE_COLOR);
   // A closed tab joins its group's stack (the same id and colour as `pilesOf` gives a group), else the loose tray.
-  for (const e of closed) {
-    if (e.group) { const id = `g:${e.appId}:${e.group.id}`; add(e, id, beads.find((b) => b.id === id)?.color ?? colorOf(id, e.group.color)); }
+  for (let i = 0; i < closed.length; i++) {
+    const e = closed[i]!;
+    if (e.group) { const id = `g:${e.appId}:${e.group.id}`; add(e, id, beadColor?.get(id) ?? colorOf(id, e.group.color)); }
     else add(e, "loose", LOOSE_COLOR);
   }
   if (!perHour.size) return [];
   const last = new Date(now).getHours();
-  const first = Math.max(Math.min(...perHour.keys()), last - 11);
+  const first = Math.max(minHour, last - 11);
   const out: RibbonHour[] = [];
   for (let h = first; h <= last; h++) {
-    out.push({ hour: h, label: hourLabel(hourOf(now, h)), segs: [...(perHour.get(h) ?? [])].map(([id, s]) => ({ id, color: s.color, n: s.n })) });
+    const m = perHour.get(h);
+    const segs: { id: string; color: string; n: number }[] = [];
+    if (m) for (const [id, s] of m) segs.push({ id, color: s.color, n: s.n });
+    out.push({ hour: h, label: hourLabel(hourOf(now, h)), segs });
   }
   return out;
 }
@@ -247,10 +290,9 @@ export interface LensStacksModel { groups: LensGroup[]; loose: SbEntry[]; looseA
 /** Groups in the order the apps publish them, the focused app's first, then other apps on screen; loose tabs last. */
 export function buildLensStacks(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT): LensStacksModel {
   const { piles, loose } = pilesOf(listed(entries, now), appName);
-  const groups = piles
-    .map((pile, i) => ({ pile, i }))
-    .sort((a, b) => pileRank(ctx, a.pile) - pileRank(ctx, b.pile) || a.i - b.i)
-    .map(({ pile }): LensGroup => ({ id: pile.id, pile, color: pile.color, active: pile.entries.some(isActive), forward: pileForward(ctx, pile), live: isLive(pile) }));
+  const ranked = piles.map((pile, i) => ({ pile, i, rank: pileRank(ctx, pile) }));
+  ranked.sort((a, b) => a.rank - b.rank || a.i - b.i);
+  const groups = ranked.map(({ pile }): LensGroup => ({ id: pile.id, pile, color: pile.color, active: pile.entries.some(isActive), forward: pileForward(ctx, pile), live: isLive(pile) }));
   return {
     groups,
     loose: [...loose].sort((a, b) => appRank(ctx, a.appId) - appRank(ctx, b.appId)),
@@ -273,27 +315,39 @@ export interface LensTabsModel {
  * Every row (tabs, tasks, chats, sessions, items) as one list: the focused app's rows first, then other apps on screen, each by
  * recency. The focused app’s ordered tabs keep their published positions and stay open. Other rows untouched since this part of the day began (and not on screen) fold into "Earlier today".
  */
-export function buildLensTabs(entries: readonly SbEntry[], now: number, appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT): LensTabsModel {
+export function buildLensTabs(entries: readonly SbEntry[], now: number, _appName: (appId: string) => string = (a) => a, ctx: AppContext = NO_CONTEXT): LensTabsModel {
   const live = listed(entries, now);
-  const { piles } = pilesOf(live, appName);
-  const byKey = new Map<string, Pile>();
-  for (const p of piles) if (p.id.startsWith("g:")) for (const e of p.entries) byKey.set(keyOf(e), p);
+  // Resolve tab-group color and title directly from the first tab in each group (matching pilesOf without building piles/thumbs/sites).
+  const groupInfo = new Map<string, { color: string; title: string }>();
   const cutoff = foldCutoff(now);
   const rows: LensRow[] = [], earlier: LensRow[] = [];
   const recent: { row: LensRow; time: number; rank: number }[] = [];
   let earliest = now;
-  for (const entry of live) {
-    const p = byKey.get(keyOf(entry));
-    const row = { entry, color: p?.color ?? null, stack: p?.title ?? null };
+  for (let i = 0; i < live.length; i++) {
+    const entry = live[i]!;
+    let color: string | null = null;
+    let stack: string | null = null;
+    if (entry.kind === "tab" && entry.group) {
+      const gid = `g:${entry.appId}:${entry.group.id}`;
+      let info = groupInfo.get(gid);
+      if (!info) {
+        info = { color: colorOf(gid, entry.group.color), title: entry.group.title };
+        groupInfo.set(gid, info);
+      }
+      color = info.color;
+      stack = info.title;
+    }
+    const row = { entry, color, stack };
     // listed() already applies the app's order. Keep its tabs out of the recency sort.
     if (entry.appId === ctx.focusedAppId && orderedTab(entry)) rows.push(row);
     else recent.push({ row, time: stamp(entry, now), rank: appRank(ctx, entry.appId) });
   }
   recent.sort((a, b) => a.rank - b.rank || b.time - a.time);
-  for (const { row, time } of recent) {
+  for (let i = 0; i < recent.length; i++) {
+    const { row, time } = recent[i]!;
     if (time < cutoff && !isActive(row.entry)) {
       earlier.push(row);
-      earliest = Math.min(earliest, time);
+      if (time < earliest) earliest = time;
     } else rows.push(row);
   }
   return {

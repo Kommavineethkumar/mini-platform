@@ -23,10 +23,11 @@ d.appendChild(l);document.documentElement.appendChild(d);setTimeout(function(){d
 const LOCATE = `function locate(sel,text){
 if(sel){try{return document.querySelector(sel);}catch(e){return null;}}
 if(!text)return null;var want=text.replace(/\\s+/g,' ').trim().toLowerCase();
+var skip={SCRIPT:1,STYLE:1,NOSCRIPT:1,META:1,LINK:1,HEAD:1,TITLE:1,TEMPLATE:1,DEFS:1,PATH:1};
 function label(e){return ((e.innerText||e.value||e.getAttribute('aria-label')||e.title||'')+'').replace(/\\s+/g,' ').trim().toLowerCase();}
 var groups=['a,button,[role=button],[role=link],[role=tab],[role=menuitem],input[type=submit],input[type=button],summary,label','*'];
 for(var g=0;g<groups.length;g++){var els=document.querySelectorAll(groups[g]);var exact=null,part=null,partLen=1e9;
-for(var i=0;i<els.length;i++){var e=els[i];var r=e.getBoundingClientRect();if(!r.width||!r.height)continue;var l=label(e);if(!l)continue;
+for(var i=0;i<els.length;i++){var e=els[i];if(skip[e.tagName])continue;var r=e.getBoundingClientRect();if(!r.width||!r.height)continue;var l=label(e);if(!l)continue;
 if(l===want){exact=e;break;}
 if(l.indexOf(want)>=0&&l.length<partLen){part=e;partLen=l.length;}}
 if(exact)return exact;if(part)return part;}

@@ -189,6 +189,8 @@ pub struct HostCaches {
     pub app_settings: RwLock<(u64, HashMap<String, Arc<Value>>)>,
     #[allow(clippy::type_complexity)]
     pub icons: RwLock<(u64, HashMap<String, (Arc<String>, Arc<String>)>)>,
+    /// Per-(app_id, workspace) in-memory sidebar entries cache with coalesced SQLite write-behind.
+    pub sidebar: Mutex<HashMap<(String, String), crate::sidebar::SidebarBucket>>,
     /// This host's id on bot claims (`botwork::host_id`): made once, never changed.
     pub bot_host_id: std::sync::OnceLock<String>,
 }
@@ -277,6 +279,12 @@ pub struct HostState {
     pub caches: HostCaches,
 }
 
+impl Drop for HostState {
+    fn drop(&mut self) {
+        crate::sidebar::flush_all_dirty(self);
+    }
+}
+
 pub fn random_token(prefix: &str) -> String {
     let mut b = [0u8; 32];
     rand::rng().fill_bytes(&mut b);
@@ -321,8 +329,8 @@ impl HostState {
         let _ = self.events.send(event);
     }
 
-    /// Send a `webview.frame` to its app's event sockets: the frame as sent, `None` when it went nowhere.
-    pub(crate) fn send_frame(&self, event: Event) -> Option<Arc<Frame>> {
+    /// Encode a `webview.frame` event outside any page-table lock so base64 decoding and wire packing never block other tabs.
+    pub(crate) fn encode_frame(&self, event: Event) -> Option<Arc<Frame>> {
         // Nobody is listening: not even the serialisation is needed. A frame without an owner has no app to go to.
         if self.frames.receiver_count() == 0 {
             return None;
@@ -342,8 +350,18 @@ impl HostState {
             let _ = text.set(Some(s.into()));
             None
         };
-        let frame = Arc::new(Frame { app_id, text, event: kept_event, binary });
+        Some(Arc::new(Frame { app_id, text, event: kept_event, binary }))
+    }
+
+    /// Publish an already-encoded frame onto the broadcast channel (fast O(1) send safe inside a short critical section).
+    pub(crate) fn publish_frame(&self, frame: Arc<Frame>) -> Option<Arc<Frame>> {
         self.frames.send(frame.clone()).ok().map(|_| frame)
+    }
+
+    /// Send a `webview.frame` to its app's event sockets: the frame as sent, `None` when it went nowhere.
+    pub(crate) fn send_frame(&self, event: Event) -> Option<Arc<Frame>> {
+        let frame = self.encode_frame(event)?;
+        self.publish_frame(frame)
     }
 
     /// Count an event socket that takes frames as binary messages until the returned guard is dropped.

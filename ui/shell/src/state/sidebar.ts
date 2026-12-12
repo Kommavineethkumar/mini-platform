@@ -181,6 +181,16 @@ const ptySessions = computed<SbEntry[]>(() => {
     .map((s) => ({ appId: s.appId, id: `pty:${s.id}`, kind: "session" as const, title: s.title, subtitle: s.cwd, openedAt: s.startedAt, state: { active: false } }));
 });
 
+const manifestPrivateCache = new WeakMap<object, boolean>();
+function isManifestPrivate(manifest: object): boolean {
+  let v = manifestPrivateCache.get(manifest);
+  if (v === undefined) {
+    v = sidebarRowsPrivate(manifest as Parameters<typeof sidebarRowsPrivate>[0]);
+    manifestPrivateCache.set(manifest, v);
+  }
+  return v;
+}
+
 /**
  * What the layouts draw (`entries`, below, and `closedRows`): published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
  * while Mini is locked or Presenting (and under the org's ceilings) a private row becomes a neutral placeholder ("Private item") and
@@ -191,26 +201,49 @@ const ptySessions = computed<SbEntry[]>(() => {
 const published = computed<SbEntry[]>(() => {
   const on = appById.value;
   const h = hidden.value, z = snoozed.value;
+  const hasH = h.size > 0;
+  const hasZ = Object.keys(z).length > 0;
   const ctx = audienceContext.value;
   const glance = glanceAudience.value;
   const only = sidebarAppScope.value;
+  const kinOn = labKin.value;
   // App-published active means active within that app, not the focused shell view.
-  const focusedAppId = focused.value?.appId;
+  const f = focused.value;
+  const focusedAppId = f?.appId;
+  const focusedId = f?.id;
   const out: SbEntry[] = [];
-  for (const e0 of [...sidebarEntries.value, ...ptySessions.value]) {
-    const app = on.get(e0.appId);
-    if (!app?.enabled || h.has(keyOf(e0)) || (only && !only.includes(e0.appId))) continue;
-    // Kin (Labs): rows an app adds only to show what a chat found exist for the kin view, so they wait for the switch.
-    if (!labKin.value && kinOnlyRow(e0)) continue;
-    const e = z[keyOf(e0)] ? { ...e0, snoozedUntil: z[keyOf(e0)] } : e0;
-    const r = redactSidebarEntry(e, sidebarRowsPrivate(app.manifest), ctx);
-    if (r.level !== "hidden" && r.entry) {
-      const { selected: _selected, ...row } = r.entry;
-      const shown = row.state?.active && row.appId === focusedAppId && (!row.ownerInstance || row.ownerInstance === focused.value?.id) ? { ...row, selected: true } : row;
-      // Glance-safe (Labs): beside, sharing or away, a row loses its details, and in the quieter two its title becomes the site or kind.
-      out.push(glanceRow(shown, glance));
+  const process = (list: readonly SbEntry[]) => {
+    for (let i = 0; i < list.length; i++) {
+      const e0 = list[i]!;
+      const app = on.get(e0.appId);
+      if (!app?.enabled || (only && !only.includes(e0.appId))) continue;
+      const k = (hasH || hasZ) ? keyOf(e0) : "";
+      if (hasH && h.has(k)) continue;
+      // Kin (Labs): rows an app adds only to show what a chat found exist for the kin view, so they wait for the switch.
+      if (!kinOn && kinOnlyRow(e0)) continue;
+      const snoozeAt = hasZ ? z[k] : undefined;
+      const e = snoozeAt ? { ...e0, snoozedUntil: snoozeAt } : e0;
+      const r = redactSidebarEntry(e, isManifestPrivate(app.manifest), ctx);
+      if (r.level !== "hidden" && r.entry) {
+        const entry = r.entry;
+        const isSelected = !!(entry.state?.active && entry.appId === focusedAppId && (!entry.ownerInstance || entry.ownerInstance === focusedId));
+        let shown: SbEntry;
+        if (isSelected) {
+          shown = entry.selected === true ? entry : { ...entry, selected: true };
+        } else if (entry.selected !== undefined) {
+          const { selected: _selected, ...row } = entry;
+          shown = row;
+        } else {
+          shown = entry;
+        }
+        // Glance-safe (Labs): beside, sharing or away, a row loses its details, and in the quieter two its title becomes the site or kind.
+        out.push(glance === "you" ? shown : glanceRow(shown, glance));
+      }
     }
-  }
+  };
+  process(sidebarEntries.value);
+  const ptys = ptySessions.value;
+  if (ptys.length) process(ptys);
   return out;
 });
 /**
@@ -327,6 +360,111 @@ function soon() {
   }, 0);
 }
 
+/** Apply an inline `sidebar.changed` delta (`op: "upsert" | "remove" | "set"`) directly in O(delta) without an HTTP refetch. */
+function applySidebarDelta(ev: MiniEvent): boolean {
+  if (!sidebarLoaded.peek() || reading || pending) return false;
+  const appId = typeof ev.appId === "string" ? ev.appId : "";
+  const op = typeof ev.op === "string" ? ev.op : "";
+  if (!appId || (op !== "upsert" && op !== "remove" && op !== "set")) return false;
+  const cur = sidebarEntries.peek();
+  let next: SbEntry[];
+  const clearedClosing: string[] = [];
+
+  if (op === "upsert") {
+    const incoming = Array.isArray(ev.entries) ? (ev.entries as SbEntry[]) : null;
+    if (!incoming) return false;
+    next = cur.slice();
+    const index = new Map<string, number>();
+    let lastAppIdx = -1;
+    for (let i = 0; i < next.length; i++) {
+      const e = next[i]!;
+      if (e.appId === appId) {
+        index.set(e.id, i);
+        lastAppIdx = i;
+      }
+    }
+    const appended: SbEntry[] = [];
+    for (let i = 0; i < incoming.length; i++) {
+      const entry = incoming[i]!;
+      const existing = index.get(entry.id);
+      if (existing !== undefined) {
+        next[existing] = entry;
+      } else {
+        appended.push(entry);
+      }
+      if (closing.size) {
+        const k = keyOf(entry);
+        const c = closing.get(k);
+        if (c && c.openedAt != null && entry.openedAt != null && entry.openedAt > c.openedAt) {
+          clearTimeout(c.timeout);
+          closing.delete(k);
+          clearedClosing.push(k);
+        }
+      }
+    }
+    if (appended.length) {
+      if (lastAppIdx >= 0) next.splice(lastAppIdx + 1, 0, ...appended);
+      else next.push(...appended);
+    }
+  } else if (op === "remove") {
+    const ids = Array.isArray(ev.ids) ? (ev.ids as string[]) : null;
+    if (!ids) return false;
+    const drop = new Set(ids);
+    next = [];
+    for (let i = 0; i < cur.length; i++) {
+      const e = cur[i]!;
+      if (e.appId === appId && drop.has(e.id)) {
+        const k = keyOf(e);
+        const c = closing.get(k);
+        if (c) { clearTimeout(c.timeout); closing.delete(k); clearedClosing.push(k); }
+        continue;
+      }
+      next.push(e);
+    }
+  } else {
+    const incoming = Array.isArray(ev.entries) ? (ev.entries as SbEntry[]) : null;
+    if (!incoming) return false;
+    next = [];
+    let inserted = false;
+    for (let i = 0; i < cur.length; i++) {
+      const e = cur[i]!;
+      if (e.appId === appId) {
+        if (!inserted) {
+          for (let j = 0; j < incoming.length; j++) next.push(incoming[j]!);
+          inserted = true;
+        }
+        continue;
+      }
+      next.push(e);
+    }
+    if (!inserted) {
+      for (let j = 0; j < incoming.length; j++) next.push(incoming[j]!);
+    }
+    if (closing.size) {
+      const present = new Map<string, SbEntry>();
+      for (let i = 0; i < incoming.length; i++) present.set(keyOf(incoming[i]!), incoming[i]!);
+      for (const [k, { timeout, openedAt }] of closing) {
+        if (!k.startsWith(`${appId}\u0000`)) continue;
+        const current = present.get(k);
+        if (current && (openedAt == null || current.openedAt == null || current.openedAt <= openedAt)) continue;
+        clearTimeout(timeout);
+        closing.delete(k);
+        clearedClosing.push(k);
+      }
+    }
+  }
+
+  ++seq;
+  batch(() => {
+    sidebarEntries.value = next;
+    if (clearedClosing.length || (hidden.peek().size && !closing.size)) {
+      hidden.value = new Set(closing.keys());
+    }
+    if (Object.keys(snoozed.peek()).length) snoozed.value = {};
+  });
+  return true;
+}
+
 /** Start listening (called once by the Sidebar component). */
 export function wireSidebar() {
   if (wired) return;
@@ -336,7 +474,9 @@ export function wireSidebar() {
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "sidebar.changed") {
       const ws = typeof ev.workspace === "string" ? ev.workspace : undefined;
-      if (!ws || ws === activeWorkspaceId.value) soon();
+      if (!ws || ws === activeWorkspaceId.value) {
+        if (!ws || !applySidebarDelta(ev)) soon();
+      }
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
       if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow")) void readDefault();

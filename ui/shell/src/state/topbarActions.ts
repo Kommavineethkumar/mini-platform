@@ -67,7 +67,11 @@ export function wireTopbarActions(): void {
   wired = true;
   const load = async () => { const s = await api.coreSettings().catch(() => null); if (s) storedSettings.value = pick(s); };
   void load();
-  eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
+  eventTaps.add((ev) => {
+    if (ev.type !== "settings.changed") return;
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+    if (!keys.length || keys.some((k) => typeof k === "string" && k.startsWith(PREFIX))) void load();
+  });
 }
 
 async function save(appId: string, value: StoredTopbar | null): Promise<void> {

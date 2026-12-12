@@ -77,9 +77,7 @@ export interface ToolbarInput {
   place?: { label: string; active: boolean };
 }
 
-/** Flags that are false or missing are left out, as the shell's validation would leave them out: what we send is what it keeps. */
-const lean = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== false && v !== undefined)) as T;
-
+const IDENTITY_ICON: Record<string, string> = { personal: "user", project: "folder", agent: "agent", private: "eyeoff" };
 const SNOOZE: [string, string][] = [["tonight", "Tonight"], ["tomorrow", "Tomorrow"], ["nextweek", "Next week"]];
 const PAGE_ACTIONS: [string, string, string][] = [
   ["askPage", "agent", "Ask Agent about Page"], ["notePage", "file", "Save Page to Notes"], ["recipe", "play", "Run Recipe on Page…"],
@@ -88,29 +86,58 @@ const PAGE_ACTIONS: [string, string, string][] = [
 
 export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const pct = Math.round(i.zoom * 100);
+  const list: ToolbarItem[] = [];
+  if (i.identity) {
+    list.push({
+      id: "identity",
+      name: "Profile",
+      title: `Profile: ${i.identity.label}`.slice(0, 120),
+      icon: IDENTITY_ICON[i.identity.kind] ?? "user",
+      default: i.identity.kind === "personal" ? "menu" : "band",
+      text: i.identity.label.slice(0, 16),
+      shortcut: "Mod+Alt+P",
+    });
+  }
+  list.push({ id: "menu:newTab", name: "New tab", title: "New tab", icon: "plus", default: "menu", shortcut: "Mod+T" });
+  const closeTab: ToolbarItem = { id: "closeTab", name: "Close tab", title: "Close tab", icon: "x", default: "menu", shortcut: "Mod+W" };
+  if (i.tabId === null) closeTab.disabled = true;
+  list.push(closeTab);
+  if (i.place && i.web && i.place.label.trim()) {
+    const placeItem: ToolbarItem = { id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: i.place.active ? "band" : "menu" };
+    if (i.place.active) placeItem.active = true;
+    list.push(placeItem);
+  }
+  const bookmark: ToolbarItem = { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", shortcut: "Mod+D" };
+  if (i.bookmarked) bookmark.active = true;
+  if (!i.web) bookmark.disabled = true;
+  list.push(bookmark);
   const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? `Downloads, ${i.downloadsBusy} in progress` : "Downloads", icon: "download", default: "band" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
-  const list: ToolbarItem[] = [
-    ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: i.identity.kind === "personal" ? "menu" : "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
-    { id: "menu:newTab", name: "New tab", title: "New tab", icon: "plus", default: "menu", shortcut: "Mod+T" },
-    { id: "closeTab", name: "Close tab", title: "Close tab", icon: "x", default: "menu", shortcut: "Mod+W", disabled: i.tabId === null },
-    ...(i.place && i.web && i.place.label.trim() ? [{ id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: i.place.active ? "band" : "menu", active: i.place.active } as ToolbarItem] : []),
-    { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
-    downloads,
-    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: i.reader === "off" ? "menu" : "band", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Shift+R" },
-    { id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" },
-    { id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 },
-    { id: "engine", name: "Engine options", title: "Engine options", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) },
-    ...(i.loginOffer ? [{ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host} from Vault`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" } as ToolbarItem] : []),
-    ...(i.extHole ? [{ id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16), ...(i.extHole.filled ? {} : { hollow: true }) } as ToolbarItem] : []),
-  ];
-  return list.map((x) => (x.live === false ? x : lean(x)));
+  list.push(downloads);
+  const reader: ToolbarItem = { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: i.reader === "off" ? "menu" : "band", shortcut: "Mod+Shift+R" };
+  if (i.reader !== "off") reader.active = true;
+  if (!i.web) reader.disabled = true;
+  list.push(reader);
+  list.push({ id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" });
+  list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 });
+  list.push({ id: "engine", name: "Engine options", title: "Engine options", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) });
+  if (i.loginOffer) {
+    list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host} from Vault`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
+  }
+  if (i.extHole) {
+    const ext: ToolbarItem = { id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16) };
+    if (!i.extHole.filled) ext.hollow = true;
+    list.push(ext);
+  }
+  return list;
 }
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
+  const reopen: ToolbarMenuEntry = { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T" };
+  if (i.closedCount === 0) reopen.disabled = true;
   const m: ToolbarMenuEntry[] = [
     { id: "menu:newPrivate", label: "New private tab", icon: "eyeoff", shortcut: "Mod+Shift+N" },
-    { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T", disabled: i.closedCount === 0 },
+    reopen,
     { id: "s1", kind: "sep" },
     { id: "menu:history", label: "History", icon: "history" },
     { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" },
@@ -118,28 +145,45 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   ];
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push({ id: "menu:copyLink", label: "Copy link", icon: "link" });
-  if (!i.standalone) m.push({ id: "menu:share", label: "Share page…", icon: "send", disabled: !i.canShare });
-  if (!i.standalone) m.push({ id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: i.walkthroughOn });
+  if (!i.standalone) {
+    const share: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send" };
+    if (!i.canShare) share.disabled = true;
+    const wt: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
+    if (i.walkthroughOn) wt.disabled = true;
+    m.push(share, wt);
+  }
   m.push({ id: "menu:openSystem", label: "Open in system browser", icon: "popout" });
   if (i.web && !i.standalone) m.push({ id: "menu:popElement", label: "Pop out part of page…", icon: "popout" });
   if (i.web && !i.standalone && i.designPick) m.push({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
   if (i.web && i.lassoRegion) m.push({ id: "menu:lassoRegion", label: "Lasso a region…", icon: "window" });
   m.push({ id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" });
-  if (i.web) for (const [id, icon, label] of PAGE_ACTIONS) m.push({ id: `page:${id}`, label, icon });
+  if (i.web) {
+    for (let j = 0; j < PAGE_ACTIONS.length; j++) {
+      const [id, icon, label] = PAGE_ACTIONS[j]!;
+      m.push({ id: `page:${id}`, label, icon });
+    }
+  }
   if (i.inspectable) {
     m.push({ id: "menu:inspect", label: "Developer Tools", icon: "code", shortcut: "Mod+Alt+I" });
     m.push({ id: "menu:inspectPick", label: "Inspect Element…", icon: "code", shortcut: "Mod+Shift+C" });
   }
   if (i.canSnooze) {
     m.push({ id: "s3", kind: "sep" }, { id: "t1", kind: "title", label: "Snooze this tab" });
-    for (const [id, label] of SNOOZE) m.push({ id: `snooze:${id}`, label, icon: "clock" });
+    for (let j = 0; j < SNOOZE.length; j++) {
+      const [id, label] = SNOOZE[j]!;
+      m.push({ id: `snooze:${id}`, label, icon: "clock" });
+    }
   }
   if (i.snoozed.length) {
     m.push({ id: "s4", kind: "sep" }, { id: "t2", kind: "title", label: `Snoozed (${i.snoozed.length})` });
-    for (const t of i.snoozed.slice(0, 6)) m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
+    const lim = Math.min(6, i.snoozed.length);
+    for (let j = 0; j < lim; j++) {
+      const t = i.snoozed[j]!;
+      m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
+    }
   }
   if (i.hasPrivateTabs) m.push({ id: "s5", kind: "sep" }, { id: "menu:closePrivate", label: "Close all private tabs", icon: "eyeoff", danger: true });
-  return m.map(lean);
+  return m;
 }
 
 export function toolbarState(i: ToolbarInput): ToolbarState {

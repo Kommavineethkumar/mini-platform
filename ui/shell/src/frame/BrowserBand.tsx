@@ -55,10 +55,14 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
       if (right) ro.observe(right);
     };
     watch();
-    const mo = typeof MutationObserver !== "undefined" ? new MutationObserver(() => { watch(); measure(); }) : null;
+    let moRaf = 0;
+    const mo = typeof MutationObserver !== "undefined" ? new MutationObserver(() => {
+      if (moRaf) return;
+      moRaf = requestAnimationFrame(() => { moRaf = 0; watch(); measure(); });
+    }) : null;
     const center = h.querySelector(".tb-center");
     if (mo && center) mo.observe(center, { childList: true, subtree: true });
-    return () => { ro.disconnect(); mo?.disconnect(); };
+    return () => { ro.disconnect(); mo?.disconnect(); if (moRaf) cancelAnimationFrame(moRaf); };
   }, [on]);
   return room;
 }
@@ -170,12 +174,12 @@ export function navInMenu(fit: BandFit | null): ("forward" | "reload")[] {
 }
 
 type BandLeftProps = { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart };
-export function BandLeft(props: BandLeftProps) {
-  return <BandLeftForView key={JSON.stringify([props.view.itemId, props.view.state.tabId])} {...props} />;
-}
-function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }: BandLeftProps) {
+export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: BandLeftProps) {
   const s = view.state;
-  const [open, setOpen] = useState(false);
+  const viewTabKey = `${view.itemId}\u0000${s.tabId ?? ""}`;
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const open = openFor === viewTabKey;
+  const setOpen = (on: boolean) => setOpenFor(on ? viewTabKey : null);
   const [selectRequest, setSelectRequest] = useState(0);
   const pillRef = useRef<HTMLDivElement>(null);
   const seen = useRef(addressRequest.peek());
@@ -184,7 +188,7 @@ function BandLeftForView({ view, fit, hidden, variant = "filled", part = "all" }
     // The navigation alone has no address panel to open (and would keep `open` set); the address instance answers the request.
     if (part === "nav" || req === seen.current) return;
     seen.current = req;
-    if (req.itemId === null || req.itemId === view.itemId) { setOpen(true); setSelectRequest(req.n); }
+    if (req.itemId === null || req.itemId === view.itemId) { setOpenFor(viewTabKey); setSelectRequest(req.n); }
   }, [req]);
   const forward = fit?.forward ?? true;
   const pillW = fit?.pill ?? 260;
@@ -478,11 +482,34 @@ function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
   );
 }
 
+function TabChipMenu({ view, at, onClose }: { view: BandView; at: { x: number; y: number }; onClose: () => void }) {
+  const rows = entries.value.filter((e) => e.appId === view.appId && e.kind === "tab");
+  return (
+    <Popover x={at.x} y={at.y} width={300} label="Tabs" onClose={onClose}>
+      <div class="bb-tabs">
+        {rows.map((e) => (
+          <div key={e.id} class="bb-tab">
+            <MenuItem icon={e.state?.agent ? "agent" : "globe"} check={!!e.state?.active} sub={e.subtitle} onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>{e.title}</MenuItem>
+          </div>
+        ))}
+      </div>
+      <MenuSep />
+      <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { onClose(); press(view, "menu:newTab"); }}>New tab</MenuItem>
+    </Popover>
+  );
+}
+
 function TabChip({ view }: { view: BandView }) {
   const { anchor, tip } = useTooltip({ label: "Tabs" });
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const rows = entries.value.filter((e) => e.appId === view.appId && e.kind === "tab");
-  const n = view.state.tabs || rows.length;
+  let n = view.state.tabs;
+  if (!n) {
+    const list = entries.value;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i]!;
+      if (e.appId === view.appId && e.kind === "tab") n++;
+    }
+  }
   return (
     <span class="bb-it">
       <button type="button" class="ib bb-btn chip" aria-label={`${n} tab${n === 1 ? "" : "s"}. Show tabs`} {...anchor} aria-haspopup="menu" aria-expanded={!!at} data-testid="band-tabs"
@@ -490,19 +517,7 @@ function TabChip({ view }: { view: BandView }) {
         <Icon name="layers" size={13} /><span class="num">{n}</span>
       </button>
       {tip}
-      {at && (
-        <Popover x={at.x} y={at.y} width={300} label="Tabs" onClose={() => setAt(null)}>
-          <div class="bb-tabs">
-            {rows.map((e) => (
-              <div key={e.id} class="bb-tab">
-                <MenuItem icon={e.state?.agent ? "agent" : "globe"} check={!!e.state?.active} sub={e.subtitle} onClick={() => { setAt(null); void sidebarCommand(e, "activate"); }}>{e.title}</MenuItem>
-              </div>
-            ))}
-          </div>
-          <MenuSep />
-          <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { setAt(null); press(view, "menu:newTab"); }}>New tab</MenuItem>
-        </Popover>
-      )}
+      {at && <TabChipMenu view={view} at={at} onClose={() => setAt(null)} />}
     </span>
   );
 }
