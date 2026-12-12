@@ -40,7 +40,7 @@ function fakeCtx(o: { settings?: Record<string, unknown>; notify?: Notify; sched
         if (op === "remove") entries.delete(String(args.id));
         return r ?? {};
       }
-      if (cap === "model" && op === "complete") throw Object.assign(new Error("model down"), { code: "unavailable" });
+      if (cap === "model" && op === "complete") throw Object.assign(new Error("model down"), { code: "unavailable", retryAfterMs: 0 });
       if (cap === "actions.invoke") return op === "list" ? { actions: [] } : {};
       if (cap === "notify") {
         const call = { cap, op, args };
