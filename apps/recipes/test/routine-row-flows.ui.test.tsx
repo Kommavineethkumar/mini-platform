@@ -378,3 +378,29 @@ it.each(["known", "manual"] as const)("does not label a replacement heartbeat ch
     await act(() => render(null, root)); root.remove();
   }
 });
+
+it.each(["run", "delete"] as const)("does not overlap running and deleting a routine when %s starts first", async first => {
+  const routine = row("rt_a", "Daily build");
+  let settle!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { settle = reject; });
+  void held.catch(() => {});
+  const run = vi.spyOn(api, "runNow").mockReturnValue(held);
+  const remove = vi.spyOn(api, "deleteRoutine").mockReturnValue(held);
+  const v = await open([routine]);
+  try {
+    await click(byLabel("More for Daily build", v.root));
+    await click(menuItem("Daily build", "Delete…"));
+    const confirm = must(byText("Delete routine", must(document.querySelector('[role="dialog"]'))));
+    const runNow = must(byLabel("Run now: Daily build", v.root));
+    await act(() => {
+      if (first === "run") { runNow.click(); confirm.click(); }
+      else { confirm.click(); runNow.click(); }
+    });
+    expect(run).toHaveBeenCalledTimes(first === "run" ? 1 : 0);
+    expect(remove).toHaveBeenCalledTimes(first === "delete" ? 1 : 0);
+    if (first === "run") expect(confirm.disabled).toBe(true);
+    await act(async () => { settle(new Error("Fixture refused the operation")); await held.catch(() => {}); });
+    expect(byLabel("Run now: Daily build", v.root)?.disabled).toBe(false);
+    if (first === "run") expect(confirm.disabled).toBe(false);
+  } finally { settle(new Error("Fixture released")); await v.close(); }
+});
