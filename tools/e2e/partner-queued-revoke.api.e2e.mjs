@@ -56,7 +56,7 @@ async function makePortal(name) {
 async function startPortal(p) {
   assert(!p.proc || p.proc.exitCode !== null || p.proc.signalCode !== null);
   const port = p.addr ? origin(p.addr).port : "0";
-  const args = ["portal", "--data", p.data, "--listen", "127.0.0.1:" + port,
+  const args = ["portal", "--data", p.data, "--listen", `127.0.0.1:${port}`,
     "--federation", "--federation-insecure-local", "--closed=false"];
   if (p.addr) args.push("--public-url", p.addr);
   const proc = spawn(cli, args, { cwd: p.home, env: {
@@ -100,27 +100,27 @@ async function json(p, path, method = "GET", token, body, expected = 200) {
   const url = new URL(path, base);
   assert(path.startsWith("/") && !path.startsWith("//") && url.origin === base.origin);
   const reply = await fetch(url, { method, redirect: "error", signal: AbortSignal.timeout(5000),
-    headers: { ...(token && { Authorization: "Bearer " + token }),
+    headers: { ...(token && { Authorization: `Bearer ${token}` }),
       ...(body !== undefined && { "Content-Type": "application/json" }) },
     ...(body !== undefined && { body: JSON.stringify(body) }) });
   if (reply.status !== expected) throw Object.assign(new Error("Unexpected fixture HTTP status."), { safeStatus: reply.status });
   return reply.json();
 }
-const api = (p, path, method, token, body, expected) => json(p, "/portal/v1" + path, method, token, body, expected);
+const api = (p, path, method, token, body, expected) => json(p, `/portal/v1${path}`, method, token, body, expected);
 const peerHost = p => origin(p.addr).host;
 async function publicIdentity(p) {
   const info = await json(p, "/.well-known/mini-portal");
   assert.equal(info.host, peerHost(p));
-  assert.equal(info.inbox, p.addr + "/fed/v1/inbox");
+  assert.equal(info.inbox, `${p.addr}/fed/v1/inbox`);
   assert(info.keys?.length && info.keys.every(k => k.alg === "ed25519"));
   return info;
 }
 async function orgOwner(p, setupCode, slug) {
   assert(id(setupCode));
   const account = await api(p, "/auth/register", "POST", undefined,
-    { name: "Fixture " + slug, email: slug + "@partner-revoke.test", password: randomUUID(), setupCode });
+    { name: `Fixture ${slug}`, email: `${slug}@partner-revoke.test`, password: randomUUID(), setupCode });
   assert(id(account.user?.id) && id(account.token));
-  const org = (await api(p, "/orgs", "POST", account.token, { name: "Fixture " + slug, slug })).org;
+  const org = (await api(p, "/orgs", "POST", account.token, { name: `Fixture ${slug}`, slug })).org;
   assert(id(org.id));
   return { ...account, org: org.id, slug };
 }
@@ -135,11 +135,11 @@ try {
 
   stage = "Create disposable orgs, exact peer allowlists and ordinary named receiving member";
   const sender = await orgOwner(a, aCode, "origin"), peer = await orgOwner(b, bCode, "receiving");
-  await api(a, "/orgs/" + sender.org + "/federation", "PUT", sender.token, { enabled: true, allow: [peerHost(b)], deny: [] });
-  await api(b, "/orgs/" + peer.org + "/federation", "PUT", peer.token, { enabled: true, allow: [peerHost(a) + "/" + sender.slug], deny: [] });
-  const receiverWorkspace = (await api(b, "/orgs/" + peer.org + "/workspaces", "POST", peer.token, { name: "Receiving" })).workspace.id;
+  await api(a, `/orgs/${sender.org}/federation`, "PUT", sender.token, { enabled: true, allow: [peerHost(b)], deny: [] });
+  await api(b, `/orgs/${peer.org}/federation`, "PUT", peer.token, { enabled: true, allow: [`${peerHost(a)}/${sender.slug}`], deny: [] });
+  const receiverWorkspace = (await api(b, `/orgs/${peer.org}/workspaces`, "POST", peer.token, { name: "Receiving" })).workspace.id;
   const email = "named-member@partner-revoke.test";
-  const invite = await api(b, "/orgs/" + peer.org + "/invites", "POST", peer.token, { email, role: "member", workspaceIds: [receiverWorkspace] });
+  const invite = await api(b, `/orgs/${peer.org}/invites`, "POST", peer.token, { email, role: "member", workspaceIds: [receiverWorkspace] });
   assert(id(invite.token));
   const receiver = await api(b, "/auth/register", "POST", undefined,
     { name: "Receiving member", email, password: randomUUID(), inviteToken: invite.token });
@@ -150,30 +150,30 @@ try {
     assert.deepEqual(me.orgs.map(o => [o.id, o.role, o.workspaces.map(w => w.id)]), [[peer.org, "member", [receiverWorkspace]]]);
   };
   await verifyMember();
-  const workspace = (await api(a, "/orgs/" + sender.org + "/workspaces", "POST", sender.token, { name: "Origin" })).workspace.id;
-  const project = (await api(a, "/workspaces/" + workspace + "/projects", "POST", sender.token, { name: "Review" })).project.id;
+  const workspace = (await api(a, `/orgs/${sender.org}/workspaces`, "POST", sender.token, { name: "Origin" })).workspace.id;
+  const project = (await api(a, `/workspaces/${workspace}/projects`, "POST", sender.token, { name: "Review" })).project.id;
   assert(id(workspace) && id(project));
-  const sharePath = "/orgs/" + sender.org + "/partner-shares";
-  const pilot = await api(a, sharePath + "/pilot", "PUT", sender.token, { enabled: true });
+  const sharePath = `/orgs/${sender.org}/partner-shares`;
+  const pilot = await api(a, `${sharePath}/pilot`, "PUT", sender.token, { enabled: true });
   assert.equal(pilot.pilot.enabled, true);
-  const recipient = "user:" + receiver.user.id + "@" + peerHost(b);
-  const reference = share => "mini-share:" + peerHost(a) + "/" + share.id;
-  const snapshot = async (title, content) => (await api(a, "/orgs/" + sender.org + "/snapshots", "POST", sender.token,
+  const recipient = `user:${receiver.user.id}@${peerHost(b)}`;
+  const reference = share => `mini-share:${peerHost(a)}/${share.id}`;
+  const snapshot = async (title, content) => (await api(a, `/orgs/${sender.org}/snapshots`, "POST", sender.token,
     { title, kind: "report", content, projectId: project })).snapshot.id;
   const share = async snapshotId => (await api(a, sharePath, "POST", sender.token, { snapshotId, recipient })).share;
   const record = async shareId => (await api(a, sharePath, "GET", sender.token)).shares.find(s => s.id === shareId);
   const open = (ref, status) => api(b, "/me/partner-shares/open", "POST", receiver.token, { reference: ref }, status);
   const messageHistory = async () => {
-    const convs = (await api(b, "/orgs/" + peer.org + "/conversations?kind=dm", "GET", receiver.token)).conversations;
+    const convs = (await api(b, `/orgs/${peer.org}/conversations?kind=dm`, "GET", receiver.token)).conversations;
     assert(convs.length <= 1, "Expected one shared DM and no duplicate conversations.");
     if (!convs.length) return [];
     assert(id(convs[0].id));
-    return (await api(b, "/orgs/" + peer.org + "/conversations/" + convs[0].id + "/messages", "GET", receiver.token)).messages;
+    return (await api(b, `/orgs/${peer.org}/conversations/${convs[0].id}/messages`, "GET", receiver.token)).messages;
   };
   const refs = (messages, exact) => messages.filter(row => row.body.split(/\s+/).includes(exact));
 
   stage = "Positive control: live reference delivers and opens read-only across both Portals";
-  const controlText = "Synthetic allowed snapshot " + randomUUID();
+  const controlText = `Synthetic allowed snapshot ${randomUUID()}`;
   const control = await share(await snapshot("Live control", controlText));
   assert(id(control.id));
   const controlRef = reference(control);
@@ -182,7 +182,7 @@ try {
   assert.deepEqual([opened.id, opened.content, opened.readOnly], [control.id, controlText, true]);
 
   stage = "Stop only recipient Portal; queue exactly one new ordinary share and observe retrying";
-  const privateText = "Synthetic snapshot content that must never enter the DM " + randomUUID();
+  const privateText = `Synthetic snapshot content that must never enter the DM ${randomUUID()}`;
   const privateSnapshot = await snapshot("Withheld while offline", privateText);
   const previousPid = b.proc.pid;
   await stop(b.proc, true);
@@ -196,7 +196,7 @@ try {
   assert.deepEqual([retry.snapshotId, retry.state, retry.openCount], [privateSnapshot, "live", 0]);
 
   stage = "Revoke the exact share while recipient Portal is still offline";
-  const { share: revoked, alreadyRevoked } = await api(a, sharePath + "/" + target.id, "DELETE", sender.token);
+  const { share: revoked, alreadyRevoked } = await api(a, `${sharePath}/${target.id}`, "DELETE", sender.token);
   assert.equal(alreadyRevoked, false);
   assert.deepEqual([revoked.id, revoked.state, revoked.openCount, revoked.delivery.state], [target.id, "revoked", 0, "retrying"]);
 
@@ -219,13 +219,13 @@ try {
       return messages.length === 1;
     }, 45000, 250);
   } catch (error) {
-    stage += " (last delivery state: " + lastDelivery + ")";
+    stage += ` (last delivery state: ${lastDelivery})`;
     throw error;
   }
   const firstHistory = await messageHistory();
   const [late] = refs(firstHistory, targetRef);
   assert(id(late.id));
-  assert.equal(late.from, "user:" + sender.user.id + "@" + peerHost(a));
+  assert.equal(late.from, `user:${sender.user.id}@${peerHost(a)}`);
   assert(!firstHistory.some(row => row.body.includes(privateText)));
   assert.equal(refs(firstHistory, controlRef).length, 1);
 
