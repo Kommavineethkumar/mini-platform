@@ -286,3 +286,9 @@ The rulings are those in the stage plan (Rulings 1-25), applied as written; the 
 - `tools/gate.sh` and its cargo test.
 - The stage 1 printout on real data.
 - Other packages' suites.
+
+## Stage 5
+
+Base: stage 4 head `3431b6b99`. Results (agent): typecheck 0 errors; tests 382 files passed, 7 skipped; 5654 tests passed, 63 skipped.
+Stage 5 adds the background model resolver, the daily spend cap, the spend line, the switch and the digest preview. No model calls are made.
+Not run: any real-host or end-to-end check, `tools/gate.sh` and its cargo test, the dev mock in a browser.

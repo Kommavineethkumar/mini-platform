@@ -279,3 +279,9 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** agent-app (run health).
 - **Needs:** Shell: a bot-health flag for sidebar rows (spec call 10), separate from `unread`. Today the agent only sets the shared words as the row's subtitle.
 - **Status:** open
+
+## run-health-RH6 — Dream and compaction on the background-model resolver
+
+- **From:** agent-app (run health).
+- **Needs:** The owner's answer to the spec's open question 1: "Should Dream and compaction move onto the background-model resolver later?" Until answered, they stay as they are and this change request stays open.
+- **Status:** open

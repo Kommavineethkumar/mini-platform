@@ -162,7 +162,7 @@ An Issue opens when a soft `bad` signal occurs in 2 of the scope's last 5 runs, 
 - **Text:** closed templates, no run text.
 - Amended 2026-12-12 (stage 4): the text is closed templates, no run text, and no bot name and no count until the host lets a worker pass event data (CR RH4).
 - **Consent text:** the manifest `notify` reason, "Show progress in the island." (`manifest.json:3123-3125`), must be widened to cover this.
-  - Amended 2026-12-12 (stage 4): the `notify` reason was widened in 1.17.0 to "Show progress in the island, and, if you turn on failure alerts, tell you when a bot fails while you are away." The alert itself is a declared top-bar activity and does not use `notify`; `notify` is auto-granted (`AUTO_GRANTED` in `crates/mini-contract/src/lib.rs`), so the 1.17.0 bump delivers the new manifest content and does not re-prompt consent.
+  - Amended 2026-12-12 (stage 4): the `notify` reason was widened in stage 3 (manifest 1.15.0; Amended 2026-12-12 (stage 5): 1.17.0 is the first release over origin/main that carries it) to "Show progress in the island, and, if you turn on failure alerts, tell you when a bot fails while you are away." The alert itself is a declared top-bar activity and does not use `notify`; `notify` is auto-granted (`AUTO_GRANTED` in `crates/mini-contract/src/lib.rs`), so the 1.17.0 bump delivers the new manifest content and does not re-prompt consent.
 
 ### 6. Version and cost stamps
 
@@ -182,6 +182,8 @@ No global cheap model exists today. Related, but not it: `memoryDreamModel` (`me
 3. Otherwise none, and the layer stays rule-only. Never fall back to the chat's own model. Exclude `local_agent`.
 An explicit Ollama model counts $0 against the cap.
 
+Amended 2026-12-12 (stage 5): auto-pick only proposes. Spending needs the stored `backgroundModel`; an explicit id offered by two providers is refused as ambiguous. Per-call upper bounds use the larger figure of each range above (judge 3,000 in and 400 out; Diagnose 6,000 in and 1,200 out), and these bounds, the digest budgets and the byte-per-token estimate live in `THRESHOLDS` (`bg*` keys in `core/run-health.ts`).
+
 **Cap.** `backgroundDailyBudgetUsd`, default $0.25 (0 = off). Reserve-then-settle through atomic KV in a shared day ledger. A typed `BgCapReached` ends the call with "skipped". A manual Diagnose may go to 2× the cap after an explicit "Run anyway for about $0.01".
 
 **Per-call limits.** Judge ~1,500-3,000 tokens in, 300-400 out. Diagnose ~6,000 in, 700-1,200 out.
@@ -189,6 +191,8 @@ An explicit Ollama model counts $0 against the cap.
 **What is sent.** A digest, never the transcript: no tool arguments, no tool output; stained and instruction-like text dropped; run text marked as untrusted; credentials stripped locally; strict JSON schema; no retry on invalid output; evidence step ids must exist. Org policy refusals (`allowedProviders`, `gatewayAllowedModels`, `maxTokensPerRun`, `blockSecretsInPrompts`, `budget_exceeded`) read as "skipped", never as a failed run. "Skip private chats" cannot be promised: there is no private routing rule in `crates/mini-caps/src/model/policy.rs` (not found).
 
 **Visible spend.** "Background AI today: $x of $y" in Settings and the Issues header. Every spending button says "Uses <model> · about $0.003".
+
+Amended 2026-12-12 (stage 5): the line is on the Issues tab's header row and in a read-only Settings entry (Apps, Background AI: a `settings-page` surface, because the host does not let a surface token save settings). The switch, the model choice and the preview are in the Issues tab.
 
 **Not done here.** The host has task-keyed routing (`core:models/routing`) but the agent never sends `task`; adopting it needs a shell `ROUTING_TASKS` row and a `task` field on `CompleteRequest`, filed as a change request. The org gateway meter (`docs/PORTAL_API.md:1051-1058`, table `org_gateway_usage` keyed by org/workspace/user/day) has no purpose, run or signal dimension, so background spend cannot be read back from the portal, and the local ledger is the source of truth. Compaction uses the run's model and bot drafting uses the caller's model unpriced; both stay as they are.
 
