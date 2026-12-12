@@ -19,6 +19,7 @@ type DecisionCheck = {
   reason: string;
   state: "sending" | "check" | "recorded";
   notice: string;
+  recordedReviewerId?: string;
 };
 const requestContents = (r: AgentRequest) => JSON.stringify([r.id, r.userId, r.summary, r.risk, r.createdAt, r.expiresAt, r.routedToRole, r.detail]);
 
@@ -128,6 +129,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck }: {
   // rest of its task where the card offers that, or not; never for good.
   const card = portalCard(r, who);
   const taskOffered = card.offers.includes("task");
+  const recordedReviewer = check?.recordedReviewerId ? s.nameOf(check.recordedReviewerId) : undefined;
 
   const [err, setErr] = useState<string | null>(null);
   const reviewed = requestContents(r);
@@ -187,7 +189,10 @@ function Detail({ r, now, onDecided, getCheck, setCheck }: {
           setCheck();
           setChecked(true);
         } else if (latest.status === "allowed" || latest.status === "denied" || latest.status === "expired") {
-          setCheck({ ...held, state: "recorded", notice: `Portal records this request as ${latest.status}.` });
+          setCheck({
+            ...held, state: "recorded", notice: `Portal recorded: ${decidedWords(latest)}.`,
+            recordedReviewerId: latest.decidedBy ?? undefined,
+          });
           await onDecided();
         } else {
           setCheck({ ...held, notice: "Could not verify the original request. Check again before deciding." });
@@ -248,11 +253,14 @@ function Detail({ r, now, onDecided, getCheck, setCheck }: {
         <>
           {needsAdmin && <Note icon="lock">This request is routed to admins. An owner or admin needs to decide it.</Note>}
           <Note icon="info">{noLineSentence(who, taskOffered)}</Note>
-          {(check || checked) && <p role="status">{check?.notice ?? "The same request is still pending. Review it before deciding again."}</p>}
+          {(check || checked) && <p role="status">
+            {check?.notice ?? "The same request is still pending. Review it before deciding again."}
+            {recordedReviewer && recordedReviewer !== "Someone" ? ` Reviewer: ${recordedReviewer}.` : ""}
+          </p>}
           {check?.state === "check" && <Button disabled={busy} onClick={() => void checkCurrent()}>Check request status</Button>}
           <Field label="Reason" disabled={busy || !!check} value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={`${who} sees your decision and this reason.`} />
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
-            <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>Decided by you · written to the audit log</span>
+            <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>{check?.state !== "recorded" && "Decided by you · written to the audit log"}</span>
             {card.offers.map((o) => (
               <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin || !!check} onClick={() => void decide(o)}>
                 {o === "task" ? card.taskLabel ?? PORTAL_OFFER_LABEL.task : PORTAL_OFFER_LABEL[o]}
