@@ -646,15 +646,23 @@ export function App() {
 
   const notesRef = useRef(notes); notesRef.current = notes;
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
+  const pinChanges = useRef(new Set<string>());
   const togglePin = async () => {
     if (!current) return;
     if (readOnlyRef.current) { denied(); return; }
     const ws = workspace.current;
-    if (!await flush()) return;
-    if (ws !== workspace.current || ws !== mini.context?.workspace) return;
-    // A pin is a place: pinning keeps where the person is in the note, quietly, before the sidebar entry is published.
-    if (!current.pinned) await keepSpot(current.id);
-    try { const note = await store.current.update(current.id, { pinned: !current.pinned }, ws); if (ws === workspace.current && ws === mini.context?.workspace) upsert(note); } catch (e) { setError(explain(e)); }
+    const key = JSON.stringify([ws, current.id]);
+    if (pinChanges.current.has(key)) return;
+    pinChanges.current.add(key);
+    try {
+      if (!await flush()) return;
+      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      // A pin is a place: pinning keeps where the person is in the note, quietly, before the sidebar entry is published.
+      if (!current.pinned) await keepSpot(current.id);
+      const note = await store.current.update(current.id, { pinned: !current.pinned }, ws);
+      if (ws === workspace.current && ws === mini.context?.workspace) upsert(note);
+    } catch (e) { setError(explain(e)); }
+    finally { pinChanges.current.delete(key); }
   };
 
   // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.

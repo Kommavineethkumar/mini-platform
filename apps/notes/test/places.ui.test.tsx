@@ -132,15 +132,19 @@ describe("Notes answers the sidebar for its pinned-note rows", () => {
     expect(sdk.upsert.mock.calls.at(-1)![0][0].actions.map((a: any) => a.id)).toEqual(["unpin", "spot"]);
   });
 
-  it("pinning a note keeps where the person is first, so the published row already has its place", async () => {
+  it("pinning a note keeps its spot and applies rapid clicks only once", async () => {
     await mount();
     await command("activate", { id: "n_2" });
     ta().setSelectionRange(6, 6);
     const pin = [...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Pin note")!;
-    await act(async () => { pin.click(); });
+    await act(async () => { pin.click(); pin.click(); });
     await tick();
     expect(sdk.order).toEqual([`kv.set ${spotKey("n_2")}`, "update n_2"]);
     expect(sdk.kv.get(spotKey("n_2"))).toMatchObject({ after: "body", sel: 0 });
+    const unpin = host.querySelector<HTMLButtonElement>('button[aria-label="Unpin note"]')!;
+    await act(() => unpin.click());
+    await tick();
+    expect(sdk.order).toEqual([`kv.set ${spotKey("n_2")}`, "update n_2", "update n_2"]);
   });
 
   it("the preview marks each heading with its line, so a place can scroll back to it", async () => {
