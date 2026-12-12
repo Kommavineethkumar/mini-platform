@@ -37,9 +37,10 @@ export const REQUESTS_KEY = "core.requests/@island";
 export const TIDE_DENY = "tide.deny";
 export const TIDE_APPROVE = "tide.approve";
 
-/** What the last list offered: the request, its cells (`card`), its place in the list and how many more wait under it. */
-interface Offer { id: string; card: string; place: number; more: number }
-const same = (a: Offer | null, b: Offer | null) => !!a && !!b && a.id === b.id && a.card === b.card && a.place === b.place && a.more === b.more;
+/** What the last list offered: the request, its cells (`card`), its place in the list, how many more wait under it, and the
+ *  Go to button beside it (round seventy-four, ./tideIslandGoTo.ts: its words and pane, "" for none). */
+interface Offer { id: string; card: string; place: number; more: number; go: string }
+const same = (a: Offer | null, b: Offer | null) => !!a && !!b && a.id === b.id && a.card === b.card && a.place === b.place && a.more === b.more && a.go === b.go;
 
 type Readable<T> = { readonly value: T; peek(): T };
 /**
@@ -109,7 +110,7 @@ export function tideAnswerItems(items: PresentedActivity[], now = Date.now()): P
   const answer = islandAnswerOf(r, true, true);
   if (!answer) return items;
   const more = asks.length - 1;
-  offered = { id: r.id, card: cardKey(answer.card), place, more };
+  offered = { id: r.id, card: cardKey(answer.card), place, more, go: "" };
   const { line } = answer;
   const cut = (s: string, n: number) => ([...s].length > n ? `${[...s].slice(0, n - 1).join("")}…` : s);
   const out = [...items];
@@ -123,6 +124,18 @@ export function tideAnswerItems(items: PresentedActivity[], now = Date.now()): P
     actions: [{ id: TIDE_DENY, label: "Deny" }, { id: TIDE_APPROVE, label: "Approve", ...(tideGuardArmed(now) ? {} : { disabled: true }) }],
   };
   return out;
+}
+
+/** The Go to button now beside the offered request (./tideIslandGoTo.ts), "" for none: a change starts Approve's guard again,
+ *  since Approve moves along the row when the button comes or goes. */
+export function noteTideGo(go: string): void {
+  if (offered) offered = { ...offered, go };
+}
+
+/** Reads, at a press, what the Go to button beside a request would be now ("" for none); set by ./tideIslandGoTo.ts. */
+let goReader: ((id: string) => string) | null = null;
+export function readTideGoWith(read: ((id: string) => string) | null): void {
+  goReader = read;
 }
 
 /** The list was sent to the app: a new or changed offer (another request, other cells, another place) starts its guard. */
@@ -168,6 +181,8 @@ export function routeTideAnswer(op: string, key: string, action: string | undefi
   if (!r || r.id !== id || asks.length - 1 !== shown.more || (entry.requestId && entry.requestId !== id)) return "ignored";
   const answer = showsWords(r) ? islandAnswerOf(r, true, true) : undefined;
   if (!answer || cardKey(answer.card) !== shown.card) return "ignored";
+  // The Go to button came, went or names another pane since the list was sent: Approve has moved along the row.
+  if ((goReader?.(id) ?? "") !== shown.go) return "ignored";
   if (action === TIDE_APPROVE && !tideGuardArmed(now)) return "ignored";
   if (busy.has(id)) return "ignored";
   busy.add(id);
