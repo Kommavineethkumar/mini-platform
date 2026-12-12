@@ -53,14 +53,16 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
   if (opts.private || !e.url || !isWebUrl(e.url)) return list;
   const cap = opts.cap ?? HISTORY_CAP;
   const by = opts.by ?? "you";
-  const last = list[list.length - 1];
-  let next: HistoryEntry[];
-  // The same page again, by the same party and (for the agent) in the same run, within the window: one entry.
+  // A queued visit can be older than one another view already stored. Keep the list in visit order.
+  let at = list.length;
+  while (at > 0 && list[at - 1]!.visitedAt > e.at) at--;
+  const last = list[at - 1];
+  const next = list.slice();
+  // Consecutive visits of the same page, by the same party and scope, can be merged within the window.
   if (last && urlKey(last.url) === urlKey(e.url) && last.by === by && last.run === (by === "agent" ? opts.run : undefined) && last.profile === (by === "you" ? opts.profile : undefined) && e.at - last.visitedAt < MERGE_WINDOW_MS) {
-    next = list.slice(0, -1);
-    next.push({ ...last, url: e.url, title: e.title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) });
+    next[at - 1] = { ...last, url: e.url, title: e.title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) };
   } else {
-    next = [...list, { url: e.url, title: e.title ?? "", visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) }];
+    next.splice(at, 0, { url: e.url, title: e.title ?? "", visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) });
   }
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
