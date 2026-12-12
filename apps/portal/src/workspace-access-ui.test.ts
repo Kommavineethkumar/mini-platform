@@ -9,7 +9,7 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { approverWords, normWorkspaceAccess, pendingWords, sentWords } from "./workspaceAccess";
 
-const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined, holdDecision: undefined as Promise<void> | undefined, attempts: 0 }));
+const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined, holdDecision: undefined as Promise<void> | undefined, attempts: 0, decisionUnavailable: false }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -34,6 +34,7 @@ vi.mock("./host", async (orig) => {
           if (method === "POST") {
             state.attempts++;
             if (state.holdDecision) await state.holdDecision;
+            if (state.decisionUnavailable) throw { status: 503, message: "Decision connection failed" };
             if (state.fail) throw { status: 409, message: "This request was already approved." };
             state.posts.push({ path, body });
             state.waiting = state.waiting.filter((r: any) => !path.includes(`/${r.id}/`));
@@ -56,7 +57,7 @@ function Harness({ open = true }: { open?: boolean }) {
 }
 const waiting = () => [{ id: "war_1", workspaceId: "ws_platform", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 60_000,
   requester: { userId: "u_ines", name: "Ines Ferreira", email: "ines@acme.test" } }];
-beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; state.holdDecision = undefined; state.attempts = 0; document.body.append(root); });
+beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; state.holdDecision = undefined; state.attempts = 0; state.decisionUnavailable = false; document.body.append(root); });
 afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, { open: true }), root));
 
@@ -149,6 +150,37 @@ it.each(["success", "refusal"])("does not announce a workspace approval %s on th
     expect(state.attempts).toBe(1);
     expect(state.posts).toHaveLength(outcome === "success" ? 1 : 0);
   } finally { release(); }
+});
+
+it.each(["still pending", "not in the queue"])("checks without resending an unconfirmed workspace decision (%s)", async outcome => {
+  state.decisionUnavailable = true;
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  press("Approve");
+  await findText("Add Ines Ferreira to Platform?");
+  press("Approve");
+  await findText("Portal did not confirm this decision");
+  expect(state.attempts).toBe(1);
+  press("Approve");
+  expect(root.textContent).not.toContain("Add Ines Ferreira to Platform?");
+  if (outcome === "not in the queue") state.waiting = [{ ...waiting()[0], id: "war_new" }];
+  const reads = state.reads;
+  press("Check pending request");
+  if (outcome === "not in the queue") {
+    await findText("The original request is not in the pending list");
+    press("Approve");
+    expect(root.textContent).not.toContain("Add Ines Ferreira to Platform?");
+  } else {
+    await findText("This exact request is still pending");
+    state.decisionUnavailable = false;
+    press("Approve");
+    await findText("Add Ines Ferreira to Platform?");
+    expect(state.attempts).toBe(1);
+    press("Approve");
+    await vi.waitFor(() => expect(state.attempts).toBe(2));
+  }
+  expect(state.reads).toBeGreaterThanOrEqual(reads + 1);
+  expect(state.posts).toHaveLength(outcome === "still pending" ? 1 : 0);
 });
 
 it("words who the request goes to, and copes with a portal that does not know the endpoint", () => {
