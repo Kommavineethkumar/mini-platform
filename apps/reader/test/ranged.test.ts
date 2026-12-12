@@ -132,6 +132,18 @@ describe("openWorkspaceBytes (what the host can do decides)", () => {
     expect(r.kind).toBe("whole");
   });
 
+  it.each([
+    ["not_found", "no such file"],
+    ["capability_not_granted", "Reader does not have folder access"],
+    ["timeout", "The workspace read timed out"],
+  ])("preserves an actual %s error rather than claiming a large PDF is unsupported", async (code, message) => {
+    const failure = Object.assign(new Error(message), { code });
+    h.cap.mockRejectedValue(failure);
+    await expect(openWorkspaceBytes(path, 28 * MIB)).rejects.toBe(failure);
+    expect(h.cap).toHaveBeenCalledOnce();
+    expect(h.fsRead).not.toHaveBeenCalled();
+  });
+
   it("a missing file is reported as missing, not retried as a whole read", async () => {
     h.cap.mockRejectedValue(Object.assign(new Error("no such file"), { code: "not_found" }));
     await expect(openWorkspaceBytes(path, 9 * MIB)).rejects.toMatchObject({ code: "not_found" });

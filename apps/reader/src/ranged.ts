@@ -120,8 +120,13 @@ export async function openWorkspaceBytes(hostPath: string, size: number, read: R
   let first: Uint8Array;
   try { first = await read(0, SLICE_BYTES); }
   catch (e) {
-    if (size > MAX_PDF_BYTES) throw tooBig(); // an old host refuses the read itself
-    if ((e as { code?: string })?.code === "not_found") throw e;
+    const failure = e as { code?: string; message?: string } | null;
+    if (size > MAX_PDF_BYTES) {
+      // Size alone does not explain a failed ranged read. Only the old host's explicit limit calls for the size hint.
+      if ((!failure?.code || failure.code === "invalid_input") && /larger than (?:the )?10 MB\b/i.test(failure?.message ?? "")) throw tooBig();
+      throw e;
+    }
+    if (failure?.code === "not_found") throw e;
     return whole();
   }
   if (first.length > SLICE_BYTES) {

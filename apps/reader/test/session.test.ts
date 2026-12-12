@@ -256,6 +256,7 @@ describe("ReaderSession", () => {
 
   it("explains a file that is too big for host.fs and a file that is not there", async () => {
     h.files.set("${workspace}/big.pdf", "A".repeat(14_000_000)); // 10.5 MB once decoded
+    h.cap.mockRejectedValueOnce(Object.assign(new Error("file is larger than 10 MB"), { code: "invalid_input" }));
     const s = new ReaderSession();
     expect((await s.openPath("big.pdf")).status).toBe("error");
     expect(s.state.error).toMatch(/larger than 10 MB/);
