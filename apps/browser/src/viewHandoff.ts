@@ -2,6 +2,7 @@ import { owners, pages, takePageCommitted } from "./pages";
 import { activate, openTab } from "./tabActions";
 import { refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
+import { STORE_PREFIX, validKey } from "./core/identity";
 import { ownerOf } from "./core/ownership";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
@@ -125,11 +126,19 @@ async function applyViewParams(params: Record<string, unknown>, opts: HandoffMet
   if (params.fresh === true && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) {
     return applyFresh(params.url, opts);
   }
-  const tab =typeof params.tabId === "string"
+  // Recent pages names the visit's browser profile; do not focus a different account at the same address.
+  const profile = params.historyProfile;
+  if (profile !== undefined && profile !== null
+    && !(typeof profile === "string" && profile.startsWith(STORE_PREFIX) && validKey(profile.slice(STORE_PREFIX.length)))) return;
+  const tab = typeof params.tabId === "string"
     ? tabs.value.tabs.find((t) => t.id === params.tabId)
-    : tabs.value.tabs.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent);
+    : tabs.value.tabs.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent
+      && (profile === undefined || (t.profile ?? null) === profile));
   if (!tab) {
-    if (!opts.resume && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) await openTab(params.url);
+    if (!opts.resume && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) {
+      if (profile === undefined) await openTab(params.url);
+      else await openTab(params.url, { profile });
+    }
     return;
   }
   const owner = ownerOf(owners.value, tab.id, Date.now());

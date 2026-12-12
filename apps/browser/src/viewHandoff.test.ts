@@ -341,3 +341,24 @@ describe("a view of its own for an address (`fresh: true`, the shell's Fork the 
     expect(openTab).not.toHaveBeenCalled(); expect(activate).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  { profile: "project-fixture", available: true, expected: "project" },
+  { profile: null, available: true, expected: "personal" },
+  { profile: "project-fixture", available: false, expected: null },
+])("reopens a recent visit in its own Browser profile ($profile, existing=$available)", async ({ profile, available, expected }) => {
+  const before = tabs.peek();
+  const url = "https://fixture.example/same-page";
+  const copies = [{ id: "personal", url }, { id: "project", url, profile: "project-fixture" }];
+  tabs.value = { tabs: available ? (profile === null ? [...copies].reverse() : copies) : [copies[0]] };
+  try {
+    await handleViewParams({ url, historyProfile: profile });
+    if (expected === null) {
+      expect(activate).not.toHaveBeenCalled();
+      expect(openTab).toHaveBeenCalledExactlyOnceWith(url, { profile });
+    } else {
+      expect(activate).toHaveBeenCalledExactlyOnceWith(expected);
+      expect(openTab).not.toHaveBeenCalled();
+    }
+  } finally { tabs.value = before; }
+});
