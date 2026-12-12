@@ -48,13 +48,14 @@ export async function readBotMemoryDoc(store: KvStore, conversationId: string, n
       parsed = { note: legacy };
     }
   }
+  // Legacy values have no saved timestamp; reads must not invent a new revision.
   const keys: Record<string, BotMemoryEntry> = {};
   if (isPlainRecord(parsed)) {
     for (const [k, v] of Object.entries(parsed)) {
-      keys[k] = { value: v, updatedAt: now };
+      keys[k] = { value: v, updatedAt: 0 };
     }
   } else {
-    keys.value = { value: parsed, updatedAt: now };
+    keys.value = { value: parsed, updatedAt: 0 };
   }
   return { v: 2, keys, updatedAt: now };
 }
@@ -129,11 +130,15 @@ export async function patchBotMemoryObject(
   return doc;
 }
 
-export async function deleteBotMemoryEntry(store: KvStore, conversationId: string, key: string, now = Date.now()): Promise<boolean> {
+export async function deleteBotMemoryEntry(store: KvStore, conversationId: string, key: string, now = Date.now(), expectedEntry?: string): Promise<boolean> {
   const cleanKey = key.trim();
   if (!cleanKey) return false;
   const doc = await readBotMemoryDoc(store, conversationId, now);
-  if (!(cleanKey in doc.keys)) return false;
+  if (expectedEntry !== undefined &&
+      (!Object.hasOwn(doc.keys, cleanKey) || JSON.stringify(doc.keys[cleanKey]) !== expectedEntry)) {
+    throw new Error("This memory key changed or is no longer available. Review it before deleting.");
+  }
+  if (!Object.hasOwn(doc.keys, cleanKey)) return false;
   delete doc.keys[cleanKey];
   doc.updatedAt = now;
   await writeBotMemoryDoc(store, conversationId, doc);

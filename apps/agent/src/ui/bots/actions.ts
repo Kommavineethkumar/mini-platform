@@ -324,9 +324,9 @@ export async function setBotMemory(c: Controller, botId: string, key: string, va
   return c.store.withBotLock(botId, () => setBotMemoryEntry(c.store.kv, botId, k, value, kind ? { kind } : {}), true);
 }
 
-export async function deleteBotMemory(c: Controller, botId: string, key: string): Promise<BotMemoryDoc> {
+export async function deleteBotMemory(c: Controller, botId: string, key: string, expectedEntry: string): Promise<BotMemoryDoc> {
   assertIdle(c, botId);
-  await c.store.withBotLock(botId, () => deleteBotMemoryEntry(c.store.kv, botId, key), true);
+  await c.store.withBotLock(botId, () => deleteBotMemoryEntry(c.store.kv, botId, key, undefined, expectedEntry), true);
   return readBotMemory(c, botId);
 }
 
