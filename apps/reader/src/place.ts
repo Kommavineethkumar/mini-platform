@@ -291,6 +291,9 @@ export function restoreMorePlace(places: Places, path: string, id: string, now =
     const g = p.gone;
     const more = p.more ?? [];
     if (!g || g.place.id !== id || now - g.at < 0 || now - g.at > PLACE_UNDO_MS || more.length >= MAX_MORE_PLACES) return null;
+    // Undo must not add a duplicate if the reader kept this spot again in the meantime.
+    const spot = g.place.spot;
+    if ((p.spot && sameSpot(p.spot, spot)) || more.some(m => sameSpot(m.spot, spot))) return null;
     const { gone: _gone, ...rest } = p;
     return { ...rest, more: [...more, g.place] };
   });
