@@ -221,6 +221,22 @@ it("does not send a Browser packet while its title or note is still composing", 
   expect(packet.entries[0]?.note).toBe("このページを確認");
 });
 
+it("keeps the last checked state when a Browser packet page is toggled twice before repaint", async () => {
+  await openDialog(false);
+  const page = need(root.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]'), "page choice");
+  await act(() => { page.click(); page.click(); });
+  expect(page.checked).toBe(false);
+  expect(preview()).toBeNull();
+  expect(posts()).toEqual([]);
+  await act(() => page.click());
+  expect(page.checked).toBe(true);
+  expect(preview()?.textContent).toContain("Nothing was left out.");
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  expect(packet.entries).toHaveLength(1);
+});
+
 it("does not share the old packet preview after the author turns off excerpts before repaint", async () => {
   const option = need([...root.querySelectorAll("label")].find(label => label.textContent?.includes("Save a short excerpt"))?.querySelector<HTMLInputElement>('input[type="checkbox"]'), "excerpt toggle");
   const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");

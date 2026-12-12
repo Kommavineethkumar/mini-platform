@@ -294,7 +294,11 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       return rest;
     });
   };
-  const toggle = (row: Row) => isPicked(row) ? removePage(row) : setPicked(previous => [...previous, pinPage(row)]);
+  const choosePage = (row: Row, checked: boolean) => {
+    if (!checked) { removePage(row); return; }
+    const key = pageKey(row);
+    setPicked(previous => previous.some(page => pageKey(page) === key) ? previous : [...previous, pinPage(row)]);
+  };
 
   const updateDestinations = (c: ProjectChoice[]) => {
     if (!account) return;
@@ -662,7 +666,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       <fieldset aria-label="Pages to include" style={{ maxHeight: 220, overflow: "auto", margin: "var(--sp-2) 0", padding: 0, border: 0, minWidth: 0 }}>
         {rows.filter((r) => r.url).map((r) => (
           <div key={pageKey(r)} style={{ padding: "3px 0" }}>
-            <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={() => editPacket(() => toggle(r))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
+            <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={checked => editPacket(() => choosePage(r, checked))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
             {isPicked(r) && !missing.some(page => pageKey(page) === pageKey(r)) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[pageKey(r)] ?? r.note ?? ""} disabled={editingDisabled} onInput={(v) => editPacket(() => setNotes((n) => ({ ...n, [pageKey(r)]: v })))}
               onCompositionStart={() => compose(true)} onCompositionEnd={v => { compose(false); editPacket(() => setNotes(n => ({ ...n, [pageKey(r)]: v }))); }} placeholder="Why it matters (optional)" />}
           </div>
