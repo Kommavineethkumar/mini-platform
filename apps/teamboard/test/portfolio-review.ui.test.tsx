@@ -7,10 +7,10 @@ import { GoalChangeProposal } from "../src/GoalChangeProposal";
 import { GoalProposalSharing } from "../src/GoalProposalSharing";
 import type { PortfolioData } from "../src/portfolio-model";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), saveCheck: vi.fn(async () => true) }));
+const fx = vi.hoisted(() => ({ request: vi.fn(), readCheck: vi.fn(async () => undefined), saveCheck: vi.fn(async () => true) }));
 vi.mock("@mini/sdk", async load => ({
   ...await load<object>(),
-  mini: { view: { params: {} }, kv: { get: async () => undefined, compareExchange: fx.saveCheck }, portal: { request: fx.request }, ui: { setTitle() {} } },
+  mini: { view: { params: {} }, kv: { get: fx.readCheck, compareExchange: fx.saveCheck }, portal: { request: fx.request }, ui: { setTitle() {} } },
 }));
 it.each(["duplicate click", "switch portfolio"] as const)("records only the current portfolio review after a %s", async action => {
   fx.request.mockReset();
@@ -221,6 +221,33 @@ it("keeps a dismissed goal proposal closed when returning to its portfolio", asy
     await act(() => propose()?.click());
     expect(dialog()).not.toBeNull();
     expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("retries an unreadable goal proposal check without submitting or writing another one", async () => {
+  const recipient = { id: "peer", name: "Peer team" };
+  fx.request.mockReset().mockResolvedValue({ portfolioId: "first", requestingWorkspaceId: "requester",
+    orders: [{ workOrderId: "one", label: "First order", status: "queued", recipient }], next: null });
+  fx.readCheck.mockClear().mockRejectedValueOnce(new Error("Fixture storage unavailable"));
+  fx.saveCheck.mockClear();
+  const root = document.body.appendChild(document.createElement("div"));
+  const close = vi.fn();
+  const retry = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry saved proposal check");
+  try {
+    await act(() => render(<GoalChangeProposal ctx={{ account: "fixture", workspace: "fixture/requester" }}
+      portfolio="first" owner="lead" onClose={close} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture storage unavailable"));
+    expect(fx.request).not.toHaveBeenCalled();
+    expect(retry()).toBeTruthy();
+    await act(() => { retry()?.click(); retry()?.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("First order"));
+    expect(fx.readCheck).toHaveBeenCalledTimes(2);
+    expect(fx.request.mock.calls).toEqual([["fixture", "GET", "portfolios/first/goal-change-options?requestingWorkspaceId=requester", undefined]]);
+    expect(fx.saveCheck).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
   } finally {
     await act(() => render(null, root));
     root.remove();
