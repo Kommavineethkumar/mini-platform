@@ -5,22 +5,46 @@
 // Round fifty-seven: the press also strikes the agent yeses that reach only this app (the lines "Ask me first in <app>"
 // strikes), after the app's own permissions, and the same one Undo puts those very lines back too. Yeses for every app's
 // actions, an organisation's and a harness's stay and are named.
+// Round fifty-nine, "tick an area again" (portal.html#touch, Installed: "All access revoked. Undo for 10 minutes: tick an area
+// again."): each area the press took is also kept as that area's own put-back (touchPutBack.ts), so its tile on the map stays
+// a revoked button for 10 minutes that puts back just that area's lines, and Settings lists it under Revoked in the last 10
+// minutes too. The one Undo puts back whatever is still off, never a line twice, and never one a newer yes holds again.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Grant } from "@mini/types";
 import { Button } from "@mini/kit";
 import { useAction } from "../common/hooks";
-import { TOUCH_UNDO_MS, undoRefusal, type RevokeApi } from "../common/touchMap";
+import { TOUCH_UNDO_MS, andList, heldAnew, tileName, undoRefusal, type MapRevoke, type RevokeApi } from "../common/touchMap";
+import { claimPutBack, keepPutBack, putBackSpent, putBacks } from "../common/touchPutBack";
 import {
   DONT_ALLOW_UNDO_MS, dontAllowAgentStayText, dontAllowAgents, dontAllowLabel, dontAllowPlan, dontAllowRestoredText, dontAllowStayText,
-  dontAllowStruckText, dontAllowText,
+  dontAllowStruckText, dontAllowText, dontAllowUndoText,
 } from "./dontAllowPlan";
 import type { AppAgentYes } from "./appAgentYeses";
 
 type DGrant = Pick<Grant, "id" | "capability" | "decision" | "grantedBy">;
 type Notify = (text: string, o?: { action?: string; onAction?: () => void; ttl?: number }) => void;
 
-/** What the last press struck and its Undo has not put back yet, shown with one Undo while its window lasts. */
-export interface DontAllowDone { struck: DGrant[]; agents: AppAgentYes[]; undoing?: boolean }
+/**
+ * What the last press struck and its Undo has not put back yet, shown with one Undo while its window lasts. `areas`: the
+ * struck grants by capability, each kept as that area's own put-back, so its tile can put back just that one.
+ */
+export interface DontAllowDone { struck: DGrant[]; agents: AppAgentYes[]; areas: MapRevoke[]; undoing?: boolean }
+
+/** The struck grants by area, one put-back each: exactly the Trust lines the press struck for that capability. */
+export function areaRevokes(struck: readonly Pick<Grant, "id" | "capability">[]): MapRevoke[] {
+  const by = new Map<string, string[]>();
+  for (const g of struck) by.set(g.capability, [...(by.get(g.capability) ?? []), grantLine(g)]);
+  return [...by].map(([capability, lines]) => ({ capability, struck: lines, deleted: [], undoable: true }));
+}
+
+/** What a press still holds off: its grants whose area was not put back since (from a tile or Settings), and its agent yeses. */
+export function stillOff(x: DontAllowDone, struck: ReadonlySet<string>): { struck: DGrant[]; agents: AppAgentYes[] } {
+  const spentLines = new Set(x.areas.filter(putBackSpent).flatMap((r) => r.struck));
+  return {
+    struck: x.struck.filter((g) => struck.has(grantLine(g)) && !spentLines.has(grantLine(g))),
+    agents: x.agents.filter((y) => struck.has(agentLine(y))),
+  };
+}
 
 /** The Trust line a grant given on a request is kept as. */
 const grantLine = (g: Pick<Grant, "id">): string => `grant:${g.id}`;
@@ -33,6 +57,13 @@ export function useDontAllow(o: {
   api: Pick<RevokeApi, "revokeTrust" | "restoreTrust">; appName: string; notify: Notify; reload: () => void;
   /** Read the agent yeses again after a press or its Undo changed them (the Agents in this app section). */
   reloadAgents?: () => void;
+  /**
+   * The app's id, as the map's own revokes are kept (useMapRevoke's `appId`). With it, each area the press took is kept as
+   * its own put-back, so its tile can put back just that area for 10 minutes ("tick an area again"). Left out: one Undo only.
+   */
+  appId?: string;
+  /** The app's grants as the page reads them now: an area a newer yes holds again is never put back on top of it. */
+  grants?: readonly DGrant[];
 }) {
   const act = useAction();
   const [done, setDone] = useState<DontAllowDone>();
@@ -44,12 +75,25 @@ export function useDontAllow(o: {
   useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
 
   const undo = async (x: DontAllowDone) => {
-    const todo = x.struck.filter((g) => struck.current.has(grantLine(g)));
+    const { api, appName, notify, reload, reloadAgents, grants } = live.current;
+    // An area put back from its tile (or Settings) is spent and stays as it is. An area a newer yes holds again is left too,
+    // so the Undo never adds a second grant. Taking the rest's put-backs here means no tile can restore them a second time.
+    const lines = new Set<string>();
+    const anew: string[] = [];
+    for (const r of x.areas) {
+      if (putBackSpent(r)) continue;
+      if (grants && heldAnew(r, grants)) { claimPutBack(r); anew.push(r.capability); continue; }
+      if (claimPutBack(r)) for (const l of r.struck) lines.add(l);
+    }
+    const todo = x.struck.filter((g) => struck.current.has(grantLine(g)) && lines.has(grantLine(g)));
     const todoAgents = x.agents.filter((y) => struck.current.has(agentLine(y)));
-    if (!todo.length && !todoAgents.length) return;
-    for (const g of todo) struck.current.delete(grantLine(g));
+    for (const g of x.struck) struck.current.delete(grantLine(g));
+    if (!todo.length && !todoAgents.length) {
+      if (anew.length) notify(`${appName} can already reach ${andList(anew.map(tileName))} again, from a newer yes. Nothing was put back.`);
+      setDone((cur) => (cur === x ? undefined : cur));
+      return;
+    }
     for (const y of todoAgents) struck.current.delete(agentLine(y));
-    const { api, appName, notify, reload, reloadAgents } = live.current;
     setDone((cur) => (cur === x ? { ...x, undoing: true } : cur));
     act.setError(undefined);
     const back: DGrant[] = [];
@@ -74,7 +118,7 @@ export function useDontAllow(o: {
     const plan = dontAllowPlan(grants);
     const agentPlan = dontAllowAgents(yeses);
     if ((!plan.strike.length && !agentPlan.strike.length) || act.busy) return;
-    const { api, appName, notify, reload, reloadAgents } = live.current;
+    const { api, appName, notify, reload, reloadAgents, appId } = live.current;
     const now: DGrant[] = [];
     const nowAgents: AppAgentYes[] = [];
     // One line at a time, the app's own permissions first. A failure stops there: what was struck keeps its Undo and the
@@ -95,9 +139,15 @@ export function useDontAllow(o: {
     });
     if (now.length || nowAgents.length) {
       // A second press within the window joins the first, so one Undo still puts back everything not yet back.
+      // Each area this press took is its own put-back, so its tile can bring back just that one ("tick an area again").
+      const fresh = areaRevokes(now);
+      if (appId) for (const r of fresh) keepPutBack({ appId, appName, r });
+      // What the earlier press still holds off: an area put back from its tile since is no longer part of this Undo.
+      const before = done ? stillOff(done, struck.current) : { struck: [], agents: [] };
       const x: DontAllowDone = {
-        struck: [...(done?.struck ?? []).filter((g) => struck.current.has(grantLine(g))), ...now],
-        agents: [...(done?.agents ?? []).filter((y) => struck.current.has(agentLine(y))), ...nowAgents],
+        struck: [...before.struck, ...now],
+        agents: [...before.agents, ...nowAgents],
+        areas: [...(done?.areas ?? []).filter((r) => !putBackSpent(r)), ...fresh],
       };
       setDone(x);
       const t = setTimeout(() => {
@@ -116,9 +166,16 @@ export function useDontAllow(o: {
     if (nowAgents.length || agentPlan.strike.length) reloadAgents?.();
   };
 
+  // Read the window's put-backs here, so a tile put back from the map (or Settings) redraws what is still off.
+  void putBacks.value;
+  const left = done && !done.undoing ? stillOff(done, struck.current) : undefined;
   /** Capabilities whose permissions this press struck and can still put back (for the Undo cell). */
-  const held = done && !done.undoing ? [...new Set(done.struck.filter((g) => struck.current.has(grantLine(g))).map((g) => g.capability))] : [];
-  return { press, undo, done, held, busy: act.busy, error: act.error };
+  const held = left ? [...new Set(left.struck.map((g) => g.capability))] : [];
+  /** How many agent yeses this press struck that its Undo can still put back (for the Undo cell). */
+  const heldAgents = left ? left.agents.length : 0;
+  /** Whether an area the press took can be put back on its own from its tile. */
+  const tickable = Boolean(o.appId && left?.struck.length);
+  return { press, undo, done, left, held, heldAgents, tickable, busy: act.busy, error: act.error };
 }
 
 /**
@@ -133,18 +190,20 @@ export function DontAllowAll(props: {
   const { state, appName } = props;
   const plan = dontAllowPlan(props.grants);
   const agentPlan = dontAllowAgents(props.agents ?? []);
-  const done = state.done;
+  // What the press still holds off: an area put back from its tile since drops out, and with nothing left the line goes.
+  const off = state.done?.undoing ? state.done : state.left;
+  const done = state.done && off && (state.done.undoing || off.struck.length + off.agents.length > 0) ? state.done : undefined;
   const any = plan.strike.length > 0 || agentPlan.strike.length > 0;
   if (!any && !done) return null;
   const stay = any ? [dontAllowStayText(plan.stay), dontAllowAgentStayText(appName, agentPlan.stay)].filter(Boolean).join(" ") : "";
-  const n = (done?.struck.length ?? 0) + (done?.agents.length ?? 0);
-  const what = done?.agents.length ? (n === 1 ? "the one you just revoked" : `the ${n} you just revoked`) : n === 1 ? "the permission you just revoked" : `the ${n} permissions you just revoked`;
+  const n = (off?.struck.length ?? 0) + (off?.agents.length ?? 0);
+  const what = off?.agents.length ? (n === 1 ? "the one you just revoked" : `the ${n} you just revoked`) : n === 1 ? "the permission you just revoked" : `the ${n} permissions you just revoked`;
   return (
     <div data-testid="dont-allow-all" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }}>
-      {done && (
+      {done && off && (
         <div data-testid="dont-allow-done" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>
-            {dontAllowStruckText(appName, done.struck, done.agents)} You can undo this for 10 minutes.
+            {dontAllowStruckText(appName, off.struck, off.agents)} {dontAllowUndoText(state.tickable, new Set(off.struck.map((g) => g.capability)).size)}
           </span>
           <Button size="sm" disabled={done.undoing} onClick={() => { void state.undo(done); }} label={`Undo: put back ${what}`}>
             {done.undoing ? "Undoing…" : "Undo"}
