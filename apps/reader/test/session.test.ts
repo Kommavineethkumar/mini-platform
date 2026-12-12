@@ -825,6 +825,25 @@ describe("ReaderSession: closing documents never overlaps the next open", () => 
     expect(s.state).toMatchObject({ status: "ready", name: "c.pdf" });
   });
 
+  it("keeps an unlocked PDF open when two password submissions arrive before repaint", async () => {
+    const s = new ReaderSession();
+    h.openPdf.mockImplementation(async (_source, password) => {
+      if (password !== "correct-fixture") throw new PdfPasswordError(password !== undefined);
+      return openFixture("structured-fixture.pdf");
+    });
+    try {
+      expect((await s.openBytes(bytes(), "locked.pdf")).status).toBe("password");
+      const first = s.submitPassword("correct-fixture");
+      const duplicate = s.submitPassword("stale-fixture");
+      await Promise.all([first, duplicate]);
+      expect(s.state).toMatchObject({ status: "ready", name: "locked.pdf" });
+      expect(h.openPdf.mock.calls.map(([, password]) => password)).toEqual([undefined, "correct-fixture"]);
+    } finally {
+      h.openPdf.mockReset();
+      s.close();
+    }
+  });
+
   it("does not give a queued Reader password to a replacement PDF", async () => {
     const s = new ReaderSession();
     h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false));

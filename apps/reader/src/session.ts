@@ -237,7 +237,7 @@ export class ReaderSession {
   }
 
   async submitPassword(password: string): Promise<DocState> {
-    if (!this.whole && !this.source) return this.state;
+    if (this.state.status !== "password" || (!this.whole && !this.source)) return this.state;
     this.set({ status: "loading", error: "" });
     return this.load(password);
   }
