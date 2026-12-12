@@ -1,6 +1,6 @@
 import { effect } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { KV, type TabsState } from "./core/types";
+import { KV, type Tab, type TabsState } from "./core/types";
 import { asHostRead } from "./test-support/hostJson";
 
 const storage = new Map<string, unknown>();
@@ -51,6 +51,22 @@ const open = (view: View, id: string, now: number, isPrivate = false) => view.di
 
 beforeEach(() => { storage.clear(); beforeWrite = undefined; failGet = false; failSet = false; setCalls = []; });
 afterEach(() => { vi.doUnmock("./mini"); vi.restoreAllMocks(); });
+
+it.each([false, true])("keeps Peek local through refresh until promotion (private=%s)", async (privateTab) => {
+  const a = await frame("a"), b = await frame("b");
+  await open(a, "source", 1, privateTab);
+  await a.dispatch({ type: "open", peek: true, id: "peek", parentId: "source", after: "source", url: "https://preview.example/", private: privateTab, now: 2 });
+  await a.dispatch({ type: "update", id: "peek", patch: { title: "Preview" } });
+  await open(b, "other", 3);
+  await a.refreshTabs();
+  expect(a.activeTab.value).toMatchObject({ id: "peek", title: "Preview", peek: true });
+  expect(ids(b)).not.toContain("peek");
+  expect(JSON.stringify([...storage.values()])).not.toContain("preview.example");
+  await a.dispatch({ type: "update", id: "peek", patch: { peek: undefined } }, { type: "activate", id: "peek", now: 4 });
+  await b.refreshTabs();
+  expect(ids(b)).toEqual(["other", "peek", "source"]);
+  expect(b.tabs.value.tabs.find(t => t.id === "peek")).toMatchObject({ title: "Preview", private: privateTab });
+});
 
 it("keeps both opens when two views write from the same snapshot", async () => {
   const source = await frame("source");
@@ -222,8 +238,87 @@ describe("debounced cosmetic saves (perf #9)", () => {
 
 describe("history and bookmark writes", () => {
   const stored = (url: string) => ({ url, title: url, visitedAt: 1, by: "you" });
-  const tab = { id: "t", private: false } as never;
+  const tab: Tab = { id: "t", url: "https://example.com/", title: "", pinned: false, private: false, agent: false, lastActive: 0 };
   const stored_urls = () => (storage.get(KV.history) as { url: string }[]).map((h) => h.url);
+
+  it("rolls the newest mixed history under the UTF-8 storage limit through restart, title growth, clear and undo", async () => {
+    const source = await frame("a");
+    const url = (i: number) => `https://example.com/path?q=${i}`;
+    const title = "本".repeat(100);
+    for (let i = 0; i < 4000; i++) {
+      source.noteVisit(tab, url(i), title);
+      if (i % 20 === 0) source.noteVisit({ ...tab, private: true }, "https://private.example/");
+    }
+    await source.flushHistory();
+    const bytes = () => new TextEncoder().encode(JSON.stringify(storage.get(KV.history))).byteLength;
+    expect(bytes()).toBeLessThanOrEqual(1024 * 1024);
+    expect(source.history.value.length).toBeGreaterThan(2500);
+    expect(stored_urls()).not.toContain("https://private.example/");
+    expect(stored_urls().at(-1)).toBe(url(3999));
+    const reopened = await frame("b");
+    await reopened.loadHistory();
+    expect(reopened.history.value).toEqual(source.history.value);
+    reopened.noteTitle(tab, url(3999), "🧭".repeat(10000));
+    await reopened.flushHistory();
+    expect(reopened.history.value.at(-1)?.title).toBe("🧭".repeat(300));
+    expect(bytes()).toBeLessThanOrEqual(1024 * 1024);
+    const { removed } = await reopened.clearHistorySince(0);
+    expect(stored_urls()).toEqual([]);
+    reopened.noteVisit(tab, url(4000), title);
+    await reopened.flushHistory();
+    await reopened.restoreHistory(removed);
+    expect(bytes()).toBeLessThanOrEqual(1024 * 1024);
+    expect(stored_urls().slice(-2)).toEqual([url(3999), url(4000)]);
+  });
+
+  it("skips an individually oversized cache entry without truncating a URL or evicting adjacent visits", async () => {
+    const view = await frame("a");
+    const before = "https://before.example/", after = "https://after.example/";
+    view.noteVisit(tab, before);
+    view.noteVisit(tab, `https://large.example/?${"x".repeat(1024 * 1024)}`);
+    view.noteVisit(tab, after);
+    await view.flushHistory();
+    expect(stored_urls()).toEqual([before, after]);
+  });
+
+  it("skips a whole history write when a burst settles on the stored title", async () => {
+    const view = await frame("a");
+    const url = "https://a.example/";
+    storage.set(KV.history, Array.from({ length: 5000 }, (_, i) => stored(i === 4999 ? url : `https://example.com/${i}`)));
+    for (let i = 0; i < 200; i++) view.noteTitle(tab, url, `Tick ${i}`);
+    view.noteTitle(tab, `${url}#last`, url);
+    view.noteTitle(tab, "https://unknown.example/", "Missing");
+    await view.flushHistory();
+    expect(setCalls).not.toContain(KV.history);
+    expect(view.history.value).toHaveLength(5000);
+    view.noteTitle(tab, url, "Changed");
+    await view.flushHistory();
+    expect(setCalls).toEqual([KV.history]);
+    expect(view.history.value.at(-1)?.title).toBe("Changed");
+  });
+
+  it("stores a title arriving alongside navigation in the first write", async () => {
+    const view = await frame("a");
+    const url = "https://a.example/";
+    view.noteVisit(tab, url);
+    view.noteTitle(tab, url, "Ready");
+    await view.flushHistory();
+    expect(setCalls).toEqual([KV.history]);
+    expect(storage.get(KV.history)).toEqual([expect.objectContaining({ url, title: "Ready" })]);
+  });
+
+  it("attempts a burst of visits once on storage failure and retries the full batch", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const view = await frame("a");
+    const urls = Array.from({ length: 100 }, (_, i) => `https://example.com/${i}`);
+    failSet = true;
+    for (const url of urls) view.noteVisit(tab, url);
+    await view.flushHistory();
+    expect(setCalls).toEqual([KV.history]);
+    failSet = false;
+    await view.flushHistory();
+    expect(stored_urls()).toEqual(urls);
+  });
 
   it("keeps visits for a retry when the history read fails, without writing a stale list", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});

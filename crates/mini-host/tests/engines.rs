@@ -426,6 +426,14 @@ async fn history_reports_navigation_and_noop() {
     wait_arrived(&mut ev, &id, &t.page("/second")).await;
     let r = t.wv(&tok, "forward", json!({ "id": id })).await;
     assert_eq!(r.body["navigated"], false, "{}", r.body);
+    // A user can reverse direction immediately. Don't wait for any event between the two commands.
+    for _ in 0..8 {
+        for op in ["back", "forward"] {
+            let r = t.wv(&tok, op, json!({ "id": id })).await;
+            assert_eq!(r.body["navigated"], true, "{op}: {}", r.body);
+        }
+        wait_arrived(&mut ev, &id, &t.page("/second")).await;
+    }
     assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
     t.host.shutdown.shutdown();
 }

@@ -5,7 +5,7 @@ import type { StripModel, TopbarAction } from "@mini/types/topbar";
 import type { ShellApp } from "../../api/client";
 import type { IslandMap } from "../../state/island";
 import type { Mode, ShellLayout, ViewItem } from "../../state/layout";
-import { entries } from "../../state/sidebar";
+import { sidebarLayoutEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { appById, apps, badges, contexts, focused, islands, itemTitle, layout, titles } from "../../state/store";
 
@@ -79,7 +79,7 @@ export function splitMode(mode: number, max: number): Mode | null {
 export const frameApps: ReadonlySignal<ChromeApp[]> = computed(() => chromeApps(apps.value, layout.value, focused.value, islands.value, badges.value));
 export const frameLists: ReadonlySignal<ChromeList[]> = computed(() => {
   const id = focused.value?.appId ?? null;
-  return chromeLists(entries.value, id, id ? appById.value.get(id)?.manifest.name : undefined);
+  return chromeLists(sidebarLayoutEntries.value, id, id ? appById.value.get(id)?.manifest.name : undefined);
 });
 /** Same expression as Sidebar.tsx's `userName`. */
 export const frameUserName: ReadonlySignal<string> = computed(() => {

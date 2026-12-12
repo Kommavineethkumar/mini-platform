@@ -106,6 +106,20 @@ describe("first load", () => {
     for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 0`);
   });
 
+  it("refreshes a burst of sidebar changes on the next turn with one read", async () => {
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    const { s, sidebar } = await boot();
+    responses["/api/v1/sidebar"] = { entries: [] };
+    const changed = (workspace: string) => s.handleEvent({ type: "sidebar.changed", appId: "dev.mini.browser", workspace, at: Date.now() });
+    changed("ws_2");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads("sidebar")).toBe(0);
+    for (let i = 0; i < 30; i++) changed("ws_1");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads("sidebar")).toBe(1);
+    expect(sidebar.sidebarEntries.value).toEqual([]);
+  });
+
   it("fills the core settings cache from the bootstrap", async () => {
     responses["/api/v1/bootstrap"] = BOOTSTRAP;
     await boot();
@@ -152,6 +166,27 @@ describe("first load", () => {
 });
 
 describe("restored panes", () => {
+  it.each([undefined, "true", "false"])("restores silently with legacy banner preference %s", async (legacy) => {
+    if (legacy) mem.set("mini.resumeStrip", legacy);
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    const { s } = await boot();
+    expect(s.layout.value.items.map(item => item.id)).toEqual(["v_x"]);
+    expect(s.resumeInfo.value?.paneNames).toHaveLength(1);
+    expect(s.resumeStripEnabled.value).toBe(false);
+    s.resumeStripEnabled.value = true;
+    expect(mem.get("mini.resumeStrip.optIn")).toBe("true");
+  });
+
+  it("honors an explicit summary choice without calling a fallback pane restored", async () => {
+    mem.set("mini.resumeStrip.optIn", "true");
+    mem.set("mini.firstRunSeen", "true");
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, layout: null };
+    const { s } = await boot();
+    expect(s.resumeStripEnabled.value).toBe(true);
+    expect(s.layout.value.items[0]?.appId).toBe("dev.mini.notes");
+    expect(s.resumeInfo.value).toBeNull();
+  });
+
   it("name a core page by its title, not \"core\"", async () => {
     const layout = { mode: "2", panes: [{ id: "v_a", appId: "core", viewId: "settings", slot: "pane" }, { id: "v_b", appId: "dev.mini.notes", viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null };
     responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, layout };

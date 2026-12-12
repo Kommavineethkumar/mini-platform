@@ -95,21 +95,28 @@ export function tokenScore(token: string, text: string): number {
   if (!t) return 0;
   if (t === token) return 100;
   if (t.startsWith(token)) return 80;
-  if (t.split(/[\s./_\-:]+/).some((w) => w.startsWith(token))) return 62;
-  if (t.includes(token)) return 45;
-  return subsequence(token, t);
+  if (!t.includes(token)) return subsequence(token, t);
+  return t.split(/[\s./_\-:]+/).some((w) => w.startsWith(token)) ? 62 : 45;
 }
+
+const queryTokens = (query: string) => norm(query).split(/\s+/).filter(Boolean);
 
 /** Total score of an item for a query (every token must match somewhere). 0 = no match. */
 export function scoreItem(item: PaletteItem, query: string, usage?: UsageCounts): number {
-  const tokens = norm(query).split(/\s+/).filter(Boolean);
+  return scoreTokens(item, queryTokens(query), usage);
+}
+
+function scoreTokens(item: PaletteItem, tokens: string[], usage?: UsageCounts): number {
   if (!tokens.length) return 1;
   let total = 0;
   for (const tk of tokens) {
     const title = tokenScore(tk, item.title);
+    // An exact keyword can contribute at most 60, and a subtitle at most 50.
+    if (title >= 60) { total += title; continue; }
     const sub = item.sub ? Math.round(tokenScore(tk, item.sub) * 0.5) : 0;
-    const kw = item.keywords?.length ? Math.round(Math.max(...item.keywords.map((k) => tokenScore(tk, k))) * 0.6) : 0;
-    const best = Math.max(title, sub, kw);
+    let kw = 0;
+    if (item.keywords) for (const k of item.keywords) kw = Math.max(kw, tokenScore(tk, k));
+    const best = Math.max(title, sub, Math.round(kw * 0.6));
     if (!best) return 0;
     total += best;
   }
@@ -132,10 +139,15 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
     }
     return out;
   }
-  return pool
-    .map((item, idx) => ({ item, s: scoreItem(item, query, usage), idx }))
-    .filter((r) => r.s > 0)
-    .sort((a, b) => b.s - a.s || KIND_ORDER.indexOf(a.item.kind) - KIND_ORDER.indexOf(b.item.kind) || a.idx - b.idx)
+  const tokens = queryTokens(query);
+  const matches = [];
+  for (const item of pool) {
+    const s = scoreTokens(item, tokens, usage);
+    if (s > 0) matches.push({ item, s });
+  }
+  // The stable sort preserves source order for equal scores within a kind.
+  return matches
+    .sort((a, b) => b.s - a.s || KIND_ORDER.indexOf(a.item.kind) - KIND_ORDER.indexOf(b.item.kind))
     .map((r) => r.item);
 }
 

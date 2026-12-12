@@ -1,6 +1,6 @@
 // Compact horizontal tab strip inside the Browser. Shown only when Mini's own sidebar is not showing the tabs (see Main).
 import { memo } from "preact/compat";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { tabActions } from "../core/sidebar";
 import { handleSidebarCommand } from "../sidebar";
@@ -24,25 +24,32 @@ type StripMenu = { id: string; x: number; y: number };
  * memoised too, so a change to one tab re-renders that chip only (perf plan #3).
  */
 export const TabStrip = memo(function TabStrip() {
-  const cur = activeTab.value?.id;
+  const active = activeTab.value;
+  const cur = active?.peek ? active.parentId : active?.id;
   const [menu, setMenu] = useState<StripMenu | null>(null);
   const groups = new Map(tabs.value.groups.map((g) => [g.id, g]));
-  const shown = tabs.value.tabs.filter((t) => !t.snoozedUntil && (!owners.value[t.id] || owners.value[t.id].instance === instanceId() || Date.now() - owners.value[t.id].at >= 8000 || t.id === cur));
+  const shown = tabs.value.tabs.filter((t) => !t.peek && !t.snoozedUntil && (!owners.value[t.id] || owners.value[t.id].instance === instanceId() || Date.now() - owners.value[t.id].at >= 8000 || t.id === cur));
   const mt = menu ? tabs.value.tabs.find((t) => t.id === menu.id) : undefined;
   // Labs, Ask from where it asked: tabs whose permission card waits for the person (empty with the switch off).
   const asking = askingLines.value;
   // Round forty-eight: a pointer at the strip's edge for an asking chip scrolled out of view (only scrolls to it).
   const stripRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Keep keyboard switches visible without moving focus out of the address field or page.
+    stripRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [cur]);
   const waiting: Record<string, string> = {};
   for (const t of shown) { const line = stripAsking(asking, t.id, t.id === cur); if (line) waiting[t.id] = line; }
   const edges = useAskEdges(stripRef, waiting);
   const reveal = (id: string) => { if (stripRef.current) revealChip(stripRef.current, id); };
   return (
-    <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" data-mini-region="tab-strip" data-mini-region-label="Tab strip" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
-      {edges.left && <AskEdgeButton edge={edges.left} onReveal={reveal} />}
-      {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={setMenu} />)}
+    <div class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
+      <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
+        {edges.left && <AskEdgeButton edge={edges.left} onReveal={reveal} />}
+        {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={setMenu} />)}
+        {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
+      </div>
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
-      {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
           {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined).map((a, i, all) => (

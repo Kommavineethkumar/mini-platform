@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { activeTab, boot, flushTabs, history, tabs } from "../state";
+import { buildEntries } from "../core/sidebar";
+import { pages, visible } from "../pages";
+import { wv, type WebviewEvent } from "../webview";
+import { StartPage, startersHidden } from "./Pages";
+import * as actions from "../tabActions";
+import { peekLink } from "../peekLink";
+import { dismissPeek, keepPeek, PeekBar, startPeek } from "./Peek";
+
+let source: string;
+let stop: () => void;
+let emit: (e: WebviewEvent) => void;
+const url = "https://fixture.example/article";
+const current = () => {
+  const t = activeTab.peek();
+  if (!t) throw new Error("No active tab");
+  return t;
+};
+beforeEach(async () => {
+  await boot({ wipePrivate: true });
+  source = await actions.openTab("https://source.example/", { profile: "project-test" });
+  pages.value = { [source]: { loading: false, wvId: "origin" } };
+  visible.value = true;
+  vi.spyOn(wv, "onEvent").mockImplementation(fn => { emit = fn; return () => {}; });
+  stop = startPeek();
+});
+afterEach(async () => {
+  stop();
+  await flushTabs();
+  pages.value = {};
+  vi.restoreAllMocks();
+});
+
+it("accepts only the active visible page, hides Peek from sidebar, and returns on Escape", async () => {
+  const request = { type: "webview.event", id: "origin", event: "peekLink", url } as const;
+  emit({ ...request, id: "other" });
+  visible.value = false;
+  emit(request);
+  visible.value = true;
+  emit({ ...request, url: "javascript:void(0)" });
+  expect(current().id).toBe(source);
+  emit(request);
+  const preview = current();
+  expect(preview).toMatchObject({ peek: true, profile: "project-test", parentId: source, url });
+  const rows = buildEntries(tabs.peek(), { now: Date.now(), activeId: preview.id });
+  expect(rows.some(row => row.id === preview.id)).toBe(false);
+  expect(rows.find(row => row.id === source)?.state?.active).toBe(true);
+  pages.value = { [preview.id]: { loading: false, wvId: "preview" } };
+  emit({ ...request, event: "peekDismiss" });
+  expect(current().id).toBe(preview.id);
+  emit({ ...request, event: "peekDismiss", id: "preview" });
+  expect(current().id).toBe(source);
+  expect(tabs.peek().tabs.some(t => t.peek)).toBe(false);
+});
+
+it("keeps the same live page on promotion and returns to the source for a split", async () => {
+  const split = vi.spyOn(actions, "splitTab").mockResolvedValue();
+  await peekLink(source, url);
+  const id = current().id;
+  const root = document.createElement("div");
+  act(() => render(h(PeekBar, { tab: current() }), root));
+  expect(root.textContent).toContain("fixture.example");
+  act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Open preview in split pane"]')?.click(); });
+  await vi.waitFor(() => expect(split).toHaveBeenCalledWith(id));
+  expect(current().id).toBe(source);
+  expect(tabs.peek().tabs.find(t => t.id === id)?.peek).toBeUndefined();
+  act(() => render(null, root));
+  await peekLink(source, url);
+  const live = current();
+  await keepPeek(live, false);
+  expect(current().id).toBe(live.id);
+  expect(current().peek).toBeUndefined();
+});
+
+it("previews a starter on Shift-click and leaves ordinary clicks alone", async () => {
+  const root = document.createElement("div");
+  history.value = [];
+  startersHidden.value = false;
+  const onOpen = vi.fn();
+  act(() => render(h(StartPage, { onOpen, privateTab: false }), root));
+  const starter = root.querySelector<HTMLButtonElement>(".starter-open");
+  if (!starter) throw new Error("Missing starter");
+  starter.click();
+  expect(onOpen).toHaveBeenCalledTimes(1);
+  act(() => { starter.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); });
+  expect(current()).toMatchObject({ peek: true, parentId: source, profile: "project-test" });
+  expect(onOpen).toHaveBeenCalledTimes(1);
+  act(() => render(null, root));
+  await dismissPeek();
+});
+
+it("replaces nested previews, keeps private identity and releases on tab switch", async () => {
+  const privateId = await actions.newTab({ private: true });
+  await peekLink(privateId, url);
+  await peekLink(current().id, "https://second.example/");
+  expect(current()).toMatchObject({ private: true, parentId: privateId });
+  expect(tabs.peek().tabs.filter(t => t.peek)).toHaveLength(1);
+  await dismissPeek();
+  expect(current().id).toBe(privateId);
+  await peekLink(privateId, url);
+  await actions.activate(source);
+  expect(current().id).toBe(source);
+  expect(tabs.peek().tabs.some(t => t.peek)).toBe(false);
+});

@@ -1421,6 +1421,22 @@ pub enum SnapFormat {
     Jpeg,
     /// The page as it is on screen, for `capture`: PNG, at the view's own pixels.
     Png,
+    /// The Browser's 200-pixel sidebar preview. Scale in WebKit before encoding and IPC.
+    Thumbnail,
+}
+
+/// WebKit multiplies snapshotWidth (points) by the window's backing scale. Never enlarge a narrow pane.
+fn snapshot_width(format: SnapFormat, width: f64, scale: f64) -> Option<f64> {
+    if !width.is_finite() || width < 1.0 || !scale.is_finite() || scale < 1.0 {
+        return None;
+    }
+    let pixels = match format {
+        SnapFormat::Png => return None,
+        SnapFormat::Jpeg => width,
+        SnapFormat::Thumbnail => 200.0,
+    };
+    let points = (pixels / scale).max(1.0);
+    (points < width).then_some(points)
 }
 
 /// `takeSnapshotWithConfiguration:completionHandler:` → JPEG or PNG (via the bitmap representation) → base64. On the
@@ -1446,19 +1462,12 @@ pub fn snapshot(wk: &WKWebView, format: SnapFormat, done: SnapDone) {
             }
         }
     });
-    // A stand-in is only dimmed and stretched over the view's bounds, so one pixel per point is plenty. WebKit
-    // multiplies `snapshotWidth` (points) by the backing scale, so asking for width / scale gives a 1× bitmap: on
-    // Retina a quarter of the pixels to capture, convert and encode on the main thread. A capture keeps WebKit's
-    // default, the view's own pixels.
-    let config = MainThreadMarker::new().filter(|_| format == SnapFormat::Jpeg).map(|mtm| {
+    let config = MainThreadMarker::new().and_then(|mtm| {
+        let scale = wk.window().map_or(1.0, |w| w.backingScaleFactor());
+        let width = snapshot_width(format, wk.bounds().size.width, scale)?;
         let config = unsafe { WKSnapshotConfiguration::new(mtm) };
-        let scale = wk.window().map(|w| w.backingScaleFactor()).filter(|s| s.is_finite() && *s > 1.0);
-        let width = wk.bounds().size.width;
-        if let Some(scale) = scale.filter(|_| width.is_finite() && width >= 1.0) {
-            let points = NSNumber::new_f64((width / scale).max(1.0));
-            unsafe { config.setSnapshotWidth(Some(&points)) };
-        }
-        config
+        unsafe { config.setSnapshotWidth(Some(&NSNumber::new_f64(width))) };
+        Some(config)
     });
     unsafe { wk.takeSnapshotWithConfiguration_completionHandler(config.as_deref(), &handler) };
 }
@@ -1538,7 +1547,7 @@ fn rep_base64(rep: &NSBitmapImageRep, format: SnapFormat) -> Result<String, Stri
             // SAFETY: the compression factor is an `NSNumber`, the type AppKit documents for that key.
             unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &props) }
         }
-        SnapFormat::Png => {
+        SnapFormat::Png | SnapFormat::Thumbnail => {
             let props = NSDictionary::new();
             // SAFETY: an empty property dictionary of the right key type.
             unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }
@@ -1865,6 +1874,18 @@ mod tests {
     use objc2::AnyThread as _;
 
     #[test]
+    fn thumbnail_size_is_in_pixels_without_shrinking_normal_screenshots() {
+        use SnapFormat::{Jpeg, Png, Thumbnail};
+        assert_eq!(snapshot_width(Thumbnail, 1280.0, 2.0), Some(100.0));
+        assert_eq!(snapshot_width(Thumbnail, 1280.0, 1.0), Some(200.0));
+        assert_eq!(snapshot_width(Thumbnail, 80.0, 2.0), None);
+        assert_eq!(snapshot_width(Thumbnail, 0.0, 2.0), None);
+        assert_eq!(snapshot_width(Png, 1280.0, 2.0), None);
+        assert_eq!(snapshot_width(Jpeg, 1280.0, 2.0), Some(640.0));
+        assert_eq!(snapshot_width(Jpeg, 1280.0, 1.0), None);
+    }
+
+    #[test]
     fn title_double_click_follows_the_user_default() {
         assert_eq!(title_double_click_from(Some("Minimize"), false), TitleDoubleClick::Minimize);
         assert_eq!(title_double_click_from(Some("Maximize"), true), TitleDoubleClick::Zoom);
@@ -2164,6 +2185,20 @@ mod tests {
         assert!(!cg.is_null());
         let size = NSSize::new(f64::from(w) / 2.0, f64::from(h) / 2.0);
         unsafe { msg_send![NSImage::alloc(), initWithCGImage: cg, size: size] }
+    }
+
+    #[test]
+    fn thumbnail_png_preserves_preview_dimensions_and_reduces_transfer() {
+        // Compare the PNGs a 1280×800-point Retina viewport and its thumbnail send over IPC.
+        let encode = |w, h, format| {
+            let cg = snapshot_cg_image(&webkit_like_image(w, h)).unwrap();
+            cg_base64(&cg, format).unwrap()
+        };
+        let full = encode(2560, 1600, SnapFormat::Png);
+        let thumb = encode(200, 125, SnapFormat::Thumbnail);
+        assert_eq!(crate::automation::png_dimensions_b64(&thumb), Some((200, 125)));
+        assert!(thumb.len() < full.len());
+        eprintln!("Synthetic gradient, base64 PNG bytes: full {}, thumbnail {}", full.len(), thumb.len());
     }
 
     #[test]

@@ -1,0 +1,66 @@
+// Peek uses the normal page owner and policy checks. Keeping a preview changes its lifetime, not its webview.
+import { effect } from "@preact/signals";
+import { Button, IconButton } from "@mini/kit";
+import { activeTab, dispatch, noteVisit, tabs } from "../state";
+import { hidePageNow, pages, visible } from "../pages";
+import { splitTab } from "../tabActions";
+import { peekLink } from "../peekLink";
+import { hostOf } from "../core/url";
+import type { Tab } from "../core/types";
+import { quietToast } from "../live";
+import { wv } from "../webview";
+
+export function dismissPeek() {
+  const tab = activeTab.peek();
+  if (!tab?.peek) return;
+  hidePageNow(tab.id);
+  const close = { type: "close" as const, id: tab.id };
+  const parent = tabs.peek().tabs.find(t => t.id === tab.parentId && !t.snoozedUntil);
+  return parent ? dispatch(close, { type: "activate", id: parent.id, now: Date.now() }) : dispatch(close);
+}
+
+export async function keepPeek(tab: Tab, split: boolean) {
+  const current = activeTab.peek();
+  if (!current?.peek || current.id !== tab.id) return;
+  const landing = split && tabs.peek().tabs.find(t => t.id === tab.parentId && !t.snoozedUntil);
+  await dispatch({ type: "update", id: tab.id, patch: { peek: undefined } },
+    { type: "activate", id: landing ? landing.id : tab.id, now: Date.now() });
+  const kept = tabs.peek().tabs.find(t => t.id === tab.id);
+  if (!kept) return;
+  noteVisit(kept, kept.url, kept.title);
+  if (split) await splitTab(tab.id);
+}
+
+export function startPeek() {
+  const off = wv.onEvent(e => {
+    if (e.event !== "peekLink" && e.event !== "peekDismiss") return;
+    const source = activeTab.peek();
+    if (!visible.peek() || !source || !e.id || pages.peek()[source.id]?.wvId !== e.id) return;
+    if (e.event === "peekDismiss") void dismissPeek();
+    else if (e.url) void peekLink(source.id, e.url);
+  });
+  // Selecting a different tab dismisses a preview, without stealing the newly selected tab's focus.
+  const stop = effect(() => {
+    const active = activeTab.value;
+    if (!active?.peek) return;
+    const id = active.id;
+    return () => {
+      if (tabs.peek().activeId !== id && tabs.peek().tabs.some(t => t.id === id && t.peek)) {
+        void dispatch({ type: "close", id });
+      }
+    };
+  });
+  return () => { off(); stop(); };
+}
+
+export function PeekBar({ tab }: { tab: Tab }) {
+  const parent = tabs.value.tabs.find(t => t.id === tab.parentId);
+  const keep = (split: boolean) => void keepPeek(tab, split).catch(e => quietToast(String(e)));
+  return <section class="br-peek-bar" aria-label="Link preview">
+    <IconButton icon="x" label="Close preview (Esc)" onClick={() => void dismissPeek()} />
+    <strong>Peek</strong>
+    <span class="br-peek-host" dir="ltr">{hostOf(tab.url)}</span>
+    <IconButton icon="split" label="Open preview in split pane" disabled={!parent || !!parent.snoozedUntil} onClick={() => keep(true)} />
+    <Button size="sm" icon="plus" onClick={() => keep(false)}>Keep tab</Button>
+  </section>;
+}

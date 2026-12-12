@@ -190,7 +190,7 @@ export const askRow = (q: string): Suggestion => ({ kind: "ask", title: `Ask Min
 export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   const q = query.trim();
   const now = inp.now ?? Date.now();
-  const limit = inp.limit ?? 6;
+  const limit = Math.trunc(inp.limit ?? 6);
   const parsed = parseInput(q, inp.engine);
   if (!q) return [];
   const toks = tokens(q);
@@ -220,20 +220,35 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     put(a.key, { kind: "bookmark", title: b.title, url: b.url, label: "Bookmark", sub: a.host, score: KIND_BASE.bookmark! + sc });
   }
 
-  // history: count visits per URL for a frequency bonus, newest entry represents the page
+  // History already has one page per key. Merge overlaps in place to preserve tie order,
+  // and prune history-only matches in small batches before formatting more fallback titles.
+  const rank = (a: Suggestion, b: Suggestion) => b.score - a.score || a.title.localeCompare(b.title);
+  const typedKey = parsed.kind === "url" ? urlKey(parsed.url) : "";
+  let known = byKey.has(typedKey);
+  const history: Suggestion[] = [];
+  let floor = -Infinity;
   for (const { h, n, a, t } of historyPages(inp.history)) {
     const sc = score(a, t);
     if (sc < 0) continue;
-    put(a.key, { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: a.host, score: KIND_BASE.history! + sc + rel(h, now) + Math.min(8, Math.log2(n + 1) * 3) });
+    if (a.key === typedKey) known = true;
+    const points = KIND_BASE.history! + sc + rel(h, now) + Math.min(8, Math.log2(n + 1) * 3);
+    if (points < floor) continue;
+    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: a.host, score: points };
+    if (byKey.has(a.key)) put(a.key, row);
+    else history.push(row);
+    if (limit > 0 && history.length === 2 * limit) {
+      history.sort(rank);
+      history.length = limit;
+      floor = history.at(-1)?.score ?? -Infinity;
+    }
   }
 
-  const rows = [...byKey.values()].sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, limit);
+  const rows = [...byKey.values(), ...history].sort(rank).slice(0, limit);
   if (rows[0]) rows[0] = { ...rows[0], top: true, label: rows[0].kind === "tab" ? "Open tab" : "Top hit" };
 
   // If what was typed is itself a URL, offer "Go to" first unless a known page already is the top hit for it.
   const extra: Suggestion[] = [];
-  const typedKey = parsed.kind === "url" ? urlKey(parsed.url) : "";
-  if (parsed.kind === "url" && !byKey.has(typedKey)) {
+  if (parsed.kind === "url" && !known) {
     extra.push({ kind: "url", title: displayUrl(parsed.url), url: parsed.url, label: "Go", score: 1000 });
   }
   if (parsed.kind === "search" || parsed.kind === "url") {

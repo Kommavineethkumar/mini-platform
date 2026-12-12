@@ -666,7 +666,7 @@ it("does not duplicate bookmark writes when the import saved but its reply was l
     if (k === key && ++attempts === 1) throw new Error("The bookmark save reply was lost.");
   });
   try {
-    const input = must(q<HTMLInputElement>('input[type="file"]'));
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "bookmark import file input");
     Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await importNow();

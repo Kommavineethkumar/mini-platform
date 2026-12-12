@@ -8,7 +8,8 @@
 //!   responder stays where it is.
 //! - **Mask.** A layer mask on the shell shows it everywhere except over the pages, plus the overlay boxes. The shell's
 //!   own pane backgrounds behind the pages therefore never cover them.
-//! - **Hit test.** The shell's class is swapped once for a runtime subclass overriding `hitTest:`: inside a page and
+//! - **Hit test.** On macOS 27+ only overlays that capture all clicks can lift, using the shell's normal hit test.
+//!   On earlier systems the shell's class is swapped once for a runtime subclass overriding `hitTest:`: inside a page and
 //!   outside every overlay box it answers `nil`, so AppKit goes on to the page below (clicks, scrolling, the cursor).
 //!   A modal overlay (its backdrop catches clicks) takes every click. When the shell is not lifted the override only
 //!   calls up to the original implementation.
@@ -74,9 +75,9 @@ fn is(entry: &Lifted, view: &NSView) -> bool {
 
 /// Lift `shell` above its window's pages. `false` when it cannot be (a class that must not be swapped, no superview
 /// or layer): the caller falls back to snapshots.
-pub fn lift(shell: &WKWebView, geometry: Geometry) -> bool {
+pub fn lift(shell: &WKWebView, geometry: Geometry, override_hit_test: bool) -> bool {
     let (Some(_), Some(layer)) = (unsafe { shell.superview() }, shell.layer()) else { return false };
-    if !install_hit_test(shell) {
+    if override_hit_test && !install_hit_test(shell) {
         return false;
     }
     LIFTED.with_borrow_mut(|all| {

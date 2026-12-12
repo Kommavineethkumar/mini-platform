@@ -515,7 +515,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
     <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "var(--bw) solid var(--hair)", background: "var(--wash)", display: "flex", flexDirection: "column", paddingBottom: "var(--sp-2)", overflow: "auto" }}>
       {header}
       {title && <div style={{ padding: "25px var(--sp-35) var(--sp-2)", fontWeight: 650, fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
-      <div style={{ flex: 1 }}>
+      <div class="mini-subnav-items" style={{ flex: 1 }}>
         {items.map((it) =>
           "group" in it ? (
             <div class="sec" style={{ padding: "var(--sp-3) var(--sp-3) var(--sp-1)" }}>{it.group}</div>
@@ -786,7 +786,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
-  useOverlayHold("dialog");
+  useOverlayHold("dialog-backdrop");
   useExit(ref);
   // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
   const body = useRef<HTMLDivElement>(null);
@@ -945,7 +945,7 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   closeRef.current = onClose;
   const byPress = useRef(false);
   const [pos, setPos] = useState({ left: x, top: y });
-  useOverlayHold("menu");
+  useOverlayHold(onClose ? "menu-backdrop" : "menu");
   useExit(ref);
   const ready = useOverlayReady();
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal }

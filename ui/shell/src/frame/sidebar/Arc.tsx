@@ -3,7 +3,7 @@
 import { useRef } from "preact/hooks";
 import { Icon, useBump } from "@mini/kit";
 import { buildArc, flatten, keyOf, type Folder, type Node, type SbEntry } from "../../state/sidebarModel";
-import { appName, closedRows, entries, folded, now, toggleFold } from "../../state/sidebar";
+import { appName, closedRows, sidebarLayoutEntries as entries, folded, now, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
 import { ClosedToday } from "./ClosedTabs";
 import { EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";

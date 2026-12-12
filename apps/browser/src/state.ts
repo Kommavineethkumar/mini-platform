@@ -1,13 +1,13 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
 import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
-import { recordVisit, restoreEntries, updateTitle } from "./core/history";
-import { fromHost, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
+import { historyScope, historyTitle, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
+import { fromHost, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
-import { INTERNAL_SCHEME } from "./core/url";
+import { INTERNAL_SCHEME, urlKey } from "./core/url";
 import { loadIcons } from "./icons";
 import { loadAskedFrom, loadDownloads, loadSitePerms } from "./live";
 import { mini, ready as miniReady, standalone, viewInstance, viewParams } from "./mini";
@@ -77,6 +77,11 @@ type SavedPrivate = Pick<TabsState, "tabs" | "rev">;
 
 function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): TabsState {
   const all = [...shared.tabs, ...priv.tabs];
+  // Refreshing shared storage must not tear down a pane's live preview.
+  for (const tab of local.tabs) if (tab.peek) {
+    const source = all.findIndex(t => t.id === tab.parentId);
+    all.splice(source < 0 ? all.length : source + 1, 0, tab);
+  }
   const keep = local.activeId && all.some((t) => t.id === local.activeId) ? local.activeId : null;
   return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev) };
 }
@@ -191,24 +196,38 @@ export async function refreshTabs() {
 // ---------------------------------------------------------------- history
 
 type PendingVisit = { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string; profile?: string };
+type PendingTitle = { url: string; title: string; scope: string };
+const visitOwner = (tab: Tab) => tab.agent
+  ? { by: "agent" as const, run: tab.run?.id, runName: tab.run?.name }
+  : { by: "you" as const, profile: tab.profile };
 /** Visits not yet written to the Browser's own list. They are written at once: a quit or a stopped host a second later must not lose them. */
 let unsavedVisits: PendingVisit[] = [];
+let visitSaveQueued = false;
+const HOST_HISTORY_LIMIT = 400;
 /** Visits and title patches waiting for the debounced flush, which patches titles and tells the host (with the final title). */
 let pendingVisits: PendingVisit[] = [];
-let pendingTitles: { url: string; title: string }[] = [];
+let pendingTitles: PendingTitle[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Record a visit. Private tabs are dropped here and nowhere else gets to see them (not the Browser's list, not the host's). */
 export function noteVisit(tab: Tab, url: string, title?: string) {
-  if (tab.private) return;
-  const v: PendingVisit = { url, title, at: Date.now(), by: tab.agent ? "agent" : "you", ...(tab.agent && tab.run ? { run: tab.run.id, runName: tab.run.name } : {}), ...(tab.profile && !tab.agent ? { profile: tab.profile } : {}) };
+  if (tab.private || tab.peek) return;
+  const v: PendingVisit = { url, title: title && historyTitle(title), at: Date.now(), ...visitOwner(tab) };
   unsavedVisits.push(v); pendingVisits.push(v);
-  queueMicrotask(() => { saveVisits().catch((e) => console.warn("history not saved", e)); });
+  // One immediate save per burst. Otherwise a failed batch retries once per visit before backoff starts.
+  if (!visitSaveQueued) {
+    visitSaveQueued = true;
+    queueMicrotask(() => { if (visitSaveQueued) saveVisits().catch((e) => console.warn("history not saved", e)); });
+  }
   schedule();
 }
 export function noteTitle(tab: Tab, url: string, title: string) {
-  if (tab.private || !title) return;
-  pendingTitles.push({ url, title });
+  if (tab.private || tab.peek || !title) return;
+  // Include an early title in the visit's first write. Keep the patch in case the write is already in flight.
+  const last = unsavedVisits.at(-1);
+  const patch = { url, title: historyTitle(title), scope: historyScope(visitOwner(tab)) };
+  if (last?.url === url && historyScope(last) === patch.scope) last.title = patch.title;
+  pendingTitles.push(patch);
   schedule();
 }
 /** The wait before a history flush: short normally, doubling (up to the cap) while storage keeps failing, back to short after a write lands. */
@@ -246,6 +265,7 @@ function readBookmarks(raw: unknown): BookmarksState {
 }
 
 function saveVisits(): Promise<void> {
+  visitSaveQueued = false;
   if (!unsavedVisits.length) return Promise.resolve();
   return enqueue(async () => {
     // Keep in-flight visits visible to clearHistory. Failed writes must never resurrect a deleted visit.
@@ -254,7 +274,8 @@ function saveVisits(): Promise<void> {
     // A failed read says nothing about what is stored (another view may have written since this one loaded), so it never becomes a write.
     let list: HistoryEntry[];
     try { list = readHistory(await mini.kv.get<unknown>(KV.history)); } catch { unsavedVisits = requeue(unsavedVisits); return; }
-    for (const v of visits) list = recordVisit(list, { url: v.url, title: v.title, at: v.at }, { by: v.by, run: v.run, runName: v.runName, profile: v.profile });
+    for (const v of visits) list = recordVisit(list, v, v);
+    list = historyWindow(list);
     try { await mini.kv.set(KV.history, list); } catch (e) { console.warn("history not saved", e); unsavedVisits = requeue(unsavedVisits); return; }
     unsavedVisits = unsavedVisits.filter((v) => !visits.has(v));
     flushDelay = FLUSH_MS;
@@ -272,8 +293,18 @@ export async function flushHistory(): Promise<void> {
       let list: HistoryEntry[] | undefined;
       try { list = readHistory(await mini.kv.get<unknown>(KV.history)); } catch { /* retried below */ }
       if (list) {
-        for (const t of titles) list = updateTitle(list, t.url, t.title);
-        try { await mini.kv.set(KV.history, list); flushDelay = FLUSH_MS; history.value = list; } catch (e) { console.warn("history not saved", e); list = undefined; }
+        // updateTitle matches by URL key and preserves the reference when nothing changed.
+        const stored = list;
+        const latest = new Map(titles.map(t => [t.scope + urlKey(t.url), t]));
+        for (const t of latest.values()) list = updateTitle(list, t.url, t.title, t.scope);
+        try {
+          if (list !== stored) {
+            list = historyWindow(list);
+            await mini.kv.set(KV.history, list);
+            flushDelay = FLUSH_MS;
+          }
+          history.value = list;
+        } catch (e) { console.warn("history not saved", e); list = undefined; }
       }
       if (!list) pendingTitles = requeue([...titles, ...pendingTitles]);
     }
@@ -282,17 +313,18 @@ export async function flushHistory(): Promise<void> {
 }
 
 /** Tell the host about each visit, so its history (sealed, with who opened it) is complete. Failures are not the Browser's problem. */
-async function mirrorToHost(visits: PendingVisit[], titles: { url: string; title: string }[]) {
+async function mirrorToHost(visits: PendingVisit[], titles: PendingTitle[]) {
   if (!visits.length) return;
-  const latestTitle = new Map(titles.map((t) => [t.url, t.title] as const));
+  const latestTitle = new Map(titles.map((t) => [t.scope + t.url, t.title] as const));
   const posted: HistoryEntry[] = [];
   for (const v of visits) {
     try {
-      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title: latestTitle.get(v.url) ?? v.title }));
+      const title = latestTitle.size ? latestTitle.get(historyScope(v) + v.url) ?? v.title : v.title;
+      const r = await mini.request<{ recorded?: boolean; entry?: HostHistoryRow }>("POST", "/api/v1/history", toHostBody({ ...v, title }));
       if (r?.recorded && r.entry) posted.push(fromHost(r.entry));
     } catch { return; /* no host, locked, or an older host: the Browser's own list still has it */ }
   }
-  if (posted.length) hostHistory.value = [...hostHistory.value, ...posted];
+  if (posted.length) hostHistory.value = mergeByTime(hostHistory.value, posted).slice(-HOST_HISTORY_LIMIT);
 }
 
 // Leaving (quit, reload, view closed) or going to the background: store what still waits, tabs first.
@@ -313,9 +345,9 @@ let hostHistoryRead = 0;
 export async function loadHostHistory() {
   const read = ++hostHistoryRead;
   try {
-    const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", "/api/v1/history?limit=400");
+    const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", `/api/v1/history?limit=${HOST_HISTORY_LIMIT}`);
     if (read !== hostHistoryRead) return;
-    hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt);
+    hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt).slice(-HOST_HISTORY_LIMIT);
   } catch { /* standalone, locked or an older host */ }
 }
 
@@ -393,7 +425,7 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
 export function restoreHistory(back: HistoryEntry[]): Promise<void> {
   return enqueue(async () => {
     const cur = readHistory(await mini.kv.get<unknown>(KV.history));
-    const next = restoreEntries(cur, back);
+    const next = historyWindow(restoreEntries(cur, back));
     await mini.kv.set(KV.history, next);
     history.value = next;
   });

@@ -16,7 +16,7 @@ vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>
 
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
-import { bookmarks, boot, tabs } from "../state";
+import { bookmarks, boot, history, tabs } from "../state";
 import { toasts } from "../live";
 
 const handlers = new Map<string, (input: any) => any>();
@@ -49,7 +49,7 @@ it("steps its own bar and tab strip aside while the shell carries them, and take
   expect(root.querySelector(".br-bar")).toBeNull();
   expect(root.querySelector(".br-strip")).toBeNull();
   await call("toolbar.hosted", { on: false, tabs: false });
-  expect(root.querySelector(".br-bar")).not.toBeNull();
+  expect(root.querySelector(".br-tabs-row + .br-bar")).not.toBeNull();
 });
 
 it("a press from the band does what the same button in the pane does", async () => {
@@ -60,12 +60,107 @@ it("a press from the band does what the same button in the pane does", async () 
   expect(tabs.value.tabs.some((t) => t.private)).toBe(true);
 });
 
+it("reuses the active untouched new tab on repeated Cmd+T without reusing private tabs", async () => {
+  await call("toolbar.hosted", { on: true, tabs: false });
+  try {
+    await call("toolbar.item", { id: "menu:newTab" });
+    const blank = tabs.value.activeId;
+    const count = tabs.value.tabs.length;
+    posted.length = 0;
+    const shortcut = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", metaKey: true, cancelable: true }));
+    act(() => { shortcut(); shortcut(); });
+    expect(tabs.value.tabs.length).toBe(count);
+    expect(tabs.value.activeId).toBe(blank);
+    expect(posted.some(m => m.type === "toolbar.omnibox")).toBe(true);
+    await call("toolbar.item", { id: "menu:newPrivate" });
+    const privateId = tabs.value.activeId;
+    act(() => { shortcut(); });
+    expect(tabs.value.activeId).not.toBe(privateId);
+    expect(tabs.value.tabs.find(t => t.id === tabs.value.activeId)?.private).toBe(false);
+  } finally { await call("toolbar.hosted", { on: false, tabs: false }); }
+});
+
+it("focuses only a new tab that is still in front when the hosted bar renders", async () => {
+  await call("toolbar.hosted", { on: true, tabs: true });
+  try {
+    const key = (key: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true }));
+    act(() => { key("t"); key("1"); });
+    expect(posted.some(m => m.type === "toolbar.omnibox")).toBe(false);
+    act(() => { key("t"); });
+    expect(posted.filter(m => m.type === "toolbar.omnibox")).toEqual([{ type: "toolbar.omnibox", op: "focus" }]);
+  } finally { await call("toolbar.hosted", { on: false, tabs: false }); }
+});
+
+it("wraps Ctrl+Tab in both directions and respects a chord already claimed by the shell", async () => {
+  await call("toolbar.item", { id: "menu:newTab" });
+  await call("toolbar.item", { id: "menu:newTab" });
+  const last = tabs.value.activeId;
+  const first = tabs.value.tabs.find(t => !t.agent && !t.private && !t.snoozedUntil);
+  const cycle = (shiftKey: boolean) => new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, shiftKey, cancelable: true });
+  const claimed = cycle(false);
+  claimed.preventDefault();
+  act(() => { window.dispatchEvent(claimed); });
+  expect(tabs.value.activeId).toBe(last);
+  act(() => { window.dispatchEvent(cycle(false)); });
+  expect(tabs.value.activeId).toBe(first?.id);
+  act(() => { window.dispatchEvent(cycle(true)); });
+  expect(tabs.value.activeId).toBe(last);
+});
+
+it("leaves word navigation and text selection in the address field alone", () => {
+  const input = must(root.querySelector(".br-bar input"));
+  for (const modifiers of [{ metaKey: true }, { altKey: true }, { metaKey: true, shiftKey: true }]) {
+    const event = new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true, ...modifiers });
+    expect(input.dispatchEvent(event)).toBe(true);
+  }
+});
+
+it.each([["MacIntel", { metaKey: true, shiftKey: true }], ["Win32", { ctrlKey: true }]] as const)(
+  "opens downloads with the platform chord only on %s", async (platform, modifiers) => {
+    const nav = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    try {
+      const key = (altKey: boolean) => new KeyboardEvent("keydown", { key: "j", cancelable: true, altKey, ...modifiers });
+      expect(window.dispatchEvent(key(true))).toBe(true);
+      act(() => { expect(window.dispatchEvent(key(false))).toBe(false); });
+      await vi.waitFor(() => expect(document.querySelector('[aria-label="Downloads"]:not(button)')).toBeTruthy());
+    } finally { nav.mockRestore(); }
+  },
+);
+
 it("answers the address field with the same rows the in-pane field would show", async () => {
-  expect(await call("toolbar.suggest", { text: "" })).toEqual({ rows: [] });
+  const { rows } = await call("toolbar.suggest", { text: "" });
+  expect(rows.every((r: { kind: string }) => ["history", "tab", "bookmark"].includes(r.kind))).toBe(true);
   const out = await call("toolbar.suggest", { text: "example.com" });
   expect(Array.isArray(out.rows)).toBe(true);
   expect(out.rows.some((r: any) => r.kind === "url" || r.kind === "search")).toBe(true);
   expect(out.rows.every((r: any) => !("score" in r))).toBe(true);
+});
+
+it("offers profile-local recent pages, tabs and bookmarks before typing on an existing page", async () => {
+  const before = { tabs: tabs.value, history: history.value, bookmarks: bookmarks.value };
+  const tab = (id: string, profile?: string) => ({
+    id, title: id, url: `https://${id}.example/`, pinned: false, agent: false, private: false, profile, lastActive: 1,
+  });
+  const current = tab("current", "project-one"), other = tab("other", "project-one");
+  try {
+    act(() => {
+      tabs.value = { ...tabs.value, activeId: current.id, tabs: [current, other, tab("personal"), tab("another", "project-two")] };
+      history.value = ["personal", "recent", "other", "current"].map((id, i) => ({
+        by: "you", title: id, url: `https://${id}.example/`, visitedAt: i, profile: i ? "project-one" : undefined,
+      }));
+      bookmarks.value = { folders: [], items: [{ id: "b", title: "saved", url: "https://saved.example/", folder: null, addedAt: 1 }] };
+    });
+    const { rows } = await call("toolbar.suggest", { text: "", tabId: current.id });
+    expect(rows.map((r: { title: string }) => r.title)).toEqual(["other", "recent", "saved"]);
+    expect(rows[0]).toMatchObject({ kind: "tab", tabId: other.id });
+    expect(rows[1]).toMatchObject({ kind: "history" });
+    expect(rows[2]).toMatchObject({ kind: "bookmark" });
+    expect(await call("toolbar.suggest", { text: "", tabId: "obsolete" })).toEqual({ rows: [] });
+    act(() => { tabs.value = { ...tabs.value, tabs: [{ ...current, private: true, profile: undefined }, other] }; });
+    expect(await call("toolbar.suggest", { text: "", tabId: current.id })).toEqual({ rows: [] });
+  } finally {
+    act(() => { history.value = before.history; bookmarks.value = before.bookmarks; tabs.value = before.tabs; });
+  }
 });
 
 it("Return in the band's field opens what was typed in the current tab", async () => {

@@ -169,6 +169,7 @@ impl Shared {
         let mut dom = false;
         let mut grab = false;
         let mut mark = false;
+        let mut peek = None;
         self.registry.with_logs(page, |logs| {
             for ev in events {
                 match ev {
@@ -185,10 +186,17 @@ impl Shared {
                     HookEvent::Dom => dom = logs.dom_notice(now),
                     HookEvent::Grab => grab = logs.grab_notice(now) || grab,
                     HookEvent::Mark => mark = logs.mark_notice(now) || mark,
+                    HookEvent::PeekLink(url) => peek = Some(("peekLink", json!({ "url": url }))),
+                    HookEvent::PeekDismiss => peek = Some(("peekDismiss", json!({}))),
                 }
             }
         });
         self.announce_errors(page, &errors);
+        if let Some((event, fields)) = peek {
+            if let Some(owner) = self.registry.get(page).filter(|e| e.visible && e.app_id == "dev.mini.browser" && e.store != Store::Agent) {
+                Emitter { sink: self.sink.clone(), app_id: owner.app_id, id: page.into() }.emit(event, fields);
+            }
+        }
         if dom {
             // A pending wait checks again at once (the Browser's `browser.wait_for`).
             if let Some(em) = self.emitter(page) {
@@ -350,6 +358,34 @@ mod tests {
             n2.set(n2.get() + 1);
         }));
         assert_eq!(n.get(), 1);
+    }
+
+    #[test]
+    fn peek_requires_a_visible_browser_page_a_web_link_and_the_nonce() {
+        let (s, sink, reg) = shared();
+        reg.insert("web", entry("dev.mini.browser", "v")).unwrap();
+        let mut agent = entry("dev.mini.browser", "agent");
+        agent.store = Store::Agent;
+        reg.insert("agent", agent).unwrap();
+        let link = |url: &str| json!({"n":"secret", "b":[{"k":"peekLink", "url":url}]}).to_string();
+        let valid = link("https://shop.test/item");
+        s.hook("web", &valid, "wrong");
+        s.hook("wv_1", &valid, "secret");
+        s.hook("agent", &valid, "secret");
+        for url in ["javascript:void(0)", "file:///test", "about:blank", "https://"] {
+            s.hook("web", &link(url), "secret");
+        }
+        reg.set_visible("web", false);
+        s.hook("web", &valid, "secret");
+        reg.set_visible("web", true);
+        assert!(!s.hook("web", &valid, "secret"));
+        s.hook("web", r#"{"n":"secret","b":[{"k":"peekDismiss"}]}"#, "secret");
+        let events: Vec<_> = sink.0.lock().unwrap().iter().map(|e| serde_json::to_value(e).unwrap()).collect();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["event"], "peekLink");
+        assert_eq!(events[0]["id"], "web");
+        assert_eq!(events[0]["url"], "https://shop.test/item");
+        assert_eq!(events[1]["event"], "peekDismiss");
     }
 
     #[test]

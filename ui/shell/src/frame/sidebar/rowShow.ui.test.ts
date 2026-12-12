@@ -36,6 +36,16 @@ it("with the defaults a row is what it always was: the dot, and no detail beside
   expect(root.querySelector(".sb-r")?.getAttribute("title")).toBe("zsh\n~/code/mini");
 });
 
+it("switching tabs leaves the text of rows without detail untouched", () => {
+  draw(tab());
+  const observer = new MutationObserver(() => {});
+  observer.observe(root, { subtree: true, characterData: true });
+  try {
+    draw(tab({ selected: true }));
+    expect(observer.takeRecords()).toHaveLength(0);
+  } finally { observer.disconnect(); }
+});
+
 it("Unread dot off: the dot goes from the open row, and the row no longer says unread", () => {
   draw(session());
   act(() => setRowShow("unread", false));

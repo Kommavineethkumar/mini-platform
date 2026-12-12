@@ -14,6 +14,19 @@ describe("browserShortcutCommand", () => {
   it("without the main modifier R is the page's", () => {
     expect(browserShortcutCommand(key("R", "KeyR", { shift: true }), false)).toBeNull();
   });
+  it("opens downloads and history with platform shortcuts, preserving Hide, Redo and alternate chords", () => {
+    const ctrl = (k: string, shift = false) => ({ ...key(k, `Key${k.toUpperCase()}`, { shift }), metaKey: false, ctrlKey: true });
+    expect(browserShortcutCommand(key("J", "KeyJ", { shift: true }), true)).toBe("browser.downloads");
+    expect(browserShortcutCommand(ctrl("j"), true)).toBe("browser.downloads");
+    expect(browserShortcutCommand(key("y", "KeyY"), true)).toBe("browser.history");
+    expect(browserShortcutCommand(ctrl("h"), true)).toBe("browser.history");
+    expect(browserShortcutCommand(key("н", "KeyY"), true)).toBe("browser.history");
+    for (const e of [key("z", "KeyY"), key("h", "KeyH"), ctrl("y"), ctrl("J", true), key("j", "KeyJ"),
+      { ...ctrl("j"), altKey: true }, { ...ctrl("j"), metaKey: true }, { ...ctrl("j"), isComposing: true }, { ...ctrl("h"), repeat: true }]) {
+      expect(browserShortcutCommand(e, true)).toBeNull();
+    }
+    expect(browserShortcutCommand(ctrl("j"), false)).toBeNull();
+  });
   it("leaves the other keys where they were", () => {
     expect(browserShortcutCommand(key("T", "KeyT", { shift: true }), true)).toBe("browser.reopenClosedTab");
     expect(browserShortcutCommand(key("N", "KeyN", { shift: true }), true)).toBe("browser.newPrivateTab");

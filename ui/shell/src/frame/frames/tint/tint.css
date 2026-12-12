@@ -268,9 +268,8 @@
 /* one field: Browser's address, or the view's title */
 :root[data-frame="tint"] .tint-field {
   flex: 0 1 auto; min-width: 96px; width: clamp(200px, 40cqi, 460px); display: flex; align-items: center; justify-content: center;
-  transition: width .34s var(--tint-ease); --frame-field-grow: 1;
+  --frame-field-grow: 1;
 }
-:root[data-frame="tint"] .tint-field:has(.bb-text:focus-visible, .bb-pill.open) { width: clamp(240px, 52cqi, 600px); }
 :root[data-frame="tint"] .tint-field > * { flex: 1 1 auto; min-width: 0; max-width: 100%; }
 :root[data-frame="tint"] .tint-field .bb-pill { height: var(--tint-btn); margin-left: 0; border-radius: var(--tint-r-md); background: var(--tint-strip); box-shadow: inset 0 0 0 1px var(--tint-strip-edge); font-size: var(--tint-fs-sm); }
 :root[data-frame="tint"] .tint-field .bb-pill:hover { background: var(--tint-strip-on); }

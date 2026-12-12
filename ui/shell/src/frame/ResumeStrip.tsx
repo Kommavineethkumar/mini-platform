@@ -77,9 +77,10 @@ export function ResumeStrip() {
     };
   }, [shown]);
 
-  // UPD-06: the tabs the restored apps list in the sidebar, once their rows have come in.
+  // A hidden strip need not subscribe to every sidebar tab update.
+  if (!shown) return null;
   const sum = resumeSummary(resumeInfo.value, restoredTabCount(sidebarRows.value, resumeInfo.value?.appIds));
-  if (!shown || !sum) return null;
+  if (!sum) return null;
   return (
     <div class="resume-strip" role="group" aria-label="Session restored"
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); dismissResume(); focusFrontView(500); } }}>

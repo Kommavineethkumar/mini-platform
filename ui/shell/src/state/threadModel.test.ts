@@ -42,6 +42,9 @@ describe("layouts and lenses", () => {
 });
 
 describe("defaultLens", () => {
+  it("keeps Browser on Tabs while its last tab is replaced", () => {
+    expect(defaultLens(BROWSER, entries.filter(e => e.appId !== BROWSER))).toBe("tabs");
+  });
   it("is Day for mostly tabs, Stacks for mostly tasks or items, Tabs for mostly chats, runs or sessions", () => {
     expect(defaultLens(BROWSER, entries)).toBe("day");
     expect(defaultLens(NOTES, entries)).toBe("stacks");

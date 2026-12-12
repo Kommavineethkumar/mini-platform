@@ -290,6 +290,7 @@ export function TopBand() {
   // The Browser's bar in the band (state/toolbar.ts): navigation and the domain pill take the title's place, page items join the right group.
   useEffect(() => { wireToolbar(); }, []);
   const bv = bandView.value;
+  const workspaceNamed = sidebarMode.value === "full" || (!bv && !solo && !!workspace);
   const bandRoom = useBandRooms(headerRef, !!bv);
   const bandFit = useBandFit(bv, bandRoom);
   const hideLayouts = bandHidesLayouts.value;
@@ -358,6 +359,7 @@ export function TopBand() {
       {collab && (
         <span class="tb-collab nodrag">
           <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} compact={winW.value < 1100} personalCopy={collab.personalCopy}
+            readOnly={collab.report.readOnly} workspaceLabel={workspaceNamed ? "icon" : "name"}
             onPersonalCopy={inTeamContext.value ? (on) => { setAppCollabMode(collab.appId, on ? "personal" : "team"); } : undefined} />
         </span>
       )}
@@ -365,7 +367,7 @@ export function TopBand() {
       <SeasonChip />
       <ActiveChips />
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
-        {([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={mode === m} />)}
+        {bv ? <PaneCountButton m={mode === 1 ? 2 : 1} on={false} /> : ([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={mode === m} />)}
         <LayoutPickerButton />
       </div>}
       {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}

@@ -33,6 +33,10 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, url: "mini://newtab", web: false }).text).toBe("");
     expect(toolbarState({ ...base, url: "mini://history", web: false }).security).toBe("internal");
   });
+  it.each(["auto", "always", "never"] as const)("shares the %s tab preference with the shell", (tabStrip) => {
+    expect(parseToolbarState(toolbarState({ ...base, tabStrip }))?.tabStrip).toBe(tabStrip);
+    expect(parseToolbarState({ ...toolbarState(base), tabStrip: "both" })?.tabStrip).toBeUndefined();
+  });
   it("reports whether the app is hiding its own bar, so the shell can tell it was heard", () => {
     expect(toolbarState(base).hosted).toBeUndefined();
     expect(toolbarState({ ...base, hosted: true, hostedTabs: true })).toMatchObject({ hosted: true, hostedTabs: true });
@@ -105,10 +109,19 @@ describe("toolbarItems", () => {
     const s = toolbarState(withOffer);
     expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
-  it("puts Bookmark and Reader (BRW-07) in the band and Downloads and Engine in the menu by default; Reader's key is ⇧⌘R", () => {
+  it("keeps bookmarks and downloads visible with tab commands in More", () => {
     const it = byId(base);
-    expect([it.bookmark?.default, it.reader?.default]).toEqual(["band", "band"]);
-    expect([it.downloads?.default, it.engine?.default]).toEqual(["menu", "menu"]);
+    expect(toolbarItems(base).filter(x => x.default === "band" && x.live !== false).map(x => x.id))
+      .toEqual(["bookmark", "downloads"]);
+    expect([it["menu:newTab"]?.default, it.closeTab?.default, it.reader?.default]).toEqual(["menu", "menu", "menu"]);
+    expect(byId({ ...base, reader: "ready" }).reader?.default).toBe("band");
+    for (const kind of ["personal", "project", "private", "agent"]) {
+      expect(byId({ ...base, identity: { kind, label: kind, detail: kind } }).identity?.default).toBe(kind === "personal" ? "menu" : "band");
+    }
+    expect(it["menu:newTab"]?.shortcut).toBe("Mod+T");
+    expect(it.closeTab?.shortcut).toBe("Mod+W");
+    expect(byId({ ...base, tabId: null }).closeTab?.disabled).toBe(true);
+    expect(it.engine?.default).toBe("menu");
     expect(it.reader?.shortcut).toBe("Mod+Shift+R");
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
@@ -154,7 +167,8 @@ describe("toolbarMenu", () => {
   const ids = (i: ToolbarInput) => toolbarMenu(i).map((m) => m.id);
   it("carries what the in-pane More menu had", () => {
     const m = ids(base);
-    for (const id of ["menu:newTab", "menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:share", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
+    expect(m).not.toContain("menu:newTab");
+    for (const id of ["menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:share", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
   });
   it("leaves out what does not apply", () => {
     expect(ids({ ...base, standalone: true })).not.toContain("menu:share");

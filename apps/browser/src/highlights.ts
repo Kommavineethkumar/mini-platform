@@ -106,9 +106,16 @@ export const forgetPageHighlights = (page: HighlightPage, reviewedIds: readonly 
     return clearPage(s, page.url);
   }) : Promise.resolve(false);
 
-/** Write, change or clear the thought beside a highlight. */
-export const setHighlightNote = (page: HighlightPage, id: string, note: string): Promise<boolean> =>
-  allowed(page) ? change((s) => setNote(s, page.url, id, note)) : Promise.resolve(false);
+export class HighlightNoteConflict extends Error {}
+
+/** Compare against what the editor opened, including after each storage retry. */
+export const setHighlightNote = (page: HighlightPage, id: string, note: string, original: string | undefined): Promise<boolean> =>
+  allowed(page) ? change((s) => {
+    const key = pageKey(page.url);
+    const current = key ? s[key]?.items.find((h) => h.id === id) : undefined;
+    if (!current || current.note !== original) throw new HighlightNoteConflict();
+    return setNote(s, page.url, id, note);
+  }) : Promise.resolve(false);
 
 /**
  * A highlight to show once its page is open in Reader: set when a passage kept on another page is opened from the rail (the

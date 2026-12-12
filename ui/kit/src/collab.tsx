@@ -178,6 +178,10 @@ export interface CollabStatusPillProps {
   status?: CollabStatusLike | string;
   /** Narrow homes (a pane under 360 px): the text is hidden visually and stays the accessible name. */
   compact?: boolean;
+  /** Short form for a live editable workspace. Use the icon when surrounding chrome already names it. */
+  workspaceLabel?: "icon" | "name";
+  /** A room may restrict an editor further than the workspace role does. */
+  readOnly?: boolean;
   /** The person is working in their personal copy of this team scope. */
   personalCopy?: boolean;
   /** "Switch to my personal copy" (true) / "Back to team" (false). The button is shown only when this is given. */
@@ -199,8 +203,13 @@ export interface CollabStatusPillProps {
  * Not a live region: callers announce changes themselves, so the pill does not chatter.
  */
 export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
-  const { scope, peers = [], compact, personalCopy = false } = p;
+  const { peers = [], personalCopy = false } = p;
+  const scope = p.readOnly && p.scope.capabilities.canWrite
+    ? { ...p.scope, capabilities: { ...p.scope.capabilities, canWrite: false } }
+    : p.scope;
   const state = collabPillState(scope, personalCopy);
+  const short = state === "edit" && scope.kind === "workspace" && p.status === "live" ? p.workspaceLabel : undefined;
+  const compact = p.compact || short === "icon";
   const offline = p.status === "offline";
   const [own, setOwn] = useState(false);
   const open = p.open ?? own;
@@ -235,10 +244,10 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
           <Icon name={PILL_ICON[state]} size={14} />
           {state === "readonly" && <span class="collab-pill-badge"><Icon name="lock" size={9} stroke={1.8} /></span>}
         </span>
-        <span class="collab-pill-label">{collabPillText(scope, { personalCopy })}</span>
+        <span class="collab-pill-label">{short ? scopeName(scope) : collabPillText(scope, { personalCopy })}</span>
         {offline && <><Icon name="cloudoff" size={13} /><span class="collab-pill-label"> · Offline</span></>}
       </button>
-      {open && <Portal><CollabPopover {...p} id={popId} state={state} offline={offline} anchor={btn} onClose={() => setOpen(false)} /></Portal>}
+      {open && <Portal><CollabPopover {...p} scope={scope} id={popId} state={state} offline={offline} anchor={btn} onClose={() => setOpen(false)} /></Portal>}
     </>
   );
 }

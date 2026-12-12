@@ -113,3 +113,47 @@ test('the DOM-change forward is there when no log is wanted, and absent in sub-f
   assert.equal(subPosts.length, 0, 'sub-frames do not forward it');
   top.happyDOM.abort();
 });
+
+test('Peek takes trusted Shift-clicks on web links only and leaves Escape available to the page', () => {
+  const { w, posts } = page();
+  w.eval(fs.readFileSync(path.join(here, '..', 'page-peek.js'), 'utf8').replace('__MINI_NONCE__', 'n1'));
+  w.document.body.innerHTML = '<a href="/item"><span>Details</span></a>';
+  const link = w.document.querySelector('a');
+  const target = link.firstElementChild;
+  // Dispatch from a nested element. Prevent any navigation after the hook has had its chance.
+  let handled = false;
+  target.addEventListener('click', (e) => { handled = true; e.preventDefault(); });
+  function click(mods = {}, trusted = true) {
+    handled = false;
+    const e = new w.MouseEvent('click', { bubbles: true, composed: true, cancelable: true, button: 0, shiftKey: true, ...mods });
+    if (trusted) Object.defineProperty(e, 'isTrusted', { value: true });
+    target.dispatchEvent(e);
+    return handled;
+  }
+  assert.equal(click({}, false), true);
+  for (const mods of [{ button: 1 }, { shiftKey: false }, { ctrlKey: true }, { metaKey: true }, { altKey: true }]) assert.equal(click(mods), true);
+  link.setAttribute('download', '');
+  assert.equal(click(), true);
+  link.removeAttribute('download');
+  link.setAttribute('contenteditable', 'true');
+  assert.equal(click(), true);
+  link.removeAttribute('contenteditable');
+  link.setAttribute('href', 'mailto:shop@example.org');
+  assert.equal(click(), true);
+  assert.equal(posts.length, 0);
+  link.setAttribute('href', '/item');
+  assert.equal(click(), false);
+  assert.deepEqual(posts, [{ n: 'n1', b: [{ k: 'peekLink', url: 'https://shop.test/item' }] }]);
+
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
+  const consumed = new w.KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
+  Object.defineProperty(consumed, 'isTrusted', { value: true });
+  target.addEventListener('keydown', (e) => e.preventDefault(), { once: true });
+  target.dispatchEvent(consumed);
+  assert.equal(posts.length, 1);
+  const esc = new w.KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+  Object.defineProperty(esc, 'isTrusted', { value: true });
+  assert.equal(w.dispatchEvent(esc), true);
+  assert.deepEqual(posts.slice(1), [{ n: 'n1', b: [{ k: 'peekDismiss' }] }]);
+  w.happyDOM.abort();
+});

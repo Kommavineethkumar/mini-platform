@@ -2909,8 +2909,7 @@ CASES.tint = async (page, width) => {
         await pill.click();
         await twoFrames(page);
         const f1 = await field();
-        const want1 = clamp(240, 0.52, 600, f1.pane);
-        if (!near(f1.field, want1)) problems.push(`the focused address field is ${Math.round(f1.field)} wide, wanted clamp(240, 52%, 600) = ${Math.round(want1)}`);
+        if (!f1 || !near(f1.field, f0.field)) problems.push('the address field changed width on focus');
       } else problems.push('no address pill in the field');
     }
   } else {

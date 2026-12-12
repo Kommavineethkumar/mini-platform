@@ -40,11 +40,10 @@ export function setOverlayReady(fn: OverlayReady | null): void {
 }
 
 /**
- * The longest an overlay stays invisible waiting for the host. On macOS the answer to `occlude` is one IPC round trip
- * (the shell is lifted above the pages, or there are no pages to picture): well under 50 ms. Past this cap something
- * is wrong (a hidden window, a stuck desktop), and a menu that is present but invisible is worse than one that shows.
+ * Emergency fallback for a stalled desktop. Allow the native snapshot deadline (1500 ms), the paint
+ * acknowledgement deadline (600 ms) and IPC delivery. A responsive host resolves as soon as it is ready.
  */
-export const OVERLAY_READY_CAP_MS = 250;
+export const OVERLAY_READY_CAP_MS = 2300;
 
 /**
  * For overlays that must never be seen behind a native page: false until the host says the pages are out of the way,
@@ -61,7 +60,7 @@ export function useOverlayReady(capMs = OVERLAY_READY_CAP_MS): boolean {
     const p = ready?.();
     if (!p) { setOk(true); return; }
     const t = setTimeout(() => { if (live) setOk(true); }, capMs);
-    void p.then(() => { if (live) setOk(true); });
+    void p.then(() => { if (live) { clearTimeout(t); setOk(true); } });
     return () => { live = false; clearTimeout(t); };
   }, []);
   return ok;

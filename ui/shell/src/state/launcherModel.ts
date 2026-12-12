@@ -112,8 +112,6 @@ export interface LauncherGroups {
   results: LauncherApp[] | null;
 }
 
-const byName = (a: ShellApp, b: ShellApp) => a.manifest.name.localeCompare(b.manifest.name, undefined, { sensitivity: "base" });
-
 /** Palette items for apps: the same ranking the palette uses, so "Open app…" and the launcher agree. */
 export function appItems(apps: ShellApp[], installs?: ReadonlyMap<string, readonly InstallLike[]>): PaletteItem[] {
   return apps.map((a) => ({ id: `app:${a.id}`, kind: "app" as const, title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? "", ...badgesOf(a, installs?.get(a.id)).map((b) => (b.origin === "org" ? `organisation org ${b.label}` : "personal"))], data: { appId: a.id } }));
@@ -130,17 +128,18 @@ export function groupApps(launchable: ShellApp[], o: { pinned: readonly string[]
     const badges = badgesOf(a, installs);
     return { app: a, pinned: pin.has(a.id), origin: badges[0]!.origin, badges, required: installs?.length ? installs.some((i) => i.required && i.enabled) : !!a.required };
   };
+  const by = new Map<string, ShellApp>();
+  for (const app of launchable) by.set(app.id, app);
   const q = (o.query ?? "").trim();
   if (q) {
-    const by = new Map(launchable.map((a) => [a.id, a]));
     const ranked = rankItems(appItems(launchable, o.installs), q, "apps", Infinity);
     const results = ranked.map((i) => by.get((i.data as { appId: string }).appId)).filter((a): a is ShellApp => !!a).map(row);
     return { pinned: [], recent: [], all: [], results };
   }
-  const by = new Map(launchable.map((a) => [a.id, a]));
   const pinned = o.pinned.map((id) => by.get(id)).filter((a): a is ShellApp => !!a).map(row);
   const recent = o.recent.map((id) => by.get(id)).filter((a): a is ShellApp => !!a && !pin.has(a.id)).slice(0, RECENT_SHOWN).map(row);
-  const all = [...launchable].sort(byName).map(row);
+  const { compare } = new Intl.Collator(undefined, { sensitivity: "base" });
+  const all = [...launchable].sort((a, b) => compare(a.manifest.name, b.manifest.name)).map(row);
   return { pinned, recent, all, results: null };
 }
 

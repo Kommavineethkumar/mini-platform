@@ -86,6 +86,44 @@ try {
     await pg.close();
     console.log('ok   panes: under a frame the rounded group clips its square panes');
   }
+
+  // Native browser pages intercept presses above the shell, even above its grips. Model that ordering
+  // with raised frame hosts and exercise the real resize handlers on both sides of the divider.
+  if (process.env.TEST_BASE_URL) {
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+    await pg.route('**/api/v1/**', route => route.fulfill({ json: { token: 'test', status: { state: 'stopped' } } }));
+    await pg.route('**/apps/dev.mini.browser/**', route => route.fulfill({ contentType: 'text/html', body: '<p>Page</p>' }));
+    await pg.goto(`${process.env.TEST_BASE_URL}/lab/band/index.html`);
+    await pg.waitForFunction(() => !!window.__lab);
+    await pg.addStyleTag({ content: '.fl-host { z-index: 999 !important; }' });
+    await pg.evaluate(async () => {
+      const { bootstrap } = await import('/src/api/client.ts');
+      await bootstrap();
+      const { store } = window.__lab;
+      const appId = 'dev.mini.browser';
+      store.apps.value = store.apps.value.map(app => app.id === appId
+        ? { ...app, manifest: { ...app.manifest, capabilities: [{ id: 'host.webview' }] } } : app);
+      store.layout.value = { mode: 1, items: [{ id: 'a', appId, viewId: 'main', slot: 'pane' }] };
+    });
+    await pg.waitForSelector('.fl-host:not([data-hidden])');
+    await pg.evaluate(() => window.__lab.store.setMode(2));
+    await pg.locator('.slot-empty .apps').getByRole('button', { name: 'Browser' }).click();
+    assert.deepEqual(await pg.evaluate(() => window.__lab.store.layout.value.items.find(item => item.id !== 'a')?.params), { fresh: true });
+    const grip = pg.locator('.grip.v');
+    await pg.waitForFunction(() => document.querySelectorAll('.fl-host:not([data-hidden])').length === 2);
+    for (const side of [-1, 1]) {
+      const r = await grip.boundingBox();
+      const x = r.x + r.width / 2 + side * 5, y = r.y + r.height / 2;
+      await pg.mouse.move(x, y);
+      await pg.mouse.down();
+      await pg.mouse.move(x - side * 100, y, { steps: 8 });
+      await pg.mouse.up();
+      const end = await grip.boundingBox();
+      assert.ok((r.x - end.x) * side > 80, `native page intercepted the drag at offset ${side * 5}`);
+    }
+    await pg.close();
+    console.log('ok   panes: a browser split resizes from either side with raised pages');
+  }
 } finally {
   await browser.close();
 }

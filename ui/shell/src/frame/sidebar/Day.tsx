@@ -1,7 +1,7 @@
 // Day layout (direction 06): today on a time spine with a red Now line; earlier hours folded into one row; snoozed
 // entries under "Later" (Tonight / Tomorrow / Mon 9:00).
 import { buildDay, keyOf, type SbEntry } from "../../state/sidebarModel";
-import { closedRows, entries, folded, now, toggleFold } from "../../state/sidebar";
+import { closedRows, sidebarLayoutEntries as entries, folded, now, toggleFold } from "../../state/sidebar";
 import { closedToday } from "../../state/sidebarHistory";
 import { EntryIcon, EntryRow, Moon, type MenuAt } from "./rows";
 import { ClosedToday } from "./ClosedTabs";
