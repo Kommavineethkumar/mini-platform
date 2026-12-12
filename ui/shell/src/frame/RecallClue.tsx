@@ -35,6 +35,9 @@
 // one thing (a page, a note, a file) by where it stood and what stood beside it. It opens on its own when the search
 // already said what stood beside the thing ("the pdf left of notes"). A pick there is handed on as `thing:<id>/<n>`
 // (so the palette runs `recall:thing:<id>/<n>`, which opens that one view beside the pane you are in, with Undo).
+//
+// The sentence saying why (state/recallWhy.ts): a pick carries what its result said it fit and missed, and the toast that
+// says it came back repeats it ("Brought back Browser, Notes from yesterday. It fit yesterday, with Browser for sure.").
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import {
@@ -45,6 +48,7 @@ import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
 import { forgetRecalledLayout, noteNotIt, notItMarks, recallAppName, recallRecord, unforgetRecalledLayout, type ForgottenLayout } from "../state/layoutRecallStore";
 import { shapeLabel } from "../state/savedLayouts";
 import { sketchFromQuery, sketchPlaces } from "../state/recallSketch";
+import { clueWhy, withWhy } from "../state/recallWhy";
 import { RecallSketch } from "./RecallSketch";
 import "./recallClue.css";
 
@@ -228,7 +232,10 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
   const pickPanes = (e: RecallEntry) => setPicking({ id: e.id, picks: startingPicks(e, clues.apps) });
   const pickedEntry = picking ? results.find((r) => r.entry.id === picking.id)?.entry : undefined;
   const togglePane = (i: number) => setPicking((p) => (p ? { ...p, picks: p.picks.includes(i) ? p.picks.filter((x) => x !== i) : [...p.picks, i].sort((a, b) => a - b) } : p));
-  const restoreSome = () => { if (picking?.picks.length) onPick(`${picking.id}@${picking.picks.join(",")}`); };
+  // A pick says why it fit, the words its result showed, for the toast that says it came back (none with no clue picked).
+  const pickWhy = (r: (typeof results)[number] | undefined) => (r && anyClue ? clueWhy(r) : "");
+  const pickLayout = (e: RecallEntry) => onPick(withWhy(e.id, pickWhy(results.find((r) => r.entry.id === e.id))));
+  const restoreSome = () => { if (picking?.picks.length) onPick(withWhy(`${picking.id}@${picking.picks.join(",")}`, pickWhy(results.find((r) => r.entry.id === picking.id)))); };
   const cancelPick = () => { setPicking(null); list.current?.focus({ preventScroll: true }); };
 
   const notIt = (sig: string) => {
@@ -263,7 +270,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
     else if (e.key === "Home") { e.preventDefault(); setActive(0); }
     else if (e.key === "End") { e.preventDefault(); setActive(results.length - 1); }
-    else if (e.key === "Enter" && cur) { e.preventDefault(); onPick(cur.entry.id); }
+    else if (e.key === "Enter" && cur) { e.preventDefault(); pickLayout(cur.entry); }
     else if (e.key === "ArrowRight" && cur) { e.preventDefault(); pickPanes(cur.entry); }
     else if ((e.key === "Delete" || e.key === "Backspace") && e.shiftKey && cur) { e.preventDefault(); forget(cur.entry); }
     else if ((e.key === "Delete" || e.key === "Backspace") && cur) { e.preventDefault(); notIt(cur.entry.sig); }
@@ -353,7 +360,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
           const why = [anyClue ? clueLine(r) : "", r.notIt ? "You said Not it before." : ""].filter(Boolean).join(" ");
           return (
             <div key={e.sig} id={`rcl-opt-${e.id}`} class="rcl-opt" role="option" aria-selected={selected} onMouseMove={() => { if (!selected) setActive(i); }}
-              onClick={() => onPick(e.id)}>
+              onClick={() => pickLayout(e)}>
               <div class="rcl-opt-main">
                 <span class="a">{recallApps(e, recallAppName)}</span>
                 <span class="b">{[recallWhen(e.at, now), shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · ")}</span>
