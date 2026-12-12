@@ -32,8 +32,10 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
   const [open, setOpen] = useState<{ entry: Summary; detail: Details }>();
   const [review, paintReview] = useState<{ choice: Choice }>();
   const activeReview = useRef<typeof review>();
+  const composingReason = useRef(false);
   const setReview = (choice?: Choice) => {
     const next = choice ? { choice } : undefined;
+    composingReason.current = false;
     activeReview.current = next;
     paintReview(next);
   };
@@ -79,7 +81,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     const detail = await get(entry);
     if (current()) setOpen({ entry, detail });
   });
-  const confirm = (entry: Summary, detail: Details, reviewed: NonNullable<typeof review>) => perform(async () => {
+  const confirm = (entry: Summary, detail: Details, reviewed: NonNullable<typeof review>) => composingReason.current ? undefined : perform(async () => {
     if (activeReview.current !== reviewed || !detail.currentProposal || !detail.decisionBinding) return;
     const { choice } = reviewed;
     const comment = choice === "changes_requested" ? currentReason.current.trim() : null;
@@ -136,7 +138,15 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
         : !open.detail.decisionBinding ? <p>{open.detail.currentProposal ? "The work has changed. A new share is needed before deciding." : "This proposal was superseded. It is available as history only."}</p>
         : review ? <>
           <p>Record your team’s response for revision {open.entry.proposalRevision} only.</p>
-          {review.choice === "changes_requested" && <TextArea label="Reason for requested changes" disabled={busy} value={reason} onInput={setReason} maxLength={500} />}
+          {review.choice === "changes_requested" && <div
+            onCompositionStart={() => { if (activeReview.current === review) composingReason.current = true; }}
+            onCompositionEnd={event => {
+              if (activeReview.current !== review || !(event.target instanceof HTMLTextAreaElement)) return;
+              setReason(event.target.value);
+              composingReason.current = false;
+            }}>
+            <TextArea label="Reason for requested changes" disabled={busy} value={reason} onInput={setReason} maxLength={500} />
+          </div>}
           <Button disabled={busy} onClick={() => setReview(undefined)}>Cancel decision</Button>
           <Button kind="primary" disabled={busy || (review.choice === "changes_requested" && !reason.trim())}
             onClick={() => void confirm(open.entry, open.detail, review)}>Record team response</Button>

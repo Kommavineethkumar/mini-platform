@@ -28,6 +28,8 @@ export function App() {
   const [mode, setMode] = useState<"checkins" | "gates" | "check">("checkins");
   const [form, paintForm] = useState<Draft>(empty), [health, paintHealth] = useState<Health>("on_track"), [share, paintShare] = useState(false);
   const currentForm = useRef(form), currentHealth = useRef(health), currentShare = useRef(share);
+  const composingDraft = useRef(new Set<string>());
+  useLayoutEffect(() => () => { composingDraft.current.clear(); }, [mode, ctx]);
   const setForm = (next: Draft | ((current: Draft) => Draft)) => {
     currentForm.current = typeof next === "function" ? next(currentForm.current) : next;
     paintForm(currentForm.current);
@@ -43,6 +45,8 @@ export function App() {
   const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
   const [newItem, paintNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const currentNewItem = useRef("");
+  const composingSignoff = useRef(false);
+  useLayoutEffect(() => () => { composingSignoff.current = false; }, [ctx, mode, selected]);
   const setNewItem = (text: string) => {
     currentNewItem.current = text;
     paintNewItem(text);
@@ -283,7 +287,7 @@ export function App() {
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
       <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
       <Button onClick={() => {
-        if (activeContext.current !== ctx) return;
+        if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
         mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(currentForm.current)}`, send: false, source: "checkin" } });
       }}>Ask Agent to refine</Button></div>
       <div class="actions"><Button disabled={busy} onClick={() => void pullSources()}>Pull from sources</Button></div>
@@ -298,9 +302,16 @@ export function App() {
         </div>; })}
         <div class="actions"><Button disabled={picked.size === 0} onClick={() => { draftRevision.current++; const chosen = gathered.items.filter((i: Candidate) => picked.has(i.key)).map((i: Candidate) => ({ ...i, bucket: moved[i.key] ?? i.bucket })); const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
       </section> : null}
-      <TextArea label="Completed" value={form.done} onInput={v => patch("done", v)} rows={3} />
-      <TextArea label="Up next" value={form.next} onInput={v => patch("next", v)} rows={3} />
-      <TextArea label="Blockers" value={form.blockers} onInput={v => patch("blockers", v)} rows={3} />
+      {([["done", "Completed"], ["next", "Up next"], ["blockers", "Blockers"]] as const).map(([field, label]) => (
+        <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
+          onCompositionEnd={event => {
+            if (activeContext.current !== ctx || !(event.target instanceof HTMLTextAreaElement)) return;
+            patch(field, event.target.value);
+            composingDraft.current.delete(field);
+          }}>
+          <TextArea label={label} value={form[field]} onInput={value => patch(field, value)} rows={3} />
+        </div>
+      ))}
       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
       {heldCheckin && <div class="stack">
@@ -313,7 +324,7 @@ export function App() {
         </>}
       </div>}
       <Button kind="primary" disabled={busy || !!heldCheckin} onClick={() => {
-        if (posting.current || activeContext.current !== ctx) return;
+        if (posting.current || activeContext.current !== ctx || composingDraft.current.size > 0) return;
         posting.current = true;
         const submitted = { ...currentForm.current, health: currentHealth.current };
         const shareSnapshot = currentShare.current;
@@ -387,9 +398,15 @@ export function App() {
           setSignReadAttempt(attempt => attempt + 1);
         }}>Reload sign-offs</Button></div>}
         {checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
-        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => {
+        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass"
+          onCompositionStart={() => { composingSignoff.current = true; }}
+          onCompositionEnd={text => {
+            if (activeContext.current !== ctx || !composingSignoff.current) return;
+            setNewItem(text);
+            composingSignoff.current = false;
+          }} /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => {
           const text = currentNewItem.current;
-          if (!text.trim()) return;
+          if (composingSignoff.current || !text.trim()) return;
           runSigns(() => saveSigns([...checklist, { id: crypto.randomUUID(), title: text.trim(), reviewedAt: null }], () => {
             if (currentNewItem.current === text) setNewItem("");
           }));

@@ -14,13 +14,16 @@ const parseEnv = (t: string) => Object.fromEntries(t.split(/\r?\n/).flatMap((lin
 interface Draft { id: string; name: string; shell: string; args: string; cwd: string; env: string; scheme: string; host: string | null }
 const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (!a || /[\s"'\\]/.test(a) ? `"${a.replace(/["\\]/g, "\\$&")}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme, host: sshHost(p) });
 
-export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(next: Profile[]): void; onClose(): void }) {
+export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(next: Profile[]): void | Promise<void>; onClose(): void }) {
   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
   const [list, showList] = useState<Profile[]>(custom);
   const currentList = useRef(list);
   const closed = useRef(false);
+  const saving = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const setList = (update: (previous: Profile[]) => Profile[]) => {
-    if (closed.current) return;
+    if (closed.current || saving.current) return;
     currentList.current = update(currentList.current);
     showList(currentList.current);
   };
@@ -33,7 +36,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
     showEdit(next);
   };
   const beginEdit = (id?: string, ssh = false) => {
-    if (closed.current || draft.current) return;
+    if (closed.current || saving.current || draft.current) return;
     const profile = id === undefined ? { ...DEFAULT_PROFILE, id: "", name: "" } : currentList.current.find(p => p.id === id);
     if (profile) setEdit({ ...toDraft(profile), host: ssh ? "" : sshHost(profile) });
   };
@@ -44,10 +47,16 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
     if (draft.current) setEdit({ ...draft.current, [key]: value });
   };
 
-  const finish = (save: boolean) => {
-    if (closed.current || (save && draft.current)) return;
+  const finish = async (save: boolean) => {
+    if (closed.current || saving.current || (save && draft.current)) return;
+    if (save) {
+      saving.current = true;
+      setBusy(true); setSaveFailed(false);
+      try { await props.onSave(currentList.current); }
+      catch { setSaveFailed(true); return; }
+      finally { saving.current = false; setBusy(false); }
+    }
     closed.current = true;
-    if (save) props.onSave(currentList.current);
     props.onClose();
   };
   const commit = () => {
@@ -73,8 +82,9 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
       onClose={() => finish(false)}
       footer={edit
         ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!edit.name.trim() || (edit.host !== null && !isSshHost(edit.host.trim()))}>Keep</Button></>
-        : <><Button onClick={() => beginEdit()}>New profile</Button><Button onClick={() => beginEdit(undefined, true)}>New SSH host</Button><span style={{ flex: 1 }} /><Button onClick={() => finish(false)}>Cancel</Button><Button kind="primary" onClick={() => finish(true)}>Save</Button></>}
+        : <><Button disabled={busy} onClick={() => beginEdit()}>New profile</Button><Button disabled={busy} onClick={() => beginEdit(undefined, true)}>New SSH host</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={() => void finish(false)}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void finish(true)}>{busy ? "Saving…" : "Save"}</Button></>}
     >
+      {saveFailed && <p role="alert">Couldn’t save Terminal profiles. Your edits are still here. Try saving again.</p>}
       {edit ? (
         <div class="pform" onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}>
@@ -107,8 +117,8 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
             <div class="prow" key={p.id}>
               <b>{p.name}</b><span class="muted">{[sshHost(p) ? "ssh" : p.shell || "login shell", sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
-              <LinkButton onClick={() => beginEdit(p.id)}>Edit</LinkButton>
-              <LinkButton tone="danger" onClick={() => remove(p.id)}>Delete</LinkButton>
+              <LinkButton disabled={busy} onClick={() => beginEdit(p.id)}>Edit</LinkButton>
+              <LinkButton tone="danger" disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>
             </div>
           ))}
           {!list.length && <p class="muted" style={{ fontSize: "12.5px" }}>No custom profiles yet.</p>}

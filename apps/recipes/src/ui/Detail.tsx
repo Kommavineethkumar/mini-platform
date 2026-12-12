@@ -1,7 +1,7 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
 import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, askSteps, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
@@ -10,7 +10,10 @@ export function initialValues(recipe: Recipe, given?: Record<string, string>): R
   return Object.fromEntries(recipe.inputs.map((i) => [i.name, given?.[i.name] ?? i.default ?? ""]));
 }
 
-export function InputsForm({ recipe, values, onChange }: { recipe: Recipe; values: Record<string, string>; onChange: (v: Record<string, string>) => void }) {
+export function InputsForm({ recipe, values, onChange, onComposition }: {
+  recipe: Recipe; values: Record<string, string>; onChange: (v: Record<string, string>) => void;
+  onComposition?: (name: string, composing: boolean) => void;
+}) {
   const draft = useRef(values);
   draft.current = values;
   if (!recipe.inputs.length) return <div class="rc-sub">This recipe needs no inputs.</div>;
@@ -21,7 +24,10 @@ export function InputsForm({ recipe, values, onChange }: { recipe: Recipe; value
         const label = `${i.label}${i.required ? "" : " (optional)"}`;
         if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
         return (
-          <Field key={i.name} label={label} value={values[i.name] ?? ""} onInput={set} placeholder={i.placeholder ?? (i.type === "url" ? "https://…" : "")}
+          <Field key={i.name} label={label} value={values[i.name] ?? ""} onInput={set}
+            onCompositionStart={onComposition && (() => onComposition(i.name, true))}
+            onCompositionEnd={onComposition && (value => { set(value); onComposition(i.name, false); })}
+            placeholder={i.placeholder ?? (i.type === "url" ? "https://…" : "")}
             type={i.type === "url" ? "url" : "text"} mono={i.type === "path"} icon={i.type === "url" ? "link" : i.type === "path" ? "file" : undefined}
             hint={i.type === "path" ? "A path inside the workspace; ${workspace} is its folder." : undefined} />
         );
@@ -39,6 +45,12 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   }, [presetInputs]);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const composing = useRef(new Set<string>());
+  const visible = useRef(false);
+  useLayoutEffect(() => {
+    visible.current = true;
+    return () => { visible.current = false; };
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
   const [background, setBackground] = useState(false);
@@ -58,7 +70,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   const activeReview = useRef<symbol | null>(null);
   const closeReview = () => { activeReview.current = null; setReview(null); };
   const run = async (confirmed?: number[], token?: symbol) => {
-    if (running.current || (confirmed ? token !== activeReview.current : activeReview.current !== null)) return;
+    if (!visible.current || composing.current.size > 0 || running.current || (confirmed ? token !== activeReview.current : activeReview.current !== null)) return;
     setError(null); setResult(null);
     const reviewed = draft.current;
     try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
@@ -80,7 +92,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   };
 
   return (
-    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { closeReview(); onClose(); }} label={`Recipe ${recipe.title}`}
+    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { if (visible.current) { visible.current = false; closeReview(); onClose(); } }} label={`Recipe ${recipe.title}`}
       footer={<>
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
         <span style={{ flex: 1 }} />
@@ -112,7 +124,10 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
 
       <div><div class="lbl">What it does</div><StepsPreview recipe={recipe} /></div>
 
-      <InputsForm recipe={recipe} values={values} onChange={editValues} />
+      <InputsForm recipe={recipe} values={values} onChange={editValues} onComposition={(name, active) => {
+        if (active) composing.current.add(name);
+        else composing.current.delete(name);
+      }} />
 
       {preview && (
         <div>

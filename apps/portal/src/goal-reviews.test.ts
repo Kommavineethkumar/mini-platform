@@ -119,7 +119,7 @@ it.each(["place", "release"] as const)("keeps a cancelled goal acceptance hold %
   expect(writes().map(call => call[1])).toEqual([mode === "place" ? "POST" : "DELETE"]);
 });
 
-it.each(["cancel", "submit"] as const)("uses only the active receiving-team decision on %s", async action => {
+it.each(["cancel", "submit", "compose"] as const)("uses only the active receiving-team decision on %s", async action => {
   const workspace = "support", shareId = "fixture-share", decisionBinding = "b".repeat(64);
   const path = "/workspaces/support/goal-reviews";
   let decision: { choice: string; reason: string; changesApplied: false } | null = null;
@@ -146,8 +146,19 @@ it.each(["cancel", "submit"] as const)("uses only the active receiving-team deci
   await act(() => type("Earlier reason"));
   const record = need(button("Record team response"), "decision button");
   const cancel = need(button("Cancel decision"), "cancel button");
+  if (action === "compose") {
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type("Unfinished feedback");
+      record.click();
+    });
+    expect(request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
+  }
   await act(() => {
-    type("Latest review reason");
+    if (action === "compose") {
+      input.value = "Latest review reason";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    } else type("Latest review reason");
     if (action === "cancel") cancel.click();
     record.click(); record.click();
   });
