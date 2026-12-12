@@ -8,7 +8,7 @@ import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from
 import { personaPrompt } from "../core/prompt";
 import { parseModelKey } from "../core/tools";
 import { BotFace } from "./BotFace";
-import { deadLetterEvidence, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
+import { deadLetterEvidence, heldKeyWitness, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
@@ -978,21 +978,24 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
     }
   };
   useEffect(() => { setDeciding({}); setChecked({}); setNote(""); void load(); }, [conv.id]);
-  const recover = async (key: string, decision?: "ran" | "rerun") => {
+  const recover = async (entry: IdempotencyEntry, decision?: "ran" | "rerun") => {
+    const { key } = entry;
+    const witness = heldKeyWitness(entry);
+    if (decision && !checked[witness]) return;
     setBusy(key);
     setNote("");
     try {
-      const r = await c.recoverHeldKey(conv.id, key, decision);
+      const r = decision ? await c.recoverHeldKey(conv.id, key, decision, witness) : await c.recoverHeldKey(conv.id, key, undefined);
       const said = recoveryNote(r);
       if (said === undefined) {
-        setDeciding((d) => ({ ...d, [key]: true }));
+        setDeciding((d) => ({ ...d, [witness]: true }));
         setNote(r.status === "unknown" && r.legacy
           ? "An older version claimed this key without recording its firing, so whether its event ran is unknown. Check what it did, then choose."
           : r.status === "unknown" && r.deadLetterId
             ? `Its firing was being held as dead letter ${r.deadLetterId}, which is not there. Check whether the event was handled, then choose.`
             : "Its run ended without settling it, and what it did is unknown. Check what it did, then choose.");
       } else {
-        setDeciding(({ [key]: _d, ...rest }) => rest);
+        setDeciding(({ [witness]: _d, ...rest }) => rest);
         setNote(said);
       }
     } catch (e) {
@@ -1006,21 +1009,22 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
     <section class="bs-card" aria-label="Held trigger keys">
       <div class="bs-card-title">Held trigger keys{keys.length ? <Chip>{keys.length}</Chip> : null}</div>
       {failed !== undefined ? <LoadFailed what="held trigger keys" reason={failed} onRetry={() => void load()} /> : keys.length ? keys.map((k) => {
-        const decide = !!(deciding[k.key] || k.unknownSince);
+        const witness = heldKeyWitness(k);
+        const decide = !!(deciding[witness] || k.unknownSince);
         return (
           <div class="bs-dlq-row" key={k.key} data-key={k.key}>
             <span class="bd-text">
               <span class="bd-t">{k.key}</span>
               <span class="bd-s">{[k.source, `claimed ${keyAge(k.at)} ago`, keyState(k)].filter(Boolean).join(" · ")}</span>
-              {decide && <label class="br-check"><input type="checkbox" checked={!!checked[k.key]} disabled={!!busy} onChange={(e) => setChecked((x) => ({ ...x, [k.key]: e.currentTarget.checked }))} /> I checked what this firing already did.</label>}
+              {decide && <label class="br-check"><input type="checkbox" checked={!!checked[witness]} disabled={!!busy} onChange={(e) => setChecked((x) => ({ ...x, [witness]: e.currentTarget.checked }))} /> I checked what this firing already did.</label>}
             </span>
             {decide ? (
               <>
-                <Button size="sm" kind="primary" label={`It ran: ${k.key}`} disabled={!!busy || !checked[k.key]} onClick={() => void recover(k.key, "ran")}>It ran</Button>
-                <Button size="sm" kind="ghost" label={`Let it run again: ${k.key}`} disabled={!!busy || !checked[k.key]} onClick={() => void recover(k.key, "rerun")}>Let it run again</Button>
+                <Button size="sm" kind="primary" label={`It ran: ${k.key}`} disabled={!!busy || !checked[witness]} onClick={() => void recover(k, "ran")}>It ran</Button>
+                <Button size="sm" kind="ghost" label={`Let it run again: ${k.key}`} disabled={!!busy || !checked[witness]} onClick={() => void recover(k, "rerun")}>Let it run again</Button>
               </>
             ) : (
-              <Button size="sm" kind="ghost" label={`Recover key: ${k.key}`} disabled={!!busy} onClick={() => void recover(k.key)}>{busy === k.key ? "Checking…" : "Recover"}</Button>
+              <Button size="sm" kind="ghost" label={`Recover key: ${k.key}`} disabled={!!busy} onClick={() => void recover(k)}>{busy === k.key ? "Checking…" : "Recover"}</Button>
             )}
           </div>
         );

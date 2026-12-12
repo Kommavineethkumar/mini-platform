@@ -1950,7 +1950,7 @@ export class Controller {
   reconcileDeadLetter(...a: Parameters<BotActions["reconcileDeadLetter"]>) { return this.bots((b) => b.reconcileDeadLetter(...a)); }
   importLegacyDeadLetters(oldWritersStopped: boolean) { return this.bots((b) => b.importLegacyDeadLetters(oldWritersStopped)); }
   listHeldKeys(convId: string) { return this.bots((b) => b.listHeldKeys(convId)); }
-  recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun") { return this.bots((b) => b.recoverHeldKey(convId, key, decision)); }
+  recoverHeldKey(...a: Parameters<BotActions["recoverHeldKey"]>) { return this.bots((b) => b.recoverHeldKey(...a)); }
 
   // ---------------------------------------------------------------- playbooks (controllerPlaybooks.ts; Prompt 42)
 

@@ -837,9 +837,10 @@ export class BotActions {
    * only what it can prove (revoked before a run, or settled to the dead letter it was held as); an unknown outcome
    * needs the person's `decision`: `ran` keeps it as fired, `rerun` gives it back so a repeat of the event may run.
    */
-  async recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun"): Promise<IdempotencyRecovery> {
+  async recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun", reviewed?: string): Promise<IdempotencyRecovery> {
+    if (decision && !reviewed) throw new Error("Check the exact firing before deciding its outcome.");
     try {
-      return await recoverTriggerIdempotency(this.h.kv, convId, key, Date.now(), decision ? { decision } : {});
+      return await recoverTriggerIdempotency(this.h.kv, convId, key, Date.now(), decision ? { decision, reviewed } : {});
     } finally {
       // A key settled to its held dead letter (or a decision that fenced one) changes what the queue shows.
       await this.loadDeadLetters(this.deadLetterScope);
