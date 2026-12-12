@@ -210,7 +210,8 @@ describe("Porthole in the composer", () => {
     const live = state(running(browsing()));
     const current = { ...c, state: live };
     await show(current, live);
-    const stop = root.querySelector<HTMLButtonElement>(".ph-stop")!;
+    const stop = root.querySelector<HTMLButtonElement>(".ph-stop");
+    if (!stop) throw new Error("Missing Stop button for the original run");
     current.state = state(running(browsing({ id: "replacement" })));
     await act(() => { stop.click(); });
     expect(calls).toEqual([]);
