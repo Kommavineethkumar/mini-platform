@@ -4,6 +4,7 @@
 // This is a place the Browser sends tab data out (docs/design/cross-app-flow.md): the page's address and title go to
 // Notes as view params. So it follows the rule of every other exit: a private tab is refused before anything of it is
 // read, with the same words, and nothing else of the tab goes along (no id, profile, engine, cookie or page text).
+import { effect } from "@preact/signals";
 import { mini } from "./mini";
 import { tabs } from "./state";
 import { quietToast } from "./live";
@@ -36,4 +37,52 @@ export function openKeptAbout(tabId: string): void {
   const params = keptAboutParams(tab);
   if (!params) { quietToast("Only pages on the web can be looked up in Notes."); return; }
   mini.ui.openView({ app: KEPT_ABOUT_NOTES_APP, view: KEPT_ABOUT_VIEW, slot: "sidebar-panel", params });
+  follow.last = JSON.stringify(params);
+  startFollowing();
+}
+
+// ---------------------------------------------------------------- following the tab in front
+// Once the person opened the panel from here, it follows the tab in front: another page in the same tab, or another tab, and
+// the open panel is told the new page (debounced, so a run of redirects asks once). The shell hands it over only while the
+// panel is open (`openView` with `ifOpen`): it never opens the panel again, and never takes the focus. A private tab is
+// passed over before its address or title is read, as above: the panel keeps the last page it was told. So is a page not on
+// the web (the start page, history), which has nothing to look up.
+
+/** How long the tab in front must stay on one page before the panel is told about it. */
+export const KEPT_ABOUT_FOLLOW_MS = 400;
+
+const follow: { on: boolean; last: string; timer: ReturnType<typeof setTimeout> | undefined; stop: (() => void) | undefined } = { on: false, last: "", timer: undefined, stop: undefined };
+
+/** The params the panel would be told for the tab in front, or null to tell it nothing. Reads `private` before anything else. */
+export function followParams(tab: { url: string; title?: string; private?: boolean } | null | undefined): { url: string; title: string } | null {
+  if (!tab || tab.private) return null;
+  return keptAboutParams(tab);
+}
+
+function tellPanel(): void {
+  follow.timer = undefined;
+  const { tabs: list, activeId } = tabs.peek() as { tabs: { id: string; url: string; title?: string; private?: boolean }[]; activeId?: string };
+  const params = followParams(list.find((t) => t.id === activeId));
+  if (!params) return;
+  const key = JSON.stringify(params);
+  if (key === follow.last) return;
+  follow.last = key;
+  try { mini.ui.openView({ app: KEPT_ABOUT_NOTES_APP, view: KEPT_ABOUT_VIEW, slot: "sidebar-panel", params, ifOpen: true }); } catch { /* outside the shell */ }
+}
+
+function startFollowing(): void {
+  if (follow.on) return;
+  follow.on = true;
+  follow.stop = effect(() => {
+    void tabs.value;
+    if (follow.timer) clearTimeout(follow.timer);
+    follow.timer = setTimeout(tellPanel, KEPT_ABOUT_FOLLOW_MS);
+  });
+}
+
+/** Tests: forget that the panel was opened, and stop following. */
+export function resetKeptAboutFollow(): void {
+  follow.stop?.();
+  if (follow.timer) clearTimeout(follow.timer);
+  follow.on = false; follow.last = ""; follow.timer = undefined; follow.stop = undefined;
 }

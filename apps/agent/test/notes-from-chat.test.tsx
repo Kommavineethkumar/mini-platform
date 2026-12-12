@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
-import { NOTES_FROM_CHAT_LABEL, notesFromChatView, openNotesFromChat } from "../src/ui/notesFromChat";
+import { NOTES_FROM_CHAT_LABEL, SAVE_SELECTION_MAX, notesFromChatView, openNotesFromChat, openSaveToNotes, saveToNotesView, selectionIn } from "../src/ui/notesFromChat";
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
 
@@ -76,5 +76,50 @@ describe("Notes from this chat", () => {
     expect(openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "about", slot: "sidebar-panel", params: { kinFrom: id, title: "Scout" } });
     // The menu closed.
     expect(document.querySelector('[role="menu"][aria-label="Actions for Scout"]')).toBeNull();
+  });
+});
+
+describe("Save to Notes from an answer", () => {
+  it("opens Notes' sheet with the answer, citing the chat by id, and only that", () => {
+    expect(saveToNotesView({ id: "conv_ring", title: " Ring\n buffers " }, "  Use a ring buffer.  ")).toEqual({
+      app: "dev.mini.notes", view: "capture", slot: "pane",
+      params: { capture: { title: "Ring buffers", text: "Use a ring buffer.", app: "Agent", prefer: "page" }, kinFrom: "conv_ring" },
+    });
+    // The part selected is offered first, as a clip, beside the whole answer.
+    expect(saveToNotesView({ id: "c", title: "T" }, "All of it.", " a part ").params.capture).toEqual({ title: "T", text: "All of it.", selection: "a part", app: "Agent", prefer: "clip" });
+    expect(saveToNotesView({ id: "c", title: "T" }, "x", "s".repeat(SAVE_SELECTION_MAX + 5)).params.capture.selection).toHaveLength(SAVE_SELECTION_MAX);
+    expect(saveToNotesView({ id: "c", title: "" }, "x").params.capture.title).toBe("Agent chat");
+    // Whatever else a chat holds stays behind.
+    const sent = saveToNotesView({ id: "c", title: "T", project: "Secret project" } as never, "x");
+    expect(Object.keys(sent.params).sort()).toEqual(["capture", "kinFrom"]);
+  });
+
+  it("opens nothing for an empty answer, and nothing breaks outside the shell", () => {
+    const openView = vi.fn();
+    expect(openSaveToNotes({ mini: { ui: { openView } } } as never, { id: "c", title: "T" }, "  ")).toBe(false);
+    expect(openView).not.toHaveBeenCalled();
+    expect(openSaveToNotes({ mini: { ui: { openView() { throw new Error("not in Mini"); } } } } as never, { id: "c", title: "T" }, "x")).toBe(false);
+  });
+
+  it("takes a selection only from inside the answer", () => {
+    const answer = document.createElement("div");
+    answer.innerHTML = "<p>Use a <b>ring</b> buffer.</p>";
+    const other = document.createElement("p");
+    other.textContent = "Elsewhere";
+    document.body.append(answer, other);
+    const sel = document.getSelection()!;
+    sel.removeAllRanges();
+    const r = document.createRange();
+    r.selectNodeContents(answer.querySelector("b")!);
+    sel.addRange(r);
+    expect(selectionIn(answer)).toBe("ring");
+    sel.removeAllRanges();
+    const o = document.createRange();
+    o.selectNodeContents(other);
+    sel.addRange(o);
+    expect(selectionIn(answer)).toBe("");
+    expect(selectionIn(null)).toBe("");
+    sel.removeAllRanges();
+    answer.remove(); other.remove();
   });
 });

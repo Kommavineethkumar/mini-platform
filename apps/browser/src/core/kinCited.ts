@@ -3,10 +3,10 @@
 // pulling either one's thread lights the other.
 //
 // The Browser names only its own tab's sidebar id in `kinFrom`, never its address in place of an id: in the params that open
-// Notes' capture sheet ("Save page to Notes", "Save selection to Notes"), and in `create.note`'s data ("Send all highlights to
-// Notes"). Who sent it comes from Mini, never from the data: the shell stamps the sheet's params with the Browser's id and
-// Notes' own view passes that on when the person saves (apps/notes/src/capture), and the host runs `create.note`'s
-// `notes.create.v1` as the Browser, where Notes keeps the id only from that stamped sender (worker.ts `captureSource`). Never for a private tab (one is never shared at all) or a
+// Notes' capture sheet ("Save page to Notes", "Save selection to Notes", and the Highlights rail's "Send all highlights to
+// Notes" and a highlight's "Save to Notes"). Who sent it comes from Mini, never from the data: the shell stamps the sheet's
+// params with the Browser's id and Notes' own view passes that on when the person saves (apps/notes/src/capture), where
+// Notes keeps the id only from Notes itself (capture/relay.ts). Never for a private tab (one is never shared at all) or a
 // tab an agent drives (what is on it is the agent's, not a page the person kept), so such a capture is saved with no link.
 //
 // Beside the id it names the page the tab showed when the person saved it, in `kinPage` beside it: origin and path only

@@ -122,8 +122,22 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(c.state.convs.length).toBe(1);
     await click(ansMenus[1]);
-    expect(menuItems()).toEqual(["Copy", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy", "Save to Notes", "Fork from here"]);
     expect(document.querySelector('[role="menu"] .s')?.textContent).toBe("New chat with the history up to this answer");
+  });
+
+  it("Save to Notes on an answer opens Notes' sheet with the reply, citing this chat; a message has none", async () => {
+    const { c, mini } = await setup();
+    const views: unknown[] = [];
+    mini.ui.openView = ((v: unknown) => { views.push(v); }) as never;
+    await seed(c, chat());
+    await show(c);
+    await click(root.querySelectorAll('[aria-label="More actions for this answer"]')[0]);
+    await click(btn("Save to Notes"));
+    expect(views).toEqual([{ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Q3 invoices vs budget", text: "3 vendors over budget.", app: "Agent", prefer: "page" }, kinFrom: "conv_1" } }]);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    await click(root.querySelectorAll('[aria-label="More actions for this message"]')[0]);
+    expect(btn("Save to Notes")).toBeUndefined();
   });
 
   it("Copy puts the message, or the answer's reply, on the clipboard and says so", async () => {

@@ -8,6 +8,7 @@ import { forkPreview, type ForkPreview } from "../core/branch";
 import type { Controller } from "./controller";
 import { toast, toastError } from "./common";
 import { copyText } from "./copy";
+import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn } from "./notesFromChat";
 
 const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -70,11 +71,16 @@ export interface MessageMenuProps {
   what: "message" | "answer";
   /** Why Fork is not offered right now (a run is going), or undefined when it is. */
   forkBlocked?: string;
+  /**
+   * The chat a finished answer belongs to: "Save to Notes" is offered, and opens Notes' sheet with the answer (or the part of
+   * it selected when the menu opened), citing this chat. Left out for a message, and while the answer is still being written.
+   */
+  notes?: { id: string; title: string };
 }
 
 /** The ⋯ button and its menu. Opening it changes nothing; only the card's Fork does, and that only copies. */
-export function MessageMenu({ c, itemId, text, what, forkBlocked }: MessageMenuProps) {
-  const [open, setOpen] = useState<{ anchor: HTMLElement; kind: "menu" | "fork" } | null>(null);
+export function MessageMenu({ c, itemId, text, what, forkBlocked, notes }: MessageMenuProps) {
+  const [open, setOpen] = useState<{ anchor: HTMLElement; kind: "menu" | "fork"; picked?: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const close = () => {
     const back = open?.anchor;
@@ -108,15 +114,26 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked }: MessageMenuP
     if (ok) toast(c, what === "answer" ? "Answer copied" : "Message copied");
     else toastError(c, "Could not copy: the clipboard is not available here.");
   };
+  const toNotes = () => {
+    const picked = open?.picked;
+    close();
+    if (notes && !openSaveToNotes(c, notes, text, picked)) toastError(c, "Notes could not be opened from here.");
+  };
   const label = `More actions for this ${what}`;
   return (
     <>
-      <IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu" }); }} />
+      <IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...(notes ? { picked: selectionIn(a.closest("[data-item]")) } : {}) }); }} />
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
           {open.kind === "menu" ? (
             <>
               {text && <button type="button" role="menuitem" class="mrow" onClick={() => void copy()}><span class="l"><Icon name="copy" size={13} />Copy</span></button>}
+              {notes && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={toNotes}>
+                  <span class="l"><Icon name="note" size={13} />{SAVE_TO_NOTES_LABEL}</span>
+                  {open.picked ? <span class="s">The part you selected, or all of it</span> : null}
+                </button>
+              )}
               <button type="button" role="menuitem" class="mrow" disabled={!!forkBlocked} title={forkBlocked} onClick={() => setOpen({ anchor: open.anchor, kind: "fork" })}>
                 <span class="l"><Icon name="split" size={13} />Fork from here</span>
                 <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>

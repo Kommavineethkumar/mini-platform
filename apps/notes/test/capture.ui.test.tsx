@@ -7,14 +7,14 @@ import { act } from "preact/test-utils";
 
 const sdk = vi.hoisted(() => ({
   params: {} as unknown, listeners: new Map<string, (a: any) => void>(), collab: undefined as unknown,
-  call: vi.fn(async (_action: string, _input: any): Promise<any> => ({})), openView: vi.fn(), setTitle: vi.fn(),
+  call: vi.fn(async (_action: string, _input: any): Promise<any> => ({})), openView: vi.fn(), setTitle: vi.fn(), close: vi.fn(),
 }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { id: "capture", get params() { return sdk.params; }, slot: "pane" },
     get collab() { return sdk.collab; },
     call: sdk.call, typed: () => ({ call: sdk.call }), on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; },
-    ui: { setTitle: sdk.setTitle, openView: sdk.openView },
+    ui: { setTitle: sdk.setTitle, openView: sdk.openView, close: sdk.close },
   },
 }));
 import { CaptureView } from "../src/capture/CaptureView";
@@ -120,8 +120,11 @@ describe("the sheet", () => {
       kinSource: { appId: "dev.mini.browser", id: "t7" },
     }]]);
     expect(host.querySelector('[role="status"]')?.textContent).toContain("Saved to Notes");
+    expect(sdk.close).not.toHaveBeenCalled();
     await click(button("Open note"));
     expect(sdk.openView).toHaveBeenCalledWith({ view: "main", params: { noteId: "n_new" } });
+    // NC1: the sheet asks the shell to close it once the note is open in Notes.
+    expect(sdk.close).toHaveBeenCalledTimes(1);
     await click(button("Undo"));
     expect(sdk.call).toHaveBeenLastCalledWith("notes.delete.v1", { id: "n_new", expectedUpdatedAt: 7, expectedWorkspace: "local:ws_1" });
     // Back on the sheet with the capture still there.
@@ -146,13 +149,53 @@ describe("the sheet", () => {
     expect(writes()).toHaveLength(0);
   });
 
-  it("Cancel saves nothing and can be taken back", async () => {
+  it("Cancel saves nothing, asks the shell to close the sheet, and can be taken back where it stays", async () => {
     await mount();
     await click(button("Cancel"));
+    expect(sdk.close).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Nothing was saved");
     expect(writes()).toHaveLength(0);
     await click(button("Back to the capture"));
     expect(button("Save")).toBeTruthy();
+  });
+
+  it("Done closes the sheet after a save", async () => {
+    await mount();
+    await click(button("Save"));
+    await click(button("Done"));
+    expect(sdk.close).toHaveBeenCalledTimes(1);
+    expect(writes()).toHaveLength(1);
+  });
+
+  it("keeps a page's highlights as the quotes they already are, as a clip that cites the tab", async () => {
+    const md = "> 🟡 A ring buffer is a queue.\n\nWorth a look.\n\n> 🔵 It wraps.\n\n#highlights";
+    sdk.params = { capture: { url: URL_A, title: "Ring buffers", selection: md, quoted: true, app: "Browser", prefer: "clip" }, kinFrom: { id: "t7", appId: "dev.mini.browser" } };
+    await mount();
+    expect(radios("Save as")).toEqual(["Clip", "Bookmark"]);
+    expect(group("Save as")?.textContent).toContain("The passages, as quotes");
+    await click(button("Save"));
+    expect(writes()[0]![1]).toMatchObject({ text: `Ring buffers\n\n${md}`, kind: "clip", url: URL_A, kinSource: { appId: "dev.mini.browser", id: "t7" } });
+  });
+
+  it("saves an Agent answer as a note that cites the chat, the whole of it or the part chosen", async () => {
+    sdk.params = { capture: { title: "Ring buffers chat", text: "## Answer\n\nUse a ring buffer.", selection: "Use a ring buffer.", app: "Agent", prefer: "clip" }, kinFrom: { id: "conv_1", appId: "dev.mini.agent" } };
+    await mount();
+    expect(host.querySelector(".capture-from")?.textContent).toBe("From the Agent");
+    expect(radios("Save as")).toEqual(["Clip", "All of it"]);
+    expect(host.textContent).toContain("A link back to where this came from is kept with a new note.");
+    expect(host.textContent).not.toContain("Private tabs");
+    await click(radio("Save as", "All of it"));
+    await click(button("Save"));
+    expect(writes()).toEqual([["notes.create.v1", { text: "Ring buffers chat\n\n## Answer\n\nUse a ring buffer.", kind: "note", sourceTitle: "Ring buffers chat", app: "Agent", expectedWorkspace: "local:ws_1", aboutChat: { id: "conv_1", appId: "dev.mini.agent" } }]]);
+  });
+
+  it("keeps what Voice heard as a transcript", async () => {
+    sdk.params = { capture: { title: "Said to Voice", text: "remind me about the ring buffer", app: "Voice", kind: "transcript", prefer: "page" } };
+    await mount();
+    expect(radios("Save as")).toEqual(["Transcript"]);
+    expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("remind me about the ring buffer");
+    await click(button("Save"));
+    expect(writes()[0]![1]).toMatchObject({ text: "Said to Voice\n\nremind me about the ring buffer", kind: "transcript", app: "Voice" });
   });
 
   it("shows why a save failed and keeps the sheet", async () => {

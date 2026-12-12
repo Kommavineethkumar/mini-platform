@@ -21,6 +21,19 @@ describe("intent chooser logic", () => {
     expect(withDefault(d, "open.url", null)).toEqual({ "share.url": "a/x" });
     expect(rememberedFor(null, "open.url", list)).toBeUndefined();
   });
+  it("carries a choice over when the chosen app moved its handler to one view, and never onto an action or a guess", () => {
+    const sheet = h("dev.mini.notes/view:capture", { intent: "share.url" });
+    const agent = h("dev.mini.agent/view:panel", { intent: "share.url" });
+    const old = { "share.url": "dev.mini.notes/notes.create.v1" };
+    expect(rememberedFor(old, "share.url", [agent, sheet])?.id).toBe("dev.mini.notes/view:capture");
+    expect(rememberedChoice(old, "share.url", { url: "https://a.example/" }, [agent, sheet])?.id).toBe("dev.mini.notes/view:capture");
+    // A silent action is never chosen for the person on the strength of an older choice.
+    expect(rememberedFor({ "share.url": "dev.mini.notes/view:capture" }, "share.url", [agent, h("dev.mini.notes/notes.create.v1", { kind: "action" })])).toBeUndefined();
+    // Two handlers of that app: which one is a guess, so Mini asks.
+    expect(rememberedFor(old, "share.url", [agent, sheet, h("dev.mini.notes/view:main", { intent: "share.url" })])).toBeUndefined();
+    // The app is gone: nothing else is chosen.
+    expect(rememberedFor(old, "share.url", [agent])).toBeUndefined();
+  });
   it("summarizes what is sent", () => {
     expect(summarize("share.url", { url: "https://example.com/a", title: "A page" })).toBe("A page · example.com");
     expect(summarize("share.url", { url: "https://example.com/a", title: "example.com" })).toBe("example.com");

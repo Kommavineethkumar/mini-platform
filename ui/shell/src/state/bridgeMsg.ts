@@ -48,7 +48,9 @@ export type AppMessage =
   | ({ type: "ui/tabDrag"; end?: { x: number; y: number; unhandled: boolean } } & TabDragState)
   | { type: "setTitle"; title: string; subtitle?: string }
   | { type: "island"; state: string; text: string; progress?: unknown }
-  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string }
+  | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true }
+  /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
+  | { type: "closeView" }
   | { type: "toast"; text: string; action?: string; tone?: "error" }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
@@ -443,14 +445,18 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (d.instance !== undefined && (typeof d.instance !== "string" || !d.instance.trim() || d.instance.length > 128 || /[\p{Cc}\p{Cf}]/u.test(d.instance))) return null;
       if (d.newInstance !== undefined && typeof d.newInstance !== "boolean") return null;
       if (d.popout !== undefined && typeof d.popout !== "boolean") return null;
+      // "Only if open": hand the params to the view where it is open, never open it or move the focus (store.ts `retargetOpenView`).
+      if (d.ifOpen !== undefined && typeof d.ifOpen !== "boolean") return null;
       // AGT-11: the name the shell's "Opened … in a pane · Undo" toast gives what opened: trimmed, 1..200 characters, no
       // control characters. One that is not is left out and the view still opens (it only words a toast).
       const named = typeof d.undoName === "string" ? d.undoName.trim() : "";
       const undoName = named && named.length <= LIMITS.title && !/[\p{Cc}\p{Cf}]/u.test(named) ? named : undefined;
       const context = parseOpenContext(d.context);
       if (context === null) return null;
-      return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}) };
+      return { type: "openView", app, view, slot: d.popout === true ? "window" : d.slot as Slot | undefined, ...(d.instance !== undefined ? { instance: d.instance as string } : {}), ...(d.newInstance !== undefined ? { newInstance: d.newInstance as boolean } : {}), params: d.params, ...(context ? { context } : {}), ...(undoName ? { undoName } : {}), ...(d.ifOpen === true ? { ifOpen: true as const } : {}) };
     }
+    case "closeView":
+      return { type: "closeView" };
     case "toast": {
       const text = str(d.text, LIMITS.text);
       const action = optStr(d.action, 60);

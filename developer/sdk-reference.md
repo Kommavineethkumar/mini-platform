@@ -417,6 +417,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.ui.toast(text: string, action?: string): void` | Show a toast. With `action`, the toast has a button; a click arrives as `command toast.action`. |
 | `mini.ui.toastError(text: string): void` | A toast for something that did not work ("Couldn't copy the link"): drawn with the failure icon and colour, not the neutral check mark. |
 | `mini.ui.openView(opts: OpenViewOptions): void` | Ask the shell to open a view (of this app, or another installed app). |
+| `mini.ui.close(): void` | Ask the shell to close this view (the one this document is), as the person's Close view would: a sheet another app opened, done once the person saved or cancelled. Only this app's own view; the shell decides (a view not on screen is left open). An older shell ignores it, so keep a way for the person to move on. |
 | `mini.ui.engineAction(req: EngineActionRequest): Promise<EngineActionResult>` |  |
 | `mini.ui.setTabDrag(drag: TabDragState): void` |  |
 | `mini.ui.focus(): void` | Ask the shell to focus this view. |
@@ -441,6 +442,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `popout?` | `boolean` | Compatibility alias for slot: "window". |
 | `context?` | `Context` | Open the view in another workspace the person has (for example a project board in an org workspace while they are in Personal). The shell checks it is one of theirs, switches to it, then opens the view. Omit to stay here. |
 | `undoName?` | `string` | The name of what opens (a task's title). The shell then says "Opened “name” in a pane" and, when the open put a new pane on screen, offers Undo while the panes are as it left them. Only for this app's own views and Mini's pages. |
+| `ifOpen?` | `boolean` | Only hand `params` to this view where it is already open (keep a panel you opened beside you current as the person moves on): the shell never opens it and never moves the focus for it. Nothing happens when it is not open. Ignored with `context` or `newInstance`. Another app's view still needs `shell.views`. |
 <!-- sdk:end -->
 
 <!-- sdk:begin type:ContextMenuItem -->

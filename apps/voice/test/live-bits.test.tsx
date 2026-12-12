@@ -3,7 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { closingSeconds, emptyVoiceSession, type VoiceSessionState } from "@mini/sdk/voice-session";
-import { CLOSING_WARN_MS, closingAnnouncement, historyId, replayMessage } from "../src/core/liveBits";
+import { CLOSING_WARN_MS, closingAnnouncement, historyId, keepView, replayMessage } from "../src/core/liveBits";
 import { ClosingCountdown, HistoryList, StatusCard } from "../src/ui/LiveBits";
 /** The value, or a failed test when it is missing (in place of a non-null assertion). */
 const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
@@ -92,6 +92,20 @@ describe("HistoryList (VOI-06)", () => {
     expect(call).toHaveBeenCalledWith("say", { text: "Design crit at 3:00." });
     expect(must(r.querySelector(".hist-status")).textContent).toBe("Replaying the answer.");
     expect(button(r, "Stop")).toBeUndefined(); // no session is open
+  });
+  it("Keep this hands what was heard, and only that, to Notes' sheet as a transcript", async () => {
+    const onKeep = vi.fn();
+    const r = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} onKeep={onKeep} />);
+    const keeps = [...r.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Keep this");
+    expect(keeps).toHaveLength(2);
+    expect(must(keeps[0]).getAttribute("aria-label")).toBe("Keep “what's on today?” in Notes");
+    await act(async () => { must(keeps[0]).click(); });
+    expect(onKeep).toHaveBeenCalledWith("what's on today?");
+    expect(keepView("  what's on today? ")).toEqual({ app: "dev.mini.notes", view: "capture", slot: "pane", params: { capture: { title: "Said to Voice", text: "what's on today?", app: "Voice", kind: "transcript", prefer: "page" } } });
+    expect(keepView("   ")).toBeNull();
+    // Without a place to keep it (an older host view), there is no button.
+    const bare = await mount(<HistoryList s={state({ history })} call={vi.fn() as never} pill={() => null} onOpenAgent={vi.fn()} />);
+    expect(button(bare, "Keep this")).toBeUndefined();
   });
   it("says why a replay was not spoken", () => {
     expect(replayMessage({ spoken: false, reason: "busy" })).toMatch(/listening/);

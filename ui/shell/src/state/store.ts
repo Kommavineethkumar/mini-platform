@@ -803,9 +803,48 @@ async function openInContext(req: OpenRequest & { context: Context }): Promise<s
   return openView(rest);
 }
 
+// "Only if open" (`openView` with `ifOpen`, CONTRACT § 5): an app keeps a view it opened beside it current (the Browser's
+// "Kept about this" panel follows the tab) without opening it again or moving the focus. The view is handed its new params
+// only where it is still open; nothing opens when it is not. Another app's view still goes through the host (the
+// `shell.views` grant): the frame notes the request here first, and the host's `view.open` that follows takes it.
+const QUIET_FOR_MS = 10_000;
+let quietOpens: { appId: string; viewId: string; until: number }[] = [];
+
+/** The open item an "only if open" request for `appId`/`viewId` goes to: the side panel's first, else the first one. */
+export function openItemOf(l: ShellLayout, appId: string, viewId: string): ViewItem | undefined {
+  const all = l.items.filter((i) => i.appId === appId && i.viewId === viewId);
+  return all.find((i) => i.slot === "sidebar-panel") ?? all[0];
+}
+
+/** Note an "only if open" request a frame is about to send through the host (AppFrame). False when nothing is open to take it. */
+export function expectQuietOpen(appId: string, viewId: string, now = Date.now()): boolean {
+  if (!openItemOf(layout.peek(), appId, viewId)) return false;
+  quietOpens = [...quietOpens.filter((q) => q.until > now).slice(-15), { appId, viewId, until: now + QUIET_FOR_MS }];
+  return true;
+}
+
+/** Hand `params` to the open `appId`/`viewId`, without opening it or moving the focus. The item id, or null when none is open. */
+export function retargetOpenView(appId: string, viewId: string, params: unknown): string | null {
+  const it = openItemOf(layout.peek(), appId, viewId);
+  if (!it) return null;
+  commit({ ...layout.peek(), items: layout.peek().items.map((i) => (i === it ? { ...i, params } : i)) });
+  deliverParams(it.id, params);
+  return it.id;
+}
+
 /** Open a view of an installed app or a core page (appId "core"). Returns the item id, or null. */
 export function openView(req: OpenRequest): string | null {
   if (windowClosing) return null;
+  if (quietOpens.length && req.appId !== CORE && !req.context) {
+    const now = Date.now();
+    quietOpens = quietOpens.filter((q) => q.until > now);
+    const at = quietOpens.findIndex((q) => q.appId === req.appId && (!req.viewId || q.viewId === req.viewId));
+    if (at >= 0) {
+      const q = quietOpens[at]!;
+      quietOpens = quietOpens.filter((_, i) => i !== at);
+      return req.params === undefined ? openItemOf(layout.peek(), q.appId, q.viewId)?.id ?? null : retargetOpenView(q.appId, q.viewId, req.params);
+    }
+  }
   if (req.context) {
     if (!sameContext(resolveContext(contexts.value, req.context), activeContext.peek())) {
       // Another workspace is the main window's to open (it switches there); a runtime window asks the host.

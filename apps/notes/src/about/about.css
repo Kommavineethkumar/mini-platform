@@ -23,3 +23,6 @@
 .about .about-app h4 .num { color: var(--faint); }
 .about .lock { display: inline-flex; align-self: center; color: var(--muted); flex: none; }
 .about .kept-item .sub.meta { margin-top: 0; }
+/* No subject (opened from the palette): a pasted link to look up. */
+.about .about-paste { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-3); }
+.about .about-paste .about-acts { display: flex; justify-content: flex-end; }

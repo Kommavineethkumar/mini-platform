@@ -2,7 +2,7 @@
 // front of the person, lists what is already kept about it (Notes' own sections at once, then other apps' sections as
 // those apps answer: `kept.items`, kept/), and takes a jotted note that links back to it.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Empty, ErrorNote, Icon, Skeleton, TextArea, useDelayed } from "@mini/kit";
+import { BusyButton, Button, Empty, ErrorNote, Field, Icon, Skeleton, TextArea, useDelayed } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { explain } from "../api";
 import { NoteRow } from "../NoteRow";
@@ -153,14 +153,7 @@ export function AboutPanel() {
 
   const slow = useDelayed(loading && !loaded);
 
-  if (!subject) {
-    return (
-      <div class="notes about mini-root">
-        <header class="about-head"><h2>{ABOUT_TITLE}</h2></header>
-        <div class="about-body"><Empty icon="note" title="Nothing to look up" sub="Open this from a web page, an Agent chat or a document to see what you kept about it." /></div>
-      </div>
-    );
-  }
+  if (!subject) return <NoSubject onPick={setSubject} />;
 
   const sections = loaded?.for === subject ? loaded.sections : null;
   const others = kept?.for === subject ? kept.groups : [];
@@ -201,6 +194,35 @@ export function AboutPanel() {
           <BusyButton kind="primary" size="sm" type="submit" busy={saving} busyLabel="Saving…" disabled={!draft.trim()}>Save</BusyButton>
         </div>
       </form>
+    </div>
+  );
+}
+
+export const NOT_A_LINK = "That is not a web address. Paste a link that starts with https or http.";
+
+/**
+ * The panel opened with nothing in front of it (from the command palette, or after a restart): say where it is opened from,
+ * and take a pasted web address to look up instead. Only an http(s) address is taken, read as the panel reads one (match.ts).
+ */
+function NoSubject({ onPick }: { onPick: (s: AboutSubject) => void }) {
+  const [link, setLink] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const look = () => {
+    const url = link.trim();
+    if (!url) return;
+    const s = viewSubject({ url });
+    if (s?.kind === "page") onPick(s); else setError(NOT_A_LINK);
+  };
+  return (
+    <div class="notes about mini-root">
+      <header class="about-head"><h2>{ABOUT_TITLE}</h2></header>
+      <div class="about-body">
+        <Empty icon="note" title="Nothing to look up" sub="Open this from a web page, an Agent chat or a document to see what you kept about it, or paste a link." />
+        <form class="about-paste" onSubmit={(e) => { e.preventDefault(); look(); }}>
+          <Field label="Look up a link" placeholder="https://" value={link} onInput={(v) => { setLink(v); if (error) setError(null); }} {...(error ? { error } : {})} />
+          <div class="about-acts"><Button size="sm" type="submit" disabled={!link.trim()}>Look up</Button></div>
+        </form>
+      </div>
     </div>
   );
 }

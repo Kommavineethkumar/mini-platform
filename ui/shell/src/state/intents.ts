@@ -12,11 +12,21 @@ export function fitting(handlers: readonly IntentHandler[], data: Record<string,
   return handlers.filter((h) => !h.schemes?.length || (scheme(data.url) !== undefined && h.schemes.includes(scheme(data.url)!)));
 }
 
-/** The remembered handler for `intent`, if it is still among `handlers`. */
+/**
+ * The remembered handler for `intent`, if it is still among `handlers`. When the app the person chose moved its handler (Notes'
+ * "Save to Notes" went from a silent action to its capture sheet, so the id changed), the choice still counts for that app's
+ * one handler left, but only when that one opens a view: a choice is never carried onto something that acts without showing
+ * the person anything. Two handlers of that app, or none that opens a view, and Mini asks again.
+ */
 export function rememberedFor(defaults: unknown, intent: string, handlers: readonly IntentHandler[]): IntentHandler | undefined {
   if (!defaults || typeof defaults !== "object" || Array.isArray(defaults)) return undefined;
   const id = (defaults as Record<string, unknown>)[intent];
-  return typeof id === "string" ? handlers.find((h) => h.id === id) : undefined;
+  if (typeof id !== "string") return undefined;
+  const same = handlers.find((h) => h.id === id);
+  if (same) return same;
+  const app = handlerApp(id);
+  const ofApp = handlers.filter((h) => h.appId === app);
+  return ofApp.length === 1 && ofApp[0]!.kind === "view" ? ofApp[0] : undefined;
 }
 
 /** `defaults` with `intent` set to `handlerId` (or removed with null). */
