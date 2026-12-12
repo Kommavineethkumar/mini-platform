@@ -57,6 +57,7 @@ import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
+import { pushedOut } from "./tidePushOut";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -529,8 +530,20 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   raisedAttention.set(id, attentionMs());
   // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
   if (o.action && o.onAction) actionWindows.set(id, actionWindow(item, item.at!));
-  for (const old of toasts.value.slice(0, -3)) { raisedAttention.delete(old.id); actionWindows.delete(old.id); }
-  toasts.value = [...toasts.value.slice(-3), item];
+  // A full stack lets one go. Under Tide it is the oldest whose action is no longer good, so a live Undo stays up, and with
+  // Missed notices on a notice pushed out before it was seen collects in the tide line (state/tidePushOut.ts).
+  const tideOn = labTide.peek();
+  if (tideOn) followAttention();
+  const out = pushedOut(toasts.value, 3, (t) => actionLive(t.id), tideOn);
+  for (const old of out) {
+    const raised = raisedAttention.get(old.id) ?? 0;
+    const win = actionWindows.get(old.id);
+    raisedAttention.delete(old.id);
+    actionWindows.delete(old.id);
+    if (tideOn) collectMissed(old, raised, win);
+  }
+  const gone = new Set(out.map((t) => t.id));
+  toasts.value = [...toasts.value.filter((t) => !gone.has(t.id)), item];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
   // still up when the lab is turned off goes within one more ttl.
   const arm = () => setTimeout(() => {
@@ -637,7 +650,18 @@ export function toastTimedOut(id: number): void {
   const raised = raisedAttention.get(id) ?? 0;
   const win = actionWindows.get(id);
   dismissToast(id);
-  if (!t || !labTide.peek() || !labTideLine.peek() || t.alsoOnPage) return;
+  if (t) collectMissed(t, raised, win);
+}
+/** Whether toast `id`'s action is still good (it has one and its window has not passed). */
+function actionLive(id: number, now = Date.now()): boolean {
+  const w = actionWindows.get(id);
+  if (!w) return false;
+  return "until" in w ? w.until > now : w.seenUntil > attentionMs(now);
+}
+/** A toast that left the stack (timed out, or pushed out by newer ones under Tide) collects in the tide line when the
+ *  person was elsewhere: `raised` is the attention clock when it showed, `win` its action's window. */
+function collectMissed(t: ToastItem, raised: number, win: ActionWindow | undefined): void {
+  if (!labTide.peek() || !labTideLine.peek() || t.alsoOnPage) return;
   if (windowAttended() && attentionMs() - raised >= TIDE_SEEN_MS) return;
   const now = Date.now();
   const item: TideItem = { id: t.id, text: t.text, at: t.at ?? now, missedAt: now };
