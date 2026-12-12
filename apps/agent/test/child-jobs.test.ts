@@ -56,6 +56,32 @@ describe("async mailbox", () => {
     await h.jobs.acknowledge(notices.map((content) => ({ role: "user", content })));
     expect(await h.jobs.notices()).toEqual([]); expect(h.run.childJobs?.[0].delivered).toBe(true);
   });
+  it.each(["temporary", "persistent"] as const)("keeps sibling work visible when one saved report has a %s read failure", async outage => {
+    const h = jobs();
+    const first = h.jobs.start(async () => report("Original completed child report"));
+    const sibling = h.jobs.start(async () => report("Sibling completed child report"));
+    await h.jobs.wait();
+    const read = h.p.store.get.bind(h.p.store);
+    let firstReads = 0;
+    h.p.store.get = async <T,>(key: string): Promise<T | undefined> => {
+      if (key === `child-result:${first}` && (++firstReads === 1 || outage === "persistent")) throw new Error("Fixture report storage unavailable");
+      return read<T>(key);
+    };
+    const notices = await h.jobs.notices();
+    expect(notices).toHaveLength(2);
+    expect(firstReads).toBe(2);
+    expect(notices[0]).toContain(`[async-child:${first}]`);
+    expect(notices[0]).toContain(outage === "temporary" ? "Original completed child report"
+      : "Its saved report could not be read. Check the child’s run before repeating its work.");
+    expect(notices[0]).not.toContain("It ended without a report");
+    expect(notices[1]).toContain(`[async-child:${sibling}]`);
+    expect(notices[1]).toContain("Sibling completed child report");
+    expect(h.jobs.list().map(job => job.state)).toEqual(["done", "done"]);
+    expect(await read(`child-result:${first}`)).toContain("Original completed child report");
+    await h.jobs.acknowledge(notices.map(content => ({ role: "user", content })));
+    expect(await h.jobs.notices()).toEqual([]);
+    expect(firstReads).toBe(2);
+  });
   it("enforces four concurrent jobs across one root and releases slots", async () => {
     const root = Math.random().toString(); const a = jobs(0, root); const b = jobs(1, root); const gate = deferred<ContentBlock>();
     for (let i = 0; i < 4; i++) a.jobs.start(async () => gate.promise);
@@ -191,10 +217,16 @@ describe("worktree children", () => {
   });
 });
 
-it("parent progresses during an async child and processes its report before done", async () => {
+it.each(["normal", "one unavailable read"] as const)("parent progresses during an async child and processes its report before done: %s", async outage => {
   const childGate = deferred<import("../src/core/types").ModelChunk[]>();
   const parentProgress = deferred<void>();
   const p = Object.assign(new FakePlatform(), { asyncChildren: true });
+  let reportReads = 0;
+  const read = p.store.get.bind(p.store);
+  p.store.get = async <T,>(key: string): Promise<T | undefined> => {
+    if (key.startsWith("child-result:") && ++reportReads === 1 && outage === "one unavailable read") throw new Error("Fixture cannot read the child result yet");
+    return read<T>(key);
+  };
   let parentCalls = 0;
   p.complete = async function* (req) {
     this.requests.push(req);
@@ -213,6 +245,7 @@ it("parent progresses during an async child and processes its report before done
   childGate.resolve([text("child report"), done()]); const result = await running;
   expect(result.run.status).toBe("done"); expect(result.run.childJobs).toHaveLength(1); expect(result.run.childJobs?.[0]).toMatchObject({ state: "done", delivered: true });
   expect(result.text).toContain("parent progress");
+  expect(reportReads).toBe(outage === "normal" ? 1 : 2);
 });
 
 it("does not offer delegation past depth two", async () => {
