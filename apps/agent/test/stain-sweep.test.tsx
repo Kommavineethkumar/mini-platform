@@ -138,7 +138,7 @@ describe("Swap in every place, on the request card (Labs: Stain)", () => {
 
     expect(await c.swapStain("r1", "s3", PAGE, MINE)).toBe(true);
     await show(c, step);
-    expect(c.stainEverywhere("r1", "s3", PAGE)).toEqual({ to: MINE, sends: [{ runId: "r1", stepId: "s4" }], notes: [{ runId: "r1", stepId: "s1", note: NOTE }] });
+    expect(c.stainEverywhere("r1", "s3", PAGE)).toEqual({ to: MINE, sends: [{ runId: "r1", stepId: "s4" }], notes: [{ runId: "r1", stepId: "s1", note: NOTE }], files: [] });
     const all = must(byText("Swap in every place"), "Swap in every place");
     expect(all.getAttribute("aria-label")).toBe(`Swap ${PAGE} for ${MINE} in 2 more places`);
     await act(() => all.click());

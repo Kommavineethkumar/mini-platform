@@ -44,6 +44,19 @@ export function textHash(text: string): string {
   return `h${(a >>> 0).toString(16).padStart(8, "0")}${(b >>> 0).toString(16).padStart(8, "0")}`;
 }
 
+/**
+ * The hex SHA-256 of a text's UTF-8 bytes, as `editor.read.v1` answers it and `editor.write.v1`'s `expectedSha256` takes it
+ * (a guarded write: only while the file still holds exactly that text). The host's own Web Crypto, like `crypto.randomUUID`.
+ */
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Why a guarded write (`expectedSha256`) refused, in the Editor's words. */
+export const WRITE_CHANGED = "That file changed since it was read, so it was left as it is.";
+export const WRITE_MISSING = "That file is not there, so nothing was written.";
+
 /** Can this text be kept and put back as it was: not too long, and read as plain text (no character the read replaced). */
 export function keepable(text: unknown): text is string {
   return typeof text === "string" && text.length <= UNDO_TEXT_MAX && !text.includes("�");

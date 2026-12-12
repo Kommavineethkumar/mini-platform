@@ -13,6 +13,11 @@
 // this send, a note the run wrote it into offers "Swap in the note too", their own press, with Undo for 10 seconds. Here
 // are only the pure parts: which note a copy is (`noteOf`) and the note's text with the address put as theirs
 // (`swapInNote`); the controller reads and writes the note with Notes' own guarded actions.
+//
+// A copy in a workspace file the run wrote with the Editor's own `editor.write.v1` can be swapped the same way (round
+// seventy): "Swap in the file too" on the person's press, with Undo for 10 seconds. Here is which file a copy is
+// (`fileOf`); the controller reads it with `editor.read.v1` and writes it with `editor.write.v1` guarded by the SHA-256 of
+// what it read (`expectedSha256`), so an edit since is never written over.
 import { appLabel, holdsValue, writesIntoMini } from "./stain-carry";
 import { normalizeStain } from "./stain";
 import { stainItems, washKey } from "./stain-wash";
@@ -104,24 +109,35 @@ export function copyLine(c: StainCopy, swappedTo?: string): string {
     : `Also in another send that waits in this run (${c.title}).`;
 }
 
+/** "the note", "the file", or both, for the written copies `ids` (by step) of which `files` are files. */
+function placesWord(ids: readonly string[], files: ReadonlySet<string> | undefined): string {
+  const file = ids.some((id) => files?.has(id));
+  const note = ids.some((id) => !files?.has(id));
+  return file && note ? "the note and the file" : file ? "the file" : "the note";
+}
+
 /**
  * What the card says under a value's copies: what a press on this card does and does not change. With `notes`, the
- * written copies that are notes a swap can reach (`noteOf`) and the ones the person already swapped (`cleaned`, by step).
+ * written copies that are notes or Editor files a swap can reach (`noteOf`, `fileOf`) and the ones the person already
+ * swapped (`cleaned`, by step); `files` marks which of those are files, so the card says "the file" for them.
  */
-export function copiesNote(copies: readonly StainCopy[], swappedHere: boolean, notes?: { swappable: ReadonlySet<string>; cleaned: ReadonlySet<string> }): string {
+export function copiesNote(copies: readonly StainCopy[], swappedHere: boolean, notes?: { swappable: ReadonlySet<string>; cleaned: ReadonlySet<string>; files?: ReadonlySet<string> }): string {
   const written = copies.filter((c) => c.how === "written");
   const left = notes ? written.filter((c) => !notes.cleaned.has(c.stepId)) : written;
   if (notes && written.length) {
-    const noteLeft = left.filter((c) => notes.swappable.has(c.stepId)).length;
+    const reachable = left.filter((c) => notes.swappable.has(c.stepId)).map((c) => c.stepId);
+    const noteLeft = reachable.length;
     const otherLeft = left.length - noteLeft;
+    const word = placesWord(reachable, notes.files);
     if (!swappedHere) {
       return noteLeft && !otherLeft
-        ? "A swap here changes this send only. After it, you can swap the note too."
+        ? `A swap here changes this send only. After it, you can swap ${word} too.`
         : "Nothing on this card changes the copy written into Mini.";
     }
-    if (!left.length) return "The swap changed this send and the note.";
+    if (!left.length) return `The swap changed this send and ${placesWord(written.map((c) => c.stepId), notes.files)}.`;
+    const still = word === "the note and the file" ? "still have" : "still has";
     return noteLeft && !otherLeft
-      ? "The swap changed this send only. The note still has the page's address."
+      ? `The swap changed this send only. ${word.charAt(0).toUpperCase()}${word.slice(1)} ${still} the page's address.`
       : "The swap changed this send only. The copy written into Mini still has the page's address.";
   }
   if (swappedHere) {
@@ -154,6 +170,29 @@ export function noteOf(step: Pick<Step, "action" | "input" | "output" | "status"
   // A long answer is stored cut short as JSON text; the id is the first thing in it.
   if (out._truncated === true && typeof out.preview === "string") return ok(/^\{"id":"(n_[a-z0-9]{1,64})"/.exec(out.preview)?.[1]);
   return undefined;
+}
+
+// ---------------------------------------------------------------- the copy in an Editor file (round seventy)
+
+/** The largest file a swap reads and writes: anything larger is left as it is (1 MB, the Editor's own read limit). */
+export const FILE_SWAP_MAX_BYTES = 1_000_000;
+
+/**
+ * The workspace file a written copy went into, when the call was the Editor's own `editor.write.v1` and it ran: the path
+ * its answer names (the Editor's own reading of it), else the path it was given. Only a path relative to the workspace:
+ * an absolute path, a drive, a `${…}` placeholder, a `..` part, an empty part or a control character is refused, as is a
+ * path past 1,024 characters. Undefined for anything else.
+ */
+export function fileOf(step: Pick<Step, "action" | "input" | "output" | "status">): string | undefined {
+  if (step.status !== "ok" || step.action !== "editor.write.v1") return undefined;
+  const said = isRecord(step.output) && typeof step.output.path === "string" ? step.output.path : undefined;
+  const given = isRecord(step.input) && typeof step.input.path === "string" ? step.input.path : undefined;
+  const path = said ?? given;
+  if (!path || path.length > 1_024 || /[\p{Cc}]/u.test(path)) return undefined;
+  if (/^[/\\]/.test(path) || /^[A-Za-z]:/.test(path) || path.includes("${")) return undefined;
+  const parts = path.split(/[/\\]/);
+  if (parts.some((p) => p === "" || p === ".." || p === ".")) return undefined;
+  return parts.join("/");
 }
 
 const NOTE_WORD = /[\p{L}\p{N}]/u;
@@ -195,12 +234,13 @@ export function swapInNote(text: string, from: string, to: string): { text: stri
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
- * The card's line after the person's one press of "Swap in every place": how many other sends and notes now carry their
- * clean address `to`, that every send still asks, how many places were left as they were, and how many places of the run
- * the card did not list (`notListed`), which the press never reached.
+ * The card's line after the person's one press of "Swap in every place": how many other sends, notes and Editor files
+ * (`files`) now carry their clean address `to`, that every send still asks, how many places were left as they were, and
+ * how many places of the run the card did not list (`notListed`), which the press never reached.
  */
-export function sweepSaid(to: string, sends: number, notes: number, left: number, notListed = 0): string {
-  const where = [sends ? count(sends, "other send", "other sends") : "", notes ? count(notes, "note", "notes") : ""].filter(Boolean).join(" and ");
+export function sweepSaid(to: string, sends: number, notes: number, left: number, notListed = 0, files = 0): string {
+  const parts = [sends ? count(sends, "other send", "other sends") : "", notes ? count(notes, "note", "notes") : "", files ? count(files, "file", "files") : ""].filter(Boolean);
+  const where = parts.length > 2 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join(" and ");
   const asks = sends ? "Mini still asks you to allow each send." : "Mini still asks you to allow this send.";
   const rest = left ? ` ${left === 1 ? "1 place was left as it is." : `${left} places were left as they are.`}` : "";
   const unlisted = notListed > 0
