@@ -50,8 +50,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
   // It declares no `live` scope, so it reloads on every flush: project create, delete, import and access changes never
   // reach the host (crates/mini-portal/src/events.rs), and only a flush of some other kind brings them in.
   const extra = useResource(async () => {
-    const lists = await Promise.all(s.org.workspaces.map((w) => api.projects(bare(w.id)).catch(() => [] as Project[])));
-    return new Map(lists.flat().map((p) => [bare(p.id), p]));
+    const lists = await Promise.all(s.org.workspaces.map(w => api.projects(bare(w.id)).catch(() => null)));
+    const available = lists.filter((list): list is Project[] => list !== null);
+    return { rows: new Map(available.flat().map(p => [bare(p.id), p])), partial: available.length !== lists.length };
   }, [org, wsKey]);
   // Server rollups (migration 9). `undefined` from a portal without the route: the tasks are rolled up here instead.
   const summaries = useResource(async () => {
@@ -68,7 +69,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const [view, setView] = useState<View>(s.nav.params.view === "roadmap" ? "roadmap" : "cards");
   const [openKey, setOpenKey] = useState<{ key: string; tab?: string } | null>(s.nav.params.project ? { key: s.nav.params.project } : null);
 
-  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data, summaries: summaries.data }),
+  const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data?.rows, summaries: summaries.data }),
     [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
   const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
   const sum = totals(all);
@@ -96,6 +97,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
       </div>
 
       {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
+      {extra.data?.partial && <Note icon="warn">Some project details couldn’t be loaded. Project names and available details are still shown.{" "}
+        <Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>
+      </Note>}
 
       <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
