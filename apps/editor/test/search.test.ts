@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { fsx, walkFiles } from "../src/files";
 import { MAX_HITS, MAX_HITS_PER_FILE, MAX_SCAN_FILE_BYTES, findInText, flatten, groupResults, searchWorkspace, snippet, type SearchDeps } from "../src/search";
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
@@ -178,5 +179,31 @@ describe("searchWorkspace", () => {
     expect(await pending).toBeNull();
     expect(walk).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("workspace walk fallback", () => {
+  const entry = (name: string, kind: "dir" | "file") => ({ name, kind, size: 1, mtime: 1 });
+
+  it("reports incomplete coverage when a folder cannot be listed, while finding accessible files", async () => {
+    const list = vi.spyOn(fsx, "list").mockImplementation(async (path) => {
+      if (!path) return [entry("unavailable", "dir"), entry("docs", "dir")];
+      if (path === "unavailable") throw new Error("folder no longer available");
+      return [entry("release.md", "file")];
+    });
+    try {
+      const res = await searchWorkspace("schedule", {}, { remote: async () => null, walk: () => walkFiles(), read: async () => "Schedule the release", buffers: new Map() });
+      expect(res).toMatchObject({ source: "scan", truncated: true, groups: [{ path: "docs/release.md" }] });
+      expect(list.mock.calls.map(([path]) => path)).toEqual(["", "unavailable", "docs"]);
+    } finally { list.mockRestore(); }
+  });
+
+  it("reports the depth cap without treating deliberately ignored folders as missed results", async () => {
+    const list = vi.spyOn(fsx, "list").mockResolvedValue([entry("README.md", "file"), entry("node_modules", "dir"), entry("docs", "dir")]);
+    try {
+      expect(await walkFiles(100, 0)).toMatchObject({ files: [{ path: "README.md", size: 1 }], truncated: true });
+      list.mockResolvedValue([entry("README.md", "file"), entry("node_modules", "dir")]);
+      expect(await walkFiles(100, 0)).toMatchObject({ truncated: false });
+    } finally { list.mockRestore(); }
   });
 });

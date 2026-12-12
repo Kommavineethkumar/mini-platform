@@ -137,37 +137,54 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   }, [dir.people, extraNames, me, id.self.name]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
+  const listRead = useRef(0);
+  useLayoutEffect(() => () => { listRead.current++; }, [msgs]);
   const load = useCallback(async () => {
+    const ticket = ++listRead.current;
     try {
       const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      if (listRead.current !== ticket) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
       setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
       setState("ready");
       setError("");
-    } catch (e) { setError(say(e)); setState((x) => (x === "ready" ? x : "error")); }
+    } catch (e) {
+      if (listRead.current !== ticket) return;
+      setError(say(e)); setState((x) => (x === "ready" ? x : "error"));
+    }
   }, [msgs]);
   useEffect(() => { setState("loading"); void load(); }, [load]);
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
-  const fetched = useRef(new Map<string, number>());
+  const previewScope = useMemo(() => ({ open: true, heads: new Map<string, number>(), fetched: new Map<string, number>() }), [msgs]);
+  const fetched = previewScope.fetched;
+  useLayoutEffect(() => {
+    previewScope.open = true;
+    return () => { previewScope.open = false; };
+  }, [previewScope]);
+  useLayoutEffect(() => { previewScope.heads = new Map(convs.map(c => [c.id, c.head])); }, [convs, previewScope]);
   useEffect(() => {
     let live = true;
-    const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
+    const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
-          fetched.current.set(c.id, c.head);
+          fetched.set(c.id, c.head);
           const h = msgs.open(c.id);
           try {
             const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (live && page.length) setPreviews((p) => ({ ...p, [c.id]: page[page.length - 1] }));
-          } catch { fetched.current.delete(c.id); } finally { h.close(); }
+            if (fetched.get(c.id) !== c.head) return;
+            if (!previewScope.open || previewScope.heads.get(c.id) !== c.head) { fetched.delete(c.id); return; }
+            if (page.length) setPreviews((p) => ({ ...p, [c.id]: page[page.length - 1] }));
+          } catch {
+            if (fetched.get(c.id) === c.head) fetched.delete(c.id);
+          } finally { h.close(); }
         }));
       }
     })();
     return () => { live = false; };
-  }, [convs, msgs]);
+  }, [convs, msgs, previewScope, fetched]);
 
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -190,13 +207,13 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           const next = { ...c, head: Math.max(c.head, Number(d.seq) || 0), lastAt: m?.at ?? Date.now(), ...(c.kind === "mail" && m && !m.notice ? { last: { id: m.id, seq: m.seq, from: m.from, at: m.at, preview: m.body.slice(0, 140), subject: m.subject ?? c.last?.subject } } : {}) };
           return [next, ...list.filter((_, i) => i !== at)].sort(byRecent);
         });
-        if (m && cid) { fetched.current.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
+        if (m && cid) { fetched.set(cid, m.seq); setPreviews((p) => ({ ...p, [cid]: m })); }
         soon();
       }));
       offs.push(mini.on("portal.resync", (e) => { if (ours(e)) soon(); }));
     } catch { /* no host events: the list refreshes when it is opened again */ }
     return () => { if (timer) clearTimeout(timer); for (const off of offs) off(); };
-  }, [id.account, id.org, load]);
+  }, [id.account, id.org, load, fetched]);
 
   // Sends that waited offline go out again when the view comes back.
   useEffect(() => {

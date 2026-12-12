@@ -1,8 +1,8 @@
-// Sidebar panel: routines with their next run, and one-click recipes. Anything that needs inputs opens the main view.
+// Sidebar panel: routines with their next run, and one-click recipes. Recipes that need inputs or confirmation open the main view.
 import { Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { type Recipe, appInfo, deviceTzOffset, formatWhen } from "../core";
+import { type Recipe, appInfo, askSteps, deviceTzOffset, formatWhen } from "../core";
 import { api, explain, handOff } from "./api";
 import { useData } from "./parts";
 import { useSidebarRows } from "./sidebarRows";
@@ -24,7 +24,7 @@ export function Sidebar() {
 
   const run = async (r: Recipe) => {
     if (!active.current || running.current.has(r.id)) return;
-    if (r.inputs.some((i) => i.required && !i.default) || r.apps.some((a) => d.installed.size > 0 && !d.installed.has(a))) { openMain({ recipeId: r.id }); return; }
+    if (askSteps(r).length || r.inputs.some((i) => i.required && !i.default) || r.apps.some((a) => d.installed.size > 0 && !d.installed.has(a))) { openMain({ recipeId: r.id }); return; }
     const { account, workspace } = mini.context;
     const isCurrent = () => active.current && mini.context.account === account && mini.context.workspace === workspace;
     running.current.add(r.id);

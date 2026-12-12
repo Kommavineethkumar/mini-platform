@@ -7,6 +7,7 @@ import { OWN_GROUP_KEY } from "./bar";
 import { ANSWERS_GROUP_KEY } from "./barAnswers";
 import { SELECTION_GROUP_KEY } from "./barRows";
 import { UNDO_GROUP_KEY } from "./barUndo";
+import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
 import { PINNED_GROUP_KEY } from "./pins";
 
@@ -104,6 +105,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
   switch (ctx.groupKey) {
     case PASTED_GROUP_KEY:
       return [];
+    case WORDS_GROUP_KEY:
+      add(...wordsReasons(item, query, app));
+      return out;
     case PINNED_GROUP_KEY:
       add(query ? "You pinned it, and every word you typed matches it well." : "You pinned it, so it leads the bar.");
       if (query) add(...queryReasons(query, item));

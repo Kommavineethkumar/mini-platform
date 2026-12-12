@@ -734,6 +734,29 @@ describe("Replay: from a row of the run inspector's trace", () => {
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
   });
 
+  it("does not jump to the old chat if the trace row closes during a pending replay open", async () => {
+    const { c, opened } = await inspect(undefined, "r1");
+    await settleUntil(() => !!traceStep("editor.write"));
+    const row = traceStep("editor.write");
+    if (!row) throw new Error("Missing trace row");
+    await click(row);
+    const conversation = await c.store.getConversation("conv_1");
+    let finish!: (value: typeof conversation) => void;
+    const read = vi.spyOn(c.store, "getConversation").mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    try {
+      await click(inEntry("See the world here"));
+      expect(read).toHaveBeenCalledOnce();
+      await click(row);
+      await act(async () => { finish(conversation); });
+      expect(opened).toEqual([]);
+      await click(row);
+      await click(inEntry("See the world here"));
+      await settleUntil(() => opened.length === 1);
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("on the newest turn offers only the world view, and waits while a run of the chat goes", async () => {
     const { opened, c } = await inspect(undefined, "r2");
     await settleUntil(() => !!traceStep("editor.write"));

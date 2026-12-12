@@ -8,6 +8,7 @@ import type { RunNotice } from "../src/core/run-health-view";
 import type { Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import type { NoticeRead } from "../src/ui/controllerHealth";
+import { useRunNotice } from "../src/ui/Noticed";
 import { RunBody } from "../src/ui/parts";
 import { RunView } from "../src/ui/RunView";
 
@@ -120,6 +121,21 @@ it("asks a long-finished run once, and a stuck-pending fresh run a bounded numbe
   await show(run({ id: "r9" }), stuck);
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
   expect(stuck.runNotice).toHaveBeenCalledTimes(1 + THRESHOLDS.noticeRetryMs.length);
+});
+
+it("never shows the previous finished run's notice on the replacement's first render", async () => {
+  const c = fake({ state: "notice", notice: notice() });
+  const shown: { run: string; notice?: string }[] = [];
+  const Probe = ({ r }: { r: Run }) => {
+    const observed = useRunNotice(c as unknown as Controller, r);
+    shown.push({ run: r.id, notice: observed?.runId });
+    return null;
+  };
+  await act(async () => { render(<Probe r={run()} />, root); });
+  await vi.waitFor(() => expect(shown.at(-1)?.notice).toBe("r1"));
+  c.runNotice.mockResolvedValue({ state: "none" });
+  await act(async () => { render(<Probe r={run({ id: "r2" })} />, root); });
+  expect(shown.filter((r) => r.run === "r2").map((r) => r.notice)).not.toContain("r1");
 });
 
 it("does not show the first run's late answer for the run that replaced it", async () => {

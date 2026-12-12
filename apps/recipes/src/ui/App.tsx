@@ -266,7 +266,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
   if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<><Button icon="wand" onClick={onNew}>Browse recipes</Button><Button icon="agent" onClick={onHeartbeat}>Continue a chat</Button></>} />;
 
   const runNow = async (r: RoutineRow) => {
-    if (running.current.has(r.id)) return;
+    if (running.current.has(r.id) || deleting.current === r.id) return;
     const version = ++historyVersion.current;
     running.current.add(r.id);
     setRunningRows(new Set(running.current)); setErr(null);
@@ -281,7 +281,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
     }
   };
   const remove = async (r: RoutineRow) => {
-    if (deleting.current || toggling.current.has(r.id)) return;
+    if (deleting.current || running.current.has(r.id) || toggling.current.has(r.id)) return;
     deleting.current = r.id;
     setBusy(r.id); setErr(null);
     try {
@@ -349,7 +349,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
                 <MenuItem icon={r.enabled ? "pause" : "play"} disabled={mutating} onClick={() => { setMenu(null); void toggle(r, !r.enabled); }}>{r.enabled ? "Pause" : "Resume"}</MenuItem>
                 <MenuItem icon="edit" disabled={!hb && !recipe} onClick={() => { setMenu(null); onEdit(r); }}>Edit</MenuItem>
                 <MenuSep />
-                <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>
+                <MenuItem icon="trash" danger disabled={busy === r.id || mutating} onClick={() => { if (running.current.has(r.id) || toggling.current.has(r.id)) return; setMenu(null); setAsking(r); }}>Delete…</MenuItem>
               </Popover>
             )}
             {expanded && failed && (
@@ -380,7 +380,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
       {asking && (
         <Dialog title={`Delete “${asking.label}”?`} width={420} onClose={() => { if (!deleting.current) setAsking(null); }}
           sub="It stops running and its history is removed. Its recipe stays. You can undo this from the message that follows."
-          footer={<><Button onClick={() => setAsking(null)} disabled={busy === asking.id}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove(asking)} disabled={busy === asking.id || togglePending.has(asking.id)}>{busy === asking.id ? "Deleting…" : "Delete routine"}</Button></>} />
+          footer={<><Button onClick={() => setAsking(null)} disabled={busy === asking.id}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove(asking)} disabled={busy === asking.id || runningRows.has(asking.id) || togglePending.has(asking.id)}>{busy === asking.id ? "Deleting…" : "Delete routine"}</Button></>} />
       )}
     </div>
   );

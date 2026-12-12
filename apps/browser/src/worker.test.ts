@@ -138,6 +138,26 @@ describe("browser.snooze.wake.v1", () => {
     expect(idle.calls.filter((x) => x.cap !== "storage.kv")).toEqual([]);
   });
 
+  it("keeps the wake schedule when a tab is snoozed during schedule cleanup", async () => {
+    const c = wctx({ [KV.tabs]: base(null) });
+    const cap = c.cap;
+    let scheduled = true;
+    const until = Date.now() + 3_600_000;
+    c.cap = async (capability, op, args) => {
+      if (capability === "schedule" && op === "remove") {
+        const concurrentSnooze = base(until);
+        c.kv.set(KV.tabs, concurrentSnooze);
+        scheduled = false;
+      }
+      if (capability === "schedule" && op === "set") scheduled = true;
+      return cap(capability, op, args);
+    };
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0 });
+    expect((c.kv.get(KV.tabs) as TabsState).tabs.find(t => t.id === "s")?.snoozedUntil).toBe(until);
+    expect(scheduled).toBe(true);
+    expect(c.calls.at(-1)).toMatchObject({ cap: "schedule", op: "set", args: { id: "snooze.wake", action: "browser.snooze.wake.v1" } });
+  });
+
   it("never touches private tabs (their list is not the worker's to read)", async () => {
     const s = base(null); s.tabs.push({ id: "p", url: "https://p.example/", title: "P", group: null, pinned: false, private: true, agent: false, lastActive: 4, snoozedUntil: Date.now() - 5 });
     const c = wctx({ [KV.tabs]: s });

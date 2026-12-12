@@ -162,6 +162,7 @@ it("starts a recipe only once when Run is clicked twice before repaint", async (
 });
 
 it("keeps each sidebar recipe busy until its own run finishes", async () => {
+  vi.spyOn(mini, "context", "get").mockReturnValue({ account: "fixture", workspace: "fixture/work" } as never);
   const oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
   Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
   const pending = new Map<string, () => void>();

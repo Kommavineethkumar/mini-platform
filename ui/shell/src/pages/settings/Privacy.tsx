@@ -5,6 +5,8 @@ import { useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
 import { clearBrowsingHistory } from "../../state/historyCleared";
+import { labRecall } from "../../state/labs";
+import { BROWSED_CLEAR_NOTE, browsedClearedLine } from "../../state/recallBrowsingCleared";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -230,6 +232,9 @@ function RetentionSection() {
 export function ClearHistory() {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<number | undefined>();
+  // Half-remembered (labs.recall): how many pages the same clear took out of the layout history, said only while the lab is on.
+  const [pages, setPages] = useState(0);
+  const recall = labRecall.value;
   const [range, setRange] = useState<ClearRange>("all");
   const [who, setWho] = useState<ClearWho>("everyone");
   const act = useAction();
@@ -242,12 +247,12 @@ export function ClearHistory() {
         <Setting id="delete-history-range" title="Time range" sub="How far back to delete."
           control={<Segmented label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
       )}
-      <Setting id="delete-history-kinds" title="What is deleted" sub={CLEAR_KINDS} help={CLEAR_NOT_COVERED} />
+      <Setting id="delete-history-kinds" title="What is deleted" sub={CLEAR_KINDS} help={recall && who === "everyone" ? `${CLEAR_NOT_COVERED} ${BROWSED_CLEAR_NOTE}` : CLEAR_NOT_COVERED} />
       <Setting id="delete-history" title="Delete browsing data" sub="Clears your browsing history everywhere Mini keeps it. Passwords and bookmarks are never part of this."
         control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
-      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done)}</div>}
+      {done !== undefined && <div role="status" data-cleared="" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-2)" }}>{clearedLine(done)}{recall && pages > 0 ? ` ${browsedClearedLine(pages)}` : ""}</div>}
       {open && <ConfirmDialog title={clearQuestion(range, who)} sub={clearWarning(who)} confirm="Delete history" danger busy={act.busy} error={act.error}
-        onConfirm={async () => { const r = await act.run(() => clearBrowsingHistory(clearBody(range, who, Date.now()))); if (r) { setDone(r.cleared); setOpen(false); } }} onClose={() => setOpen(false)} />}
+        onConfirm={async () => { const r = await act.run(() => clearBrowsingHistory(clearBody(range, who, Date.now()))); if (r) { setDone(r.cleared); setPages(r.layoutPages ?? 0); setOpen(false); } }} onClose={() => setOpen(false)} />}
     </>
   );
 }

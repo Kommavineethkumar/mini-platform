@@ -80,6 +80,27 @@ describe("the pick script", () => {
     expect(run(pop.PICK_POLL_SCRIPT)).toBeNull(); // read once, then forgotten
   });
 
+  it("picks elements with a numeric ID via the supported positional path", () => {
+    document.body.innerHTML = `<main id="report"><p>summary</p><p id="2026">totals</p></main>`;
+    const target = document.getElementById("2026");
+    if (!target) throw new Error("no target");
+    under(target);
+    const selector = "#" + CSS.escape("2026");
+    expect(pop.validSelector(selector)).toBe(false);
+    // The test DOM doesn't resolve CSS hex escapes; real querySelectorAll supports them.
+    const query = document.querySelectorAll.bind(document);
+    const matching = query('p[id="2026"]');
+    const spy = vi.spyOn(document, "querySelectorAll").mockImplementation(s => s === selector ? matching : query(s));
+    let reply: ReturnType<typeof pop.parsePickReply>;
+    try {
+      run(pop.PICK_SCRIPT);
+      mouse("mousemove"); mouse("click");
+      reply = pop.parsePickReply(run(pop.PICK_POLL_SCRIPT));
+    } finally { spy.mockRestore(); }
+    expect(reply).toEqual({ state: "picked", selector: "#report > p:nth-of-type(2)" });
+    if (reply.state === "picked") expect(document.querySelector(reply.selector)).toBe(target);
+  });
+
   it("a unique id is the whole path; Up widens to the parent; the page never sees the click", () => {
     document.body.innerHTML = `<div id="card"><button>go</button></div>`;
     const button = document.querySelector("button");

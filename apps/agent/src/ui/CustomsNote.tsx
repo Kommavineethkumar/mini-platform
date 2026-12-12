@@ -18,20 +18,31 @@ export function CustomsNote({ c }: { c: Controller }) {
   const ask = c.canAskAcross(x);
   const crossed = x.state === "copied" || x.state === "asked" || x.state === "started";
   const asking = x.state === "asking";
+  const currentDraft = () => {
+    const current = c.state.customsCrossing;
+    return current?.runId === x.runId && current.stepId === x.stepId && current.room === x.room && current.state !== "asking"
+      ? current : undefined;
+  };
+  const act = (work: () => Promise<boolean>, needsText: boolean) => {
+    const current = currentDraft();
+    if (!current || (current.state !== "editing" && current.state !== "failed") || (needsText && !current.text.trim())) return;
+    void work();
+  };
+  const close = () => { if (currentDraft()) c.closeCrossing(); };
   return (
     <div class="customs-note" role="group" aria-label={`Customs note for ${where}`}
       style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", flexBasis: "100%", maxWidth: 560 }}>
       <TextArea label="Customs note: the only thing that crosses" rows={3} value={x.text} maxLength={MAX_CUSTOMS_NOTE} disabled={asking}
-        onInput={(v) => c.editCrossing(v)}
+        onInput={(v) => { if (currentDraft()) c.editCrossing(v); }}
         hint={`Only your question is here, nothing this run read or wrote. Edit it freely before it goes to ${where}.`} />
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)" }}>
         {crossed
-          ? <Button size="sm" kind="ghost" onClick={() => c.closeCrossing()}>Done</Button>
+          ? <Button size="sm" kind="ghost" onClick={close}>Done</Button>
           : <>
-              <Button size="sm" kind="primary" disabled={asking || !x.text.trim()} onClick={() => void c.crossOver()}>{ask ? crossingAskLabel(x) : crossingPressLabel(x)}</Button>
-              {ask && <Button size="sm" kind="ghost" disabled={asking || !x.text.trim()} onClick={() => void c.copyCrossing()}>Copy</Button>}
-              {ask && <Button size="sm" kind="ghost" disabled={asking} onClick={() => void c.startFresh()}>{freshLabel(x)}</Button>}
-              <Button size="sm" kind="ghost" disabled={asking} onClick={() => c.closeCrossing()}>Cancel</Button>
+              <Button size="sm" kind="primary" disabled={asking || !x.text.trim()} onClick={() => act(() => c.crossOver(), true)}>{ask ? crossingAskLabel(x) : crossingPressLabel(x)}</Button>
+              {ask && <Button size="sm" kind="ghost" disabled={asking || !x.text.trim()} onClick={() => act(() => c.copyCrossing(), true)}>Copy</Button>}
+              {ask && <Button size="sm" kind="ghost" disabled={asking} onClick={() => act(() => c.startFresh(), false)}>{freshLabel(x)}</Button>}
+              <Button size="sm" kind="ghost" disabled={asking} onClick={close}>Cancel</Button>
             </>}
       </div>
       {crossed && <span role="status">{x.state === "copied" ? crossingDoneText(x) : x.state === "started" ? freshDoneText(x) : crossingAskedText(x)}</span>}

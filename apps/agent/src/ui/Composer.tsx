@@ -31,6 +31,7 @@ import { SteerAsk } from "./SteerAsk";
 import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { PortholeCard, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
+import { useCustomsPaste } from "./CustomsPaste";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -760,6 +761,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, [text, !!hero]);
   const pre = s.prefill;
   const convId = s.conv?.id;
+  // Customs (labs), round seventy-one: a paste that carries words the wall keeps in another Room says so under the box.
+  const pasteCheck = useCustomsPaste(!!s.customsLab, convId, text, (w) => c.customsPaste(w), (next) => {
+    edits.current++;
+    setText(next);
+    setCaret(next.length);
+    c.saveDraft(convId, next);
+  });
   useEffect(() => {
     let live = true;
     const editAtLoad = edits.current;
@@ -1264,6 +1272,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               // Stain (labs): pasted words are not typed words; a page's address pasted here is not washed as the person's own.
               const words = e.clipboardData?.getData("text/plain");
               if (words) c.noteHandedIn?.(words);
+              if (words) pasteCheck.check(words);
               const files = imageFiles(e.clipboardData);
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.
@@ -1331,6 +1340,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </button>
           </div>
         </div>
+        {pasteCheck.line}
         {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (

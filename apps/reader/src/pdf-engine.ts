@@ -13,10 +13,15 @@ export const TextLayer = pdfjs.TextLayer;
 
 /** A range transport answering pdf.js's byte-range requests from a `RangeSource` (chunked `host.fs` reads). */
 export class SourceTransport extends (pdfjs.PDFDataRangeTransport as RangeTransportCtor) {
+  private aborted = false;
   constructor(private readonly source: RangeSource, private readonly fail: (e: unknown) => void) { super(source.length, source.initial.slice(), false, null); }
   override requestDataRange(begin: number, end: number) {
+    if (this.aborted) return;
     // `.slice()`: a structured clone of a view would copy its whole 2 MiB buffer, not just the requested bytes.
-    this.source.read(begin, end).then((chunk) => this.onDataRange(begin, chunk.slice()), (e) => this.fail(e));
+    this.source.read(begin, end).then(
+      (chunk) => { if (!this.aborted) this.onDataRange(begin, chunk.slice()); },
+      (e) => { if (!this.aborted) this.fail(e); },
+    );
   }
-  override abort() {}
+  override abort() { this.aborted = true; }
 }

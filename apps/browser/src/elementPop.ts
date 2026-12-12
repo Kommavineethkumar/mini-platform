@@ -17,7 +17,7 @@ import { tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
 import { openBrowserView } from "./mini";
 import { isWebUrl } from "./core/url";
-import { elementView, validSelector } from "./elementView";
+import { elementView, ID_PATH_STEP, MAX_SELECTOR, validSelector } from "./elementView";
 
 // The picker's own tests reach the shared pieces through this module.
 export { elementView, MAX_SELECTOR, validSelector } from "./elementView";
@@ -65,7 +65,9 @@ export const pickScript = (tip: string): string => `(function(){
     while (el && el.nodeType === 1 && el !== root) {
       if (el.id) {
         var byId = "#" + CSS.escape(el.id);
-        try { if (document.querySelectorAll(byId).length === 1) { parts.unshift(byId); break; } } catch (e) {}
+        if (byId.length <= ${MAX_SELECTOR} && ${ID_PATH_STEP}.test(byId)) {
+          try { if (document.querySelectorAll(byId).length === 1) { parts.unshift(byId); break; } } catch (e) {}
+        }
       }
       var tag = el.localName, n = 1, s = el;
       while ((s = s.previousElementSibling)) if (s.localName === tag) n++;

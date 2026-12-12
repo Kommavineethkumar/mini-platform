@@ -418,7 +418,7 @@ it.each([["١٧", false], ["۱۷", false], ["１７", true], ["१७", false]] 
   "opens a page entered with localized digits (%s)", async (digits, composed) => {
     const onPage = vi.fn();
     await mountBar({ onPage, pages: 40 });
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Page, of 40"]')!;
+    const input = host.querySelector('input[aria-label="Page, of 40"]') as HTMLInputElement;
     await act(() => {
       input.focus();
       if (composed) input.dispatchEvent(new Event("compositionstart", { bubbles: true }));

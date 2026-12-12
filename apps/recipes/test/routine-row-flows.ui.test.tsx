@@ -108,6 +108,26 @@ describe("AGT-64: Delete in a routine row's menu", () => {
     await v.close();
   });
 
+  it.each(["routine", "history"] as const)("keeps a routine until its complete %s can be read for Undo", async blocked => {
+    const shown = row("rt_a", "Shown", [rec()]);
+    const saved = { ...shown, label: "Stored" };
+    const history = [rec(), rec({ id: "older" })];
+    let readable = false;
+    vi.spyOn(mini.kv, "get").mockImplementation((async (key: string) => {
+      if (!readable && key === KEY[blocked] + shown.id) throw new Error("Fixture storage unavailable");
+      return key.startsWith(KEY.routine) ? saved : history;
+    }) as never);
+    const remove = vi.spyOn(api, "removeRoutine").mockResolvedValue();
+    await expect(api.deleteRoutine(shown)).rejects.toThrow("Nothing was deleted");
+    expect(remove).not.toHaveBeenCalled();
+
+    readable = true;
+    const receipt = await api.deleteRoutine(shown);
+    expect(receipt.routine.label).toBe("Stored");
+    expect(receipt.history).toEqual(history);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(shown.id);
+  });
+
   it("api.deleteRoutine keeps the stored routine and the whole history; restoreRoutine schedules it again and writes the history back", async () => {
     const kv = new Map<string, unknown>([[`${KEY.routine}rt_a`, { ...row("rt_a", "Stored", [], { enabled: false }), history: undefined }], [`${KEY.history}rt_a`, [rec(), rec({ id: "older" })]]]);
     vi.spyOn(mini.kv, "get").mockImplementation((async (k: string) => kv.get(k) ?? null) as never);
@@ -283,7 +303,7 @@ it("does not switch away from the routine history picked during another run", as
 it("refreshes a saved schedule and distinguishes an unconfirmed immediate run from a failed save", async () => {
   const routine = row("rt_a", "Weekly vendor check");
   const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({ id: "rt_a", nextAt: null, runs: 0, describe: "Daily 09:00", enabled: true });
-  const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("Connection was lost."));
+  const fire = vi.spyOn(api, "runNow").mockRejectedValue(new Error("Connection was lost."));
   const onSaved = vi.fn();
   const onClose = vi.fn();
   const root = document.createElement("div"); document.body.append(root);
@@ -354,6 +374,53 @@ it.each(["known", "manual"] as const)("does not label a replacement heartbeat ch
     expect(save.mock.calls[0]?.[0].heartbeat).toEqual({
       conversationId: "new-chat", prompt: "Review the queue", ...(replacement === "known" ? { chatTitle: "Release discussions" } : {}),
     });
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it.each(["run", "delete"] as const)("does not overlap running and deleting a routine when %s starts first", async first => {
+  const routine = row("rt_a", "Daily build");
+  let settle!: (error: Error) => void;
+  const held = new Promise<never>((_, reject) => { settle = reject; });
+  void held.catch(() => {});
+  const run = vi.spyOn(api, "runNow").mockReturnValue(held);
+  const remove = vi.spyOn(api, "deleteRoutine").mockReturnValue(held);
+  const v = await open([routine]);
+  try {
+    await click(byLabel("More for Daily build", v.root));
+    await click(menuItem("Daily build", "Delete…"));
+    const confirm = must(byText("Delete routine", must(document.querySelector('[role="dialog"]'))));
+    const runNow = must(byLabel("Run now: Daily build", v.root));
+    await act(() => {
+      if (first === "run") { runNow.click(); confirm.click(); }
+      else { confirm.click(); runNow.click(); }
+    });
+    expect(run).toHaveBeenCalledTimes(first === "run" ? 1 : 0);
+    expect(remove).toHaveBeenCalledTimes(first === "delete" ? 1 : 0);
+    if (first === "run") expect(confirm.disabled).toBe(true);
+    await act(async () => { settle(new Error("Fixture refused the operation")); await held.catch(() => {}); });
+    expect(byLabel("Run now: Daily build", v.root)?.disabled).toBe(false);
+    if (first === "run") expect(confirm.disabled).toBe(false);
+  } finally { settle(new Error("Fixture released")); await v.close(); }
+});
+
+it("routes Run now in the routine editor through the scheduler and reports a skipped overlap", async () => {
+  const routine = row("rt_a", "Weekly vendor check");
+  const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({ id: "rt_a", nextAt: null, runs: 0, describe: "Daily 09:00", enabled: true });
+  const direct = vi.spyOn(api, "fire").mockResolvedValue(rec());
+  const schedule = vi.spyOn(api, "runNow").mockResolvedValue({ started: false, skipped: true, reason: "already_running" });
+  const onSaved = vi.fn();
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<RoutineSheet recipe={{ ...must(BUILTIN[0]), inputs: [] }} routine={routine} actions={[]} installed={new Set()} onSaved={onSaved} onClose={vi.fn()} />, root));
+    await click(byText("Run now", must(root.querySelector('[role="dialog"][aria-label="Routine"]'))));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(direct).not.toHaveBeenCalled();
+    expect(schedule).toHaveBeenCalledExactlyOnceWith(routine.id);
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Routine saved. It is already running, so no second run was started.");
+    expect(root.textContent).not.toContain("2/2 steps done");
   } finally {
     await act(() => render(null, root)); root.remove();
   }

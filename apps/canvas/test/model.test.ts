@@ -141,6 +141,25 @@ describe("tree and z-order", () => {
     expect(buildTree(doc).order).toEqual(["a:2", "a:3", "a:1", "a:4"]);
   });
 
+  it("reorders a temporarily root-level shape without clearing its missing teammate frame", () => {
+    const nested = "child:1" as ShapeId, frame = "peer:1" as ShapeId, neighbour = "other:1" as ShapeId;
+    const doc = docOf([
+      [nested, shape({ x: 20, y: 30, parent: { id: frame, pos: "V" } })],
+      [neighbour, shape({ parent: { id: "root", pos: "W" } })],
+    ]);
+    const tree = buildTree(doc);
+    expect(tree.parents.get(nested)).toBe("root");
+
+    const moved = transact(doc, reorder(doc, tree, [nested], "front")).doc;
+    expect(buildTree(moved).children.get("root")).toEqual([neighbour, nested]);
+    expect(moved.get(nested)).toMatchObject({ parent: { id: frame }, x: 20, y: 30 });
+    expect(moved.get(neighbour)).toEqual(doc.get(neighbour));
+
+    const frameReturns = new Map(moved);
+    frameReturns.set(frame, shape({ kind: "frame", x: 100, y: 100 }));
+    expect(buildTree(frameReturns).parents.get(nested)).toBe(frame);
+  });
+
   it("bring to front and send to back write only positions, keeping their own order", () => {
     let doc = docOf([["a:1", shape({ parent: { id: "root", pos: "A" } })], ["a:2", shape({ parent: { id: "root", pos: "B" } })], ["a:3", shape({ parent: { id: "root", pos: "C" } })]]);
     const front = reorder(doc, buildTree(doc), ["a:2", "a:1"], "front");

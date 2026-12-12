@@ -6,6 +6,8 @@ import { clipOps } from "../src/clip";
 import { frameAt, transact, type BoxShape, type Connector, type Doc, type Rect, type Shape, type ShapeId } from "../src/model";
 import { beginMove, collectTargets } from "../src/snap";
 import { Layout, boxAtPoint, hitTest, within } from "../src/spatial";
+import { draw } from "../src/render";
+import { FIXED_PALETTE, recorder, sceneOf } from "./fixtures/boards";
 
 const id = (n: number) => `a:${n}` as ShapeId;
 const rect = (o: Partial<BoxShape> = {}): BoxShape => ({ kind: "rect", parent: { id: "root", pos: "a" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
@@ -122,6 +124,17 @@ describe("picking and marquees", () => {
     [P, rect(under(A, "a", { x: 150, y: 50 }))],
     [Q, rect(under(A, "b", { x: 300, y: 300, w: 50, h: 50 }))],
   ]);
+
+  it("draws a teammate's selection only around the portion of their shape that still shows", () => {
+    const layout = new Layout(board());
+    const { g, calls } = recorder();
+    draw(g, sceneOf(layout, { peers: [{ name: "Teammate", hue: 1, selection: [Q, P] }] }),
+      { x: 0, y: 0, zoom: 1 }, { w: 800, h: 600, dpr: 1 }, FIXED_PALETTE);
+
+    expect(calls.filter(call => call.op === "strokeRect").map(call => call.args)).toEqual([[146, 46, 58, 108]]);
+    expect(calls.filter(call => call.op === "fillText" && call.args[0] === "Teammate").map(call => call.args[1]))
+      .toEqual([151]);
+  });
 
   it("hitTest picks the part that shows, and falls through to what is behind a hidden part", () => {
     const l = new Layout(board());

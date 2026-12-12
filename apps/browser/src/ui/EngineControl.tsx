@@ -52,6 +52,15 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
   const engine = engineById(request.engineId), download = engine?.download;
   const total = download?.total, received = download?.received ?? 0;
   const error = request.error || download?.error;
+  const current = () => {
+    const latest = pendingSwitches.peek()[tabId];
+    return latest?.token === request.token ? latest : undefined;
+  };
+  const retry = () => { if (current()) void requestEngine(tabId, request.engineId).catch(report); };
+  const cancel = () => {
+    const latest = current();
+    if (latest && latest.phase !== "switching") void cancelEngineSwitch(tabId).catch(report);
+  };
   return <div class={`engine-progress ${inline ? "inline" : "banner"}`} role="status">
     {!error && <Spinner />}
     <div class="engine-progress-detail">
@@ -59,7 +68,7 @@ export function EngineProgress({ tabId, inline = false }: { tabId: string; inlin
       {!error && <><progress aria-label="Engine download progress" max={total || 1} value={total ? Math.min(received, total) : undefined} />
         <small>{request.phase === "download" ? `${bytes(received)}${total ? ` / ${bytes(total)} · ${Math.min(100, Math.round(received / total * 100))}%` : ""}` : "Your page will switch when ready"}</small></>}
     </div>
-    {error ? <button onClick={() => void requestEngine(tabId, request.engineId).catch(report)}>Retry</button> : <button disabled={request.phase === "switching"} onClick={() => void cancelEngineSwitch(tabId).catch(report)}>Cancel</button>}
-    {!inline && <IconButton icon="x" label="Dismiss engine progress" onClick={() => dismissEngineProgress(tabId)} />}
+    {error ? <button onClick={retry}>Retry</button> : <button disabled={request.phase === "switching"} onClick={cancel}>Cancel</button>}
+    {!inline && <IconButton icon="x" label="Dismiss engine progress" onClick={() => { if (current()) dismissEngineProgress(tabId); }} />}
   </div>;
 }

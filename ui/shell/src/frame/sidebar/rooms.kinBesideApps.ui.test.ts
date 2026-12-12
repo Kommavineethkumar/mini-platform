@@ -131,7 +131,7 @@ describe("Open beside, across apps", () => {
     expect(calls()).toEqual(["t1:activate"]);
   });
 
-  it("is not offered for a private row, a session the app never published, two rows of one app, with the lab off or too narrow", () => {
+  it("is not offered for a private row, a session the app never published, rows of two other apps, with the lab off or too narrow", () => {
     const t1 = T1;
     expect(canOpenBeside(t1, { entry: NOTE, private: false })).toBe(true);
     expect(canOpenBeside(NOTE, { entry: t1, private: false })).toBe(true);
@@ -139,7 +139,8 @@ describe("Open beside, across apps", () => {
     expect(canOpenBeside(t1, { entry: { ...NOTE, redacted: true }, private: false })).toBe(false);
     expect(canOpenBeside({ ...t1, private: true }, { entry: NOTE, private: false })).toBe(false);
     expect(canOpenBeside(t1, { entry: { appId: "dev.mini.terminal", id: "pty:9", kind: "session", title: "zsh" }, private: false })).toBe(false);
-    expect(canOpenBeside(NOTE, { entry: { ...NOTE, id: "n2", title: "Other note" }, private: false })).toBe(false);
+    // Two rows of one app are offered since round seventy-six (rooms.kinBesideOneApp.ui.test.ts); two other apps are not.
+    expect(canOpenBeside(NOTE, { entry: { appId: A, id: "c9", kind: "item", title: "Other chat" }, private: false })).toBe(false);
     apps.value = [app(B, "Browser"), { ...(app(N, "Notes") as object), enabled: false } as never];
     expect(canOpenBeside(t1, { entry: NOTE, private: false })).toBe(false);
     apps.value = [app(B, "Browser"), app(N, "Notes")];

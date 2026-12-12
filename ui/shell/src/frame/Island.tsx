@@ -26,6 +26,7 @@ import { forgetSettled, settledLines, settledShown, type SettledLine } from "../
 import "./tideSettled.css";
 import { TideCells } from "./tideCells";
 import { IslandAnswerButtons, islandAnswerOf } from "./tideIsland";
+import { askGoToFor, askGoToPress } from "./tideAskGoTo";
 import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { dock, pillW, takeover } from "./voice/hostState";
@@ -165,6 +166,9 @@ function Card() {
           // Tide: the card's four cells under the summary, and Deny and Approve in place of Review only beside them
           // (frame/tideIsland.tsx, the toast's own rule; never while someone else may be looking).
           const quick = islandAnswerOf(r, labTide.value, seen.inPlace && !seen.reduced);
+          // Tide: Go to the pane the request came from, when it is on screen and not in front (frame/tideAskGoTo.ts). Only
+          // the press moves focus and closes the card; nothing is answered and the request keeps waiting.
+          const go = labTide.value ? askGoToFor(r, seen.inPlace && !seen.reduced) : null;
           return (
           <div class="isl-need" key={r.id} data-tide-answer={quick ? "" : undefined}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
@@ -173,11 +177,12 @@ function Card() {
               {quick && <TideCells line={quick.line} />}
               {hint && <StainHint text={hint} class="isl-need-stain" />}
             </span>
+            {go && <Button size="sm" kind="ghost" class="isl-need-goto" onClick={() => { if (askGoToPress(r.id)) islandOpen.value = false; }}>{go.label}</Button>}
             {asks
               ? snoozeWords(r) && <Button size="sm" onClick={() => { if (snoozeRequest(r.id, livePending.peek().map((x) => x.id), Date.now(), r.expiresAt)) islandOpen.value = false; }}>{snoozeWords(r)}</Button>
               : <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>}
             {quick
-              ? <IslandAnswerButtons r={r} answer={quick} place={place} />
+              ? <IslandAnswerButtons r={r} answer={quick} place={place} go={!!go} />
               : <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>}
           </div>
         ); })}

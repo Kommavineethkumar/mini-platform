@@ -18,6 +18,7 @@ import { recallSubset, viewsOf } from "./recallMatch";
 import { forgetThing, keepsThing, sameThing, unforgetThing } from "./recallForgetThing";
 import { THING_NOT_IT_KEY, keepThingMarksIn, parseThingNotIt, thingPrintOfKey } from "./recallThingNotIt";
 import { withNotItMark } from "./recallTakeBack";
+import { browsedOnScreen, clearBrowsedIn, type BrowsingCleared } from "./recallBrowsingCleared";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
 import { activeWorkspaceId, appById, contexts, focusView, focusedId, isRuntimeWindow, itemTitle, layout, maxPanes, newItemId, openView, recordLayout, replaceLayout, titles, toast, undoLayout } from "./store";
@@ -249,6 +250,7 @@ export function forgetLayoutHistory(): void {
   standing = null;
   forgottenSig = null;
   forgottenThing = null;
+  clearedOnScreen = [];
 }
 
 /** What one "Forget" took out, held only by the form that asked, so its Undo can put it back. */
@@ -302,6 +304,38 @@ export function unforgetRecalledLayout(f: ForgottenLayout, now = Date.now()): bo
   if (f.mark) writeNotIt({ ...notItMarks(now), [f.sig]: f.mark });
   restoreThingMarks(f.thingMarks, now);
   return true;
+}
+
+// ------------------------------------------------------------------ a browsing-data clear (state/recallBrowsingCleared.ts)
+
+/**
+ * Browsed views on screen when browsing data was deleted: while a layout holding them stands, it is noted with only their
+ * apps there, as a thing just forgotten is; cleared once a layout without them has been noted. Memory only.
+ */
+let clearedOnScreen: RecallView[] = [];
+
+/**
+ * Delete browsing data reached the host (Settings › Privacy, or the data receipt's Forget on browsing): take every web
+ * address and page title kept in the layouts of that range out of the record on this device (`clearBrowsedIn`). It only takes
+ * away, so it runs whether or not the lab is on, reading the stored record when this window has not loaded it, as turning Keep
+ * titles too off does; a store that refuses the smaller record has its copy deleted. Answers how many views were stripped.
+ * Nothing is fetched or sent, and nothing can be undone, like the clear itself.
+ */
+export function forgetBrowsedLayouts(c: BrowsingCleared, now = Date.now()): number {
+  if (labRecall.peek()) ensureLoaded(now);
+  const r = loaded ? layoutRecall.peek() : pruneRecall(read(), now);
+  const { record, views } = clearBrowsedIn(r, c);
+  if (views) {
+    if (loaded) layoutRecall.value = record;
+    writeBare(record);
+    if (labRecall.peek()) dropGoneThingMarks(now);
+  }
+  // The layout standing now still shows what the clear covered: not noted again with it while it stays.
+  if (standing && labRecall.peek()) {
+    const held = browsedOnScreen(capture(standing.l, standing.since), c);
+    if (held.length) clearedOnScreen = held;
+  }
+  return views;
 }
 
 // ------------------------------------------------------------------ forget this thing (round fifty-three)
@@ -513,6 +547,14 @@ function onLayout(on: boolean, l: ShellLayout, now: number) {
       if (f.before.length) noted = f.record.entries[0] ?? e;
       else forgottenThing = null;
     }
+    // Browsing data deleted while this layout stood: noted without the sites it showed then, until a layout without them stands.
+    if (clearedOnScreen.length) {
+      let r: RecallRecord = { entries: [noted] };
+      for (const v of clearedOnScreen) r = forgetThing(r, v).record;
+      const stripped = r.entries[0] ?? noted;
+      if (stripped === noted) clearedOnScreen = [];
+      noted = stripped;
+    }
     cur.sig = noted.sig;
     commit(noteRecall(layoutRecall.peek(), noted, t));
   }, RECALL_DWELL_MS);
@@ -643,6 +685,7 @@ export function __resetRecallForTests(): void {
   standing = null;
   forgottenSig = null;
   forgottenThing = null;
+  clearedOnScreen = [];
   loaded = false;
   notItLoaded = false;
   thingNotItLoaded = false;

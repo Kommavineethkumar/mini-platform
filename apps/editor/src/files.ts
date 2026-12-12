@@ -37,18 +37,22 @@ export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDept
 /** Walk the workspace with file sizes, for Find in Files when the Files app cannot search. Same bounds as quick open, fewer files. */
 export async function walkFiles(limit = 4000, maxDepth = 10): Promise<{ files: { path: string; size: number }[]; truncated: boolean }> {
   const files: { path: string; size: number }[] = [];
+  let truncated = false;
   const queue: [string, number][] = [["", 0]];
   while (queue.length) {
     const [dir, depth] = queue.shift()!;
     let entries: FsEntry[];
-    try { entries = await fsx.list(dir); } catch { continue; }
+    try { entries = await fsx.list(dir); } catch { truncated = true; continue; }
     for (const e of entries) {
       if (files.length >= limit) return { files, truncated: true };
-      if (e.kind === "dir") { if (!IGNORE_DIRS.has(e.name) && depth < maxDepth) queue.push([join(dir, e.name), depth + 1]); }
+      if (e.kind === "dir" && !IGNORE_DIRS.has(e.name)) {
+        if (depth < maxDepth) queue.push([join(dir, e.name), depth + 1]);
+        else truncated = true;
+      }
       else if (e.kind === "file" && e.name !== ".DS_Store") files.push({ path: join(dir, e.name), size: e.size });
     }
   }
-  return { files, truncated: false };
+  return { files, truncated };
 }
 
 /** The host says there is no workspace folder, as plainly as it can. */

@@ -6,11 +6,12 @@ import { MiniApiError } from "@mini/sdk";
 import { boardApi, type PortalClient } from "../src/portal";
 import { personalApi } from "../src/personal";
 import { TaskSheet } from "../src/TaskSheet";
-import type { Task } from "../src/core";
+import type { Comment, Task } from "../src/core";
+const portal = vi.hoisted(() => ({ request: vi.fn() }));
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 vi.mock("@mini/sdk", async original => ({ ...(await original<object>()), mini: {
-  context: { workspace: "local:fixture" }, ui: {}, on: () => () => {},
+  context: { workspace: "local:fixture" }, portal, ui: {}, on: () => () => {}, onActive: () => () => {},
   call: async () => ({}),
 } }));
 
@@ -281,4 +282,33 @@ it.skipIf(!process.env.MINI_TASK_SHEET_PORTAL)("keeps one exact shared edit pend
     expect((await other.board()).tasks.find(row => row.id === id)?.title).toBe("Exact shared edit");
   }
   expect(sent).toHaveBeenCalledTimes(1);
+});
+
+it("does not toggle the same Team Board reaction twice before its first reply", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const base = await api.board(), task = must(base.tasks[0]);
+  const data = { ...base, board: { ...base.board, personal: false } };
+  const comment: Comment = { id: "fixture-comment", taskId: task.id, author: task.createdBy, via: null, body: "Fixture", createdAt: 1 };
+  let settle!: () => void;
+  const held = new Promise<void>(resolve => { settle = resolve; });
+  portal.request.mockReset().mockReturnValueOnce(held).mockResolvedValue({});
+  document.body.append(root);
+  const react = () => must(root.querySelector<HTMLButtonElement>('[aria-label="React 👍"]'));
+  try {
+    await act(async () => render(<TaskSheet task={task} data={data} api={{ ...api, comments: async () => [comment] }} today="2026-12-12" meId="me" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+    await vi.waitFor(() => expect(react().disabled).toBe(false));
+    await act(() => { react().click(); react().click(); });
+    expect(portal.request).toHaveBeenCalledTimes(1);
+    expect(react().disabled).toBe(true);
+    await act(async () => { settle(); await held; });
+    await vi.waitFor(() => expect(react().disabled).toBe(false));
+    await act(async () => react().click());
+    expect(portal.request.mock.calls.map(([, method, path, body]) => [method, path, body])).toEqual(
+      Array.from({ length: 2 }, () => ["POST", `tasks/${task.id}/comments/fixture-comment/reactions`, { emoji: "👍" }]));
+  } finally { settle(); portal.request.mockReset(); }
 });
