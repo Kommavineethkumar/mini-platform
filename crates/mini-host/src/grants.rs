@@ -165,6 +165,23 @@ impl<O> Grants<O> {
         self.mint(owner, package, now)
     }
 
+    /// Like [`Grants::mint_for`], but reuses an existing live grant owned by `owner` for the exact
+    /// same `package` (renewing its idle timer). Used for immutable `version~sha256` packages on
+    /// Relay so reopening an app hits the browser's HTTP and V8 bytecode cache instead of forcing a
+    /// cold WAN download behind a new random URL prefix.
+    pub(crate) fn mint_for_or_reuse(&mut self, owner: O, package: Package, now: i64) -> String
+    where
+        O: PartialEq,
+    {
+        for (grant, entry) in self.entries.iter_mut() {
+            if entry.owner == owner && entry.package == package && !expired(entry.used, now) {
+                entry.used = entry.used.max(now);
+                return grant.clone();
+            }
+        }
+        self.mint_for(owner, package, now)
+    }
+
     /// The owner of `grant` when it is live and covers `path`; opening it renews it. An expired
     /// grant is removed, so it stays gone however the clock moves afterwards.
     pub(crate) fn open(&mut self, grant: &str, path: &str, now: i64) -> Option<&O> {

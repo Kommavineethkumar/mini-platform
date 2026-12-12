@@ -116,7 +116,11 @@ export function App() {
 
   const routinesByRecipe = useMemo(() => {
     const m = new Map<string, RoutineRow[]>();
-    for (const r of d.routines ?? []) m.set(r.recipeId, [...(m.get(r.recipeId) ?? []), r]);
+    for (const r of d.routines ?? []) {
+      let list = m.get(r.recipeId);
+      if (!list) { list = []; m.set(r.recipeId, list); }
+      list.push(r);
+    }
     return m;
   }, [d.routines]);
 

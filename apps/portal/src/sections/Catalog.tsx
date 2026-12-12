@@ -442,7 +442,8 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
     if (latestChanged.current) throw new Error("This template changed. Review the current Portal template first.");
     return apply();
   };
-  const addable = catalog.filter((c) => !items.some((i) => i.packageId === c.id));
+  const itemIds = new Set(items.map((i) => i.packageId));
+  const addable = catalog.filter((c) => !itemIds.has(c.id));
   const body = { scopeKind: target === "org" ? "org" : "workspace", scopeId: target === "org" ? org : target, name: existing?.name ?? `${targetName.replace(/ \(everyone\)$/, "")} defaults`, items: items.map((i) => ({ packageId: i.packageId, version: i.version, required: i.required })) };
 
   const creationScope = (operation: string): api.TemplateCreationScope => ({

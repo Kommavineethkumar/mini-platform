@@ -39,7 +39,7 @@ export type AppMessage =
    * `doc`: the SDK's token for its document, the same in every repeat of its `hello`. `handoff: 1`: the SDK completes
    * pop-out handoffs explicitly (state/popHandoff.ts). Both absent from older SDKs.
    */
-  | { type: "hello"; id?: string; doc?: string; handoff?: 1 }
+  | { type: "hello"; id?: string; doc?: string; handoff?: 1; bundle?: 1 }
   /** The document finished applying its init's pop-out handoff `handoff` (`init.view.handoff`). */
   | { type: "handoff.done"; handoff: string; ok: boolean }
   /** The document's handoff completion consumer came (`complete: true`) or went after its `hello`. */
@@ -305,6 +305,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         type: "hello", id,
         ...(typeof d.doc === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.doc) ? { doc: d.doc } : {}),
         ...(d.handoff === 1 ? { handoff: 1 as const } : {}),
+        ...(d.bundle === 1 ? { bundle: 1 as const } : {}),
       };
     case "handoff.done":
       return typeof d.handoff === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(d.handoff) ? { type: "handoff.done", handoff: d.handoff, ok: d.ok !== false } : null;

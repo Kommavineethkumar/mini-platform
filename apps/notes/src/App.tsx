@@ -548,7 +548,10 @@ export function App() {
       }
       return { done: true };
     }) ?? (() => {});
-    const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
+    const ro = new ResizeObserver(([e]) => {
+      const w = e!.contentRect.width;
+      setWidth(w < 360 ? 300 : w < 560 ? 480 : 9999);
+    });
     if (rootRef.current) ro.observe(rootRef.current);
     return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
@@ -1817,8 +1820,11 @@ export function App() {
     finally { restoringRevision.current = false; setRestoring(false); }
   };
   // Baton (labs): a version that is an Agent's write still held here says so ("held, from the Agent").
-  const heldNamed = useMemo(() => (batonOn ? heldTexts(held) : undefined), [batonOn, held]);
-  const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }, heldNamed), [revisions, draft, current?.updatedAt, heldNamed]);
+  const heldNamed = useMemo(() => (historyOpen && batonOn ? heldTexts(held) : undefined), [historyOpen, batonOn, held]);
+  const timeline = useMemo(
+    () => (historyOpen ? revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }, heldNamed) : []),
+    [historyOpen, revisions, draft, current?.updatedAt, heldNamed],
+  );
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
 
   const keyActs = useRef({ startNew, flush, setMode });

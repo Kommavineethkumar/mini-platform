@@ -1121,30 +1121,36 @@ async fn put_settings(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
 
 const DEFAULT_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect x="4" y="4" width="56" height="56" rx="14" fill="#232329" stroke="#3c3c46" stroke-width="2"/><rect x="19" y="19" width="26" height="26" rx="7" stroke="#d4d4dc" stroke-width="3"/></svg>"##;
 
-async fn app_icon(State(s): State<S>, Path(id): Path<String>, headers: axum::http::HeaderMap) -> Response {
+async fn app_icon(
+    State(s): State<S>,
+    Path(id): Path<String>,
+    Query(q): Q,
+    headers: axum::http::HeaderMap,
+) -> Response {
     let rev = s.store.app_revision();
     let cached = s.caches.icons.read().ok().filter(|g| g.0 == rev).and_then(|g| g.1.get(&id).cloned());
     let (svg, etag) = match cached {
         Some(pair) => pair,
         None => {
-            let is_dev = apps::find_app(&s, &id).ok().flatten().is_some_and(|a| a.source == "dev");
-            let raw = (|| {
-                let app = apps::find_app(&s, &id).ok()??;
-                if apps::is_first_party(&app) {
-                    if let Some(bundled) = apps::local_icon(&app.id) {
-                        return Some(bundled);
+            let found = apps::find_app(&s, &id).ok().flatten();
+            let is_dev = found.as_ref().is_some_and(|a| a.source == "dev");
+            let raw = found
+                .and_then(|app| {
+                    if apps::is_first_party(&app) {
+                        if let Some(bundled) = apps::local_icon(&app.id) {
+                            return Some(bundled);
+                        }
                     }
-                }
-                let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
-                if name.contains("..") || name.starts_with('/') {
-                    return None;
-                }
-                std::fs::read_to_string(app.dir.join(name)).ok()
-            })()
-            .or_else(|| apps::local_icon(&id))
-            .unwrap_or_else(|| DEFAULT_ICON.to_string());
-            let tag = format!("\"{}\"", &crate::state::sha256_hex(raw.as_bytes())[..16]);
-            let pair = (std::sync::Arc::new(raw), std::sync::Arc::new(tag));
+                    let name = app.manifest.icon.clone().unwrap_or_else(|| "icon.svg".into());
+                    if name.contains("..") || name.starts_with('/') {
+                        return None;
+                    }
+                    std::fs::read_to_string(app.dir.join(name)).ok()
+                })
+                .or_else(|| apps::local_icon(&id))
+                .unwrap_or_else(|| DEFAULT_ICON.to_string());
+            let tag: std::sync::Arc<str> = format!("\"{}\"", &crate::state::sha256_hex(raw.as_bytes())[..16]).into();
+            let pair = (axum::body::Bytes::from(raw), tag);
             if !is_dev {
                 if let Ok(mut g) = s.caches.icons.write() {
                     if g.0 != rev || g.1.len() > 256 {
@@ -1157,16 +1163,21 @@ async fn app_icon(State(s): State<S>, Path(id): Path<String>, headers: axum::htt
             pair
         }
     };
+    let cache = if q.get("v").is_some_and(|v| !v.is_empty()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
     if headers
         .get(axum::http::header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag.as_str() || t.trim() == "*"))
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag.as_ref() || t.trim() == "*"))
     {
         return (
             axum::http::StatusCode::NOT_MODIFIED,
             [
-                ("cache-control", "no-cache"),
-                ("etag", etag.as_str()),
+                ("cache-control", cache),
+                ("etag", etag.as_ref()),
             ],
         )
             .into_response();
@@ -1174,11 +1185,11 @@ async fn app_icon(State(s): State<S>, Path(id): Path<String>, headers: axum::htt
     (
         [
             ("content-type", "image/svg+xml"),
-            ("cache-control", "no-cache"),
-            ("etag", etag.as_str()),
+            ("cache-control", cache),
+            ("etag", etag.as_ref()),
             ("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'"),
         ],
-        svg.as_str().to_owned(),
+        svg,
     )
         .into_response()
 }

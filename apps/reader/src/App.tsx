@@ -309,7 +309,14 @@ export function App() {
       const context = activeContext();
       if (!sameWorkspace(recentRequest.current?.context, context)) loadRecent(context);
     });
-    const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
+    let roRaf = 0;
+    let nextW = 0, nextH = 0;
+    const ro = new ResizeObserver(([e]) => {
+      nextW = Math.round(e?.contentRect.width ?? 0);
+      nextH = Math.round(e?.contentRect.height ?? 0);
+      if (roRaf) return;
+      roRaf = requestAnimationFrame(() => { roRaf = 0; setWidth(nextW); setHeight(nextH); });
+    });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
       // Living seams (labs): "Go to where it came from" hands back the place a copy here was lifted from, `{ docRef, page }`.
@@ -338,7 +345,7 @@ export function App() {
     if (initial) openParams({ intent: initial.intent, data: initial.data, from: initial.from });
     const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
-    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); ro.disconnect(); offIntent(); offCmd(); };
+    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); if (roRaf) cancelAnimationFrame(roRaf); ro.disconnect(); offIntent(); offCmd(); };
   }, []);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------

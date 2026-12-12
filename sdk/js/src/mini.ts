@@ -468,14 +468,19 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (typeof root.setAttribute === "function") root.setAttribute("data-look", look.m.join(" "));
   }
 
-  /** Takes the `audience` message's payload. Returns false, and changes nothing, for anything that is not an object. */
+  /** Takes the `audience` message's payload. Returns false, and changes nothing, for anything that is not an object or unchanged. */
+  let lastAudienceWire = "";
   function setAudience(a: unknown): boolean {
     if (!isRecord(a)) return false;
-    audience = {
+    const next: AudienceContext = {
       locked: a.locked === true, presenting: a.presenting === true,
       widgetsWhenLocked: a.widgetsWhenLocked === "hide" || a.widgetsWhenLocked === "show" ? a.widgetsWhenLocked : "redact",
       policy: audiencePolicyOf(a.policy),
     };
+    const wire = JSON.stringify(next);
+    if (wire === lastAudienceWire) return false;
+    lastAudienceWire = wire;
+    audience = next;
     return true;
   }
 
@@ -559,8 +564,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       applyTheme(m.theme, s.material);
       emit("theme", m.theme);
     });
-    b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; emit("context", need().context); } });
-    b.on("visibility", (m) => { shown = !!m.visible; emit("visibility", shown); });
+    b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; kvApi.invalidate?.(); emit("context", need().context); } });
+    b.on("visibility", (m) => {
+      const next = !!m.visible;
+      if (next === shown) return;
+      shown = next;
+      if (shown) kvApi.invalidate?.();
+      emit("visibility", shown);
+    });
     b.on("sidebar", (m) => {
       if (typeof m.visible !== "boolean" || m.visible === sidebarVisible) return;
       sidebarVisible = m.visible;
@@ -585,10 +596,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (typeof m.token !== "string" || m.token.length < 8 || !client) return;
       client.setToken(m.token);
       need().token = m.token;
+      kvApi.invalidate?.();
       events?.reconnect();
       emit("token", { at: Date.now() });
     });
-    b.on("host.event", (m) => { muxEvents?.deliver(m.event); });
+    b.on("host.event", (m) => {
+      const ev = m.event as { type?: unknown; key?: unknown } | undefined;
+      if (ev?.type === "storage.changed") kvApi.invalidate?.(typeof ev.key === "string" ? ev.key : undefined);
+      muxEvents?.deliver(m.event);
+    });
     b.on("host.frame", (m) => { muxEvents?.deliverFrame(m.data); });
     b.on("events.status", (m) => { muxEvents?.setConnected(m.connected === true); });
   }
@@ -854,7 +870,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         // subscribes later is announced with `handoff.mode` (`announceMode`).
         init = await bridge.handshake(opts.timeoutMs ?? 4000, () => {
           advertised = applyListeners.size > 0;
-          return advertised ? { handoff: 1 } : {};
+          return advertised ? { handoff: 1, bundle: 1 } : { bundle: 1 };
         });
       }
       state = init;
@@ -1060,6 +1076,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     return () => { stop(); off(); };
   }
 
+  const kvApi = makeKv({ ...callerBase });
   const mini = {
     ready,
     /** `true` once `ready()` has resolved. */
@@ -1163,7 +1180,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
      */
     actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
 
-    kv: makeKv({ ...callerBase }),
+    kv: kvApi,
     fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
     /** `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. */
     git: makeGit({ ...callerBase }),

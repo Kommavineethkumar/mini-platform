@@ -1021,7 +1021,7 @@ export function App() {
       }
     });
     const ro = new ResizeObserver((entries) => {
-      for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width);
+      for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width < 700 ? 0 : 9999);
       live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });
     });
     if (rootRef.current) ro.observe(rootRef.current);

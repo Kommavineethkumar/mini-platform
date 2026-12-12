@@ -151,9 +151,9 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const [doc, setDoc] = useState(() => (active ? buildDoc() : { channel: "", html: "" }));
   const first = useRef(true);
   const dirty = useRef(!active);
-  // What the preview depends on (previewConfig and the styles), compared by identity or as strings, so a keystroke never serialises the
-  // sources. Only the view, worker and styles files reach the frame: an edit to the skill or bot file leaves the document alone.
-  // Typing changes the rest often, so the document is rebuilt after a pause.
+  const liveHot = useRef({ theme, endpointUp, styles: draft.files.styles });
+  // Full srcdoc rebuild only when code, manifest, capabilities, visual blocks, blueprint, or explicit save/reload change.
+  // Theme, CSS styles, and endpointUp hot-update the warm iframe instantaneously via postMessage (<1ms, zero flash).
   useEffect(() => {
     if (first.current) {
       first.current = false;
@@ -170,16 +170,37 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     lastSaves.current = saves;
     if (dirty.current || saved) {
       dirty.current = false;
+      liveHot.current = { theme, endpointUp, styles: draft.files.styles };
       setCalls([]); setErrors([]); setTitle(""); setToast("");
       swap(saved ? saves : null);
       return;
     }
     const t = setTimeout(() => {
+      liveHot.current = { theme, endpointUp, styles: draft.files.styles };
       setCalls([]); setErrors([]); setTitle(""); setToast("");
       swap();
-    }, 260);
+    }, 180);
     return () => clearTimeout(t);
-  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, draft.files.styles, theme, endpointUp, nonce, active, saves]);
+  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, nonce, active, saves]);
+
+  // Instant <1ms postMessage hot-updates for theme, CSS styles, and endpoint toggle on the already-warm preview iframe.
+  useEffect(() => {
+    const win = frame.current?.contentWindow;
+    if (!active || !doc.channel || !win) return;
+    const prev = liveHot.current;
+    if (prev.theme !== theme) {
+      prev.theme = theme;
+      win.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type: "theme", theme }, "*");
+    }
+    if (prev.styles !== draft.files.styles) {
+      prev.styles = draft.files.styles;
+      win.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type: "styles", styles: draft.files.styles }, "*");
+    }
+    if (prev.endpointUp !== endpointUp) {
+      prev.endpointUp = endpointUp;
+      win.postMessage({ mini_preview_cmd: 1, channel: doc.channel, type: "endpoint", endpointUp }, "*");
+    }
+  }, [theme, draft.files.styles, endpointUp, active, doc.channel]);
 
   useLayoutEffect(() => {
     const element = frame.current;

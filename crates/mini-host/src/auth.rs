@@ -246,6 +246,25 @@ pub(crate) fn live_token(state: &S, hash: &str) -> Result<mini_store::TokenRow, 
     Err(unauthenticated())
 }
 
+/// Fast liveness check for a known token hash (e.g. a Relay session checking every asset request):
+/// checks the revision- and epoch-stamped in-RAM token cache before falling back to SQLite `live_token`.
+/// Any token deletion bumps `token_revision` and any Relay reset bumps `session_epoch`, so revocation is immediate.
+pub(crate) fn is_token_live_fast(state: &S, hash: &str) -> bool {
+    let stamp = (state.store.token_revision(), state.relay.session_epoch());
+    if let Ok(cache) = state.caches.tokens.read() {
+        if cache.0 == stamp.0 && cache.1 == stamp.1 {
+            if let Some((_, expires_at, cached_at)) = cache.2.get(hash) {
+                if cached_at.elapsed() < TOKEN_CACHE_TTL
+                    && expires_at.is_none_or(|e| mini_contract::now_ms() < e)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    live_token(state, hash).is_ok()
+}
+
 fn check_relay_epoch(state: &S, row: &mini_store::TokenRow) -> Result<(), ApiError> {
     if row.meta["relay"].as_bool() == Some(true)
         && row.meta["relayEpoch"].as_u64().unwrap_or(0) != state.relay.session_epoch() {

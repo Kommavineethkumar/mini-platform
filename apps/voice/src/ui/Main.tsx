@@ -141,19 +141,48 @@ export function ModeNav({ section, onSection }: { section: "live" | "settings" |
 
 // ------------------------------------------------------------------ live
 
+const METER_BARS = 32;
+const METER_SLOTS = Array.from({ length: METER_BARS }, (_, i) => i);
+
 function Meter({ level, on }: { level: VoiceView["level"]; on: boolean }) {
-  const [bars, setBars] = useState<number[]>(() => Array(32).fill(0));
+  const hostRef = useRef<HTMLDivElement>(null);
+  const valuesRef = useRef<Float32Array>(new Float32Array(METER_BARS));
+  const headRef = useRef(0);
   useEffect(() => {
-    if (!on) { setBars(Array(32).fill(0)); return; }
+    const host = hostRef.current;
+    const vals = valuesRef.current;
+    const paint = (latest: number) => {
+      if (!host) return;
+      host.setAttribute("aria-valuenow", String(Math.round(latest * 100)));
+      const spans = host.children;
+      const head = headRef.current;
+      for (let i = 0; i < METER_BARS && i < spans.length; i++) {
+        const v = vals[(head + i) % METER_BARS] ?? 0;
+        (spans[i] as HTMLElement).style.height = `${Math.max(3, Math.round(v * 34))}px`;
+      }
+    };
+    if (!on) {
+      vals.fill(0);
+      headRef.current = 0;
+      paint(0);
+      return;
+    }
     let raf = 0, last = 0;
-    const loop = (t: number) => { raf = requestAnimationFrame(loop); if (t - last < 50) return; last = t; setBars((b) => [...b.slice(1), level.current]); };
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      if (t - last < 50) return;
+      last = t;
+      const cur = level.current;
+      vals[headRef.current] = cur;
+      headRef.current = (headRef.current + 1) % METER_BARS;
+      paint(cur);
+    };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [on]);
-  const last = bars[bars.length - 1] ?? 0;
+  }, [on, level]);
   return (
-    <div class="bars" role="meter" aria-label="Input level" data-mini-region="talk/level" data-mini-region-label="Input level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(last * 100)}>
-      {bars.map((x, i) => <span key={i} style={{ height: `${Math.max(3, Math.round(x * 34))}px`, opacity: 0.35 + 0.65 * (i / bars.length) }} />)}
+    <div ref={hostRef} class="bars" role="meter" aria-label="Input level" data-mini-region="talk/level" data-mini-region-label="Input level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={0}>
+      {METER_SLOTS.map((i) => <span key={i} style={{ height: "3px", opacity: 0.35 + 0.65 * (i / METER_BARS) }} />)}
     </div>
   );
 }

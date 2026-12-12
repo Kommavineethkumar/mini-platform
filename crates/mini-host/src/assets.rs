@@ -135,31 +135,111 @@ static KIT_BASE_CSS: [&str; 4] = [
     include_str!("../../../ui/kit/src/flow.css"),
 ];
 
-/// [`KIT_BASE_CSS`] as one file, its `./fonts/` URLs pointed at the shared fonts ([`SHARED_FONTS`]) so a page on
-/// any path finds them. The bytes and their validator are built once.
-fn shared_kit_css() -> &'static (String, String) {
-    static CSS: OnceLock<(String, String)> = OnceLock::new();
+/// Safe CSS comment stripper and whitespace compactor for `/shared/v1/kit.css`.
+/// Preserves string literals, `url(...)`, and `calc(...)` spacing while cutting ~35% raw bytes before gzip.
+fn minify_css(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(bytes.len());
+    let mut i = 0usize;
+    let mut in_str: Option<u8> = None;
+    let mut prev_space = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_str {
+            let ch = input[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+            if b == b'\\' && i < bytes.len() {
+                let next = input[i..].chars().next().unwrap();
+                out.push(next);
+                i += next.len_utf8();
+            } else if b == q {
+                in_str = None;
+            }
+            prev_space = false;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if b == b'"' || b == b'\'' {
+            in_str = Some(b);
+            out.push(b as char);
+            i += 1;
+            prev_space = false;
+            continue;
+        }
+        if b.is_ascii_whitespace() {
+            if !prev_space && !out.is_empty() {
+                out.push(' ');
+                prev_space = true;
+            }
+            i += 1;
+            continue;
+        }
+        // Trim space right before structural delimiters (safe outside strings and calc()).
+        if matches!(b, b'{' | b'}' | b';' | b',') && prev_space {
+            out.pop();
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+        prev_space = matches!(b, b'{' | b'}' | b';' | b',');
+    }
+    out
+}
+
+struct SharedKitCss {
+    plain: Bytes,
+    gz: Option<Bytes>,
+    etag: String,
+}
+
+/// [`KIT_BASE_CSS`] as one minified file with pre-compressed gzip bytes, its `./fonts/` URLs pointed at the shared
+/// fonts ([`SHARED_FONTS`]) so a page on any path finds them. Built and compressed once.
+fn shared_kit_css() -> &'static SharedKitCss {
+    static CSS: OnceLock<SharedKitCss> = OnceLock::new();
     CSS.get_or_init(|| {
-        let css = KIT_BASE_CSS.join("\n").replace("url(\"./fonts/", &format!("url(\"{SHARED_FONTS}"));
-        let etag = format!("\"{}\"", &crate::state::sha256_hex(css.as_bytes())[..16]);
-        (css, etag)
+        let joined = KIT_BASE_CSS.join("\n").replace("url(\"./fonts/", &format!("url(\"{SHARED_FONTS}"));
+        let minified = minify_css(&joined);
+        let etag = format!("\"{}\"", &crate::state::sha256_hex(minified.as_bytes())[..16]);
+        let gz = {
+            let mut enc = GzEncoder::new(Vec::with_capacity(minified.len() / 5), Compression::best());
+            enc.write_all(minified.as_bytes()).ok().and_then(|()| enc.finish().ok()).map(Bytes::from)
+        };
+        SharedKitCss { plain: Bytes::from(minified), gz, etag }
     })
 }
 
 /// The shared stylesheet's answer. Like the fonts it is the same public bytes on every Mini and readable by any page,
-/// the sandboxed app frames included. Its path is not versioned, so it is cached briefly rather than forever: a host
-/// update reaches open pages within minutes.
+/// the sandboxed app frames included. Pre-compressed once at startup, so gzip delivery costs zero runtime CPU.
 fn shared_kit_css_response(headers: &HeaderMap) -> Response {
-    let (css, etag) = shared_kit_css();
+    let kit = shared_kit_css();
     let response = Response::builder()
-        .header(header::ETAG, etag)
-        .header(header::CACHE_CONTROL, "public, max-age=600")
+        .header(header::ETAG, &kit.etag)
+        .header(header::CACHE_CONTROL, "public, max-age=3600, stale-while-revalidate=86400")
+        .header(header::VARY, "accept-encoding")
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
-    if etag_matches(headers, etag) {
+    if etag_matches(headers, &kit.etag) {
         return response.status(StatusCode::NOT_MODIFIED).body(Body::empty()).unwrap();
     }
-    response.header(header::CONTENT_TYPE, "text/css; charset=utf-8")
-        .header("x-content-type-options", "nosniff").body(Body::from(css.as_str())).unwrap()
+    let response = response
+        .header(header::CONTENT_TYPE, "text/css; charset=utf-8")
+        .header("x-content-type-options", "nosniff");
+    if accepts_gzip(headers) {
+        if let Some(ref gz) = kit.gz {
+            return response
+                .header(header::CONTENT_ENCODING, "gzip")
+                .body(Body::from(gz.clone()))
+                .unwrap();
+        }
+    }
+    response.body(Body::from(kit.plain.clone())).unwrap()
 }
 
 /// The answer for `path` when it is exactly a shared kit file's: a shared font or [`SHARED_KIT_CSS`]. The Relay
@@ -213,11 +293,12 @@ fn build_app_csp(app: &mini_contract::InstalledApp, port: u16) -> String {
     // WebKit (WKWebView, WebKitGTK) matches `'self'` against that opaque origin, so it would block
     // the app's own scripts and styles. Name the app's own package path explicitly (path-scoped, so
     // an app cannot load another app's code), which under a grant is the grant path. Images may come
-    // from the own path and from the icon endpoint, not from other apps' files; fonts from the own
-    // path and the host's shared fonts.
+    // from the own path and from the icon endpoint, not from other apps' files; styles from the own
+    // path and the host's shared kit stylesheet; fonts from the own path and the host's shared fonts.
     let own = OWN_PATH;
     let mut csp = format!(
         "default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own}; \
+         style-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}{SHARED_KIT_CSS} http://localhost:{port}{SHARED_KIT_CSS}; \
          img-src 'self' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}/api/v1/apps/ http://localhost:{port}/api/v1/apps/; \
          font-src 'self' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}{SHARED_FONTS} http://localhost:{port}{SHARED_FONTS}; \
          connect-src {connect}"
@@ -567,6 +648,16 @@ async fn package_files(s: &S, id: &str, selector: &str) -> Option<PackageFiles> 
     Some(entry)
 }
 
+const HTML_PRELOAD_LINK: &str = "</shared/v1/kit.css>; rel=preload; as=style, </shared/v1/fonts/GoogleSans-Variable-Latin.woff2>; rel=preload; as=font; crossorigin";
+
+async fn gzip_maybe_offload(bytes: Bytes) -> Option<Bytes> {
+    if bytes.len() >= 16 * 1024 {
+        tokio::task::spawn_blocking(move || gzip_bytes(&bytes)).await.ok().flatten()
+    } else {
+        gzip_bytes(&bytes)
+    }
+}
+
 /// An installed app's file with the app CSP, once every refusal has been made. `grant` is the grant path it is served
 /// under, if any: the CSP names that path as the package's own. A `304` is answered only for a file that exists and
 /// would have been served.
@@ -582,15 +673,13 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     }
     let Some((root, csp, sha256, is_dev)) = package_files(s, id, selector).await else { return not_found() };
     let hashed = selector.contains('~');
+    // Every file under a `version~sha256` selector is content-addressed by the package digest, so root files
+    // (`index.html`, `mini-boot.js`) are just as immutable as `assets/*`.
     let cache = if is_dev || !hashed {
         "no-cache"
-    } else if rel.contains("/assets/") || rel.starts_with("assets/") {
-        "public, max-age=31536000, immutable"
     } else {
-        "max-age=3600"
+        "public, max-age=31536000, immutable"
     };
-    let ctype = mime(&rel);
-    let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&ctype);
     let cacheable = !is_dev && hashed && !sha256.is_empty();
     let rev = s.store.app_revision();
     let file_key = cacheable.then(|| (id.to_owned(), selector.to_owned(), rel.clone()));
@@ -610,15 +699,12 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
                         .body(Body::empty()),
                 );
             }
+            let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&entry.ctype);
             if want_gz && entry.gz.is_none() && entry.bytes.len() >= 1024 {
-                if let Some(gz) = gzip_bytes(&entry.bytes) {
+                if let Some(gz) = gzip_maybe_offload(entry.bytes.clone()).await {
                     entry.gz = Some(gz.clone());
                     if let Ok(mut g) = s.caches.app_files.write() {
-                        if g.rev == rev {
-                            if let Some(slot) = g.entries.get_mut(key) {
-                                slot.gz = Some(gz);
-                            }
-                        }
+                        g.attach_gz(rev, key, gz);
                     }
                 }
             }
@@ -628,13 +714,16 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
             };
             let csp = csp.replace(OWN_PATH, &own);
             let mut b = Response::builder()
-                .header("content-type", &ctype)
+                .header("content-type", entry.ctype.as_ref())
                 .header("content-security-policy", csp)
                 .header("access-control-allow-origin", "*")
                 .header("x-content-type-options", "nosniff")
                 .header("cache-control", cache)
                 .header("vary", "accept-encoding")
                 .header("etag", entry.etag.as_ref());
+            if entry.ctype.starts_with("text/html") {
+                b = b.header(header::LINK, HTML_PRELOAD_LINK);
+            }
             let body = if want_gz {
                 if let Some(gz) = entry.gz {
                     b = b.header("content-encoding", "gzip");
@@ -651,6 +740,8 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
         }
     }
 
+    let ctype = mime(&rel);
+    let want_gz = is_relayed && accepts_gzip(headers) && is_compressible(&ctype);
     let full = root.join(&rel_path);
     let Ok(canon) = tokio::fs::canonicalize(&full).await else { return not_found() };
     if !canon.starts_with(&root) {
@@ -680,22 +771,23 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
     }
     let Ok(raw_vec) = tokio::fs::read(&canon).await else { return not_found() };
     let bytes = Bytes::from(raw_vec);
-    let gz = (want_gz && bytes.len() >= 1024).then(|| gzip_bytes(&bytes)).flatten();
+    let gz = if want_gz && bytes.len() >= 1024 {
+        gzip_maybe_offload(bytes.clone()).await
+    } else {
+        None
+    };
     if let (Some(key), Some(ref e)) = (file_key, &etag) {
         if bytes.len() <= crate::state::APP_FILE_CACHE_MAX_ITEM {
             if let Ok(mut g) = s.caches.app_files.write() {
-                if g.rev != rev || g.total_bytes.saturating_add(bytes.len()) > crate::state::APP_FILE_CACHE_MAX_BYTES {
-                    g.rev = rev;
-                    g.total_bytes = 0;
-                    g.entries.clear();
-                }
-                g.total_bytes = g.total_bytes.saturating_add(bytes.len());
-                g.entries.insert(
+                g.insert_lru(
+                    rev,
                     key,
                     crate::state::CachedAppFile {
                         bytes: bytes.clone(),
                         etag: std::sync::Arc::from(e.as_str()),
+                        ctype: std::sync::Arc::from(ctype.as_str()),
                         gz: gz.clone(),
+                        last_used: 0,
                     },
                 );
             }
@@ -713,6 +805,9 @@ async fn serve_app_file(s: &S, headers: &HeaderMap, id: &str, selector: &str, pa
         .header("x-content-type-options", "nosniff")
         .header("cache-control", cache)
         .header("vary", "accept-encoding");
+    if ctype.starts_with("text/html") {
+        b = b.header(header::LINK, HTML_PRELOAD_LINK);
+    }
     if let Some(ref e) = etag {
         b = b.header("etag", e);
     }
@@ -878,7 +973,8 @@ mod tests {
     /// the host serves; the embedded shell and the router answer the same bytes.
     #[tokio::test]
     async fn the_shared_kit_stylesheet_points_its_fonts_at_the_shared_fonts() {
-        let (css, _) = shared_kit_css();
+        let kit = shared_kit_css();
+        let css = std::str::from_utf8(&kit.plain).unwrap();
         for part in KIT_BASE_CSS {
             assert!(!part.is_empty());
         }

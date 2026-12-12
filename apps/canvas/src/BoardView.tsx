@@ -322,12 +322,14 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {room && rs.status !== "loading" && !count && <div class="hint">{readOnly ? "Nothing on this canvas yet." : "Pick a tool and drag on the canvas to draw."}</div>}
           </>}
         </div>
-        {!unavailable && layersOpen && (
+        {!unavailable && layersOpen && (() => {
+          const selectedSet = new Set(selection);
+          return (
           <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
             {[...order].reverse().map((id) => {
               const s = store.current.doc.get(id);
               if (!s) return null;
-              const on = selection.includes(id);
+              const on = selectedSet.has(id);
               return (
                 <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
                   <button type="button" aria-pressed={on} onClick={(e) => setSelection(e.shiftKey ? (on ? selection.filter((x) => x !== id) : [...selection, id]) : [id])}>{layerName(s)}</button>
@@ -335,7 +337,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               );
             })}
           </ul>
-        )}
+          );
+        })()}
         {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers}
           draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
           onClose={() => setChatOpen(false)} />}

@@ -30,39 +30,240 @@ export interface Kv {
   /** Atomically replace the expected value. Undefined denotes an absent key or an unsupported result. */
   compareExchange?(key: string, expected: unknown, replacement: unknown, expectedWorkspace?: string): Promise<boolean | undefined>;
 }
-export const makeKv = (c: CapCaller): Kv => ({
-  async get(key, expectedWorkspace) { const r = await c.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key, expectedWorkspace }); return (r?.value ?? undefined) as any; },
-  async getMany<T>(keys: string[], expectedWorkspace?: string) {
-    if (!keys.length) return {};
-    const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
-    return r?.values ?? {};
-  },
-  async getPrefix<T>(prefix = "", limit?: number, expectedWorkspace?: string) {
-    const r = await c.cap<{ entries?: Array<{ key: string; value: T }> }>("storage.kv", "getPrefix", { prefix, ...(limit !== undefined ? { limit } : {}), ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
-    return r?.entries ?? [];
-  },
-  async set(key, value, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key, value, expectedWorkspace }); },
-  async setMany(entries) {
-    if (!Object.keys(entries).length) return;
-    await c.cap("storage.kv", "setMany", { entries });
-  },
-  async delete(key, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace }); },
-  async deleteMany(keys) {
-    if (!keys.length) return;
-    await c.cap("storage.kv", "deleteMany", { keys });
-  },
-  async list(prefix = "", expectedWorkspace) { const r = await c.cap<{ keys?: string[] }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix, expectedWorkspace }); return r?.keys ?? []; },
-  async compareExchange(key, expected, replacement, expectedWorkspace) {
-    const wrap = (value: unknown) => value === undefined ? { present: false } : { present: true, value };
-    try {
-      const r = await c.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement), expectedWorkspace });
-      return r?.swapped;
-    } catch (e) {
-      if (e instanceof MiniApiError && /has no operation.*compareExchange|unknown capability op storage\.kv\/compareExchange/i.test(e.message)) return undefined;
-      throw e;
+export interface KvOptions {
+  /** Short read-cache TTL in ms (default 2000; 0 disables read caching while keeping microtask batching). */
+  cacheTtlMs?: number;
+}
+export interface KvInternal extends Kv {
+  /** Drop cached reads (all keys when omitted, or one key). Called on context switch, writes, and storage.changed. */
+  invalidate?(key?: string): void;
+}
+const MAX_KV_CACHE = 512;
+const DEFAULT_KV_CACHE_TTL_MS = 2000;
+const isUnknownOp = (e: unknown): boolean =>
+  e instanceof MiniApiError && /has no operation|unknown capability op|unknown operation/i.test(e.message)
+  || (e instanceof Error && /has no operation|unknown capability op|unknown operation/i.test(e.message));
+
+export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
+  const ttlMs = opts?.cacheTtlMs ?? DEFAULT_KV_CACHE_TTL_MS;
+  const cache = new Map<string, { present: boolean; value: unknown; at: number }>();
+  const inflight = new Map<string, Promise<unknown>>();
+  let getManyUnsupported = false;
+
+  const ck = (key: string, ws?: string) => `${ws ?? ""}\0${key}`;
+  const setCache = (key: string, ws: string | undefined, present: boolean, value: unknown) => {
+    if (ttlMs <= 0) return;
+    const k = ck(key, ws);
+    if (cache.size >= MAX_KV_CACHE && !cache.has(k)) {
+      const first = cache.keys().next().value;
+      if (first !== undefined) cache.delete(first);
     }
-  },
-});
+    cache.set(k, { present, value, at: Date.now() });
+  };
+  const getCached = (key: string, ws?: string): { hit: true; value: unknown } | { hit: false } => {
+    if (ttlMs <= 0) return { hit: false };
+    const k = ck(key, ws);
+    const entry = cache.get(k);
+    if (!entry) return { hit: false };
+    if (Date.now() - entry.at > ttlMs) {
+      cache.delete(k);
+      return { hit: false };
+    }
+    return { hit: true, value: entry.present ? entry.value : undefined };
+  };
+  const invalidate = (key?: string) => {
+    if (key === undefined) {
+      cache.clear();
+      return;
+    }
+    const suffix = `\0${key}`;
+    for (const k of cache.keys()) {
+      if (k.endsWith(suffix)) cache.delete(k);
+    }
+  };
+
+  // Microtask batching: concurrent kv.get calls in the same tick sharing an expectedWorkspace coalesce into one getMany RPC.
+  interface BatchEntry {
+    key: string;
+    cacheKey: string;
+    resolve: (v: unknown) => void;
+    reject: (e: unknown) => void;
+  }
+  const batches = new Map<string, { ws: string | undefined; items: BatchEntry[] }>();
+  let flushScheduled = false;
+
+  const fetchSingle = async (key: string, expectedWorkspace: string | undefined): Promise<unknown> => {
+    const r = await c.cap<{ value?: unknown }>(
+      "storage.kv",
+      expectedWorkspace === undefined ? "get" : "getGuarded",
+      { key, expectedWorkspace },
+    );
+    const val = r?.value ?? undefined;
+    setCache(key, expectedWorkspace, val !== undefined, val);
+    return val;
+  };
+
+  const flushBatches = () => {
+    flushScheduled = false;
+    const pending = [...batches.values()];
+    batches.clear();
+    for (const batch of pending) {
+      const { ws, items } = batch;
+      // Deduplicate keys within the batch.
+      const byKey = new Map<string, BatchEntry[]>();
+      for (const item of items) {
+        const list = byKey.get(item.key);
+        if (list) list.push(item);
+        else byKey.set(item.key, [item]);
+      }
+      const uniqueKeys = [...byKey.keys()];
+      if (uniqueKeys.length === 1 || getManyUnsupported) {
+        for (const [key, waiters] of byKey) {
+          fetchSingle(key, ws).then(
+            (val) => {
+              inflight.delete(waiters[0]!.cacheKey);
+              for (const w of waiters) w.resolve(val);
+            },
+            (err) => {
+              inflight.delete(waiters[0]!.cacheKey);
+              for (const w of waiters) w.reject(err);
+            },
+          );
+        }
+        continue;
+      }
+      // Chunk to respect host's 500-key getMany cap.
+      for (let i = 0; i < uniqueKeys.length; i += 500) {
+        const slice = uniqueKeys.slice(i, i + 500);
+        c.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", {
+          keys: slice,
+          ...(ws !== undefined ? { expectedWorkspace: ws } : {}),
+        }).then(
+          (r) => {
+            const values = r?.values ?? {};
+            for (const key of slice) {
+              const waiters = byKey.get(key)!;
+              const present = Object.prototype.hasOwnProperty.call(values, key) && values[key] !== undefined;
+              const val = present ? values[key] : undefined;
+              setCache(key, ws, present, val);
+              inflight.delete(waiters[0]!.cacheKey);
+              for (const w of waiters) w.resolve(val);
+            }
+          },
+          (err) => {
+            if (isUnknownOp(err)) {
+              getManyUnsupported = true;
+              for (const key of slice) {
+                const waiters = byKey.get(key)!;
+                fetchSingle(key, ws).then(
+                  (val) => {
+                    inflight.delete(waiters[0]!.cacheKey);
+                    for (const w of waiters) w.resolve(val);
+                  },
+                  (e2) => {
+                    inflight.delete(waiters[0]!.cacheKey);
+                    for (const w of waiters) w.reject(e2);
+                  },
+                );
+              }
+              return;
+            }
+            for (const key of slice) {
+              const waiters = byKey.get(key)!;
+              inflight.delete(waiters[0]!.cacheKey);
+              for (const w of waiters) w.reject(err);
+            }
+          },
+        );
+      }
+    }
+  };
+
+  return {
+    invalidate,
+    get<T = unknown>(key: string, expectedWorkspace?: string): Promise<T | undefined> {
+      const hit = getCached(key, expectedWorkspace);
+      if (hit.hit) return Promise.resolve(hit.value as T | undefined);
+      const cacheKey = ck(key, expectedWorkspace);
+      const running = inflight.get(cacheKey);
+      if (running) return running as Promise<T | undefined>;
+      const promise = new Promise<unknown>((resolve, reject) => {
+        const groupKey = expectedWorkspace ?? "";
+        let group = batches.get(groupKey);
+        if (!group) {
+          group = { ws: expectedWorkspace, items: [] };
+          batches.set(groupKey, group);
+        }
+        group.items.push({ key, cacheKey, resolve, reject });
+        if (!flushScheduled) {
+          flushScheduled = true;
+          queueMicrotask(flushBatches);
+        }
+      });
+      inflight.set(cacheKey, promise);
+      return promise as Promise<T | undefined>;
+    },
+    async getMany<T>(keys: string[], expectedWorkspace?: string) {
+      if (!keys.length) return {};
+      const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+      const values = r?.values ?? {};
+      for (const k of keys) {
+        const present = Object.prototype.hasOwnProperty.call(values, k) && values[k] !== undefined;
+        setCache(k, expectedWorkspace, present, present ? values[k] : undefined);
+      }
+      return values;
+    },
+    async getPrefix<T>(prefix = "", limit?: number, expectedWorkspace?: string) {
+      const r = await c.cap<{ entries?: Array<{ key: string; value: T }> }>("storage.kv", "getPrefix", { prefix, ...(limit !== undefined ? { limit } : {}), ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+      const entries = r?.entries ?? [];
+      for (const e of entries) setCache(e.key, expectedWorkspace, true, e.value);
+      return entries;
+    },
+    async set(key, value, expectedWorkspace) {
+      await c.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key, value, expectedWorkspace });
+      invalidate(key);
+      setCache(key, expectedWorkspace, value !== undefined, value);
+    },
+    async setMany(entries) {
+      const keys = Object.keys(entries);
+      if (!keys.length) return;
+      await c.cap("storage.kv", "setMany", { entries });
+      for (const k of keys) {
+        invalidate(k);
+        setCache(k, undefined, entries[k] !== undefined, entries[k]);
+      }
+    },
+    async delete(key, expectedWorkspace) {
+      await c.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace });
+      invalidate(key);
+      setCache(key, expectedWorkspace, false, undefined);
+    },
+    async deleteMany(keys) {
+      if (!keys.length) return;
+      await c.cap("storage.kv", "deleteMany", { keys });
+      for (const k of keys) {
+        invalidate(k);
+        setCache(k, undefined, false, undefined);
+      }
+    },
+    async list(prefix = "", expectedWorkspace) {
+      const r = await c.cap<{ keys?: string[] }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix, expectedWorkspace });
+      return r?.keys ?? [];
+    },
+    async compareExchange(key, expected, replacement, expectedWorkspace) {
+      const wrap = (value: unknown) => value === undefined ? { present: false } : { present: true, value };
+      try {
+        const r = await c.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement), expectedWorkspace });
+        invalidate(key);
+        if (r?.swapped) setCache(key, expectedWorkspace, replacement !== undefined, replacement);
+        return r?.swapped;
+      } catch (e) {
+        if (e instanceof MiniApiError && /has no operation.*compareExchange|unknown capability op storage\.kv\/compareExchange/i.test(e.message)) return undefined;
+        throw e;
+      }
+    },
+  };
+};
 
 // ------------------------------------------------------------------ host.fs
 export interface FsEntry { name: string; kind: "file" | "dir" | "symlink" | "other"; size: number; mtime: number }

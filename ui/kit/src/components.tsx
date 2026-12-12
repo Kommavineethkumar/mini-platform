@@ -1,7 +1,7 @@
 // Mini UI kit — Preact components mirroring the canvas (F3 design system, F4 components and states).
 // Styles live in tokens.css; components only compose classes and token variables.
 import type { ComponentChildren, JSX, RefObject } from "preact";
-import { render } from "preact";
+import { h, render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ICONS, type IconName } from "./icons";
 import { useOverlayHold, useOverlayReady } from "./overlay";
@@ -11,7 +11,8 @@ import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys
 import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
-import { useTooltip } from "./tooltip";
+import { getTooltipMode, useTooltip } from "./tooltip";
+import { shortcutTitle } from "./platform";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -30,6 +31,38 @@ const MIN_STROKE_PX = 1.25;
 /** Default `stroke`, in the old 16-unit space: 1.5px at 18px. */
 const DEFAULT_STROKE = 4 / 3;
 
+const ICON_NODE_CACHE = new Map<string, ComponentChildren>();
+const ICON_TAG_RE = /<([a-z]+)((?:\s+[a-zA-Z-]+="[^"]*")*)\s*(?:\/>|><\/\1>)/g;
+const ICON_ATTR_RE = /([a-zA-Z-]+)="([^"]*)"/g;
+const ICON_BASE_STYLE: JSX.CSSProperties = { flex: "none" };
+
+function parseIconNodes(markup: string): ComponentChildren | null {
+  const nodes: ComponentChildren[] = [];
+  let matched = 0;
+  ICON_TAG_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = ICON_TAG_RE.exec(markup)) !== null) {
+    matched += m[0].length;
+    const tag = m[1]!;
+    const attrStr = m[2] ?? "";
+    const props: Record<string, string> = {};
+    ICON_ATTR_RE.lastIndex = 0;
+    let a: RegExpExecArray | null;
+    while ((a = ICON_ATTR_RE.exec(attrStr)) !== null) {
+      props[a[1]!] = a[2]!;
+    }
+    nodes.push(h(tag, props));
+  }
+  return matched === markup.trim().length && nodes.length > 0 ? nodes : null;
+}
+
+function iconNodes(markup: string): ComponentChildren | null {
+  if (ICON_NODE_CACHE.has(markup)) return ICON_NODE_CACHE.get(markup)!;
+  const parsed = parseIconNodes(markup);
+  if (parsed !== null) ICON_NODE_CACHE.set(markup, parsed);
+  return parsed;
+}
+
 /**
  * One glyph of the icon family (icons.ts: Lucide outlines on a 24-unit grid). `stroke` keeps its meaning from the old
  * 16-unit space (the line is stroke x 1.5 units on the grid, so a given stroke renders as the same pixels as before) and
@@ -38,8 +71,17 @@ const DEFAULT_STROKE = 4 / 3;
 export function Icon({ name, size = 16, color = "currentColor", stroke = DEFAULT_STROKE, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
   const d = ICONS[name as IconName] ?? ICONS["box"];
   const width = Math.round(Math.max(stroke * 1.5, (MIN_STROKE_PX * 24) / size) * 100) / 100;
+  const nodes = iconNodes(d);
+  const svgStyle = style ? { flex: "none", ...style } : ICON_BASE_STYLE;
+  if (nodes !== null) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} stroke-width={width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={svgStyle}>
+        {nodes}
+      </svg>
+    );
+  }
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} stroke-width={width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ flex: "none", ...style }} dangerouslySetInnerHTML={{ __html: d }} />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} stroke-width={width} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={svgStyle} dangerouslySetInnerHTML={{ __html: d }} />
   );
 }
 
@@ -66,10 +108,9 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
   );
 }
 
-/** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected.
- *  `shortcut` ("Mod+K") is shown after the label as keycaps. The tooltip is the kit's (tooltip.tsx) where the page has switched
- *  it on, else the OS `title`; a disabled button always keeps the `title`. */
-export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string }) {
+type IconButtonProps = { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string };
+
+function KitIconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: IconButtonProps) {
   const { anchor, tip } = useTooltip({ label: title ?? label, shortcut, disabled });
   // The tooltip is a description only when it says more than the control's name: a shortcut, or a title that differs from the label.
   if (!shortcut && (title === undefined || title === label)) delete anchor["aria-describedby"];
@@ -81,6 +122,21 @@ export function IconButton({ icon, label, onClick, active, color, size = 16, dis
       </button>
       {tip}
     </>
+  );
+}
+
+/** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected.
+ *  `shortcut` ("Mod+K") is shown after the label as keycaps. The tooltip is the kit's (tooltip.tsx) where the page has switched
+ *  it on, else the OS `title`; a disabled button always keeps the `title`. */
+export function IconButton(props: IconButtonProps) {
+  if (getTooltipMode() === "kit") return <KitIconButton {...props} />;
+  const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
+  const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
+  return (
+    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      style={color ? { color } : undefined}>
+      <Icon name={icon} size={size} />
+    </button>
   );
 }
 
@@ -450,31 +506,38 @@ export function Bars({ values, width = 200, height = 60, highlight }: { values: 
   );
 }
 
-/**
- * A card. With `onClick` and nothing focusable inside it is a button (NU7): one Tab stop, Enter or Space presses it, and
- * `selected` is announced as the current one. A card that holds controls of its own stays a plain surface, since a button
- * cannot contain buttons: give it an inner button for its main action instead (the Library's cards do, in a roving grid).
- */
-export function Card({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick?: () => void; selected?: boolean }) {
+function ClickableCard({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick: () => void; selected?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [inner, setInner] = useState(false);
-  // Only inspect focusable descendants when the card itself is clickable (avoids DOM query on static cards).
   useLayoutEffect(() => {
-    if (!onClick) return;
     const hasInner = !!ref.current?.querySelector(FOCUSABLE);
     if (hasInner !== inner) setInner(hasInner);
   });
-  const button = !!onClick && !inner;
+  const button = !inner;
   const press = (e: KeyboardEvent) => {
     if (e.target !== e.currentTarget || e.defaultPrevented || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
-    onClick?.();
+    onClick();
   };
   return (
     <div ref={ref} class="card" role={button ? "button" : undefined} tabIndex={button ? 0 : undefined} aria-current={button && selected ? "true" : undefined}
       onClick={onClick} onKeyDown={button ? press : undefined}
       style={{ padding: "var(--sp-35)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : undefined, ...style }}>{children}</div>
   );
+}
+
+/**
+ * A card. With `onClick` and nothing focusable inside it is a button (NU7): one Tab stop, Enter or Space presses it, and
+ * `selected` is announced as the current one. A card that holds controls of its own stays a plain surface, since a button
+ * cannot contain buttons: give it an inner button for its main action instead (the Library's cards do, in a roving grid).
+ */
+const CARD_BASE_STYLE: JSX.CSSProperties = { padding: "var(--sp-35)" };
+export function Card({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick?: () => void; selected?: boolean }) {
+  if (onClick) return <ClickableCard onClick={onClick} style={style} selected={selected}>{children}</ClickableCard>;
+  const cardStyle = selected || style
+    ? { padding: "var(--sp-35)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : undefined, ...style }
+    : CARD_BASE_STYLE;
+  return <div class="card" style={cardStyle}>{children}</div>;
 }
 
 export function Section({ title, sub, right, children, gap = 10 }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; children?: ComponentChildren; gap?: number }) {
@@ -737,6 +800,20 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
 }
 
 const APP_ICON_CACHE = new Map<string, boolean>();
+const APP_ICON_INFLIGHT = new Map<string, Promise<boolean>>();
+
+function loadAppIcon(src: string): Promise<boolean> {
+  const running = APP_ICON_INFLIGHT.get(src);
+  if (running) return running;
+  const p = new Promise<boolean>((resolve) => {
+    const img = new Image();
+    img.onload = () => { APP_ICON_CACHE.set(src, true); APP_ICON_INFLIGHT.delete(src); resolve(true); };
+    img.onerror = () => { APP_ICON_CACHE.set(src, false); APP_ICON_INFLIGHT.delete(src); resolve(false); };
+    img.src = src;
+  });
+  APP_ICON_INFLIGHT.set(src, p);
+  return p;
+}
 
 /** Icon from a package's icon.svg, drawn as an <img> so rich fills/gradients render faithfully while scripts can never run. */
 export function AppIcon({ src, size = 16, fallback = "box" }: { src: string; size?: number; fallback?: IconName | string }) {
@@ -745,15 +822,11 @@ export function AppIcon({ src, size = 16, fallback = "box" }: { src: string; siz
   useEffect(() => {
     const hit = APP_ICON_CACHE.get(src);
     if (hit !== undefined) {
-      setOk(hit);
+      if (ok !== hit) setOk(hit);
       return;
     }
-    setOk(null);
     let live = true;
-    const img = new Image();
-    img.onload = () => { APP_ICON_CACHE.set(src, true); if (live) setOk(true); };
-    img.onerror = () => { APP_ICON_CACHE.set(src, false); if (live) setOk(false); };
-    img.src = src;
+    void loadAppIcon(src).then((loaded) => { if (live) setOk(loaded); });
     return () => { live = false; };
   }, [src]);
   if (ok !== true) return <Icon name={fallback} size={size} />;

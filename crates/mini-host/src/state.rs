@@ -89,15 +89,86 @@ type CachedRules = Option<(u64, Arc<Vec<Rule>>, Option<i64>)>;
 pub struct CachedAppFile {
     pub bytes: axum::body::Bytes,
     pub etag: Arc<str>,
+    pub ctype: Arc<str>,
     pub gz: Option<axum::body::Bytes>,
+    pub last_used: u64,
 }
 
-/// Bounded in-memory cache of immutable app asset files (cleared on eviction once over budget).
+impl CachedAppFile {
+    pub fn mem_bytes(&self) -> usize {
+        self.bytes.len().saturating_add(self.gz.as_ref().map_or(0, |g| g.len()))
+    }
+}
+
+/// Bounded in-memory LRU cache of immutable app asset files (evicts least-recently-used entries when over budget).
 #[derive(Default)]
 pub struct AppFileCache {
     pub rev: u64,
+    pub tick: u64,
     pub total_bytes: usize,
     pub entries: HashMap<(String, String, String), CachedAppFile>,
+}
+
+impl AppFileCache {
+    pub fn next_tick(&mut self) -> u64 {
+        self.tick = self.tick.wrapping_add(1);
+        self.tick
+    }
+
+    pub fn insert_lru(&mut self, rev: u64, key: (String, String, String), mut entry: CachedAppFile) {
+        if self.rev != rev {
+            self.rev = rev;
+            self.total_bytes = 0;
+            self.entries.clear();
+        }
+        if let Some(old) = self.entries.remove(&key) {
+            self.total_bytes = self.total_bytes.saturating_sub(old.mem_bytes());
+        }
+        let add = entry.mem_bytes();
+        while self.total_bytes.saturating_add(add) > APP_FILE_CACHE_MAX_BYTES && !self.entries.is_empty() {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, v)| v.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.mem_bytes());
+            }
+        }
+        entry.last_used = self.next_tick();
+        self.total_bytes = self.total_bytes.saturating_add(add);
+        self.entries.insert(key, entry);
+    }
+
+    pub fn attach_gz(&mut self, rev: u64, key: &(String, String, String), gz: axum::body::Bytes) {
+        if self.rev != rev {
+            return;
+        }
+        if let Some(slot) = self.entries.get_mut(key) {
+            if slot.gz.is_none() {
+                let gz_len = gz.len();
+                slot.gz = Some(gz);
+                self.total_bytes = self.total_bytes.saturating_add(gz_len);
+            }
+        }
+        while self.total_bytes > APP_FILE_CACHE_MAX_BYTES && self.entries.len() > 1 {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .filter(|(k, _)| *k != key)
+                .min_by_key(|(_, v)| v.last_used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.mem_bytes());
+            }
+        }
+    }
 }
 
 pub const APP_FILE_CACHE_MAX_BYTES: usize = 32 * 1024 * 1024;
@@ -188,7 +259,7 @@ pub struct HostCaches {
     pub data_versions: RwLock<(u64, HashMap<String, u32>)>,
     pub app_settings: RwLock<(u64, HashMap<String, Arc<Value>>)>,
     #[allow(clippy::type_complexity)]
-    pub icons: RwLock<(u64, HashMap<String, (Arc<String>, Arc<String>)>)>,
+    pub icons: RwLock<(u64, HashMap<String, (axum::body::Bytes, Arc<str>)>)>,
     /// Per-(app_id, workspace) in-memory sidebar entries cache with coalesced SQLite write-behind.
     pub sidebar: Mutex<HashMap<(String, String), crate::sidebar::SidebarBucket>>,
     /// This host's id on bot claims (`botwork::host_id`): made once, never changed.

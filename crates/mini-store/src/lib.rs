@@ -2822,19 +2822,41 @@ impl Store {
         if keys.is_empty() {
             return Ok(out);
         }
+        // Single-key fast path avoids building dynamic SQL.
+        if keys.len() == 1 {
+            if let Some(val) = self.kv_get(namespace, &keys[0])? {
+                out.insert(keys[0].clone(), val);
+            }
+            return Ok(out);
+        }
         let raw: Vec<(String, String)> = {
             let conn = self.reader();
-            let mut st = conn
-                .prepare_cached("SELECT value FROM kv WHERE namespace = ?1 AND key = ?2")
-                .map_err(db_err)?;
             let mut rows = Vec::with_capacity(keys.len());
-            for key in keys {
-                if let Some(val) = st
-                    .query_row([namespace, key.as_str()], |r| r.get::<_, String>(0))
-                    .optional()
-                    .map_err(db_err)?
-                {
-                    rows.push((key.clone(), val));
+            // Chunk to stay well within SQLite's default SQLITE_MAX_VARIABLE_NUMBER (999 / 32766).
+            const CHUNK: usize = 500;
+            for chunk in keys.chunks(CHUNK) {
+                let mut sql = String::with_capacity(56 + chunk.len() * 2);
+                sql.push_str("SELECT key, value FROM kv WHERE namespace = ?1 AND key IN (");
+                for i in 0..chunk.len() {
+                    if i > 0 {
+                        sql.push(',');
+                    }
+                    sql.push('?');
+                }
+                sql.push(')');
+                let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
+                let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(1 + chunk.len());
+                params.push(&namespace);
+                for k in chunk {
+                    params.push(k);
+                }
+                let mapped = st
+                    .query_map(params.as_slice(), |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                    })
+                    .map_err(db_err)?;
+                for row in mapped {
+                    rows.push(row.map_err(db_err)?);
                 }
             }
             rows
