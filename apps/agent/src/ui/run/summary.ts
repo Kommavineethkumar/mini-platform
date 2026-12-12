@@ -90,8 +90,10 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
       const writes = !!s.risk && WRITES.has(s.risk);
       // A write cut off part way (the run ended while it ran, or it was stopped) may have taken effect.
       if (s.status !== "ok") { if (writes && (s.status === "running" || s.status === "stopped")) out.unsure = true; continue; }
-      if (s.unsettled && writes) out.unsure = true;
-      if (TAB_OPEN.test(action)) { out.tabs++; continue; }
+      const opensTab = TAB_OPEN.test(action);
+      // The action started, but its effect is not known. Do not add it to any confirmed count.
+      if (s.unsettled) { if (writes || opensTab) out.unsure = true; continue; }
+      if (opensTab) { out.tabs++; continue; }
       if (!writes) continue;
       if (s.risk === "send_publish") { out.messages++; continue; }
       if (fileActions.has(action)) continue;

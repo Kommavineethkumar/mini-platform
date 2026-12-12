@@ -1,6 +1,6 @@
 import { Bars, Button, Card, Pill, Section, SegBar, Segmented, Stat, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, RiskPill, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, RiskPill, useResource, PageHead } from "../kitx";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -76,8 +76,9 @@ function OverviewNumbers() {
   const health = useResource(() => api.adminHealth(), [], !s.isOperator);
 
   const week = (ov.data?.activity ?? []).slice(-7).reduce((a, b) => a + b, 0);
-  const waitingTotal = (agent.data?.length ?? 0) + (listings.data?.length ?? 0);
-  const waitRow = agent.data && listings.data ? waitingRow(agent.data, listings.data, Date.now()) : null;
+  const known = !agent.error && !listings.error && !agent.loading && !listings.loading && agent.data !== undefined && listings.data !== undefined;
+  const waitingTotal = known ? agent.data!.length + listings.data!.length : agent.error || listings.error ? "Unknown" : "…";
+  const waitRow = known ? waitingRow(agent.data!, listings.data!, Date.now()) : null;
   const hRow = s.isOperator && health.data ? healthRow(health.data) : null;
 
   return (
@@ -146,7 +147,10 @@ function OverviewNumbers() {
 
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
           <Section title="Waiting for an admin" right={<Button size="sm" kind="ghost" onClick={() => s.go("approvals")}>Approvals</Button>}>
-            <Async res={agent} rows={2} isEmpty={(d) => d.length === 0 && !(listings.data?.length)} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
+            {listings.error && <Note icon="warn">Could not check catalog approvals.{" "}
+              <Button size="sm" disabled={listings.loading} onClick={listings.reload}>Retry catalog approvals</Button>
+            </Note>}
+            <Async res={agent} rows={2} isEmpty={(d) => known && d.length === 0 && listings.data!.length === 0} empty={<EmptyState icon="check" title="Nothing waiting" sub="Agent requests routed to admins and catalog reviews show up here." />}>
               {(rows) => (
                 <div style={{ display: "flex", flexDirection: "column" }}>
                   {rows.slice(0, 3).map((r) => (

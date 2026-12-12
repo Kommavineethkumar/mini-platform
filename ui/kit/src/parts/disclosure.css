@@ -1,0 +1,37 @@
+/* Disclosure (parts/disclosure.tsx): a quiet row that opens what is under it. The header is a button as tall as a list
+   row (--row; compact density and a finger change that token, not this file), with the --r-md corner, a hover wash
+   (--hover) and a press wash (--press). Focus is the kit's global :focus-visible ring, drawn inset so a clipping parent
+   never cuts it. The chevron turns a quarter when open; under reduced motion it jumps. The body is `hidden` while closed.
+   Every value is a token from tokens.css. */
+.mini-disc { display: flex; flex-direction: column; min-width: 0; }
+.mini-disc-head {
+  display: flex; align-items: center; gap: var(--sp-2);
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--row);
+  margin: 0; padding: var(--sp-1) var(--sp-2);
+  border: 0; border-radius: var(--r-md);
+  background: transparent; color: var(--ink);
+  font: inherit; font-size: var(--fs-body); font-weight: var(--fw-regular);
+  line-height: var(--lh-tight); letter-spacing: var(--track-body);
+  text-align: start; cursor: default; user-select: none; -webkit-user-select: none;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.mini-disc-head:hover { background: var(--hover); }
+.mini-disc-head:active { background: var(--press); }
+.mini-disc-head:focus-visible { outline-offset: calc(-1 * var(--bw-strong)); }
+
+.mini-disc-chev { display: flex; flex: none; align-items: center; justify-content: center; color: var(--muted); transition: transform var(--dur-base) var(--ease); }
+/* Right-to-left: the closed chevron points the other way; open, it points down in both directions. */
+[dir="rtl"] .mini-disc-chev { transform: scaleX(-1); }
+.mini-disc-head[aria-expanded="true"] .mini-disc-chev { transform: rotate(90deg); }
+
+.mini-disc-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.mini-disc-title, .mini-disc-sub { overflow-wrap: anywhere; }
+.mini-disc-sub { color: var(--muted); font-size: var(--fs-sm); }
+
+.mini-disc-body { min-width: 0; padding: var(--sp-2); }
+/* `hidden` must win even where a caller gives the body a display of its own. */
+.mini-disc-body[hidden] { display: none; }
+
+/* Reduced motion: the in-app setting or the system's, unless the person picked Full. */
+:root[data-motion="reduced"] :is(.mini-disc-head, .mini-disc-chev) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.mini-disc-head, .mini-disc-chev) { transition: none; } }

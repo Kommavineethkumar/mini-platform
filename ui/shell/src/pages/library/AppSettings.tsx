@@ -33,6 +33,7 @@ import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged,
 import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 import { appPartCount, appPartDefs, appPartMarksStatus, appPartSays, type AppPartFilter } from "./appPartFilter";
 import { partMarksSay } from "../settings/partMarks";
+import { libraryFormDefs } from "./labKeys";
 import "../settings/partFilter.css";
 
 export function AppSettings(props: {
@@ -97,6 +98,8 @@ export function AppSettings(props: {
     setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
   }, [props.askUninstall, installKey]);
   const defs: SettingDef[] = a?.manifest.settings ?? [];
+  // The rows the form lists: a lab's switch lives in Settings › Labs, so it is not listed here as well. Save still sends every setting.
+  const formDefs = a ? libraryFormDefs(a.id, defs) : defs;
   // Pointing opened this page for a part: once it has loaded, bring that section (and row) into view and light it.
   const loaded = !!a;
   useEffect(() => {
@@ -325,7 +328,7 @@ export function AppSettings(props: {
             ]} />
         </Section></div>
 
-        {defs.length > 0 && settingsSection(defs)}
+        {formDefs.length > 0 && settingsSection(formDefs)}
 
         <Section title="Actions it exports" sub="What people, agents and the CLI can call.">
           {m.actions.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>It exports no actions.</div> : (

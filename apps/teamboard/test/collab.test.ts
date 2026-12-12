@@ -310,6 +310,14 @@ describe("share a snapshot", () => {
     const huge = Array.from({ length: 3000 }, (_, i) => task({ title: `Task number ${i} `.repeat(10), labels: ["a", "b", "c"] }));
     expect(() => buildSnapshot({ board: brd, workspaceId: "ws_1", filter, shown: huge, total: 3000 })).toThrow(/too big/);
   });
+  it("does not silently remove notes the sharer explicitly included", () => {
+    const shown = Array.from({ length: 200 }, (_, i) => task({ title: `T${i}`, notes: "n".repeat(2500) }));
+    const input = { board: brd, workspaceId: "ws_1", filter, shown, total: shown.length };
+    expect(() => buildSnapshot({ ...input, includeNotes: true })).toThrow(/uncheck Include task notes/);
+    const accepted = buildSnapshot({ ...input, includeNotes: false });
+    expect(accepted.body.counts.shown).toBe(shown.length);
+    expect(accepted.body.tasks.every(t => !("notes" in t))).toBe(true);
+  });
   it("explains a secret_detected refusal by task", () => {
     const shown = sample().slice(0, 2);
     const req = buildSnapshot({ board: brd, workspaceId: "ws_1", filter, shown, total: 6 });

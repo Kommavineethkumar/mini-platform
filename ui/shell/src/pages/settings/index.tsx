@@ -1,7 +1,7 @@
-// Settings (A7, V1, V2, V3, PM4, SET-04). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
-// Every section keeps its id, so old links and aliases still land where the setting now lives.
+// Settings (A7, V1, V2, V3, PM4, SET-04). Eleven items in the side list (nav.ts); an item that owns several sections shows
+// them as tabs under the page title. Every section keeps its id, so old links and aliases still land where the setting now lives.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, EmptyPanel, SubNav } from "@mini/kit";
+import { Banner, EmptyPanel, SubNav, Tabs } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad } from "../common/hooks";
 import { Body, Page } from "../common/ui";
@@ -21,7 +21,8 @@ import { Appearance } from "./Appearance";
 import { General } from "./General";
 import { VoiceSettings } from "./Voice";
 import { MenuBarSettings } from "./MenuBar";
-import { focusSettingSoon } from "./SettingsUi";
+import { TitledByLayout, focusSettingSoon } from "./SettingsUi";
+import { SECTIONS, SETTINGS_NAV, firstSection, navItemById, navItemOf, sectionEntries, sectionPath, visibleTabs, type Section } from "./nav";
 import { McpServers } from "./McpServers";
 import { Labs } from "./Labs";
 import { Shortcuts } from "./Shortcuts";
@@ -91,57 +92,14 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
   );
 }
 
-export type Section = "appearance" | "general" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
-const SECTIONS: Section[] = ["appearance", "general", "shortcuts", "menubar", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "channels", "handoff", "labs"];
+export type { Section } from "./nav";
 // "appearance" and "text-size" used to land in General; the theme, motion and text size now live in Appearance, so they land there.
 const ALIAS: Record<string, Section> = { channel: "channels", telegram: "channels", "hand-off": "handoff", cairn: "handoff", stones: "handoff", devices: "handoff", keys: "shortcuts", keyboard: "shortcuts", "keyboard-shortcuts": "shortcuts", hotkeys: "shortcuts", hyper: "shortcuts", "hyper-key": "shortcuts", "menu-bar": "menubar", tray: "menubar", popover: "menubar", lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", accessibility: "appearance", a11y: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
-  return (SECTIONS as string[]).includes(s) ? (s as Section) : ALIAS[s] ?? "general";
+  return (SECTIONS as readonly string[]).includes(s) ? (s as Section) : ALIAS[s] ?? "general";
 }
-
-type Item = { value: Section; label: string; icon: string };
-/** The eight groups. A group of one is its own item; a group of several gets a heading over them. */
-export const GROUPS: { id: string; label: string; items: Item[] }[] = [
-  { id: "appearance", label: "Appearance", items: [{ value: "appearance", label: "Appearance", icon: "eye" }] },
-  { id: "general", label: "General", items: [
-    { value: "general", label: "General", icon: "gear" },
-    { value: "shortcuts", label: "Shortcuts", icon: "keyboard" },
-    { value: "menubar", label: "Menu bar", icon: "dock" },
-  ] },
-  { id: "notifications", label: "Notifications", items: [{ value: "notifications", label: "Notifications", icon: "bell" }] },
-  { id: "voice", label: "Voice", items: [{ value: "voice", label: "Voice", icon: "mic" }] },
-  { id: "agent", label: "Agent", items: [
-    { value: "agent", label: "Agent and access", icon: "agent" },
-    { value: "models", label: "Models", icon: "cpu" },
-    { value: "lasso", label: "Lasso", icon: "wand" },
-    { value: "agents", label: "Connected agents", icon: "link" },
-    { value: "mcp-servers", label: "MCP servers", icon: "server" },
-  ] },
-  { id: "workspace", label: "Workspace", items: [
-    { value: "workspaces", label: "Workspaces", icon: "layers" },
-    { value: "engine", label: "Browser engine", icon: "globe" },
-  ] },
-  { id: "privacy-security", label: "Privacy and security", items: [
-    { value: "privacy", label: "Privacy and data", icon: "lock" },
-    { value: "vault", label: "Vault", icon: "key" },
-    { value: "accounts", label: "Accounts and organisations", icon: "org" },
-  ] },
-  { id: "system", label: "System", items: [
-    { value: "relay", label: "Mini Relay", icon: "link" },
-    { value: "channels", label: "Channels", icon: "send" },
-    { value: "handoff", label: "Hand-off", icon: "laptop" },
-    { value: "running", label: "Running", icon: "refresh" },
-    { value: "diagnostics", label: "Diagnostics", icon: "cpu" },
-    { value: "about", label: "About", icon: "info" },
-    { value: "developer", label: "Developer", icon: "code" },
-    { value: "labs", label: "Labs", icon: "wand" },
-  ] },
-];
-const NAV: NavItem[] = GROUPS.flatMap((g): NavItem[] => (g.items.length > 1 ? [{ group: g.label }, ...g.items] : g.items));
-/** Hand-off is Cairn's page: listed (and found by search) only while the Cairn lab is on. Its address still opens it. */
-const navFor = (cairn: boolean): NavItem[] => (cairn ? NAV : NAV.filter((n) => "group" in n || n.value !== "handoff"));
 
 export function SettingsPage(props: PageProps) {
   useEffect(() => { wireSurfaces(); }, []);
@@ -168,8 +126,9 @@ export function SettingsPage(props: PageProps) {
   }, [fromRoute, routeRow]);
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
-  const go = (s: string, row?: string) => {
-    if (drilling()) moveFocus.current = "page";
+  /** Open a section (and a row in it). A tab press keeps the keyboard on the tab strip; any other way in, a narrow Settings moves it to "‹ Settings". */
+  const go = (s: string, row?: string, fromTab = false) => {
+    if (drilling() && !fromTab) moveFocus.current = "page";
     setDrill("page");
     setSection(s);
     setJump(row ? { section: s, row, n: Date.now() } : null);
@@ -232,12 +191,27 @@ export function SettingsPage(props: PageProps) {
   const policy = useLoad(() => api.policy().catch(() => undefined), []);
   const warnings = policy.data?.warnings ?? [];
   const pages = settingsPages(surfaces.value);
-  const baseNav = navFor(labCairn.value);
-  const fullNav: NavItem[] = pages.length ? [...baseNav, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : baseNav;
-  const hits = searchSettings(fullNav.filter((n): n is { value: string; label: string; icon: string } => !("group" in n)), q);
+  const flags = { cairn: labCairn.value };
+  // The side list: the eleven items, then the pages apps add under "Apps".
+  const sideNav: NavItem[] = [
+    ...SETTINGS_NAV.map((i) => ({ value: i.id, label: i.label, icon: i.icon })),
+    ...(pages.length ? [{ group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : []),
+  ];
+  // Search looks through every section (one entry per tab, named by where it is: "Agent › Models") and every app page.
+  const searchable = [
+    ...sectionEntries(flags).map((e) => ({ value: e.section as string, label: e.path, icon: e.icon })),
+    ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" })),
+  ];
+  const hits = searchSettings(searchable, q);
   // While searching, the results list (with the setting that matched) takes the place of the section list.
-  const nav = q.trim() || partF ? [] : fullNav;
-  const labelOf = (v: string) => fullNav.find((n): n is { value: string; label: string; icon: string } => !("group" in n) && n.value === v)?.label ?? "Settings";
+  const nav = q.trim() || partF ? [] : sideNav;
+  const labelOf = (v: string) => sectionPath(v) ?? searchable.find((n) => n.value === v)?.label ?? "Settings";
+  const item = navItemOf(section);
+  const tabs = item ? visibleTabs(item, flags, section) : [];
+  // The first of an item's less-used tabs stands after a divider (settingsUi.css draws it from this mark).
+  const firstAdvanced = tabs.find((t) => t.advanced)?.section;
+  /** A side-list pick: an item opens on its first tab, an app's page on itself. */
+  const pick = (v: string) => { const it = navItemById(v); go(it ? firstSection(it, flags) : v); };
   const partRow = partF ? currentPartRow(partF, section, jump && jump.section === section ? jump.row : routeRow || undefined) : undefined;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
@@ -246,7 +220,7 @@ export function SettingsPage(props: PageProps) {
     <Page>
       <div class="set-responsive" data-drill={drill}>
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
-          <SubNav<string> items={nav} value={section} onChange={go}
+          <SubNav<string> items={nav} value={item?.id ?? section} onChange={pick}
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} />
               {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">
@@ -256,7 +230,19 @@ export function SettingsPage(props: PageProps) {
                 <Banner role="status" icon="org">{w.message}</Banner>
               ))}
               {partF && !picked && <PartMarks f={partF} section={section} root={body} />}
-              {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
+              {/* The page title is the side-list item's name; its tabs name the sections under it. */}
+              {!picked && item && (
+                <div class="set-head" data-tabs={tabs.length > 1 ? "" : undefined}>
+                  <h1 class="t-head">{item.label}</h1>
+                  {tabs.length > 1 && (
+                    <div class="set-tabs">
+                      <Tabs<string> label={`${item.label} settings`} value={section} onChange={(v) => go(v, undefined, true)}
+                        items={tabs.map((t) => ({ value: t.section, label: t.section === firstAdvanced && t !== tabs[0] ? <span class="set-tab-adv">{t.label}</span> : t.label }))} />
+                    </div>
+                  )}
+                </div>
+              )}
+              {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <TitledByLayout.Provider value={true}><View key={section} {...props} /></TitledByLayout.Provider>}
             </Body>
           </div>
         </div>

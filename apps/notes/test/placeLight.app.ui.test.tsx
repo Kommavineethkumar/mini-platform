@@ -90,6 +90,22 @@ describe("going back to a pinned note's place, with Gravity on", () => {
     expect(lit()?.textContent).toContain("A ring buffer drops the oldest entry");
   });
 
+  it("starts fading the place highlight when the person scrolls a preview-only note", async () => {
+    gravityLab.set(true);
+    sdk.params = { noteId: "n_2", mode: "preview" };
+    await mount();
+    expect(ta()).toBeNull();
+    sdk.kv.set(spotKey("n_1"), spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Fsync")));
+    expect(await command("action", { id: "n_1", action: "place" })).toMatchObject({ done: true, lit: true });
+    expect(lit()?.getAttribute("data-place-lit")).toBe("on");
+    const preview = host.querySelector(".preview");
+    if (!preview) throw new Error("Expected a note preview to scroll");
+    preview.dispatchEvent(new Event("scroll")); // programmatic restore scroll does not dismiss it
+    expect(lit()?.getAttribute("data-place-lit")).toBe("on");
+    preview.dispatchEvent(new WheelEvent("wheel", { deltaY: 60, bubbles: true }));
+    expect(lit()?.getAttribute("data-place-lit")).toBe("out");
+  });
+
   it("lights nothing when the spot moved, was only the top of the view, or Gravity is off", async () => {
     gravityLab.set(true);
     await split();

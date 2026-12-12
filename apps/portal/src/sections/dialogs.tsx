@@ -9,7 +9,7 @@ export function NameDialog({ title, sub, initialName = "", initialSlug = "", wit
 }) {
   const [name, setName] = useState(initialName);
   const [slug, setSlug] = useState(initialSlug);
-  const [slugTouched, setSlugTouched] = useState(!!initialSlug);
+  const draft = useRef({ name: initialName, slug: initialSlug, slugTouched: !!initialSlug });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const submitting = useRef(false);
@@ -18,8 +18,8 @@ export function NameDialog({ title, sub, initialName = "", initialSlug = "", wit
   const dismiss = () => { if (!submitting.current) onClose(); };
   const submit = async () => {
     if (submitting.current) return;
-    const n = name.trim();
-    const sl = (slug || slugify(n)).trim();
+    const n = draft.current.name.trim();
+    const sl = (draft.current.slug || slugify(n)).trim();
     if (!n) { setErr("Give it a name."); return; }
     if (withSlug && !/^[a-z0-9][a-z0-9-]*$/.test(sl)) { setErr("The short name can use lowercase letters, numbers and dashes."); return; }
     submitting.current = true;
@@ -37,8 +37,8 @@ export function NameDialog({ title, sub, initialName = "", initialSlug = "", wit
   };
   return (
     <Dialog title={title} sub={sub} width={460} onClose={dismiss} footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || !name.trim()} onClick={() => void submit()}>{busy ? "Saving…" : confirmLabel}</Button></>}>
-      <Field label="Name" value={name} disabled={busy} autoFocus onEnter={() => void submit()} onInput={(v) => { if (submitting.current) return; setName(v); setErr(""); if (!slugTouched) setSlug(slugify(v)); }} />
-      {withSlug && <Field label="Short name" mono value={slug} disabled={busy} hint="Used in links. Lowercase letters, numbers and dashes." onInput={(v) => { if (submitting.current) return; setSlug(v.toLowerCase()); setSlugTouched(true); setErr(""); }} />}
+      <Field label="Name" value={name} disabled={busy} autoFocus onEnter={() => void submit()} onInput={(v) => { if (submitting.current) return; draft.current.name = v; setName(v); setErr(""); if (!draft.current.slugTouched) { draft.current.slug = slugify(v); setSlug(draft.current.slug); } }} />
+      {withSlug && <Field label="Short name" mono value={slug} disabled={busy} hint="Used in links. Lowercase letters, numbers and dashes." onInput={(v) => { if (submitting.current) return; draft.current.slug = v.toLowerCase(); draft.current.slugTouched = true; setSlug(draft.current.slug); setErr(""); }} />}
       {err && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>
   );

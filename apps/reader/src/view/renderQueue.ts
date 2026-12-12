@@ -63,7 +63,7 @@ export class RenderQueue {
 
   cancel(key: string): void {
     if (this.waiting.delete(key)) {
-      this.checkIdle();
+      this.schedulePump();
       return;
     }
     const entry = this.running.get(key);
@@ -105,7 +105,12 @@ export class RenderQueue {
 
   private nextJob(): PendingEntry | undefined {
     let best: PendingEntry | undefined;
+    let mainWaiting = false;
+    // A cancelled draw can still be finishing work on this page's shared layers.
+    const busy = new Set([...this.inFlight].map(({ job }) => job.key));
     for (const entry of this.waiting.values()) {
+      if (entry.job.priority < THUMB_PRIORITY) mainWaiting = true;
+      if (busy.has(entry.job.key)) continue;
       if (
         !best ||
         entry.job.priority < best.job.priority ||
@@ -114,7 +119,7 @@ export class RenderQueue {
         best = entry;
       }
     }
-    return best;
+    return mainWaiting && best && best.job.priority >= THUMB_PRIORITY ? undefined : best;
   }
 
   private thumbRunning(): boolean {

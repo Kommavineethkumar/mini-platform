@@ -1,7 +1,7 @@
 // Shared snapshots and team skills (PORTAL_API.md § Shared snapshots, § Team skills): what teammates shared with the
 // organisation, and the instructions the organisation gives its members' agents.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, Tabs, TextArea, Tile, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, IconButton, KV, Pill, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, Note, Page, SearchBox, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { useLive, useSession } from "../session";
@@ -33,7 +33,8 @@ export function Shared() {
   return (
     <Page>
       <PageHead title="Shared and skills" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
-      <Tabs<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} />
+      {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
+      <div class="portal-subtabs"><Segmented<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
       {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
     </Page>
   );

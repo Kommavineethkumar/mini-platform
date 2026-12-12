@@ -55,10 +55,10 @@ export function lensView(tab: LensTab): LensView {
  *  A rule this tab is not following (the tab stayed in another engine) is left alone: the panel only promised "other tabs stay as they are". */
 export async function turnLens(tab: LensTab, engineId: string): Promise<void> {
   if (driving(tab)) return;
+  const source = capturePageActionSource(tab.id);
+  if (!source || source.url !== tab.url) { quietToast(pageActionChanged); return; }
   const ruleHost = lensView(tab).remembered;
   if (ruleHost && lensSite({ url: tab.url, private: tab.private, driving: false, engines: engines.value }).can) {
-    const source = capturePageActionSource(tab.id);
-    if (!source || source.url !== tab.url) { quietToast(pageActionChanged); return; }
     await saveRule(ruleHost, engineId);
     if (!isCurrentPageActionSource(source)) return;
   }

@@ -135,12 +135,19 @@ export function frameOf(doc: Doc, tree: Pick<Tree, "parents">, id: ShapeId): Sha
 export const pinOf = (v: Pick<ThreadView, "value">, exists: (id: ShapeId) => boolean): ShapeId =>
   v.value.shape && exists(v.value.shape) ? v.value.shape : v.value.frame;
 
+/** A pin may outlive its original frame if a teammate moved the pinned shape first. */
+function visiblePin(v: ThreadView, exists: (id: ShapeId) => boolean): ShapeId | null {
+  const at = pinOf(v, exists);
+  return v.orphan && at === v.value.frame ? null : at;
+}
+
 /** `tally` (feedback.ts), with threads pinned to a shape counted on that shape. */
 export function pinTally(views: readonly ThreadView[], exists: (id: ShapeId) => boolean): Map<ShapeId, FrameTally> {
   const out = new Map<ShapeId, FrameTally>();
   for (const v of views) {
-    if (v.orphan) continue;
-    const at = pinOf(v, exists), t = out.get(at) ?? { open: 0, total: 0 };
+    const at = visiblePin(v, exists);
+    if (at === null) continue;
+    const t = out.get(at) ?? { open: 0, total: 0 };
     t.total++;
     if (v.pending || !v.value.resolved) t.open++;
     out.set(at, t);
@@ -150,5 +157,5 @@ export function pinTally(views: readonly ThreadView[], exists: (id: ShapeId) => 
 
 /** The threads whose marker is on `id`: for a frame, the ones on the frame itself; for a shape, the ones pinned to it. */
 export function threadsAt(views: readonly ThreadView[], id: ShapeId, exists: (id: ShapeId) => boolean): ThreadView[] {
-  return views.filter((v) => !v.orphan && pinOf(v, exists) === id);
+  return views.filter((v) => visiblePin(v, exists) === id);
 }

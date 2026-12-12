@@ -76,6 +76,18 @@ it("drops a delayed hit test after the same-address document reloads", async () 
   expect(menu).not.toHaveBeenCalled();
 });
 
+it("does not show a delayed context menu from a tab that is no longer selected", async () => {
+  const menu = vi.fn();
+  let finish!: (hit: { selectionText: string }) => void;
+  hitTest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(() => { dispatchMenu(root); });
+  expect(hitTest).toHaveBeenCalledOnce();
+  tabs.value = { ...tabs.value, activeId: "b", tabs: [...tabs.value.tabs, { id: "b", url: "https://b.example/", title: "B" }] };
+  await act(async () => { finish({ selectionText: "Previous tab selection" }); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(menu).not.toHaveBeenCalled();
+});
+
 it.each(["same-address reload", "workspace change", "current visit"])("keeps an open context menu's selection bound to its source (%s)", async (change) => {
   const menu = vi.fn(), close = vi.fn();
   hitTest.mockResolvedValue({ selectionText: "Deliberately selected text" });

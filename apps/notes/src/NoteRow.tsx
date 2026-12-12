@@ -33,7 +33,7 @@ export class NoteRow extends Component<NoteRowProps> {
       <button type="button" class="item" aria-current={selected} onClick={() => onPick(n, inTrash)}>
         <div class="top">
           <span class="title"><Highlight text={n.title} query={marked} /></span>
-          {n.pinned && <span class="pin" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
+          {n.pinned && <span class="pin" role="img" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
           <span class="when">{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt)}` : ago(n.updatedAt)}</span>
         </div>
         <div class="sub"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>

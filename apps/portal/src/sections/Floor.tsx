@@ -220,6 +220,11 @@ export function FloorList({ floor, onOpen }: { floor: Floor; onOpen: (t: FloorTa
  */
 export function OrgAtAGlance({ view, evaluate }: { view: FloorView; evaluate?: TeamDryRunEvaluator }) {
   const s = useSession();
+  const scope = JSON.stringify([s.account, s.me.user.id, bare(s.org.id), s.role, s.isOperator]);
+  return <ScopedGlance key={scope} session={s} view={view} evaluate={evaluate} />;
+}
+
+function ScopedGlance({ session: s, view, evaluate }: { session: Session; view: FloorView; evaluate?: TeamDryRunEvaluator }) {
   const { floor, error, reload } = useFloorData(s);
   const [dryRun, setDryRun] = useState<TeamDryRun | null>(null);
   if (error) return <ErrorState error={error} onRetry={reload} />;

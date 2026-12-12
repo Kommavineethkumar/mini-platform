@@ -65,3 +65,21 @@ describe("Lasso a region layer (BRW-22)", () => {
     expect(cancelRegionLasso).toHaveBeenCalled();
   });
 });
+
+it("clears the lasso outline when a drag is cancelled and waits for a fresh drag", async () => {
+  regionLasso.value = { phase: "picking", tabId: "t1", url: "https://h.example/", bounds, page };
+  await show();
+  const layer = root.querySelector<HTMLElement>(".region-layer")!;
+  await act(async () => { layer.dispatchEvent(pointer("pointerdown", 120, 308)); });
+  await act(async () => { layer.dispatchEvent(pointer("pointermove", 740, 512)); });
+  expect(root.querySelector(".region-rect")).not.toBeNull();
+  await act(async () => { layer.dispatchEvent(pointer("pointercancel", 740, 512)); });
+  expect(root.querySelector(".region-rect")).toBeNull();
+  await act(async () => { layer.dispatchEvent(pointer("pointerup", 740, 512)); });
+  expect(finishRegion).not.toHaveBeenCalled();
+  await act(async () => {
+    layer.dispatchEvent(pointer("pointerdown", 200, 330));
+    layer.dispatchEvent(pointer("pointerup", 500, 640));
+  });
+  expect(finishRegion).toHaveBeenCalledExactlyOnceWith({ x: 200, y: 330, w: 300, h: 310 });
+});

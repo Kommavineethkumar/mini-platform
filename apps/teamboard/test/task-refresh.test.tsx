@@ -389,14 +389,19 @@ describe("board mentions", () => {
     const details = root.querySelector("details") as HTMLDetailsElement;
     await act(() => { details.open = true; details.dispatchEvent(new Event("toggle")); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    const trigger = root.querySelector("button")!;
+    const mentionButton = () => {
+      const button = root.querySelector("button");
+      if (!button) throw new Error("Missing mention button");
+      return button;
+    };
+    const trigger = mentionButton();
     const posts = () => sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "POST");
     try {
       await act(() => { trigger.click(); trigger.click(); });
       expect(posts()).toEqual([["acct", "POST", "orgs/org_1/notifications/m1/read", {}]]);
       await act(async () => { finish(); await gate; await vi.advanceTimersByTimeAsync(0); });
       expect(root.textContent).not.toContain("Unread");
-      await act(() => root.querySelector("button")!.click());
+      await act(() => mentionButton().click());
       expect(posts()).toHaveLength(1);
       expect(onOpen).toHaveBeenLastCalledWith("t1");
     } finally { finish(); }

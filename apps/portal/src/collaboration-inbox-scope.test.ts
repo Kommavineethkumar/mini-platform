@@ -295,15 +295,15 @@ it("opens exact Agent feedback read-only and ignores mismatched and late replies
     .mockResolvedValueOnce(reply);
   await mount("alpha","one");
   const open = async () => act(async () => {
-    need([...root.querySelectorAll("button")].find(b => b.textContent === "Open feedback"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+    need([...root.querySelectorAll("button")].find(b => b.textContent === "Read feedback"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
   });
   expect(root.textContent).not.toContain(note);
   setAccount("ambient-other-account");
   await open();
-  await vi.waitFor(() => expect(root.textContent).toContain("could not open this exact feedback"));
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open the feedback"));
   expect(root.textContent).not.toContain(note);
   await open();
-  expect(root.textContent).toContain("Checking the exact review");
+  expect(root.textContent).toContain("Opening the feedback");
   await mount("bravo","one");
   await act(async () => release());
   expect(root.textContent).not.toContain(note);
@@ -335,7 +335,7 @@ it("previews only the exact published revision without recording a review or mar
     need([...root.querySelectorAll("button")].find(b => b.textContent === "Preview revised plan"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
   });
   await preview();
-  await vi.waitFor(() => expect(root.textContent).toContain("could not open this exact revised plan"));
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open the revised plan"));
   expect(root.textContent).not.toContain(reply.text);
   await preview();
   await vi.waitFor(() => expect(root.textContent).toContain(reply.text));
@@ -357,14 +357,14 @@ it.each(["signed-off","changes-requested"] as const)("reads the version 2 %s dec
   await mount("author","one");
   expect(root.textContent).not.toContain(note);
   const open = async () => act(async () => {
-    need([...root.querySelectorAll("button")].find(b => b.textContent === "Open revised decision"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+    need([...root.querySelectorAll("button")].find(b => b.textContent === "Read decision on revised plan"), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
   });
   await open();
-  await vi.waitFor(() => expect(root.textContent).toContain("could not open this exact revised decision"));
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open the decision on revised plan"));
   expect(root.textContent).not.toContain(note);
   await open();
   const message = decision === "signed-off" ? "signed off on the version 2 text plan" : "requested changes to version 2";
-  await vi.waitFor(() => expect(root.querySelector('[aria-label="Version 2 decision"]')?.textContent).toContain(message));
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Decision on revised plan"]')?.textContent).toContain(message));
   expect(root.textContent?.includes(note)).toBe(decision === "changes-requested");
   expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
   expect(world.request.mock.calls.filter(([,method]) => method !== "GET")).toEqual([]);
@@ -417,7 +417,7 @@ it.each(["preview","decision"] as const)("opens only the version 3 %s matching t
   expect(root.textContent).not.toContain(reply.text);
   expect(root.textContent).not.toContain(reply.feedback);
   const open = async () => act(async () => {
-    need([...root.querySelectorAll("button")].find(b => b.textContent === (preview ? "Preview version 3" : "Open version 3 decision")), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
+    need([...root.querySelectorAll("button")].find(b => b.textContent === (preview ? "Preview plan version 3" : "Read decision on plan version 3")), "[...root.querySelectorAll(\"button\")].find(b => b.t").click();
   });
   await open();
   await vi.waitFor(() => expect(root.textContent).toContain("The review may have changed."));

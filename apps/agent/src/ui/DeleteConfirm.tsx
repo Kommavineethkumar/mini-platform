@@ -2,7 +2,7 @@
 // person's (what only this chat taught, the files the agent made). A bot is asked about by name, because more goes
 // with it than with a chat: its picture, its memory, its triggers and the record of its runs.
 import { Button, Checkbox } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { readSettings } from "../core/settings";
 import type { ConversationSummary } from "../core/types";
 import { toast, toastError } from "./common";
@@ -55,6 +55,7 @@ function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirm
   }, [cv.id]);
   const w = deleteWords(cv);
   const finished = useRef(false);
+  useLayoutEffect(() => () => { finished.current = true; }, []);
   const claimReview = () => {
     if (finished.current) return false;
     finished.current = true;

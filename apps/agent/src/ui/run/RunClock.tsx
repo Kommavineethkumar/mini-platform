@@ -31,6 +31,8 @@ export function clock(ms: number): string {
 export function LiveDur({ from, to, live, label }: { from: number; to?: number; live: boolean; label?: string }) {
   const ticking = live && to === undefined;
   const now = useNow(ticking);
+  if (!ticking && to === undefined) return <span class="run-clock">Duration unavailable</span>;
+
   return <span class="run-clock num" role="timer" aria-live="off" aria-label={label} data-live={ticking ? "1" : undefined}>{clock((to ?? now) - from)}</span>;
 }
 

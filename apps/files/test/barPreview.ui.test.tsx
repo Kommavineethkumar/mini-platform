@@ -90,6 +90,20 @@ it("shows which lines a write to the open file would change", async () => {
   untouched();
 });
 
+it("does not promise a checkpoint for a write to a file whose existence is unknown", async () => {
+  await mount();
+  await ask("files.write.v1", { path: "docs/unseen.md", content: "Draft" });
+  expect(strip()?.textContent).toContain("If the file already exists, its current contents are kept as a checkpoint first.");
+  untouched();
+});
+
+it("does not promise a safety checkpoint when the restore may recreate the file", async () => {
+  const { BarDryRunView } = await import("../src/BarDryRun");
+  await act(async () => { render(<BarDryRunView run={{ kind: "restore", id: "old", path: "docs/unseen.md", knownFile: false, label: "Draft", at: 1, change: null, dirty: false }} />, host); });
+  expect(strip()?.textContent).toContain("If the file still exists, its current contents are kept as a checkpoint first.");
+  expect(strip()?.textContent).toContain("Undo can't take a recreated file away.");
+});
+
 it("says a new file can't be taken away by Undo", async () => {
   await mount();
   await ask("files.create.v1", { path: "plan.md", content: "a\n" });

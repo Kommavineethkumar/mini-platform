@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import worker from "./worker";
 import { undoBookmarkImport } from "./core/bookmarkImport";
+import { addBookmark, emptyBookmarks, findBookmark } from "./core/bookmarks";
 import { KV, type BookmarksState } from "./core/types";
 
 function ctx(initial: Record<string, unknown> = {}) {
@@ -129,4 +130,25 @@ describe("an import that fails part way", () => {
     expect(c.kv.get(KV.bookmarks)).toEqual(mine);
     expect(c.kv.get(KV.bookmarkImports) ?? []).toEqual([]);
   });
+});
+
+it("keeps bookmarks with distinct path or query case, but not distinct host case", async () => {
+  const c = ctx();
+  const html = `<DL>
+    <DT><A HREF="https://DOCS.example/Spec?rev=Draft">Draft</A>
+    <DT><A HREF="https://docs.example/Spec?rev=Draft">Same bookmark</A>
+    <DT><A HREF="https://docs.example/spec?rev=Draft">Other path</A>
+    <DT><A HREF="https://docs.example/Spec?rev=draft">Other revision</A>
+  </DL>`;
+  expect(await imp({ html }, c)).toMatchObject({ added: 3, duplicates: 1 });
+  const bookmarks = c.kv.get(KV.bookmarks) as BookmarksState;
+  expect(bookmarks.items.map(x => x.title)).toEqual(["Draft", "Other path", "Other revision"]);
+  expect(await imp({ html }, c)).toMatchObject({ added: 0, duplicates: 4 });
+});
+
+it("adding a bookmark never rewrites a saved URL's name because its path case differs", () => {
+  const first = addBookmark(emptyBookmarks(), { id: "one", url: "https://docs.example/Spec", title: "Current spec", at: 1 });
+  const second = addBookmark(first, { id: "two", url: "https://docs.example/spec", title: "Older draft", at: 2 });
+  expect(findBookmark(second, "https://DOCS.example/Spec")).toMatchObject({ id: "one", title: "Current spec" });
+  expect(findBookmark(second, "https://docs.example/spec")).toMatchObject({ id: "two", title: "Older draft" });
 });

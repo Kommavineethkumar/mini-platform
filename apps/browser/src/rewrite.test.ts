@@ -95,10 +95,10 @@ describe("rewrites in memory", () => {
     openRewrite("t1", a, false);
     const next = runRewrite("t1", a.blocks, slow, false);
     await vi.waitFor(() => expect(finish).toHaveLength(2));
-    finish[0]!(answer("Heat the oven to 160 °C."));
+    must(finish[0], "old rewrite resolver")(answer("Heat the oven to 160 °C."));
     await old;
     const stateAfterOldAnswer = rewriteFor("t1", a)?.status;
-    finish[1]!(answer("Boil the spaghetti for 9 minutes."));
+    must(finish[1], "new rewrite resolver")(answer("Boil the spaghetti for 9 minutes."));
     await next;
     expect(stateAfterOldAnswer).toBe("working");
     expect(rewriteFor("t1", a)?.status).toBe("ready");

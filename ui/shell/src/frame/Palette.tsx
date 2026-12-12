@@ -20,7 +20,8 @@ import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
 import { leftOutLine, offeredHere } from "../state/phoneShell";
 import { CORE } from "../state/layout";
-import { labBar, labBarAnswers, labCopyCall, labRecall, labReel, labSayIt } from "../state/labs";
+import { labBar, labBarAnswers, labCairn, labCopyCall, labRecall, labReel, labSayIt } from "../state/labs";
+import { sectionEntries, type NavFlags } from "../pages/settings/nav";
 import { openSayIt } from "../state/sayItStore";
 import { voiceAvailable } from "./voice/start";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
@@ -117,16 +118,11 @@ const SCOPES: { value: PaletteScope; label: string }[] = [
   { value: "snippets", label: "Snippets" },
   { value: "emoji", label: "Emoji" },
 ];
-const SETTINGS_SECTIONS: [string, string, string[]][] = [
-  ["general", "General", ["theme", "appearance", "dark", "light", "sidebar", "start page"]],
-  ["workspaces", "Workspaces", ["folders", "local"]],
-  ["agent", "Agent and access", ["rules", "approvals", "permissions", "ask mode", "trust", "ledger"]],
-  ["models", "Models", ["providers", "api key", "ollama", "anthropic", "openai"]],
-  ["agents", "Connected agents", ["mcp", "external", "cli"]],
-  ["vault", "Vault", ["passwords", "secrets", "keys"]],
-  ["accounts", "Accounts and organisations", ["portal", "join", "organisation", "sign in", "org"]],
-  ["developer", "Developer", ["dev", "link", "publish", "logs"]],
-];
+/** One entry per Settings section, read from the Settings nav model (pages/settings/nav.ts): every section is offered,
+ *  titled by where it is ("Agent › Models"), and found by its tab's name, its item's name and the nav's own keywords. */
+export function settingsSectionItems(flags: NavFlags): PaletteItem[] {
+  return sectionEntries(flags).map((e) => ({ id: `page:settings/${e.section}`, kind: "setting", title: `Settings · ${e.path}`, sub: `settings › ${e.section}`, keywords: [...e.names, ...e.keywords], icon: e.icon, data: { route: `settings/${e.section}` } }));
+}
 const CROSS_ICON: Record<CrossKind, string> = { tab: "globe", bookmark: "bookmark", history: "history", recent: "code", chat: "agent", note: "note", file: "file", task: "kanban", recipe: "wand", bot: "cpu" };
 /** Kinds whose app did the searching (body text, file contents): its answer for the current query is shown as it is. */
 const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task"]);
@@ -242,7 +238,7 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   }
   // Sections of the Settings page (route "settings/<section>").
   if (pages.some((p) => p.id === "settings") || !have.has("settings")) {
-    for (const [sec, title, kw] of SETTINGS_SECTIONS) out.push({ id: `page:settings/${sec}`, kind: "setting", title: `Settings · ${title}`, sub: `settings › ${sec}`, keywords: kw, icon: "gear", data: { route: `settings/${sec}` } });
+    for (const it of settingsSectionItems({ cairn: labCairn.value })) if (!have.has(`settings/${it.id.slice("page:settings/".length)}`)) out.push(it);
   }
   if (!have.has("settings")) out.push({ id: "page:settings", kind: "setting", title: "Settings", sub: "settings", keywords: ["preferences", "appearance", "theme"], icon: "gear", data: { route: "settings" } });
   if (!have.has("library")) out.push({ id: "page:library", kind: "view", title: "Library", sub: "Mini", keywords: ["apps", "install", "catalog"], icon: "grid", data: { route: "library" } });

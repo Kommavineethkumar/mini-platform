@@ -85,7 +85,7 @@ describe("on Overview, for an admin", () => {
     expect(button(/^Dana Lee: 1 agent request waiting for a decision\. Opens Approvals\.$/)).toBeTruthy();
     expect(button(/^Team bot Scout, Triage\. Opens Team bots\.$/)).toBeTruthy();
     expect(button(/^Agent run “Nightly sweep”: running\. Opens Run desk\.$/)).toBeTruthy();
-    expect(button(/^AI Gateway: \$2\.00 this month, no monthly limit\. Opens AI Gateway\.$/)).toBeTruthy();
+    expect(button(/^AI Gateway: \$2\.00 this month, no monthly limit\. Opens AI budgets\.$/)).toBeTruthy();
     expect(root.querySelector(".floor-room[data-state=\"over\"]")?.textContent).toContain("Over budget");
   });
 
@@ -144,14 +144,14 @@ describe("on Overview, for an admin", () => {
 });
 
 describe("on Home, for everyone else", () => {
-  it("reads notifications once for What needs me and Mentions inbox on mount and each task flush", async () => {
+  it("reads notifications once for Needs you on mount and each task flush", async () => {
     state.role = "member";
     render(h(Harness, { section: "home" }), root);
     await flush();
     const check = (count: number) => {
       expect(gets().filter((p) => p === "/orgs/acme/notifications")).toHaveLength(count);
       const title = `New mention ${count}`;
-      expect(root.querySelector('[data-testid="what-needs-me"]')?.textContent).toContain(title);
+      expect(root.querySelector('[data-testid="needs-you"]')?.textContent).toContain(title);
       expect(root.querySelector(".portal-row [aria-label='Unread']")?.parentElement?.textContent).toContain(title);
     };
     check(1);

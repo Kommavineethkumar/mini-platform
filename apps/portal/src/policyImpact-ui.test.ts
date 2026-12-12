@@ -154,3 +154,20 @@ if (portalUrl) it("publishes only the more recent reviewed draft through a real 
   expect(fixture.request.mock.calls.filter(([, , path]) => path.endsWith("/publish")).map(([, , path]) => path))
     .toEqual([`${previewPath}/${latest?.preview.id}/publish`]);
 });
+
+it("retires the open policy preview immediately when Close is clicked", async () => {
+  fixture.request.mockResolvedValueOnce(preview("closed-review", "Reviewed draft"))
+    .mockResolvedValueOnce({ policy: {}, freshAuthorizationRequired: [] });
+  const onClose = vi.fn(() => { queueMicrotask(() => render(null, root)); });
+  setAccount("account-original");
+  await act(() => render(h(PolicyImpact, {
+    account: "account-original", person: "author", org: "org-one", draftKey: "draft",
+    onClose, onPublished: async () => {},
+  }), root));
+  await vi.waitFor(() => expect(button("Publish this draft")?.disabled).toBe(false));
+  const publish = need(button("Publish this draft"), "Publish this draft");
+  const close = need(button("Close"), "Close");
+  await act(() => { close.click(); publish.click(); });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(fixture.request.mock.calls.map(([, , path]) => path)).toEqual(["/orgs/org-one/policies/agent/previews"]);
+});

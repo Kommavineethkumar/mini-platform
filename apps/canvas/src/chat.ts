@@ -91,11 +91,20 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The composer shows `@Name` for each person picked from the list; what is sent names them by address. */
 export function encodeMentions(text: string, picked: readonly Person[]): string {
-  let out = text;
-  for (const p of [...picked].sort((a, b) => b.name.length - a.name.length)) {
-    out = out.replace(new RegExp(`(^|\\s)@${escape(p.name)}(?=$|[\\s.,!?;:)])`, "g"), (_, lead: string) => `${lead}${mentionToken(p.address)}`);
+  const byName = new Map<string, Address | null>();
+  for (const { name, address } of picked) {
+    if (!name) continue;
+    const earlier = byName.get(name);
+    byName.set(name, earlier === undefined || earlier === address ? address : null);
   }
-  return out;
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length).map(escape);
+  if (!names.length) return text;
+  // A saved draft records names, not occurrence positions. Preserve an ambiguous label as text instead of pinging
+  // one teammate for both; matching the longest label in one pass also keeps its shorter prefix from pinging anyone.
+  return text.replace(new RegExp(`(^|\\s)@(${names.join("|")})(?=$|[\\s.,!?;:)])`, "g"), (match, lead: string, name: string) => {
+    const address = byName.get(name);
+    return address ? `${lead}${mentionToken(address)}` : match;
+  });
 }
 
 // ---- the list

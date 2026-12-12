@@ -1,7 +1,7 @@
 // What it can touch on a listing (Labs `labs.touch`, portal.html#touch): the package's access drawn as the same map a
 // person reads when they install, for the approver deciding the listing. Model and words in ../touch.ts. Nothing here can
 // be pressed: tiles are list items, and the plain words beside them are text, so the map adds no Tab stop.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import { Chip, Icon } from "@mini/kit";
 import * as api from "../portal";
 import { bare } from "../util";
@@ -30,6 +30,7 @@ function usePrevious(l: MapListing, enabled: boolean): Previous | undefined {
 }
 
 export function ListingTouch({ listing, previous: given }: { listing: MapListing; previous?: Previous | null }) {
+  const mapId = useId();
   const looked = usePrevious(listing, given === undefined);
   const previous = given === undefined ? looked : given ?? undefined;
   const caps = listingCaps(listing.capabilities);
@@ -52,8 +53,8 @@ export function ListingTouch({ listing, previous: given }: { listing: MapListing
       {previous && listing.version && <p class="pt-touch-compare">{compareLine(areas, listing.version, previous.version)}</p>}
       <div class="pt-touch-areas">
         {areas.map((a) => (
-          <section key={a.id} aria-labelledby={`pt-touch-${a.id}`}>
-            <div class="pt-touch-area-h" id={`pt-touch-${a.id}`}>{a.name}</div>
+          <section key={a.id} aria-labelledby={`pt-touch-${mapId}-${a.id}`}>
+            <div class="pt-touch-area-h" id={`pt-touch-${mapId}-${a.id}`}>{a.name}</div>
             <ul class="pt-touch-tiles">
               {a.tiles.map((t) => (
                 <li key={t.id} class="pt-touch-tile" data-cap={t.id} data-state={t.state} data-amber={t.amber || undefined} data-new={t.isNew || undefined}

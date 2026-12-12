@@ -233,6 +233,17 @@ describe("hit-testing", () => {
     expect(boxAtPoint(w, 500, 300)).toBeNull();
   });
 
+  it("does not snap a new connector to a teammate's unsupported shape placeholder", () => {
+    const unknown = { ...box({ x: 220, parent: { id: "root", pos: "b" } }), kind: "future-card" } as unknown as Shape;
+    const w = world(docOf([["a:1", box()], ["a:2", unknown], ["a:3", line()]]));
+    // A newer teammate's existing connection is still painted, and the placeholder is still selectable.
+    expect(w.path(id("a:3"))).toBeTruthy();
+    expect(hitTest(w, 275, 65)).toBe("a:2");
+    const target = boxAtPoint(w, 275, 65);
+    const draft = connectorBetween(w, { shape: id("a:1") }, target ? { shape: target } : { at: { x: 275, y: 65 } });
+    expect(draft?.to).toEqual({ x: 275, y: 65 });
+  });
+
   it("hits the new shapes by their outline, not their box", () => {
     const hit = (kind: BoxShape["kind"], x: number, y: number) => contains(box({ kind, w: 100, h: 60 }), IDENTITY, x, y);
     for (const kind of ["diamond", "pill", "hexagon", "cylinder", "sticky"] as const) expect(hit(kind, 50, 30)).toBe(true);

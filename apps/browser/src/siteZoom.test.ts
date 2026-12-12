@@ -26,6 +26,7 @@ vi.mock("./mini", () => ({
 
 const S = await import("./state");
 const Z = await import("./siteZoom");
+const P = await import("./pages");
 const KEY = "browser.siteZoom";
 
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
@@ -53,6 +54,24 @@ describe("zoom per site", () => {
     await Z.zoomTab("a", 1.25);
     expect(store.get(KEY)).toEqual({ "docs.example": 1.25 });
     expect([zoomOf("a"), zoomOf("b"), zoomOf("p"), zoomOf("c")]).toEqual([1.25, 1.25, 1, 1]);
+  });
+
+  it("does not let an older zoom overwrite the user's newer choice after a slow page reply", async () => {
+    await open("a", "https://docs.example/guide");
+    P.pages.value = { a: { wvId: "wv1", loading: false } };
+    let finish!: (reply: object) => void;
+    wv.zoom.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const old = Z.zoomTab("a", 1.25);
+    try {
+      await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+      await Z.zoomTab("a", 1.5);
+    } finally {
+      finish?.({});
+      await old;
+      P.pages.value = {};
+    }
+    expect(zoomOf("a")).toBe(1.5);
+    expect(store.get(KEY)).toEqual({ "docs.example": 1.5 });
   });
 
   it("opens a tab that arrives on the site at its zoom, and 100% elsewhere", async () => {

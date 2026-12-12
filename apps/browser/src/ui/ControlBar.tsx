@@ -14,7 +14,12 @@ const RECENT_MS = 15_000;
 /** A step older than this is no longer what the agent is doing: it is deciding what comes next. */
 const QUIET_MS = 6_000;
 
-const stop = (id: string) => { void stopAgent(id); mini.ui.toast("Agent stopped. The tab is yours now."); };
+const stop = (id: string) => {
+  void stopAgent(id).then(
+    () => mini.ui.toast("The tab is yours now."),
+    () => mini.ui.toastError("Browser couldn’t confirm Stop. Check who controls the tab before continuing."),
+  );
+};
 
 /**
  * Keeps what changes with time alone true without a new step: every `ms` while the frame is on screen, re-render if

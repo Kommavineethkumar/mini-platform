@@ -3,8 +3,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
-import { NEEDS_LIMIT, whatNeedsMe } from "./whatNeedsMe";
-import { WhatNeedsMe } from "./sections/WhatNeedsMe";
+import { applyNeedFilter, isNeededTask, isWaiting, needCounts, needFilters, whatNeedsMe } from "./whatNeedsMe";
+import { ApprovalsRow, NeedsEmpty, TaskRow } from "./sections/WhatNeedsMe";
 import type { OrgTask } from "./types";
 
 const ME = "u1";
@@ -14,68 +14,144 @@ const task = (id: string, due: string | null, o: Partial<OrgTask> = {}): OrgTask
 const note = (id: string, o: Partial<OrgNotification> & { kind: OrgNotification["kind"] }): OrgNotification =>
   ({ id, body: "body", title: "Atlas", sender: "Marcus Lee", workspaceId: "w1", projectId: null, createdAt: 1, readAt: null, ...o }) as OrgNotification;
 
+const keys = (r: ReturnType<typeof whatNeedsMe>) => r.items.map((x) => x.key);
+
 describe("whatNeedsMe", () => {
   it("lists overdue and due-this-week tasks of mine, not later or someone else's", () => {
     const r = whatNeedsMe({ meId: ME, today, notifications: [], tasks: [
       task("late", "2026-12-09"), task("soon", "2026-12-12"), task("later", "2027-02-01"), task("none", null),
       task("theirs", "2026-12-10", { assignee: "user:u2" }), task("done", "2026-12-10", { done: true }),
     ] });
-    expect(r.rows.map((x) => x.key)).toEqual(["t:late", "t:soon"]);
-    expect(r.rows[0]).toMatchObject({ kind: "task", urgent: true, sub: "2 days overdue" });
-    expect(r.rows[1]).toMatchObject({ urgent: false, sub: "Due tomorrow" });
+    expect(keys(r)).toEqual(["t:late", "t:soon"]);
+    expect(r.items[0]).toMatchObject({ type: "task", due: { overdue: true, text: "2 days overdue" } });
+    expect(r.items[1]).toMatchObject({ due: { overdue: false, text: "Due tomorrow" } });
+    expect(r.waiting).toBe(2);
   });
 
-  it("puts approvals and overdue work first, then unread mentions newest first, then the rest", () => {
+  it("puts approvals and overdue work first, then unread notices newest first, then work due this week, then what was read", () => {
     const r = whatNeedsMe({ meId: ME, today, approvals: 4, tasks: [task("late", "2026-12-01"), task("soon", "2026-12-13")], notifications: [
       note("m1", { kind: "message", conversationId: "c1", messageId: "x1", createdAt: 10 }),
       note("m2", { kind: "task", taskId: "t9", commentId: "k", createdAt: 20 }),
       note("read", { kind: "message", conversationId: "c1", messageId: "x2", readAt: 5 }),
     ] });
-    expect(r.rows.map((x) => x.key)).toEqual(["approvals", "t:late", "n:m2", "n:m1", "t:soon"]);
-    expect(r.rows[0]).toMatchObject({ title: "4 approvals waiting", target: { to: "approvals" } });
-    expect(r.rows[3]).toMatchObject({ kind: "mention", target: { to: "message", conversationId: "c1", messageId: "x1" } });
-    expect(r.rows[2]).toMatchObject({ kind: "mention", target: { to: "board", task: "t9" } });
+    expect(keys(r)).toEqual(["approvals", "t:late", "n:m2", "n:m1", "t:soon", "n:read"]);
+    expect(r.items[0]).toMatchObject({ type: "approvals", count: 4 });
+    expect(r.items[3]).toMatchObject({ type: "notice", kind: "mention", notice: { conversationId: "c1", messageId: "x1" } });
+    expect(r.waiting).toBe(5);
+    expect(r.items.map(isWaiting)).toEqual([true, true, true, true, true, false]);
+  });
+
+  it("puts an unread review ahead of other unread notices", () => {
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: [
+      note("m", { kind: "message", conversationId: "c", messageId: "x", createdAt: 50 }),
+      note("rv", { kind: "review_requested", taskId: "b", createdAt: 2 }),
+    ] });
+    expect(keys(r)).toEqual(["n:rv", "n:m"]);
   });
 
   it("hides approvals from someone who may not open them, and when none wait", () => {
-    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [] }).total).toBe(0);
-    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], approvals: 0 }).total).toBe(0);
+    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [] }).items).toEqual([]);
+    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], approvals: 0 }).items).toEqual([]);
   });
 
-  it("lists a task an unread assignment points at once, as the task; a review request is marked", () => {
-    const r = whatNeedsMe({ meId: ME, today, tasks: [task("a", "2026-12-11")], notifications: [
+  it("lists a due task that a notice points at once: the notice, with the due date on it", () => {
+    const r = whatNeedsMe({ meId: ME, today, tasks: [task("a", "2026-12-09"), task("z", "2026-12-12")], notifications: [
       note("as", { kind: "task_assigned", taskId: "a", assignee: `user:${ME}` }),
       note("rv", { kind: "review_requested", taskId: "b" }),
-      note("nows", { kind: "review_requested", taskId: "c", workspaceId: null }),
     ] });
-    expect(r.rows.map((x) => x.key)).toEqual(["n:rv", "t:a"]);
-    expect(r.rows[0]).toMatchObject({ kind: "review", label: "Review", urgent: true });
+    expect(keys(r)).toEqual(["n:as", "n:rv", "t:z"]);
+    expect(r.items[0]).toMatchObject({ type: "notice", kind: "handoff", due: { overdue: true, text: "2 days overdue" } });
+    expect(r.items[1]).not.toHaveProperty("due");
+    expect(r.waiting).toBe(3);
   });
 
-  it("shows at most the limit and counts the rest", () => {
-    const tasks = Array.from({ length: NEEDS_LIMIT + 3 }, (_, i) => task(`t${i}`, "2026-12-10"));
-    const r = whatNeedsMe({ meId: ME, today, tasks, notifications: [] });
-    expect(r.rows).toHaveLength(NEEDS_LIMIT);
-    expect(r.total).toBe(NEEDS_LIMIT + 3);
+  it("joins a due task to one notice only (the review, then the hand-off), and lifts a read notice whose task is due", () => {
+    const both = whatNeedsMe({ meId: ME, today, tasks: [task("a", "2026-12-12")], notifications: [
+      note("as", { kind: "task_assigned", taskId: "a", assignee: `user:${ME}`, createdAt: 9 }),
+      note("rv", { kind: "review_requested", taskId: "a", createdAt: 3 }),
+    ] });
+    expect(keys(both)).toEqual(["n:rv", "n:as"]);
+    expect(both.items[0]).toHaveProperty("due");
+    expect(both.items[1]).not.toHaveProperty("due");
+    const read = whatNeedsMe({ meId: ME, today, tasks: [task("a", "2026-12-09")], notifications: [
+      note("m", { kind: "message", conversationId: "c", messageId: "x", createdAt: 50 }),
+      note("as", { kind: "task_assigned", taskId: "a", assignee: `user:${ME}`, readAt: 4 }),
+    ] });
+    expect(keys(read)).toEqual(["n:as", "n:m"]);
+    expect(read.waiting).toBe(2);
+  });
+
+  it("lists the same mention or the same notice about one task once, and reads the unread copies with it", () => {
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: [
+      note("m1", { kind: "message", conversationId: "c1", messageId: "x1", createdAt: 10 }),
+      note("m1", { kind: "message", conversationId: "c1", messageId: "x1", createdAt: 10 }),
+      note("m1b", { kind: "message", conversationId: "c1", messageId: "x1", createdAt: 12 }),
+      note("m2", { kind: "message", conversationId: "c1", messageId: "x2", createdAt: 11 }),
+      note("k1", { kind: "task", taskId: "t", commentId: "k", createdAt: 5 }),
+      note("k2", { kind: "task", taskId: "t", commentId: "other", createdAt: 4 }),
+      note("a1", { kind: "task_assigned", taskId: "t", assignee: `user:${ME}`, createdAt: 3, readAt: 9 }),
+      note("a2", { kind: "task_assigned", taskId: "t", assignee: `user:${ME}`, createdAt: 2 }),
+      note("p1", { kind: "assigned_plan_changes", taskId: "t", createdAt: 1 }),
+      note("p2", { kind: "assigned_plan_changes", taskId: "t", createdAt: 1 }),
+    ] });
+    expect(keys(r)).toEqual(["n:p1", "n:p2", "n:m1b", "n:m2", "n:k1", "n:k2", "n:a2"]);
+    expect(r.items.find((x) => x.key === "n:m1b")).toMatchObject({ also: ["m1"] });
+    expect(r.items.find((x) => x.key === "n:a2")).toMatchObject({ also: [] });
+  });
+
+  it("offers chips only when there is more than one kind, counts what still waits, and filters", () => {
+    const r = whatNeedsMe({ meId: ME, today, approvals: 1, tasks: [task("late", "2026-12-01")], notifications: [
+      note("m1", { kind: "message", conversationId: "c1", messageId: "x1" }),
+      note("m2", { kind: "message", conversationId: "c1", messageId: "x2", readAt: 3 }),
+    ] });
+    expect(needFilters(r.items)).toEqual(["all", "mention", "task"]);
+    expect(needCounts(r.items)).toEqual({ all: 3, mention: 1, handoff: 0, review: 0, work: 0, task: 1 });
+    expect(applyNeedFilter(r.items, "mention").map((x) => x.key)).toEqual(["n:m1", "n:m2"]);
+    expect(applyNeedFilter(r.items, "task").map((x) => x.key)).toEqual(["t:late"]);
+    expect(applyNeedFilter(r.items, "all")).toHaveLength(4);
+    expect(needFilters(whatNeedsMe({ meId: ME, today, approvals: 2, tasks: [task("late", "2026-12-01")], notifications: [] }).items)).toEqual([]);
+  });
+
+  it("says which tasks Needs you lists, so Your work does not repeat them", () => {
+    expect(isNeededTask(task("late", "2026-12-09"), ME, today)).toBe(true);
+    expect(isNeededTask(task("soon", "2026-12-12"), ME, today)).toBe(true);
+    expect(isNeededTask(task("later", "2027-02-01"), ME, today)).toBe(false);
+    expect(isNeededTask(task("none", null), ME, today)).toBe(false);
+    expect(isNeededTask(task("theirs", "2026-12-09", { assignee: "user:u2" }), ME, today)).toBe(false);
   });
 });
 
-describe("WhatNeedsMe", () => {
+describe("the rows of Needs you", () => {
   const root = document.createElement("div");
   afterEach(() => { render(null, root); });
 
-  it("says when nothing needs you", async () => {
-    await act(async () => { render(h(WhatNeedsMe, { rows: [], total: 0, onOpen: () => {} }), root); });
-    expect(root.textContent).toContain("Nothing needs you right now");
+  it("says when nothing needs you, and what will show up", async () => {
+    await act(async () => { render(h(NeedsEmpty, {}), root); });
+    expect(root.textContent).toContain("You are all caught up.");
+    expect(root.textContent).toContain("show up here");
   });
 
-  it("opens a row where it is dealt with and counts what is not shown", async () => {
+  it("counts approvals waiting and opens Approvals from its button", async () => {
     const open = vi.fn();
-    const { rows } = whatNeedsMe({ meId: ME, today, approvals: 2, tasks: [], notifications: [] });
-    await act(async () => { render(h(WhatNeedsMe, { rows, total: 9, onOpen: open }), root); });
-    expect(root.textContent).toContain("What needs me · 9");
-    expect(root.textContent).toContain("8 more below");
+    await act(async () => { render(h("ul", null, h(ApprovalsRow, { count: 4, onOpen: open })), root); });
+    expect(root.textContent).toContain("4 approvals are waiting");
+    const btn = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open approvals");
+    await act(async () => { btn?.click(); });
+    expect(open).toHaveBeenCalledTimes(1);
+    await act(async () => { render(h("ul", null, h(ApprovalsRow, { count: 1 })), root); });
+    expect(root.textContent).toContain("1 approval is waiting");
+    expect(root.querySelector("button")).toBeNull();
+  });
+
+  it("shows a due task with its date and opens it", async () => {
+    const open = vi.fn();
+    const { items } = whatNeedsMe({ meId: ME, today, tasks: [task("late", "2026-12-09")], notifications: [] });
+    const item = items[0];
+    if (item?.type !== "task") throw new Error("expected a task row");
+    await act(async () => { render(h("ul", null, h(TaskRow, { item, onOpen: open })), root); });
+    expect(root.textContent).toContain("Task late");
+    expect(root.querySelector("[data-overdue]")?.textContent).toBe("2 days overdue");
     await act(async () => { root.querySelector<HTMLButtonElement>("button")?.click(); });
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ key: "approvals" }));
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });

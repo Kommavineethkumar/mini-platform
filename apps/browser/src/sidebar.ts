@@ -75,12 +75,12 @@ const pagesShape = computed(() => {
 
 /**
  * What the sidebar is told about each tab's holder. A page held here reports its own live state; a holder that stopped
- * refreshing (closed, crashed) is not believed about loading any more, so its last "loading" cannot spin for good.
+ * refreshing (closed, crashed) is not a source of live loading, audio or agent prompts.
  */
 function entryOwners(now: number) {
   const me = viewInstance();
   const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }> = {};
-  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, asking: undefined };
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, audible: false, asking: undefined };
   for (const [id, p] of Object.entries(pages.value)) {
     if (!p.wvId) continue;
     const o = owners.value[id];

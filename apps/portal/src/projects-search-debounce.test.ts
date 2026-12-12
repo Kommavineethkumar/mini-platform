@@ -195,7 +195,8 @@ it("posts a project check-in only once and locks its reviewed contents until the
 
 it("posts the latest project health and check-in text when changes arrive before repaint", async () => {
   const row = rollupProjects({ workspaces: [{ id: "eng", name: "Engineering", role: "admin",
-    projects: [{ id: "p1", name: "Release", role: "manager" }] }], tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0]!;
+    projects: [{ id: "p1", name: "Release", role: "manager" }] }], tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
+  if (!row) throw new Error("Missing Release project");
   spy.postCheckIn.mockResolvedValue(undefined);
   await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08",
     onClose: () => {}, onChanged: async () => {} }), root));

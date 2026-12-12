@@ -7,7 +7,7 @@
 // press cut and still holds here. With `widen`, that row also has Cut everywhere, which cuts the same sites on every site on
 // a second press (ui/XrayCutDone.tsx); its Undo puts them back to this site only. Nothing is cut until the press, and
 // nothing touches the Agent.
-import { useEffect, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { wv, type NetworkEntry } from "../webview";
 import { stepUndoable, type CutStep } from "../core/xrayCutDone";
@@ -34,11 +34,16 @@ const listStyle = { listStyle: "none", margin: 0, padding: 0, display: "flex", f
 /** `top` and `since` come from the same `origins` read the panel shows, so both count the same page. `onRead` hears the
  *  layers as read (null until then, or when the log can't be read), so the panel's report says what this shows, and the
  *  entries of that one read, so the panel can note the load to show what a later cut changed (core/xrayBefore.ts). */
-export function XrayLayers({ wvId, top, since, cutting, onRead }: { wvId: string; top: string | null; since: number; cutting?: LayerCutting; onRead?: (l: Layers | null, read?: { entries: readonly NetworkEntry[]; since: number }) => void }) {
+interface XrayLayersProps { wvId: string; top: string | null; since: number; cutting?: LayerCutting; onRead?: (l: Layers | null, read?: { entries: readonly NetworkEntry[]; since: number }) => void }
+
+export function XrayLayers(props: XrayLayersProps) {
+  return <PageLayers key={JSON.stringify([props.wvId, props.top, props.since])} {...props} />;
+}
+
+function PageLayers({ wvId, top, since, cutting, onRead }: XrayLayersProps) {
   const [l, setL] = useState<Layers | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     let live = true;
-    setL(null);
     onRead?.(null);
     Promise.resolve()
       .then(() => wv.network(wvId, { limit: LOG_READ }))

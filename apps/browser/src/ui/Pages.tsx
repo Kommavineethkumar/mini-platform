@@ -10,7 +10,8 @@ import { RenameField } from "./RenameField";
 import { createPortal } from "preact/compat";
 import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { HistoryEntry, SearchEngine } from "../core/types";
-import { hostOf, parseInput, urlKey } from "../core/url";
+import { bookmarkUrlKey, findBookmark } from "../core/bookmarks";
+import { hostOf, parseInput } from "../core/url";
 import { mini } from "../mini";
 import { peekLink } from "../peekLink";
 import { activeTab, allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
@@ -193,7 +194,7 @@ export function importSummary(added: number, folders: number, duplicates: number
 }
 
 function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: string): void }) {
-  const saved = bookmarks.value.items.find((b) => urlKey(b.url) === urlKey(s.url));
+  const saved = findBookmark(bookmarks.value, s.url);
   const toggle = () => void mutateBookmarks((st) => (saved ? bm.remove(st, saved.id) : bm.add(st, { id: uid("b"), url: s.url, title: s.title, at: Date.now() })));
   return (
     <div class="qtile starter">
@@ -251,8 +252,8 @@ export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOp
   // A fresh start: nothing visited yet. Suggestions stay until there is history, or the person hides them.
   const fresh = !privateTab && !recent.length;
   const showStarters = fresh && startersHidden.value === false;
-  const starterKeys = new Set(STARTERS.map((x) => urlKey(x.url)));
-  const quick = (showStarters ? marks.filter((b) => !starterKeys.has(urlKey(b.url))) : marks).slice(0, 8);
+  const starterKeys = new Set(STARTERS.map((x) => bookmarkUrlKey(x.url)));
+  const quick = (showStarters ? marks.filter((b) => !starterKeys.has(bookmarkUrlKey(b.url))) : marks).slice(0, 8);
   // Look again: one local read per tile, afresh each time the page is shown, in another tab or profile, or the switch turns on.
   const lookOn = lookAgainOn.value && !!onOpenAtChange;
   const tileUrls = [...quick.map((b) => b.url), ...(privateTab ? [] : recent.map((h) => h.url))];

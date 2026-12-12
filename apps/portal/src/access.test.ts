@@ -1,7 +1,16 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_ACCESS, accessBody, accessDirty, draftFromAccess, parseDomains, validateAccess } from "./access";
 import { putOrgAccess } from "./portal";
 import type { OrgAccess } from "./types";
+
+import { AccessSettings } from "./sections/AccessSettings";
+
+const { load, write } = vi.hoisted(() => ({ load: vi.fn(), write: vi.fn() }));
+vi.mock("./session", () => ({ useSession: () => ({ org: { id: "fixture-org" }, go: vi.fn() }) }));
+vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), orgAccess: load, putOrgAccess: write }));
 
 const saved: OrgAccess = { joinMode: "domain_auto_join", allowedDomains: ["acme.com", "eng.acme.com"], ssoProvider: { kind: "oidc", issuerUrl: "https://idp.acme.com", clientId: "mini", enforceSso: false } };
 
@@ -51,4 +60,28 @@ describe("body and dirty state", () => {
 
 describe("api", () => {
   it("is exported for the section", () => expect(typeof putOrgAccess).toBe("function"));
+});
+
+it("validates the latest domain before saving joining settings, even before repaint", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  load.mockResolvedValue({ access: saved, canEdit: true });
+  write.mockResolvedValue({ access: saved, canEdit: true });
+  try {
+    await act(() => render(h(AccessSettings, {}), root));
+    await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+    const domains = root.querySelector("textarea")!;
+    const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save access settings")!;
+    const type = (value: string) => { domains.value = value; domains.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("engineering.example"));
+    await act(() => { type("gmail.com"); save.click(); });
+    expect(write).not.toHaveBeenCalled();
+    expect(root.textContent).toContain("public mail provider");
+    await act(() => { type("research.example"); save.click(); save.click(); });
+    expect(write).toHaveBeenCalledExactlyOnceWith("fixture-org", { ...saved, allowedDomains: ["research.example"] });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    load.mockReset();
+    write.mockReset();
+  }
 });

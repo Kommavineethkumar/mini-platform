@@ -14,6 +14,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   // The standalone pane opened from Dashboard follows its project. The Browser menu is a workspace-wide recovery path.
   const project = onClose ? undefined : context.project;
   const live = useRef(true), checking = useRef(false);
+  const dismissible = useRef(true);
   const close = useRef<HTMLButtonElement>(null);
   const confirmed = useRef<HTMLParagraphElement>(null);
   const focusClose = useRef(false);
@@ -70,7 +71,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     };
     retry.current = load;
     void load();
-    return () => { live.current = false; retry.current = undefined; off(); };
+    return () => { live.current = false; dismissible.current = false; retry.current = undefined; off(); };
   }, [context, project]);
 
   async function check(trigger: EventTarget | null, action: "check" | "close", reviewed?: symbol) {
@@ -117,7 +118,8 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   }
 
   const dismiss = () => {
-    if (!live.current || checking.current) return;
+    if (!dismissible.current || (checking.current && current())) return;
+    dismissible.current = false;
     live.current = false;
     setReviewClosure(false);
     onClose?.();

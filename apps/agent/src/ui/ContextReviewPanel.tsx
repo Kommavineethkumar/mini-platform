@@ -132,17 +132,25 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
   const r = s.contextReview;
   const captures = useCapturePreviews(r);
   const pending = useRef<UiState["contextReview"]>();
+  const unconfirmed = useRef(new WeakSet<NonNullable<UiState["contextReview"]>>());
+  const [, repaint] = useState(0);
   const [sending, setSending] = useState<UiState["contextReview"]>();
   if (!r) return null;
   const launching = sending === r;
+  const uncertain = unconfirmed.current.has(r);
   const launch = async () => {
-    if (pending.current === r) return;
+    if (pending.current === r || unconfirmed.current.has(r)) return;
     pending.current = r;
     setSending(r);
-    try { if (await c.launchReview(undefined, r)) onLaunched?.(r.text); }
-    finally {
+    let sent = false;
+    try { sent = await c.launchReview(undefined, r); }
+    catch {
+      unconfirmed.current.add(r);
+      repaint(n => n + 1);
+    } finally {
       if (pending.current === r) { pending.current = undefined; setSending(undefined); }
     }
+    if (sent) onLaunched?.(r.text);
   };
   const rows = reviewRows(r);
   const sum = runSummary(r);
@@ -163,7 +171,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
       {rows.length === 0
         ? <p class="muted" style={{ margin: "var(--sp-15) 0" }}>This run reads nothing beyond your message.</p>
         : <ul aria-label="Items" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {rows.map((x) => <ItemRow key={x.item.id} toggle={(id) => void c.toggleReviewItem(id, r)} item={x.item} disabled={launching} removed={x.removed} state={x.state} capture={captures?.get(x.item.id)} />)}
+            {rows.map((x) => <ItemRow key={x.item.id} toggle={(id) => void c.toggleReviewItem(id, r)} item={x.item} disabled={launching || uncertain} removed={x.removed} state={x.state} capture={captures?.get(x.item.id)} />)}
           </ul>}
       {sum.removed > 0 && <p class="muted" style={{ margin: "var(--sp-15) 0 0", fontSize: "var(--fs-sm)" }}>Removed items are not sent. Saved memory, notes and files are unchanged.</p>}
       {r.preview.denied.length > 0 && (
@@ -175,9 +183,10 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
         </div>
       )}
       {launching && <p role="status">Sending this reviewed run…</p>}
+      {uncertain && <p role="alert">Mini could not confirm whether this run started. Please check the chat before trying again.</p>}
       <footer style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-        <Button size="sm" kind="primary" disabled={stale || launching} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
-        {stale && <Button size="sm" disabled={launching} onClick={() => void c.refreshReview(r)}>Review again</Button>}
+        <Button size="sm" kind="primary" disabled={stale || launching || uncertain} title={stale ? "Things changed since the review. Review again first." : undefined} onClick={() => void launch()}>Launch</Button>
+        {stale && <Button size="sm" disabled={launching || uncertain} onClick={() => void c.refreshReview(r)}>Review again</Button>}
         <Button size="sm" kind="ghost" onClick={() => void c.discardReview(r)}>Cancel review</Button>
       </footer>
     </section>

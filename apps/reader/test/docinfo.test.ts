@@ -102,7 +102,7 @@ describe("docProperties", () => {
       CreationDate: "D:20240229103000+05'30'", ModDate: "D:20240301Z", PDFFormatVersion: "1.7",
     })).toEqual({
       title: "On Reading", author: "Ann Lee", subject: "Books", keywords: "pdf, reading", creator: "Writer", producer: "pdfTeX-1.40",
-      created: new Date("2024-02-29T10:30:00+05:30"), modified: new Date(Date.UTC(2024, 2, 1)), pdfVersion: "1.7",
+      created: new Date("2024-02-29T10:30:00+05:30"), modified: new Date(Date.UTC(2024, 2, 1)), modifiedCalendar: "2024-03-01", pdfVersion: "1.7",
     });
   });
   it("treats a value that is not a string as absent", () => {

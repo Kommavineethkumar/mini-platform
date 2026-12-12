@@ -9,6 +9,8 @@ import { mini } from "@mini/sdk";
 import { BUILTIN, KEY, KNOWN_EVENTS, type RunRecord, eventGroups, runFailure } from "../src/core";
 import { type DeletedRoutine, type RoutineRow, api } from "../src/ui/api";
 import { App, UNDO } from "../src/ui/App";
+import { HeartbeatSheet } from "../src/ui/Heartbeat";
+import { RoutineSheet } from "../src/ui/RoutineSheet";
 import { EventTrigger } from "../src/ui/parts";
 
 const data = vi.hoisted(() => ({ routines: [] as unknown[], refresh: vi.fn(async () => {}) }));
@@ -276,4 +278,83 @@ it("does not switch away from the routine history picked during another run", as
     expect(v.root.querySelector('[aria-label="History of Weekly notes"]')).not.toBeNull();
     expect(v.root.querySelector('[aria-label="History of Daily build"]')).toBeNull();
   } finally { finish({ started: true, record: rec() }); await v.close(); }
+});
+
+it("refreshes a saved schedule and distinguishes an unconfirmed immediate run from a failed save", async () => {
+  const routine = row("rt_a", "Weekly vendor check");
+  const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({ id: "rt_a", nextAt: null, runs: 0, describe: "Daily 09:00", enabled: true });
+  const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("Connection was lost."));
+  const onSaved = vi.fn();
+  const onClose = vi.fn();
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<RoutineSheet recipe={{ ...must(BUILTIN[0]), inputs: [] }} routine={routine} actions={[]} installed={new Set()} onSaved={onSaved} onClose={onClose} />, root));
+    await click(byText("Run now", must(document.querySelector('[role="dialog"][aria-label="Routine"]'))));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(fire).toHaveBeenCalledExactlyOnceWith("rt_a");
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("Routine saved. Could not confirm the immediate run: Connection was lost. Check the run history before trying again.");
+    expect(onClose).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it("can turn off waiting for Focus on an existing heartbeat schedule", async () => {
+  const routine = row("rt_a", "Weekly vendor check", [], {
+    kind: "heartbeat", heartbeat: { conversationId: "fixture-chat", prompt: "Review the queue" }, respectFocus: true,
+  });
+  vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "fixture-chat", title: "Fixture chat" }] });
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Fixture captures draft without saving"));
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<HeartbeatSheet routine={routine} onSaved={vi.fn()} onClose={vi.fn()} />, root));
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Heartbeat routine"]'));
+    const focus = [...dialog.querySelectorAll("label")].find(label => label.textContent?.includes("Wait for Focus to end"))?.querySelector('input[type="checkbox"]') as HTMLInputElement | undefined;
+    expect(must(focus).checked).toBe(true);
+    await click(focus);
+    expect(must(focus).checked).toBe(false);
+    await click(byText("Save", dialog));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0]).toMatchObject({ id: routine.id, heartbeat: routine.heartbeat });
+    expect(save.mock.calls[0]?.[0].respectFocus).toBeUndefined();
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it.each(["known", "manual"] as const)("does not label a replacement heartbeat chat with the old title (%s)", async replacement => {
+  const routine = row("rt_a", "Weekly vendor check", [], {
+    kind: "heartbeat", heartbeat: { conversationId: "old-chat", chatTitle: "Old vendor discussion", prompt: "Review the queue" },
+  });
+  const list = vi.spyOn(mini, "call");
+  if (replacement === "known") list.mockResolvedValue({ conversations: [
+    { id: "old-chat", title: "Old vendor discussion" }, { id: "new-chat", title: "Release discussions" },
+  ] });
+  else list.mockRejectedValue(new Error("Chat list unavailable"));
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Fixture captures draft without saving"));
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<HeartbeatSheet routine={routine} onSaved={vi.fn()} onClose={vi.fn()} />, root));
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Heartbeat routine"]'));
+    if (replacement === "known") {
+      const picker = () => [...dialog.querySelectorAll("select")].find(select => Array.from(select.options).some(o => o.value === "new-chat"));
+      await vi.waitFor(() => expect(picker()).toBeTruthy());
+      const chat = must(picker());
+      await act(() => { chat.value = "new-chat"; chat.dispatchEvent(new Event("change", { bubbles: true })); });
+    } else {
+      const advanced = () => buttons(dialog).find(b => b.textContent?.includes("Advanced: enter chat ID"));
+      await vi.waitFor(() => expect(advanced()).toBeTruthy());
+      await click(advanced());
+      const chat = must(dialog.querySelector<HTMLInputElement>('input[placeholder="conv_…"]'));
+      await act(() => { chat.value = "new-chat"; chat.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    await click(byText("Save", dialog));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0].heartbeat).toEqual({
+      conversationId: "new-chat", prompt: "Review the queue", ...(replacement === "known" ? { chatTitle: "Release discussions" } : {}),
+    });
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
 });

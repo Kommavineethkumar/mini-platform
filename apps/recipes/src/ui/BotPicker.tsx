@@ -1,7 +1,7 @@
 // A labelled control to pick the Bot a step or routine triggers. The Bots come from `agent.bots.list.v1` (or, for an older
 // Agent, from the chats that are Bots). Same-titled Bots are told apart by role and mode; Bots that cannot run right now
 // (disabled, paused, circuit open) are marked and cannot be newly chosen; a saved Bot that is no longer listed stays shown.
-import { BotAvatar, Listbox, type ListboxOption } from "@mini/kit";
+import { BotAvatar, LinkButton, Listbox, type ListboxOption } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { type BotInfo, botUnavailable } from "../core";
 import { api } from "./api";
@@ -28,6 +28,7 @@ export function BotPicker({ label, value, savedTitle, optional, onChange }: {
 }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [pictures, setPictures] = useState<Record<string, string>>({});
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     let live = true;
     api.bots().then((bots) => {
@@ -37,7 +38,7 @@ export function BotPicker({ label, value, savedTitle, optional, onChange }: {
       void api.botPictures(bots).then((p) => live && setPictures(p));
     }, () => live && setState({ kind: "unavailable" }));
     return () => { live = false; };
-  }, []);
+  }, [attempt]);
 
   const bots = state.kind === "ready" ? state.bots : [];
   const known = bots.some((b) => b.id === value);
@@ -58,6 +59,10 @@ export function BotPicker({ label, value, savedTitle, optional, onChange }: {
       <Listbox label={label} value={value} options={options} disabled={state.kind === "loading"} onChange={choose} />
       {chosen?.tagline && <div class="rc-sub">{chosen.tagline}</div>}
       {note && <div class="rc-sub" role="status">{note}</div>}
+      {state.kind === "unavailable" && <LinkButton size="sm" tone="accent" onClick={() => {
+        setState({ kind: "loading" });
+        retry(n => n + 1);
+      }}>Retry listing Bots</LinkButton>}
       {missing && state.kind === "ready" && <div class="rc-sub" role="status">This Bot is no longer in the Agent's list. It is kept as saved, and triggering it will be skipped or fail if it is gone.</div>}
     </div>
   );

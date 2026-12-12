@@ -115,8 +115,10 @@ it("honors a lowered recipe mode when Save follows the selection before repaint"
   const save = vi.spyOn(api, "save").mockRejectedValue(new Error("Fixture stops after capturing mode"));
   try {
     await act(() => render(<Editor recipe={fixture} actions={[]} onClose={() => {}} onSaved={() => {}} />, root));
-    const read = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Read")!;
-    const commit = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
+    const buttons = [...root.querySelectorAll("button")];
+    const read = buttons.find(b => b.textContent?.trim() === "Read");
+    const commit = buttons.find(b => b.textContent?.trim() === "Save");
+    if (!read || !commit) throw new Error("Missing Read or Save button");
     expect(read.disabled).toBe(false);
     await act(() => { read.click(); commit.click(); });
     expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: fixture.id, mode: "read" }));

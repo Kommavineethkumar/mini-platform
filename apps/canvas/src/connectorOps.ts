@@ -4,11 +4,11 @@
 import { OPPOSITE, freeEnd, homeOf } from "./connector";
 import { between } from "./fractional";
 import {
-  CONNECTOR_STROKE, attached, connectorsOf, edgePos, frameMatrix, isBox, isConnector, sameEnd, shifted, topLevel, withContents,
-  type BoxShape, type Connector, type DocOp, type End, type ParentId, type Rect, type Shape, type ShapeId, type Side, type World,
+  CONNECTOR_STROKE, attached, connectorsOf, edgePos, frameMatrix, isBox, isConnector, isPlaceholderBox, sameEnd, shifted, topLevel, withContents,
+  type Connector, type DocOp, type End, type ParentId, type Rect, type Shape, type ShapeId, type Side, type World,
 } from "./model";
 import type { Tip } from "./tools";
-import { applyLinear, boxBounds, invert, localMatrix, type Pt } from "./transform";
+import { applyLinear, boxBounds, invert, localMatrix, type Box, type Pt } from "./transform";
 
 const endAt = (w: World, parent: ParentId, tip: Tip): End =>
   "shape" in tip ? { shape: tip.shape, side: "auto" } : freeEnd(frameMatrix(w, parent), tip.at);
@@ -67,8 +67,11 @@ const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y
 export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: ShapeId; line: ShapeId }): DocOp[] | null {
   const s = w.doc.get(from), parent = w.tree.parents.get(from);
   if (!isBox(s) || s.kind === "frame" || parent == null) return null;
-  const bounds = (b: BoxShape): Rect => boxBounds(localMatrix(b), b.w, b.h);
-  const box = (b: Shape | undefined): Rect[] => (isBox(b) ? [bounds(b)] : []);
+  const bounds = (b: Box): Rect => boxBounds(localMatrix(b), b.w, b.h);
+  const box = (s: Shape | undefined): Rect[] => {
+    const drawable = isBox(s) ? s : isPlaceholderBox(s) ? s as unknown as Box : undefined;
+    return drawable ? [bounds(drawable)] : [];
+  };
   const own = bounds(s), step = STEP[dir], side: Pt = { x: Math.abs(step.y), y: Math.abs(step.x) };
   const others = (w.tree.children.get(parent) ?? []).filter((id) => id !== from).flatMap((id) => box(w.doc.get(id)));
   let dx = step.x * (own.w + QUICK_GAP), dy = step.y * (own.h + QUICK_GAP);
