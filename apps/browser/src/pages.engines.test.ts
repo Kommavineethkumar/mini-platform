@@ -112,6 +112,23 @@ describe("adapter selection", () => {
     expect(O.surfaceOf("wv1")).toBeDefined();
   });
 
+  it("shows an existing off-screen tab while the previous canvas is still hiding", async () => {
+    useEngines(chr.id);
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv2"));
+    wv.show.mockClear();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    wv.hide.mockImplementationOnce(async () => { await pending; return {}; });
+    try {
+      await S.dispatch({ type: "activate", id: "a", now: Date.now() });
+      await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+      expect(wv.hide).toHaveBeenCalledWith("wv2");
+    } finally { finish(); }
+  });
+
   it("resizes an off-screen page with its scale, and a native page without one", async () => {
     vi.stubGlobal("devicePixelRatio", 2);
     useEngines(chr.id);

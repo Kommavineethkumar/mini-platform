@@ -1255,20 +1255,22 @@ async function sync() {
       const resize = layoutDirty;
       layoutDirty = false;
       const active = wantedPageId();
-      const hides: Promise<void>[] = [];
-      let activeTask: Promise<void> | null = null;
-      let hasNativeHide = false;
+      const tasks: Promise<void>[] = [];
+      const nativeHides: Promise<void>[] = [];
+      let syncActive: (() => Promise<void>) | undefined;
       for (const [tabId, info] of Object.entries(pages.value)) {
         const id = info.wvId;
         if (!id) continue;
         if (active === id) {
-          activeTask = (async () => {
+          syncActive = async () => {
             let want = true;
             if (resize || sentVis.get(id) !== true) {
               const b = isOff(info) ? measureBox() : await measure();
               if (pages.value[tabId]?.wvId !== id) return;
               if (b && b.w >= 2 && b.h >= 2) {
                 await place(id, b, isOff(info) ? dpr() : undefined);
+                // Size in parallel, but let native surfaces clear before revealing the still-wanted page.
+                if (nativeHides.length) await Promise.all(nativeHides);
                 if (layoutDirty || pages.value[tabId]?.wvId !== id) return;
                 want = sentBounds.has(id) && wantedPageId() === id;
               } else want = false;
@@ -1276,23 +1278,17 @@ async function sync() {
             if (sentVis.get(id) === want) return;
             sentVis.set(id, want);
             await (want ? wv.show(id) : wv.hide(id)).catch(() => { sentVis.delete(id); });
-          })();
+          };
           continue;
         }
         if (sentVis.get(id) === false) continue;
         sentVis.set(id, false);
-        if (!isOff(info)) hasNativeHide = true;
-        hides.push(wv.hide(id).catch(() => { sentVis.delete(id); }));
+        const hide = wv.hide(id).catch(() => { sentVis.delete(id); });
+        if (!isOff(info)) nativeHides.push(hide);
+        tasks.push(hide);
       }
-      if (hasNativeHide) {
-        // Hide native OS webviews before showing the next native view so OS surfaces never overlap.
-        await Promise.all(hides);
-        if (activeTask) await activeTask;
-      } else {
-        // Offscreen pages render into separate canvases: hide old and show new concurrently.
-        if (activeTask) hides.push(activeTask);
-        if (hides.length) await Promise.all(hides);
-      }
+      if (syncActive) tasks.push(syncActive());
+      if (tasks.length) await Promise.all(tasks);
     } while (syncAgain);
   } finally { syncing = false; }
 }
