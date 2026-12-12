@@ -16893,6 +16893,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Acceptance:** Prove one ordinary authorized member read returns only the selected frame, not a same-title decoy or neighboring entries. A locked or stale session, changed install, removed project access, deleted frame or failed read returns no projection. Cancel or a newer selection never reveals a late result. Use no real accounts, no deployment, and no actual clipboard. After the Host contract passes, rerun the two-member synthetic fixture against exact signed Host and app bytes, then make the separate default-off in-window Search pilot. Sender delivery and anchored comments remain separate.
 
+**Isolated projection proof:** The scratch-only parser passed all six Rust unit cases in a standalone, checksum-locked offline crate. This proves bounded selection of one committed frame and refusal of wrong scope or unusable room data. The file is not wired into Host. An integrated Host build, authorization route and a two-member rehearsal are still required.
+
 ## Prompt 1964: Ask before discarding a Team Board decision draft
 
 **Status:** Verified on main (a283f6e6e). Not deployed.
@@ -16908,3 +16910,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind Steer now or Queue for next to the run and draft actually reviewed. If the run is replaced, retain the visible and saved draft and require a fresh explicit choice.
 
 **Verification:** The old handler sent in two replacement-run timings. All 218 focused synthetic tests and full Agent TypeScript passed after the fix; no real model was called.
+
+## Prompt 1966: Keep a Portal access-review reason across a matching refresh
+
+**Status:** Verified on main (24d3473f4). Not deployed.
+
+**Prompt:** Tie the reason to the exact person, role, scope and decision. Restore it after a matching read, keep actions disabled until verified, and start fresh after Cancel or a changed review.
+
+**Verification:** The old dialog lost its reason on a matching refresh. Both rendered mock tests and strict Portal TypeScript passed; no live access changed.
