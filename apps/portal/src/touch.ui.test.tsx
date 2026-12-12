@@ -190,8 +190,8 @@ it("gives every area its own label when two permission maps are shown", async ()
   const ids = new Set<string>();
   for (const map of maps) {
     for (const area of map.querySelectorAll(".pt-touch-areas section")) {
-      const id = area.getAttribute("aria-labelledby")!;
-      expect(id).toBeTruthy();
+      const id = area.getAttribute("aria-labelledby");
+      if (!id) throw new Error("Permission area is missing its label reference");
       expect(document.getElementById(id)).toBe(area.querySelector(".pt-touch-area-h"));
       expect(ids.has(id)).toBe(false);
       ids.add(id);
