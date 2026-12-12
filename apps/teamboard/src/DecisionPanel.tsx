@@ -200,16 +200,21 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
   const [busy, setBusy] = useState(false);
   const active = useRef(false);
   const live = useRef(true);
-  const readVersion = useRef(0);
+  const readFlight = useRef(false);
+  const verifiedRead = useRef(false);
+  const [reading, setReading] = useState(true);
   useLayoutEffect(() => () => { live.current = false; }, []);
 
   const load = async () => {
-    const version = ++readVersion.current;
-    const current = () => live.current && readVersion.current === version;
+    if (!live.current || readFlight.current) return;
+    readFlight.current = true;
+    verifiedRead.current = false;
+    setReading(true);
     try {
       const d = await api.taskDecisions(task.id);
-      if (current()) { setItems(d); setLoadError(null); }
-    } catch (e) { if (current()) setLoadError(explain(e)); }
+      if (live.current) { verifiedRead.current = true; setItems(d); setLoadError(null); }
+    } catch (e) { if (live.current) setLoadError(explain(e)); }
+    finally { readFlight.current = false; if (live.current) setReading(false); }
   };
   useEffect(() => { void load(); }, []);
 
@@ -218,7 +223,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
 
   const record = async () => {
     const exact = selected.current;
-    if (!live.current || !canEdit || active.current || !decisions.some((d) => d.id === exact)) return;
+    if (!live.current || !canEdit || active.current || !verifiedRead.current || !decisions.some((d) => d.id === exact)) return;
     active.current = true;
     setBusy(true);
     try {
@@ -259,10 +264,13 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
             <option value="">Reviewed under a decision…</option>
             {decisions.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
           </select>
-          <Button size="sm" disabled={busy || !pick} onClick={() => void record()}>Record review</Button>
+          <Button size="sm" disabled={busy || reading || !!loadError || !pick} onClick={() => void record()}>Record review</Button>
         </div>
       )}
-      {loadError && <div class="muted" role="status">Decisions could not be loaded: {loadError}</div>}
+      {loadError && <>
+        <div class="muted" role="status">Decisions could not be loaded: {loadError}{items?.length ? " Showing the last confirmed reviews." : ""}</div>
+        <Button size="sm" disabled={busy || reading} onClick={() => { if (!active.current && !verifiedRead.current) void load(); }}>Retry review history</Button>
+      </>}
       <ErrorNote error={error} />
     </section>
   );
