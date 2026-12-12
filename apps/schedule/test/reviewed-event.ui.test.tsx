@@ -34,6 +34,36 @@ const fill = (value: string) => act(() => {
 });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); fixture.entries = []; fixture.room.mockReset(); });
 
+it("does not duplicate a Schedule event after its create was recorded but the reply was lost", async () => {
+  const update = vi.fn(async (id: string, value: ScheduleEvent) => {
+    fixture.entries = [...fixture.entries, { id, value, seq: 1, by: "fixture", at: Date.now() }];
+    if (fixture.entries.length === 1) throw new Error("Fixture reply lost.");
+  });
+  const privateUpdate = vi.fn(async () => {});
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    close() {}, update: name === "schedule" ? update : privateUpdate,
+    get: (id: string) => name === "schedule" ? fixture.entries.find(e => e.id === id) : undefined,
+  }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(button("New event")?.disabled).toBe(false));
+  await choose("New event");
+  await fill("One reviewed team event");
+  await choose("Create event");
+  await vi.waitFor(() => expect(root.textContent).toContain("Fixture reply lost."));
+  await choose("Only me");
+  await choose("Create event");
+  expect(privateUpdate).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(root.textContent).toContain("original audience"));
+  await choose("Everyone here");
+  await choose("Create event");
+  await vi.waitFor(() => expect(selected()).toBeNull());
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(update).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ title: "One reviewed team event" }), { ifSeq: 0 });
+  expect(fixture.entries).toHaveLength(1);
+});
+
 it.each(["save", "skip", "remove"] as const)("requires a fresh review after a teammate changes the event before %s", async action => {
   const start = new Date(); start.setHours(11, 0, 0, 0);
   const original: CollabEntry<ScheduleEvent> = {
