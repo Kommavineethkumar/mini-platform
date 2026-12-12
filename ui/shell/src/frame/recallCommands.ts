@@ -25,6 +25,9 @@
 // Notes” for sure"); it only opens the sketch, seeded with the same levels, where one press loosens it with Put it back.
 // A sure name of several words ("definitely the budget pricing table next to notes") that leaves nothing gets a row naming
 // the one word the sketch will offer to take out ("Without “pricing”, 2 things come back"), the same word, the same count.
+// Nothing fits what was typed as sure ("definitely Terminal, definitely today"): one row names the clue the clue form will
+// offer to loosen and how many layouts come back (state/recallTypedLoosen.ts); it only opens the form, where the press
+// loosens it with Put it back.
 // Forget (frame/recallPaletteForget.tsx): each "Bring back this layout" row, and each "Open again" row whose pane kept a
 // file, site, note or title, carries what Forget takes off this device (`recallRowForget`); the palette's detail has
 // Forget and Shift+Delete does the same, only on the person's press, with Undo while the palette stays open.
@@ -35,6 +38,7 @@ import { besideLoosening, besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { keepsThing } from "../state/recallForgetThing";
 import { typedWordLoosening } from "../state/recallSketch";
+import { typedClueLoosening, typedLoosenLine, typedLoosenTitle } from "../state/recallTypedLoosen";
 import { shapeLabel } from "../state/savedLayouts";
 import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, withRecallPresence } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
@@ -53,8 +57,10 @@ export const RECALL_SKETCH_THING = "thing:";
 export const RECALL_HERE = "@here";
 /** The row that names a sure clue to loosen when a "beside" search finds nothing for sure; it opens the clue form (the sketch). */
 export const RECALL_LOOSEN_ROW = "command:recallLoosen";
+/** The row that names a sure clue to loosen when a typed "Layouts I had" search finds nothing; it opens the clue form. */
+export const RECALL_LOOSEN_LAYOUT_ROW = "command:recallLoosenLayout";
 /** Is this palette row one of Half-remembered's (a layout, a thing, or the "Layouts I had…" row)? Tab opens the clue form. */
-export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`) || it.id === `command:${RECALL_CLUE}` || it.id === RECALL_LOOSEN_ROW);
+export const isRecallRow = (it: { id: string } | undefined): boolean => !!it && (it.id.startsWith(`command:${RECALL_PREFIX}`) || it.id.startsWith(`command:${RECALL_THING_PREFIX}`) || it.id === `command:${RECALL_CLUE}` || it.id === RECALL_LOOSEN_ROW || it.id === RECALL_LOOSEN_LAYOUT_ROW);
 /** At most this many rows, one per distinct layout. */
 export const RECALL_ROWS = 5;
 
@@ -77,10 +83,27 @@ export function recallPaletteItems(query: string, now = Date.now()): PaletteItem
   if (!labRecall.value || !query.trim()) return [];
   const record = recallRecord(now);
   if (!record.entries.length) return [];
-  const hits = fuzzyRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName, notIt: notItMarks(now) });
+  const notIt = notItMarks(now);
+  const hits = fuzzyRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName, notIt });
   // The typed words ride along as keywords: the fuzzy match decided the row fits, so the palette's own ranking keeps it
   // even for a misspelled word ("nots" is in no title).
   const typed = clueWords(query);
+  if (!hits.length) {
+    // Nothing fits what was typed as sure: name the clue the clue form will offer to loosen, worked out from the same
+    // clues the form reads from these words. Nothing is loosened here; the row opens the form, where the press does it.
+    const loose = typedClueLoosening(record, query, now, { appName: recallAppName, notIt });
+    if (!loose) return [];
+    return [{
+      id: RECALL_LOOSEN_LAYOUT_ROW,
+      kind: "view" as const,
+      title: typedLoosenTitle(loose),
+      sub: `Layouts I had · ${typedLoosenLine(loose)}`,
+      // The words as typed too, punctuation and all ("terminal,"), so the palette's own ranking keeps this row.
+      keywords: ["layouts i had", "layout", "loosen", ...typed, ...query.toLowerCase().split(/\s+/).filter(Boolean)],
+      icon: "search",
+      data: { command: RECALL_CLUE },
+    }];
+  }
   return hits.map((hit) => {
     const { entry: e, reason, misses } = hit;
     // How sure, typed ("definitely Browser, maybe yesterday"): the row says it the way a pressed chip does.
