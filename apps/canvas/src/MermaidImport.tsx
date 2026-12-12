@@ -13,6 +13,7 @@ export interface MermaidImportProps {
   shapes: number;
   /** The board is being opened again: nothing can be inserted until it is, and the dialog says so. */
   paused?: boolean;
+  pausedReason?: string;
   /** Insert this diagram. The owner closes the dialog when it is on the board. */
   onInsert: (read: Extract<MermaidRead, { ok: true }>) => boolean;
   onClose: () => void;
@@ -22,7 +23,7 @@ const SAMPLE = "flowchart TD\n  A[Start] --> B{Ready?}\n  B -->|yes| C[Ship]";
 
 const PAUSED = "The board is opening again. Insert works as soon as it is open.";
 
-export function MermaidImport({ shapes, paused = false, onInsert, onClose }: MermaidImportProps) {
+export function MermaidImport({ shapes, paused = false, pausedReason = PAUSED, onInsert, onClose }: MermaidImportProps) {
   const [text, setText] = useState("");
   const latest = useRef("");
   const retired = useRef(false);
@@ -56,7 +57,7 @@ export function MermaidImport({ shapes, paused = false, onInsert, onClose }: Mer
       title="Import Mermaid" sub="A flowchart or a mind map becomes shapes and connectors on the board." width={560} onClose={cancel} class="canvas-mermaid"
       footer={<>
         <Button kind="ghost" onClick={cancel}>Cancel</Button>
-        <Button kind="primary" disabled={!ready || paused || unfinished} title={paused ? PAUSED : undefined} describedBy={paused ? "canvas-mermaid-paused" : undefined} onClick={insert}>Insert</Button>
+        <Button kind="primary" disabled={!ready || paused || unfinished} title={paused ? pausedReason : undefined} describedBy={paused ? "canvas-mermaid-paused" : undefined} onClick={insert}>Insert</Button>
       </>}>
       <div onCompositionStartCapture={() => composition(true)}
         onCompositionEndCapture={event => {
@@ -68,7 +69,7 @@ export function MermaidImport({ shapes, paused = false, onInsert, onClose }: Mer
       <p class="canvas-mermaid-count" role="status" aria-live="polite">
         {read?.ok ? `${read.kind === "mindmap" ? "Mind map" : "Flowchart"}: adds ${costWords(read.cost)}.` : blank ? "Paste or type Mermaid text." : ""}
       </p>
-      {paused && <p id="canvas-mermaid-paused" class="canvas-mermaid-count" role="status">{PAUSED}</p>}
+      {paused && <p id="canvas-mermaid-paused" class="canvas-mermaid-count" role="status">{pausedReason}</p>}
       {problem && <p class="canvas-mermaid-error" role="alert">{problem}</p>}
       {read?.ok && read.warnings.length > 0 && (
         <div class="canvas-mermaid-warnings">

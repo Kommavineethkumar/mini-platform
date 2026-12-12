@@ -246,6 +246,27 @@ describe("the import dialog while the board is opened again", () => {
     await act(async () => { for (const fn of [...scopeHeard]) fn(scope); });
   };
 
+  it("keeps a pending diagram off a different board after a workspace switch", async () => {
+    const original = scope;
+    await mount();
+    await openImport();
+    await typeInto(area(), FLOW);
+    try {
+      scope = personalCollabScope("local:ws_other", { workspace: "Other space" });
+      await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+      await tick(60);
+      expect(area().value).toBe(FLOW);
+      const d = need(dialog(), "the import review");
+      expect(button("Insert", d).disabled).toBe(true);
+      expect(d.textContent).toContain("This diagram was prepared for another board.");
+      await click(button("Insert", d));
+      expect(await shapes()).toHaveLength(0);
+    } finally {
+      scope = original;
+      await act(() => { for (const fn of [...scopeHeard]) fn(scope); });
+    }
+  });
+
   it("stays open with what was typed, waits with Insert off and says why, then inserts", async () => {
     await mount();
     await openImport();

@@ -22,6 +22,7 @@ import type { Pt, Viewport } from "./tools";
 export interface MermaidHost {
   /** The board is loaded. */
   ready: boolean;
+  boardIdentity: () => string | null;
   readOnly: boolean;
   selection: readonly ShapeId[];
   layout: () => World;
@@ -53,9 +54,14 @@ type Diagram = Extract<MermaidRead, { ok: true }>;
 const inDialog = (t: HTMLElement | null): boolean => !!t?.closest?.('[role="dialog"], [role="alertdialog"]');
 
 export function useMermaid(host: MermaidHost): Mermaid {
-  const [open, setOpen] = useState(false);
+  const [reviewedBoard, setReviewedBoard] = useState<string | null>(null);
   const live = useRef(host);
   live.current = host;
+  const open = useCallback(() => {
+    const h = live.current;
+    const board = h.ready && !h.readOnly ? h.boardIdentity() : null;
+    if (board) setReviewedBoard(board);
+  }, []);
   /** Where the pointer last was, in the window. */
   const pointer = useRef<Pt | null>(null);
 
@@ -98,7 +104,7 @@ export function useMermaid(host: MermaidHost): Mermaid {
     const undo = [
       commands.register({
         id: "mermaid.import", label: "Import Mermaid", keywords: ["flowchart", "mind map", "diagram", "paste", "graph"],
-        enabled: (ctx) => idle(ctx) && needsEditable(ctx), run: () => setOpen(true),
+        enabled: (ctx) => idle(ctx) && needsEditable(ctx), run: open,
       }),
       commands.register({
         id: "mermaid.copy", label: "Copy as Mermaid", keywords: ["flowchart", "export", "diagram", "text"],
@@ -106,7 +112,7 @@ export function useMermaid(host: MermaidHost): Mermaid {
       }),
     ];
     return () => { for (const u of undo) u(); };
-  }, [copy]);
+  }, [copy, open]);
 
   // Paste and the pointer. These are the window's own events, not the host's: App.tsx keeps one listener per host event.
   useEffect(() => {
@@ -129,10 +135,19 @@ export function useMermaid(host: MermaidHost): Mermaid {
   // Access taken away while the dialog is open: there is nothing left to insert into. A board that is only being opened
   // again (the host settled who the person is) is not that: the dialog stays, with the pasted text, and waits.
   const gone = host.ready && host.readOnly;
-  useEffect(() => { if (gone) setOpen(false); }, [gone]);
+  useEffect(() => { if (gone) setReviewedBoard(null); }, [gone]);
 
-  const overlay = open && !gone
-    ? <MermaidImport paused={!host.ready} shapes={host.layout().doc.size} onClose={() => setOpen(false)} onInsert={(read) => { const added = insert(read, spot(false)); if (added) setOpen(false); return added; }} />
+  const board = host.boardIdentity();
+  const changed = !!board && board !== reviewedBoard;
+  const overlay = reviewedBoard && !gone
+    ? <MermaidImport paused={!host.ready || !board || changed}
+        pausedReason={changed ? "This diagram was prepared for another board. Return to it to insert the diagram." : undefined}
+        shapes={host.layout().doc.size} onClose={() => setReviewedBoard(null)} onInsert={(read) => {
+          if (live.current.boardIdentity() !== reviewedBoard) return false;
+          const added = insert(read, spot(false));
+          if (added) setReviewedBoard(null);
+          return added;
+        }} />
     : null;
-  return { overlay, copy, open: () => { if (!live.current.readOnly) setOpen(true); }, place: (read, from) => insert(read, spot(false), from) };
+  return { overlay, copy, open, place: (read, from) => insert(read, spot(false), from) };
 }

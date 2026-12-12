@@ -469,7 +469,8 @@ export function App() {
   // Mermaid in and out (mermaid.tsx): paste, the import dialog and copy. Its commands join the menu on their own.
   const sayDone = (text: string, ok: boolean) => (ok ? tell(text) : setToast(text));
   const mermaid = useMermaid({
-    ready: !!room && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
+    ready: !!room && roomBoard === copyBoard && rs.status !== "loading", readOnly, selection, layout: () => store.current, stage: () => stageRef.current,
+    boardIdentity: () => { const r = roomRef.current; return r ? JSON.stringify([r.scope.key, r.name]) : null; },
     viewport: () => vpRef.current, nextId, commit: (ops) => commit(ops), setSelection,
     font: () => (palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null))?.font ?? null, say: sayDone,
   });
