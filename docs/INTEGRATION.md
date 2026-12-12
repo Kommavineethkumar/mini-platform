@@ -105,6 +105,47 @@ An app can be installed for the person (Personal), for a workspace or project, a
 
 **Which copy counts as the real one** is decided by where it came from, not by what its manifest says: for an id in Mini's namespace (`dev.mini.*`) a copy that did not come from the bundled catalogue is never installed from a portal or a file (CONTRACT § 1), and among enabled copies the first-party one runs first whatever the scope. A developer-mode link of such an id is allowed but marked `firstParty: false` and does not take over the island.
 
+## `kept.items`: an interface consumed by action
+
+Status: v1, 2026-12. The full page for app authors is [developer/kept-items.md](../developer/kept-items.md); the shapes and parsers are `@mini/sdk/kept`.
+
+Notes is the one place where a person sees what every app keeps (notes, clips, Agent memory and skills, Browser bookmarks). Each app keeps owning and storing its things (D41, D19); Notes only shows rows and opens them in the owner's own view.
+
+**It is not a frame link, and that is on purpose.** A frame link (`voice.session`, `island.activities`) needs both apps' frames alive, and the shell relays between them. The questions Notes asks ("what do you keep about this page?") must be answered when the provider has no window open, from its **worker**, and under the **provider's** own rules. So the provider declares the interface the usual way and answers two read-only worker actions; the consumer calls them through the dispatcher (`actions.invoke`). The host checks the call (grant, the target's rules, input), runs it in the provider's worker with the consumer as the actor, and logs it. There is no `link.*` handshake and no broker.
+
+```jsonc
+// provider (Agent, Browser)
+"provides": [ { "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] } ]
+// actions `<ns>.kept.list.v1` and `<ns>.kept.about.v1`: "sideEffect": "none", "handler": "worker"
+
+// consumer (Notes)
+"consumes": [ { "id": "kept.items", "range": "^1.0.0", "optional": true } ],
+"capabilities": [ { "id": "actions.invoke", "reason": "…", "actions": ["*.kept.list.v1", "*.kept.about.v1"] } ]
+```
+
+How the rules above apply:
+
+1. **Host-mediated:** every call goes through `actions.invoke`; frames never meet.
+2. **Declared:** `provides` / `consumes` as above. The consumer's `actions.invoke` is narrowed to the two action tails (`mini_contract::invoke_scope`), so the grant the person gives reaches these reads and nothing else, without naming any provider.
+3. **Negotiated at runtime:** the consumer finds providers in the action catalogue (`actions.invoke` op `list`: enabled apps that apply in the current context) by the action ids, read-only and worker-handled (`findKeptProviders`). The action id carries the major version (`.v1`); a v2 ships new ids beside the old.
+4. **Validated at the boundary:** `parseKeptList`, `parseKeptAbout`, `parseKeptSubject` drop, cut and cap (developer/kept-items.md has the table). Rows are labelled with the app the consumer asked, never an app named in the data.
+5. **Degrade:** see the table below.
+6. **Time-boxed:** 2.5 s per call; the consumer shows its own content at once and each provider's as it answers.
+7. **No shared state:** the consumer keeps answers in memory for seconds, never on disk, and never returns them from its own actions (`notes.about.v1`, `notes.list.v1`, `notes.search.v1` stay Notes-only), so no agent or app can read another app's kept things through Notes.
+8. **Additive:** unknown fields are dropped at the boundary; optional fields can be added within v1.
+9. **Tested in the mix:** `apps/notes/test/kept.contract.test.ts` runs the real Notes client against fake providers built to the spec (absent, disabled, slow, failing, refusing, asking, malformed, oversized, two at once); `apps/notes/test/kept-contract.ts` takes a real provider's raw reply.
+
+| situation | what happens |
+| --- | --- |
+| no provider installed, or switched off | not in the catalogue: nothing is called, nothing is shown |
+| provider uninstalled between the catalogue read and the call | `not_found`: that provider shows nothing |
+| provider slow | after 2.5 s it shows nothing; a late answer is dropped |
+| provider fails, or a rule denies the call | that provider shows nothing; Notes' own sections and other providers are untouched |
+| a rule the person made says *ask* | the call is `pending` (one request in Requests); Notes stops calling that app for the life of its view |
+| answer malformed or oversized | bad rows and sections dropped, text cut, counts capped; nonsense shows nothing |
+| consumer on an older host (no `actions` narrowing) | the narrowing key is ignored and `actions.invoke` is unnarrowed; everything else works |
+| host older than `actions.invoke/list` | no catalogue: no providers, Notes shows its own sections only |
+
 ## Adding an integration
 
 1. Write the interface down: state shape (snapshot, small), calls, signal if any, features. Put the pure parsing in `@mini/sdk` so provider, consumer and tests import one copy.
