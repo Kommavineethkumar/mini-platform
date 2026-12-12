@@ -6,7 +6,7 @@
 // The Agent only says so: it never stops a send, never sends, and the model never sees the check.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryEngine, type MemoryContext, type Who } from "../src/core/memory";
 import { HALLWAY } from "../src/core/memory/rooms";
 import { pasteCrossingWithPanes, pasteLine, type PaneAnswer, type PasteMatches } from "../src/core/customs-paste";
@@ -118,7 +118,7 @@ describe("the message box (controller and Composer)", () => {
     const { c, sent, asked, box, paste, line, press } = await setup({ id: BIRCH, name: "Client Birch" }, async () => fromAtlas);
     await paste(PASTE);
     expect(asked).toEqual([PASTE]);
-    expect(must(line(), "line").textContent).toContain("This paste matches text you selected in a pane in Client Atlas. If you send it, the agent here reads it.");
+    await vi.waitFor(() => expect(line()?.textContent).toContain("This paste matches text you selected in a pane in Client Atlas. If you send it, the agent here reads it."));
     await press("Take it out");
     expect(box().value).toBe("");
     await press("Put it back");
@@ -151,7 +151,7 @@ describe("the message box (controller and Composer)", () => {
     const { c, paste, line } = await setup({ id: BIRCH, name: "Client Birch" }, async () => fromAtlas);
     await c.memory.save({ text: "Atlas: 400 seats at 12% off, renewal on 1 June" }, IN_ATLAS, person);
     await paste(PASTE);
-    expect(must(line(), "line").textContent).toContain("This paste matches a note kept in Client Atlas, and text you selected in a pane there.");
+    await vi.waitFor(() => expect(line()?.textContent).toContain("This paste matches a note kept in Client Atlas, and text you selected in a pane there."));
     c.dispose();
   });
 });
