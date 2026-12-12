@@ -162,7 +162,7 @@ describe("a note's kind stays with it", () => {
 
     const { revisions } = await w["notes.revisions.list.v1"]({ id }, f.ctx);
     expect(revisions.map((r) => r.text)).toEqual(["Soup\nfirst"]);
-    const back = await w["notes.revisions.restore.v1"]({ id, revisionId: revisions[0]!.id }, f.ctx);
+    const back = await w["notes.revisions.restore.v1"]({ id, revisionId: revisions[0]?.id }, f.ctx);
     expect(back.note).toMatchObject({ kind: "recipe", text: "Soup\nfirst", pinned: true });
     expect(kind()).toBe("recipe");
   });
@@ -174,7 +174,7 @@ describe("a note's kind stays with it", () => {
     await w["notes.delete.v1"]({ id }, f.ctx);
     expect((await w["notes.restore.v1"]({ id }, f.ctx)).note.kind).toBe("note");
     const { revisions } = await w["notes.revisions.list.v1"]({ id }, f.ctx);
-    expect((await w["notes.revisions.restore.v1"]({ id, revisionId: revisions[0]!.id }, f.ctx)).note.kind).toBe("note");
+    expect((await w["notes.revisions.restore.v1"]({ id, revisionId: revisions[0]?.id }, f.ctx)).note.kind).toBe("note");
     expect(Object.keys(stored(f, id)).sort()).toEqual(["createdAt", "id", "pinned", "text", "updatedAt"]);
   });
 
@@ -322,7 +322,7 @@ function library(count: number): Map<string, unknown> {
   const store = new Map<string, unknown>();
   const cycle: NoteKind[] = ["note", "clip", "recipe", "clip", "transcript", "note", "bookmark", "notebook"];
   for (let i = 0; i < count; i++) {
-    const kind = i >= count - 12 ? "note" : cycle[i % cycle.length]!;
+    const kind = i >= count - 12 ? "note" : cycle[i % cycle.length] ?? "note";
     const id = `n_${String(i).padStart(4, "0")}`;
     const n = withKind<Note>({
       id, text: `Item ${i} ${kind}\nkettle${i % 3 === 0 ? " copper" : ""}`, pinned: i % 7 === 0, createdAt: 1, updatedAt: 1000 + i,
@@ -509,7 +509,7 @@ describe("the kind filter follows a note that is reclassified", () => {
 });
 
 describe("the manifest declares kind where the actions take it", () => {
-  const input = (id: string) => (manifest.actions.find((a) => a.id === id)!.input as unknown as { properties: Record<string, { type?: string; enum?: string[] }> }).properties;
+  const input = (id: string) => ((manifest.actions.find((a) => a.id === id)?.input ?? {}) as unknown as { properties: Record<string, { type?: string; enum?: string[] }> }).properties;
   it("with the same kinds as NOTE_KINDS", () => {
     for (const id of ["notes.create.v1", "notes.list.v1", "notes.search.v1", "notes.update.v1", "notes.trash.list.v1"]) {
       expect(input(id).kind, id).toMatchObject({ type: "string", enum: [...NOTE_KINDS] });
