@@ -1,0 +1,255 @@
+// @vitest-environment happy-dom
+// The side panel as a calm transcript: earlier turns folded to a line, the latest whole, every tool step of a run under
+// one activity line (live status while it works, a summary once it ended), a handoff card when a step waits on the
+// person, and the reply attributed to the bot or the agent.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
+import { FleetFace } from "../src/ui/bots/Fleet";
+import { Controller } from "../src/ui/controller";
+import { CrewFace } from "../src/ui/NightCrew";
+import { Panel } from "../src/ui/Panel";
+import { activitySummary, handoffLine, liveLine, turnsOf } from "../src/ui/panel/Thread";
+
+function stub() {
+  const data = new Map<string, unknown>();
+  const listeners = new Map<string, Set<(v: any) => void>>();
+  const views: any[] = [];
+  const mini = {
+    context: { workspace: "test" }, settings: {},
+    on(ev: string, cb: (v: any) => void) {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev)!.add(cb);
+      return () => listeners.get(ev)!.delete(cb);
+    },
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: any) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      return { actions: [] };
+    },
+    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => [] },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini, data, views };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "panel", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  controllers.splice(0).forEach((c) => c.dispose());
+  vi.restoreAllMocks();
+});
+
+async function setup() {
+  const s = stub();
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  return { c, ...s };
+}
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
+const one = <T extends Element = HTMLElement>(sel: string, within: ParentNode = root) => within.querySelector<T>(sel);
+const all = <T extends Element = HTMLElement>(sel: string, within: ParentNode = root) => [...within.querySelectorAll<T>(sel)];
+
+const T0 = 1_700_000_000_000;
+const user = (id: string, text: string, at = T0): ConvItem => ({ kind: "user", id, text, at });
+const runItem = (id: string, runId: string, at = T0): ConvItem => ({ kind: "run", id, runId, at });
+const step = (id: string, title: string, o: Partial<Step> = {}): Step => ({ id, kind: "tool", action: "notes.create.v1", title, status: "ok", startedAt: T0, endedAt: T0 + 1000, ...o });
+const run = (id: string, o: Partial<Run> = {}): Run => ({
+  id, conversationId: "conv_1", title: "Tidy my notes", prompt: "Tidy my notes", status: "done", startedAt: T0, endedAt: T0 + 125_000, mode: "ask", research: false, maxSteps: 25,
+  steps: [], segments: [{ type: "text", text: `Reply of ${id}.` }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui", ...o,
+});
+const history: ModelMessage[] = [{ role: "user", content: "Tidy my notes" }, { role: "assistant", content: [{ type: "text", text: "Done." }] }];
+const chat = (o: Partial<Conversation> = {}): Conversation => ({ id: "conv_1", title: "Notes", createdAt: 1, updatedAt: 5, items: [user("m1", "Tidy my notes"), runItem("i1", "r1")], history, lastRunId: "r1", lastStatus: "done", ...o });
+
+async function seed(c: Controller, conv: Conversation, runs: Run[] = []) {
+  for (const r of runs) await c.store.saveRun(r);
+  await c.store.saveConversation(conv, { raw: true });
+  c.set({ convs: await c.store.listConversations() });
+  await act(async () => { await c.open(conv.id); });
+}
+const show = async (c: Controller) => { await act(() => render(<Panel c={c} />, root)); };
+const seven = Array.from({ length: 7 }, (_, i) => step(`s${i}`, `Read note ${i + 1}`));
+
+describe("the panel's transcript, as words", () => {
+  it("sums a finished run up and names the step in hand of a live one", () => {
+    expect(activitySummary(run("r"), seven)).toBe("Worked for 2m 05s · 7 steps");
+    expect(activitySummary(run("r", { status: "error", endedAt: T0 + 9000 }), [seven[0]!])).toBe("Failed after 9s · 1 step");
+    expect(liveLine({ status: "running" }, [step("a", "Read the page"), step("b", "Search the notes", { status: "running" })])).toBe("Search the notes");
+    expect(liveLine({ status: "running" }, [])).toBe("Thinking");
+    expect(liveLine({ status: "waiting" }, [])).toBe("Waiting for you");
+    expect(handoffLine({ virtual: "ask", title: "Which one", ask: { prompt: "Which one", waitFor: { kind: "sign-in" } } })).toContain("sign in");
+    expect(handoffLine({ title: "Send the email" })).toBe("It wants to send the email, and that needs your approval.");
+  });
+
+  it("groups a chat's items into turns", () => {
+    const conv = chat({ items: [user("m1", "First"), runItem("i1", "r1"), user("m2", "Second"), runItem("i2", "r2"), runItem("i3", "r3")] });
+    const runs = { r1: run("r1", { prompt: "First" }), r2: run("r2", { prompt: "Second" }), r3: run("r3", { prompt: "Morning check" }) };
+    expect(turnsOf(conv, runs).map((t) => [t.prompt, t.runIds])).toEqual([["First", ["r1"]], ["Second", ["r2"]], ["", ["r3"]]]);
+    // The run in hand is a turn even before the chat lists it.
+    expect(turnsOf(chat({ items: [] }), { r9: run("r9") }, "r9").map((t) => t.runIds)).toEqual([["r9"]]);
+  });
+});
+
+describe("the panel's transcript, drawn", () => {
+  it("a finished run: its steps fold under one summary line that opens to the steps", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1", { steps: seven })]);
+    await show(c);
+    expect(one(".pn-prompt")!.textContent).toBe("Tidy my notes");
+    const line = one<HTMLButtonElement>("button.pn-act-line")!;
+    expect(line.textContent).toContain("Worked for 2m 05s · 7 steps");
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    expect(all(".step")).toHaveLength(0);
+    expect(one(".pn-act")!.hasAttribute("data-live")).toBe(false);
+    expect(one(".pn-reply")!.textContent).toContain("Reply of r1.");
+    await click(line);
+    expect(line.getAttribute("aria-expanded")).toBe("true");
+    expect(one(`#${CSS.escape(line.getAttribute("aria-controls")!)}`)).not.toBeNull();
+    expect(all(".pn-act-steps .step")).toHaveLength(7);
+    await click(line);
+    expect(all(".step")).toHaveLength(0);
+    // The agent's own chat: the reply is the Agent's.
+    expect(one(".pn-by")!.textContent).toBe("Agent");
+    expect(one(".pn-by .mini-bot")).toBeNull();
+    expect(one(".pn-handoff")).toBeNull();
+  });
+
+  it("a run that is working: one live status line with the step in hand and the time so far", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ lastStatus: "running" }), [run("r1", { status: "running", endedAt: undefined, startedAt: Date.now() - 5000, segments: [], steps: [step("a", "Read the page"), step("b", "Search the notes", { status: "running", endedAt: undefined })] })]);
+    await show(c);
+    const act1 = one(".pn-act")!;
+    expect(act1.hasAttribute("data-live")).toBe(true);
+    const line = one<HTMLButtonElement>("button.pn-act-line", act1)!;
+    expect(one(".pn-act-t", line)!.textContent).toBe("Search the notes");
+    expect(one('[role="timer"]', line)).not.toBeNull();
+    expect(one(".mini-spin, .mini-spinner, [class*=spin]", line)).not.toBeNull();
+    expect(one('[role="status"]', act1)!.textContent).toBe("Search the notes");
+    // Still one line: the steps stay folded until asked for.
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    expect(all(".step")).toHaveLength(0);
+    await click(line);
+    expect(all(".pn-act-steps .step.running")).toHaveLength(1);
+  });
+
+  it("a step that waits on the person: a handoff card at the foot of the thread, and what was allowed as a line", async () => {
+    const { c } = await setup();
+    const ask = step("q", "Which folder", { status: "waiting", endedAt: undefined, virtual: "ask", request: "req_1", ask: { prompt: "Which folder should I use?", choices: [{ id: "a", label: "Work" }, { id: "b", label: "Home" }] } });
+    await seed(c, chat({ lastStatus: "waiting" }), [run("r1", { status: "waiting", endedAt: undefined, segments: [], steps: [step("a", "Read the page"), ask], grantsUsed: ["notes.create.v1"] })]);
+    await show(c);
+    const card = one(".pn-handoff")!;
+    expect(card.tagName).toBe("SECTION");
+    const heading = one("h3", card)!;
+    expect(heading.textContent).toBe("The agent needs you");
+    expect(card.getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(one(".pn-handoff-s", card)!.textContent).toBe("It has a question for you before it can go on. The task is paused until you answer.");
+    expect(one(".ask-card", card)!.textContent).toContain("Which folder should I use?");
+    expect(one(".pn-act-t")!.textContent).toBe("Waiting for you");
+    // The handoff card is the last thing in the thread.
+    expect(one(".ag-thread")!.lastElementChild).toBe(card);
+    // Allowed for this task: a line that opens, not a card.
+    const allowed = one<HTMLButtonElement>("button.pn-allowed-line")!;
+    expect(allowed.textContent).toContain("Allowed for this task");
+    expect(allowed.getAttribute("aria-expanded")).toBe("false");
+    expect(one(".pn-allowed-body")).toBeNull();
+    await click(allowed);
+    expect(one(".pn-allowed-body")!.textContent).toContain("notes.create");
+    expect(one(".pn-allowed-body")!.textContent).toContain("Review requests");
+  });
+
+  it("a bot's chat: the reply carries the bot's face and name, and the handoff card names the bot", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.createBot("Atlas"); });
+    const bot = c.state.conv!;
+    const req = step("w", "Send the email", { status: "waiting", endedAt: undefined, request: "req_2" });
+    await c.store.saveRun(run("rb", { conversationId: bot.id, status: "waiting", endedAt: undefined, steps: [req] }));
+    await c.store.saveConversation({ ...bot, items: [user("m1", "Mail the team"), runItem("i1", "rb")], lastRunId: "rb", lastStatus: "waiting" }, { raw: true });
+    await act(async () => { await c.open(bot.id); });
+    await show(c);
+    const by = one(".pn-by")!;
+    expect(by.textContent).toBe("Atlas");
+    expect(one(".mini-bot", by)).not.toBeNull();
+    expect(one(".pn-by-mark", by)).toBeNull();
+    expect(one(".pn-handoff h3")!.textContent).toBe("Atlas needs you");
+    expect(one(".pn-handoff-s")!.textContent).toContain("It wants to send the email");
+  });
+
+  it("earlier turns fold to one line each and open to their reply; the latest is whole", async () => {
+    const { c } = await setup();
+    const items = [user("m1", "First question", Date.now() - 3 * 3600_000), runItem("i1", "r1"), user("m2", "Second question", Date.now() - 600_000), runItem("i2", "r2"), user("m3", "Third question", Date.now()), runItem("i3", "r3")];
+    await seed(c, chat({ items, lastRunId: "r3" }), [run("r1", { prompt: "First question" }), run("r2", { prompt: "Second question", status: "error", error: "The model refused." }), run("r3", { prompt: "Third question" })]);
+    await show(c);
+    const rows = all<HTMLButtonElement>(".pn-past-list button.pn-past-row");
+    expect(rows.map((r) => one(".pn-past-t", r)!.textContent)).toEqual(["First question", "Second question"]);
+    expect(rows.every((r) => r.getAttribute("aria-expanded") === "false")).toBe(true);
+    expect(one("time", rows[0]!)!.textContent).toBe("3 h ago");
+    expect(one("time", rows[1]!)!.textContent).toBe("10 min ago");
+    expect(one(".pn-mark", rows[0]!)!.getAttribute("data-kind")).toBe("ok");
+    expect(one(".pn-mark", rows[1]!)!.getAttribute("data-kind")).toBe("danger");
+    expect(rows[1]!.textContent).toContain("Failed");
+    // Only the latest turn's prompt and reply are on show.
+    expect(all(".pn-prompt").map((p) => p.textContent)).toEqual(["Third question"]);
+    expect(all(".pn-reply").map((p) => p.textContent)).toEqual(["Reply of r3."]);
+    await click(rows[0]);
+    expect(rows[0]!.getAttribute("aria-expanded")).toBe("true");
+    expect(one(".pn-past-body .pn-reply")!.textContent).toContain("Reply of r1.");
+    await click(rows[1]);
+    expect(all(".pn-past-body .pn-error").map((e) => e.textContent)).toEqual(["The model refused."]);
+    await click(rows[0]);
+    expect(rows[0]!.getAttribute("aria-expanded")).toBe("false");
+    expect(all(".pn-reply").map((p) => p.textContent)).toEqual(["Reply of r2.", "Reply of r3."]);
+    // Every button in the panel is named.
+    expect(all<HTMLButtonElement>("button").filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()))).toEqual([]);
+  });
+
+  it("the composer says whether a message sent mid-run steers or queues", async () => {
+    const { c } = await setup();
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    expect(one<HTMLTextAreaElement>("#ag-input")!.placeholder).toBe("Ask the agent");
+    vi.spyOn(c, "followUpDefault").mockReturnValue("steer");
+    await act(() => c.set({ session: { ...c.state.session, running: true } }));
+    expect(one<HTMLTextAreaElement>("#ag-input")!.placeholder).toBe("Steer the agent");
+    vi.spyOn(c, "followUpDefault").mockReturnValue("queue");
+    await act(() => c.set({ newChatKey: c.state.newChatKey }));
+    expect(one<HTMLTextAreaElement>("#ag-input")!.placeholder).toBe("Ask a follow-up (queued)");
+  });
+});
+
+describe("faces where rows had none", () => {
+  const bot = { id: "bot_1", title: "Scout", role: "Research", mode: "ask" as const, enabled: true, paused: false, circuitState: "closed" as const, consecutiveFailures: 0, deadLetterCount: 0, triggerCount: 1, updatedAt: 1 };
+
+  it("a fleet row's face is the bot's own look, in the state its record says", async () => {
+    await act(() => render(<FleetFace s={{ botPictures: {} }} b={{ ...bot, look: { seed: "scout-seed", hue: 200, glyph: "S" } }} />, root));
+    const face = one(".mini-bot")!;
+    expect(face.style.getPropertyValue("--bot-h")).toBe("200");
+    expect(face.getAttribute("data-state")).toBe("idle");
+    expect(face.getAttribute("aria-hidden")).toBe("true");
+    expect(one(".mini-bot-glyph", face)!.textContent).toBe("S");
+    await act(() => render(<FleetFace s={{ botPictures: {} }} b={{ ...bot, circuitState: "open" as const }} />, root));
+    expect(one(".mini-bot")!.getAttribute("data-state")).toBe("trouble");
+  });
+
+  it("a night crew colleague keeps one face, and it works while a card of theirs does", async () => {
+    await act(() => render(<><CrewFace id="wren" state="working" /><CrewFace id="wren" state="idle" /><CrewFace id="tally" state="idle" /></>, root));
+    const faces = all(".mini-bot");
+    expect(faces.map((f) => f.getAttribute("data-state"))).toEqual(["working", "idle", "idle"]);
+    expect(faces[0]!.style.getPropertyValue("--bot-h")).toBe(faces[1]!.style.getPropertyValue("--bot-h"));
+  });
+});

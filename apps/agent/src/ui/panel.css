@@ -1,1 +1,84 @@
-/* The side panel (A2): the calm, narrow view of the current task. Colours and type come from the kit tokens. */
+/* The side panel (A2): the calm, narrow view of the current task. Colours and type come from the kit tokens; everything
+   here is scoped under .ag-panel, so the full chat view is untouched. The agent accent marks only what is live or
+   waiting on the person. */
+
+/* Header: one quiet row. The switcher names the chat; the icon buttons recede until they are pointed at. */
+.ag-panel .ag-head { border-bottom-color: transparent; gap: var(--sp-05); padding: 0 var(--sp-15) 0 var(--sp-2); }
+.ag-panel .ag-head .crumb-sep { margin: 0 var(--sp-1); }
+.ag-panel .ag-head .ib { color: var(--muted); }
+.ag-panel .ag-head .ib:hover:not(:disabled), .ag-panel .ag-head .ib[aria-pressed="true"] { color: var(--ink); }
+.ag-panel .ag-switch { flex: 0 1 auto; align-items: center; gap: var(--sp-15); }
+.ag-panel .ag-switch-btn { font-weight: var(--fw-medium); }
+
+.ag-panel .ag-thread { gap: var(--sp-35); }
+
+/* The three fold lines (an earlier turn, a run's activity, what the task was allowed) share one quiet row. */
+.ag-panel :is(.pn-past-row, .pn-act-line, .pn-allowed-line) { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-width: 0; min-height: var(--hit-sm); box-sizing: border-box; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.ag-panel button:is(.pn-past-row, .pn-act-line, .pn-allowed-line):hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+.ag-panel :is(.pn-past-row, .pn-act-line, .pn-allowed-line)[aria-expanded="true"] { color: var(--ink); }
+.ag-panel :is(.pn-past-t, .pn-act-t, .pn-allowed-t) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* How something ended, or that it is going. */
+.ag-panel .pn-mark { width: var(--sp-4); height: var(--sp-4); flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
+.ag-panel .pn-mark[data-kind="ok"] { color: var(--ok); }
+.ag-panel .pn-mark[data-kind="danger"] { color: var(--danger); }
+.ag-panel .pn-mark[data-kind="live"] { color: var(--agent); }
+.ag-panel .pn-dot { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--agent); }
+
+/* Earlier turns: one line each. */
+.ag-panel .pn-earlier { display: flex; flex-direction: column; gap: var(--sp-1); }
+.ag-panel .pn-earlier > .btn { align-self: flex-start; }
+.ag-panel .pn-past-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ag-panel .pn-past-at { flex: none; font-size: var(--fs-meta); color: var(--faint); }
+.ag-panel .pn-past-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-25) var(--sp-15); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+
+/* The latest turn: the prompt as a soft bubble, then who answers, the activity line and the reply. */
+.ag-panel .pn-turn { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.ag-panel .pn-prompt { align-self: flex-end; max-width: 88%; box-sizing: border-box; max-height: calc(var(--lh) * 8em); overflow: auto; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-xl); background: var(--fill2); font-size: var(--fs-body); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag-panel .pn-run { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.ag-panel .pn-by { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.ag-panel .pn-by b { font-weight: var(--fw-semibold); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-panel .pn-by-mark { width: var(--sp-5); height: var(--sp-5); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); background: var(--agent-wash); color: var(--agent-ink); }
+.ag-panel .pn-reply { font-size: var(--fs-body); }
+.ag-panel .pn-error { color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ag-panel .pn-quiet { color: var(--muted); font-size: var(--fs-sm); }
+
+/* Activity: a run's steps under one line. Going, the line is the live status: its words breathe and a soft band crosses
+   it. Only opacity and transform move, and both stop under Reduce Motion. */
+.ag-panel .pn-act { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.ag-panel .pn-act-line { position: relative; overflow: hidden; }
+.ag-panel .pn-act[data-live] .pn-act-line { color: var(--ink); }
+.ag-panel .pn-act[data-live] .pn-act-t { animation: pn-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
+.ag-panel .pn-act[data-live] .pn-act-line::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent, var(--agent-wash), transparent); transform: translateX(-100%); animation: pn-sweep var(--dur-loop-slow) var(--ease-linear) infinite; }
+.ag-panel .pn-act-steps { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.ag-panel .pn-act-steps .steps { padding: var(--sp-15) var(--sp-2); }
+/* The tool call in hand shimmers in the opened list too. */
+.ag-panel .pn-act-steps :is(.step.running, .explore.live .explore-head) .t { animation: pn-breathe var(--dur-loop) var(--ease-in-out) infinite alternate; }
+@keyframes pn-breathe { from { opacity: 1; } to { opacity: .55; } }
+@keyframes pn-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* What the task was allowed: a line, not a card. */
+.ag-panel .pn-allowed { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.ag-panel .pn-allowed-n { flex: none; font-size: var(--fs-meta); color: var(--faint); }
+.ag-panel .pn-allowed-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-15) var(--sp-1) var(--sp-6); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+
+/* Handoff: the task is paused on the person. The one prominent card in the panel. */
+.ag-panel .pn-handoff { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.ag-panel .pn-handoff-head { display: flex; align-items: flex-start; gap: var(--sp-25); min-width: 0; }
+.ag-panel .pn-handoff-mark { width: var(--sp-6); height: var(--sp-6); flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); background: var(--agent-wash); color: var(--agent-ink); }
+.ag-panel .pn-handoff-words { flex: 1; min-width: 0; }
+.ag-panel .pn-handoff-t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.ag-panel .pn-handoff-s { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.ag-panel .pn-handoff .req { padding: var(--sp-25) var(--sp-3); }
+
+/* Reduce Motion (the in-app setting, or the system's unless the person picked Full): the loops stop. */
+:root[data-motion="reduced"] .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps :is(.step.running, .explore.live .explore-head) .t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff) { animation: none; }
+:root[data-motion="reduced"] .ag-panel .pn-act[data-live] .pn-act-line::after { animation: none; display: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .ag-panel :is(.pn-act[data-live] .pn-act-t, .pn-act-steps :is(.step.running, .explore.live .explore-head) .t, .pn-act-steps, .pn-past-body, .pn-allowed-body, .pn-handoff) { animation: none; }
+  :root:not([data-motion="full"]) .ag-panel .pn-act[data-live] .pn-act-line::after { animation: none; display: none; }
+}
+@media (forced-colors: active) {
+  .ag-panel .pn-dot { border: 1px solid CanvasText; }
+  .ag-panel .pn-act[data-live] .pn-act-line::after { display: none; }
+}

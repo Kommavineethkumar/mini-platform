@@ -1,22 +1,22 @@
-// A2 · Side panel: the current task's steps, what it was allowed for this task, and a compact composer to steer it. Its
-// header switches between your bots and recent chats without opening the full Agent.
-import { Card, Empty, EmptyPanel, Icon, IconButton, LinkButton, Pill } from "@mini/kit";
+// A2 · Side panel: the chat as a calm transcript (earlier turns folded, the latest whole, one activity line per run), a
+// handoff card when the task waits on the person, and a compact composer to steer it. Its header switches between your
+// bots and recent chats without opening the full Agent.
+import { Empty, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConversationSummary } from "../core/types";
-import { reviewRequest } from "./askBridge";
+import { AgentsStrip } from "./agents/AgentsStrip";
 import { BotFace } from "./BotFace";
 import { CommandPalette } from "./CommandPalette";
 import { CustomsCarryingLine } from "./CustomsCarrying";
 import { IMODE_INFO } from "./Composer";
 import type { Controller, UiState } from "./controller";
 import { lazyModule } from "./lazy";
-import { Markdown } from "./markdown";
 
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 import { inShell } from "./common";
-import { SurfaceCard } from "./SurfaceCard";
+import { PanelThread } from "./panel/Thread";
 import { AgentBarDryRun } from "./BarDryRun";
-import { AskCard, Composer, NoModels, RequestCard, StatusPill, StepsBlock, openRun, openView, useCtl } from "./parts";
+import { Composer, NoModels, openRun, openView, useCtl } from "./parts";
 
 const recent = (a: ConversationSummary, b: ConversationSummary) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
 
@@ -101,9 +101,6 @@ export function Panel({ c }: { c: Controller }) {
   const s = useCtl(c);
   const runId = s.session.runId ?? s.conv?.lastRunId;
   const run = runId ? s.runs[runId] : undefined;
-  const tools = run?.steps.filter((x) => x.kind === "tool") ?? [];
-  const waiting = tools.find((x) => x.status === "waiting");
-  const lastText = run?.segments.filter((x) => x.type === "text").map((x) => (x as { text: string }).text).join("\n\n").trim();
   const noModels = s.modelsLoaded && !s.models.length;
   // The shell's panel header already names the app: hosted, the switcher alone says which chat or bot this is.
   const [hosted] = useState(inShell);
@@ -116,6 +113,8 @@ export function Panel({ c }: { c: Controller }) {
       // outside the shell
     }
   }, [s.ready, title]);
+
+  const openFull = () => openView(c, { view: "main", slot: "full-page", ...(s.conv ? { params: { conversationId: s.conv.id } } : {}) });
 
   return (
     <div class="ag-main ag-panel" style={{ height: "100%" }}>
@@ -130,42 +129,22 @@ export function Panel({ c }: { c: Controller }) {
         <span style={{ flex: 1 }} />
         {run && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, run.id)} />}
         <IconButton icon="note" label="Memory" onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
-        <IconButton icon="popout" label="Open chat" onClick={() => openView(c, { view: "main", slot: "full-page", ...(s.conv ? { params: { conversationId: s.conv.id } } : {}) })} />
+        <IconButton icon="popout" label="Open chat" onClick={openFull} />
         <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} />
       </header>
       <div class="ag-scroll" data-mini-region="thread" data-mini-region-label="Conversation">
         <div class="ag-thread">
           {noModels && !run ? (
             <NoModels c={c} />
-          ) : !run ? (
+          ) : !run && !s.conv?.items.length ? (
             <Empty icon="agent" title={s.conv?.bot ? `${s.conv.title} is idle` : "Nothing running"} sub={s.conv?.bot ? "Ask it something, or switch to another bot or chat above." : "Ask the agent to do something. Its steps and what it may touch show here."} />
           ) : (
-            <>
-              <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
-                <span style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={run.prompt}>{run.prompt}</span>
-                <StatusPill status={run.status} />
-              </div>
-              {tools.length > 0 && <StepsBlock steps={tools} run={run} c={c} compact />}
-              {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
-              {waiting && (waiting.virtual === "ask" ? <AskCard key={waiting.id} step={waiting} c={c} /> : <RequestCard key={waiting.id} step={waiting} c={c} />)}
-              <Card style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-                <div class="cap">Allowed for this task</div>
-                {run.grantsUsed.length ? (
-                  <div class="chips">{run.grantsUsed.map((a) => <Pill kind="ok">{a.replace(/\.v\d+$/, "")}</Pill>)}</div>
-                ) : (
-                  <div class="muted" style={{ fontSize: 12.5 }}>Nothing extra yet. {run.mode === "read" ? "Read mode: it can only read." : "Anything external or destructive asks you first."}</div>
-                )}
-                <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, waiting?.request)}>Review requests</LinkButton>
-              </Card>
-              {lastText && (run.status !== "running" || !tools.length) && (
-                <div class="msg-agent" style={{ fontSize: "var(--fs-body)" }}><Markdown text={lastText} caret={run.status === "running"} /></div>
-              )}
-              {run.status === "error" && <div style={{ color: "var(--danger-ink)", fontSize: 12.5 }}>{run.error}</div>}
-            </>
+            <PanelThread c={c} s={s} run={run} />
           )}
         </div>
       </div>
       {s.customsLab && run && <CustomsCarryingLine run={run} onOpen={() => openRun(c, run.id)} />}
+      <AgentsStrip c={c} s={s} run={run} onOpen={openFull} />
       <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : c.followUpDefault() === "queue" ? "Ask a follow-up (queued)" : "Message while it works (steer or queue)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
       {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       <AgentBarDryRun c={c} />
