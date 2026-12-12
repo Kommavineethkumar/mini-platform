@@ -8,7 +8,7 @@ import manifest from "../manifest.json";
 import worker, { docKey } from "../src/worker";
 import { RECENT_KEY } from "../src/core";
 import { PLACES_PREFIX } from "../src/place";
-import { KEPT_LIMITS, readsLibrary } from "../src/kept";
+import { KEPT_LIMITS, listsLibrary, readsLibrary } from "../src/kept";
 
 const NOTES = { kind: "app", appId: "dev.mini.notes" };
 const T = 1_700_000_000_000;
@@ -63,6 +63,24 @@ describe("who may read the library through kept.items", () => {
       const f = ctxOf(c);
       expect(await list({}, f.ctx)).toEqual({ sources: [], items: [], total: 0 });
       expect(await about({ subject: { kind: "document", path: "books/sicp.pdf" } }, f.ctx)).toEqual({ sections: [] });
+      expect(f.calls).toEqual([]);
+    }
+  });
+});
+
+describe("who may list the library through reader.library.list.v1", () => {
+  it("the Reader itself, the person and Mini, with no run attached; nobody else", () => {
+    for (const a of [{ kind: "app", appId: "dev.mini.reader" }, { kind: "user" }, { kind: "system" }]) expect(listsLibrary(a as never, undefined)).toBe(true);
+    for (const a of [{ kind: "app", appId: "dev.mini.reader" }, { kind: "user" }]) expect(listsLibrary(a as never, "run_1")).toBe(false);
+    for (const a of [{ kind: "agent", appId: "dev.mini.agent", runId: "r" }, { kind: "external" }, NOTES, { kind: "app", appId: "dev.mini.agent" }, undefined]) expect(listsLibrary(a as never, undefined)).toBe(false);
+  });
+  it("the Reader's own view keeps its recents; another app, Notes outside the kept actions, or an agent hears an empty library and storage is not read", async () => {
+    const own = ctxOf({ actor: { kind: "app", appId: "dev.mini.reader" } });
+    expect((await worker["reader.library.list.v1"]({ limit: 20 }, own.ctx)).documents.map((d) => d.title)).toEqual(["Attention is all you need", "SICP", "Q3 report"]);
+    expect((await worker["reader.library.list.v1"](undefined, ctxOf({ actor: { kind: "user" } }).ctx)).documents).toHaveLength(3);
+    for (const c of [{ actor: { kind: "agent", appId: "dev.mini.agent", runId: "r" }, task: "r" }, { actor: { kind: "external" } }, { actor: NOTES }, { actor: { kind: "app", appId: "dev.mini.browser" } }, { actor: { kind: "user" }, task: "run_3" }]) {
+      const f = ctxOf(c);
+      expect(await worker["reader.library.list.v1"]({ limit: 20 }, f.ctx)).toEqual({ documents: [] });
       expect(f.calls).toEqual([]);
     }
   });

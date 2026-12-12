@@ -10,7 +10,9 @@
 // Who gets rows. Only the Notes app acting for the person: the host-verified actor `{ kind: "app", appId: "dev.mini.notes" }`
 // with no agent run attached. What someone reads is private (the "Continue reading" widget marks every title private), so the
 // source is marked private and no agent, other app or the person's shell gets it through these actions; every other caller
-// hears that the Reader keeps nothing here. (`reader.library.list.v1` is unchanged; this interface does not widen it.)
+// hears that the Reader keeps nothing here. `reader.library.list.v1` (the Reader's own recents) answers the Reader itself, the
+// person and Mini (`listsLibrary`), never another app or an agent run: they hear an empty library, so it does not hand out
+// what these actions keep to Notes alone.
 //
 // Pure: no SDK, no DOM.
 import type { DocRecord } from "./core";
@@ -19,6 +21,7 @@ import { isBlockedPath, isPdfPath } from "./policy";
 export const KEPT_LIST = "reader.kept.list.v1";
 export const KEPT_ABOUT = "reader.kept.about.v1";
 export const NOTES_APP = "dev.mini.notes";
+export const READER_APP = "dev.mini.reader";
 
 export const KEPT_LIMITS = { id: 128, title: 200, snippet: 300, badge: 24, scope: 60, list: 100, about: 50, params: 1024 } as const;
 const LIST_DEFAULT = 50;
@@ -38,6 +41,16 @@ export const RECENT_SOURCE: KeptSource = { id: "recent", label: "Recent PDFs", i
 export const EMPTY_LIST: KeptList = { sources: [], items: [], total: 0 };
 
 type Actor = { kind?: string; appId?: string } | undefined;
+
+/**
+ * May this caller list the library through `reader.library.list.v1`? The Reader itself (its own view, as the host verified
+ * its token), the person (the shell, the CLI) and Mini (`system`), with no agent run behind the call. Another app or an
+ * agent gets an empty list: what someone reads is private, and Notes reads it only through the kept actions.
+ */
+export function listsLibrary(actor: Actor, task: unknown): boolean {
+  if (typeof task === "string" && task) return false;
+  return actor?.kind === "user" || actor?.kind === "system" || (actor?.kind === "app" && actor.appId === READER_APP);
+}
 
 /** May this caller read the library? Only the Notes app itself, as the host verified its token, with no run behind the call. */
 export function readsLibrary(actor: Actor, task: unknown): boolean {
