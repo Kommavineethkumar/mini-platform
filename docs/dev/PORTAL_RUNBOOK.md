@@ -19,6 +19,24 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 5. Check: `GET /health` returns `ok`; `GET /me` with the operator token lists the account. A healthy process alone is not
    enough; step 4 must succeed.
 
+### Check public routes before sending invitations
+
+For a Portal you operate, run this from the repo root using Node.js 20 or newer.
+Run from a network comparable to the invitee's:
+
+```sh
+node tools/portal-drill/portal-public-preflight.mjs https://portal.example.com
+```
+
+The command checks the Portal's public API health and the script and stylesheet
+used by invitation pages. It reports the exact failed path, such as an API-only
+proxy returning 404 for the invite script. It requires HTTPS, does not follow
+redirects, does not use credentials, and does not call any individual invitation URL.
+A passing result does **not** verify invitation links, enrollment, workspace access,
+or app launch. Check those separately with a disposable invitee as described below.
+This command's route handling is covered by simulated responses; no deployed proxy
+was verified by those tests.
+
 ## 2. First organization and first client
 
 1. Operator creates an org (`POST /orgs`), a workspace (`POST /orgs/{id}/workspaces`), optionally a template (apps installed on join).
