@@ -151,6 +151,34 @@ it("does not record a cancelled revised plan decision and sends the current feed
   expect(sdk.values.size).toBe(0);
 });
 
+it("waits for the finished text before sending revised plan feedback", async () => {
+  const original = { id: "original", digest: first, output: "Original plan" };
+  const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
+    version: 2 as const, publishedAt: 1, supportsRevisionDecision: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const decide = vi.fn(async (input?: Parameters<Parameters<typeof RevisedPlanDecision>[0]["decide"]>[0]) => input ?? null);
+  await act(() => render(<RevisedPlanDecision scope={scope} original={original} plan={plan} current={() => true} decide={decide} />, root));
+  await vi.waitFor(() => expect(button("Request changes to revised plan")?.disabled).toBe(false));
+  await click("Request changes to revised plan");
+  const field = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Revised plan feedback"]'));
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("Existing feedback"));
+  await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type("Unfinished composition");
+    must(button("Confirm revised plan changes")).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(decide.mock.calls).toEqual([[undefined]]);
+  expect(sdk.values.size).toBe(0);
+  await act(() => {
+    field.value = "Confirm the finished text ✓";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await click("Confirm revised plan changes");
+  await vi.waitFor(() => expect(decide.mock.calls).toEqual([[undefined], [{ decision: "changes-requested", feedback: "Confirm the finished text ✓" }]]));
+});
+
 it("reviews current shared deletion and refuses a teammate change without falling back", async () => {
   let reviewedDeletion = first, commentCount = 1, title = "Exact shared task";
   const deleted = vi.fn();

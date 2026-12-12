@@ -18,7 +18,11 @@ export function RevisedPlanDecision({scope,original,plan,current,decide,children
   const [phase,setPhase] = useState<"busy"|"ready"|"pending"|"unmatched"|"error"|"recorded">("busy");
   const [review,showReview] = useState<{ decision: RevisedPlanChoice["decision"] }>();
   const exactReview = useRef<typeof review>();
+  const [composing, paintComposing] = useState(false);
+  const composingNow = useRef(false);
+  const setComposing = (value: boolean) => { composingNow.current = value; paintComposing(value); };
   const setDraft = (decision?: RevisedPlanChoice["decision"]) => {
+    setComposing(false);
     exactReview.current = decision ? { decision } : undefined;
     showReview(exactReview.current);
   };
@@ -100,11 +104,16 @@ export function RevisedPlanDecision({scope,original,plan,current,decide,children
     {phase === "ready" && draft && <>
       <p class="gate-p">This decision applies only to version {plan.version}. It does not mark the card Done or start Agent.</p>
       {draft === "changes-requested" && <>
-        <label>Feedback on version {plan.version} <textarea aria-label={plan.version === 3 ? "Version 3 plan feedback" : "Revised plan feedback"} value={note} onInput={event => { if (!lock.current && exactReview.current === review) setNote(event.currentTarget.value); }} /></label>
+        <label>Feedback on version {plan.version} <textarea aria-label={plan.version === 3 ? "Version 3 plan feedback" : "Revised plan feedback"} value={note}
+          onCompositionStart={() => { if (exactReview.current === review) setComposing(true); }}
+          onCompositionEnd={event => {
+            if (!lock.current && exactReview.current === review) { setNote(event.currentTarget.value); setComposing(false); }
+          }}
+          onInput={event => { if (!lock.current && exactReview.current === review) setNote(event.currentTarget.value); }} /></label>
         <p class="gate-p">The author can read this feedback. It does not create another revision.</p>
       </>}
-      <Button disabled={draft === "changes-requested" && !clean} onClick={() => {
-        if (!review || exactReview.current !== review) return;
+      <Button disabled={draft === "changes-requested" && (composing || !clean)} onClick={() => {
+        if (!review || exactReview.current !== review || composingNow.current) return;
         const latest = planFeedback(currentNote.current);
         if (draft === "signed-off") void check(false,{decision:draft});
         else if (latest) void check(false,{decision:draft,feedback:latest});
