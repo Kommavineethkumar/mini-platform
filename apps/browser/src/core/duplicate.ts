@@ -98,6 +98,7 @@ export interface DuplicateDeps {
 export function makeBrowserDuplicate(depsNow: () => DuplicateDeps) {
   /** Copies this view opened by `view.duplicate`: tab id -> the address it was opened on. */
   const made = new Map<string, string>();
+  const discarding = new Set<string>();
   return {
     made: made as ReadonlyMap<string, string>,
     /** `view.duplicate`: a new tab on the same page, or null (nothing to copy, or a page a copy would open signed in). */
@@ -120,15 +121,21 @@ export function makeBrowserDuplicate(depsNow: () => DuplicateDeps) {
       const id = typeof req.params?.tabId === "string" ? req.params.tabId : null;
       const url = id ? made.get(id) : undefined;
       if (!id || url === undefined) return { deleted: false, reason: "The Browser did not open that copy here, so it stays." };
-      const now = await deps.read(id);
-      if (!now) { made.delete(id); return { deleted: false, reason: "It is no longer open." }; }
-      if (!samePage(now.url, url)) return { deleted: false, reason: "It went to another page after it was opened, so it stays." };
-      if (now.pinned) return { deleted: false, reason: "It was pinned, so it stays." };
-      const no = deps.refusal();
-      if (no) return { deleted: false, reason: no };
-      await deps.close(id);
-      made.delete(id);
-      return { deleted: true };
+      if (discarding.has(id)) return { deleted: false, reason: "This copy is already being closed." };
+      discarding.add(id);
+      try {
+        const now = await deps.read(id);
+        if (!now) { made.delete(id); return { deleted: false, reason: "It is no longer open." }; }
+        if (!samePage(now.url, url)) return { deleted: false, reason: "It went to another page after it was opened, so it stays." };
+        if (now.pinned) return { deleted: false, reason: "It was pinned, so it stays." };
+        const no = deps.refusal();
+        if (no) return { deleted: false, reason: no };
+        await deps.close(id);
+        made.delete(id);
+        return { deleted: true };
+      } finally {
+        discarding.delete(id);
+      }
     },
   };
 }
