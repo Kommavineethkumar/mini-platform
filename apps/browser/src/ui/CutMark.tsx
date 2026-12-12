@@ -1,5 +1,6 @@
 // Labs: X-ray, cut a site (browse.html#xray). The address field's mark for a page whose site has other sites cut: a
-// shield and how many, which opens site information, where X-ray lists them with Uncut. Its own file, reading only the
+// shield and how many, which opens its quick view (ui/CutQuick.tsx: what the cuts stopped, and turning them off for this
+// site), and from there site information, where X-ray lists them with Uncut. Its own file, reading only the
 // cut lists, so the address field does not load the engine calls. While this site's cuts are paused the shield is struck
 // through and says so. Sites cut on every site count here too, on every site where they hold, so not where they are let
 // through. Once the page has loaded, the label also says how many of its requests to them didn't go through
@@ -9,12 +10,14 @@ import { cutsFor, everywhereFor, letThroughFor, pageSiteOf } from "../core/cuts"
 import type { Tab } from "../core/types";
 import { settings } from "../state";
 import { stoppedMarkPart } from "../core/xrayStopped";
+import { QUICK_LABEL } from "../core/xrayQuick";
 import { cuts, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, stopped } from "../xrayCutsState";
 
-/** The mark's words: "2 sites cut on news.test. Site information", "3 sites cut on news.test, 2 of them on every site…". */
+/** The mark's words: "2 sites cut on news.test. Cuts on this page", "3 sites cut on news.test, 2 of them on every site…".
+ *  A press opens the quick view (ui/CutQuick.tsx), which leads on to site information. */
 export function cutMarkLabel(n: number, page: string, isPaused = false, everywhereN = 0, stoppedN = 0): string {
   const all = everywhereN > 0 ? (n === 1 ? ", on every site" : `, ${everywhereN} of them on every site`) : "";
-  return `${n} ${n === 1 ? "site" : "sites"} cut on ${page}${all}${isPaused ? ", paused" : stoppedMarkPart(stoppedN)}. Site information`;
+  return `${n} ${n === 1 ? "site" : "sites"} cut on ${page}${all}${isPaused ? ", paused" : stoppedMarkPart(stoppedN)}. ${QUICK_LABEL}`;
 }
 
 /** Nothing with the switch off, on a page that is not a web page, or when this site has nothing cut. */
