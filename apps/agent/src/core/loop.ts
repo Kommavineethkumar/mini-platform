@@ -1478,6 +1478,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     ? namedHandoffBot(run.prompt, directory, reviewScope) : undefined;
   // Only the named bot may receive the restricted task, through the checked handoff path.
   const limitedHandoff = requestedBotId !== undefined && hasSharingLimit(run.prompt);
+  const requestedBotAnswered = () => limitedHandoff && run.steps.some(s =>
+    s.virtual === "handoff" && s.status === "ok" && s.subBotId === requestedBotId);
   // Keep the same restriction for every call in one model response, even after the bot replies.
   let awaitingHandoff = false;
   const recipientTool = (name: string) => name === HANDOFF_TOOL || name === ASK_TOOL;
@@ -2577,6 +2579,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const execHandoff = async (tu: ToolUse): Promise<ContentBlock> => {
     const err = (content: string): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, isError: true });
     const i = isPlain(tu.input) ? tu.input : {};
+    // A single model response can contain multiple calls before we refresh its tool list.
+    if (guard.mode === "read" && requestedBotAnswered()) return err("The requested bot already answered. Use its result.");
     const botId = typeof i.botId === "string" ? i.botId.trim() : "";
     const proposed = typeof i.task === "string" ? i.task.trim().slice(0, 8000) : "";
     if (!botId || !proposed) return err("botId and task are required.");
@@ -3744,8 +3748,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
         const todo = isSub ? "" : todoBlock(conv.todo);
-        awaitingHandoff = limitedHandoff && !run.steps.some(s => s.virtual === "handoff" && s.status === "ok" && s.subBotId === requestedBotId);
-        const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name)) : specs;
+        awaitingHandoff = limitedHandoff && !requestedBotAnswered();
+        const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name))
+          : limitedHandoff && guard.mode === "read" ? specs.filter(s => s.name !== HANDOFF_TOOL) : specs;
         const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
         // Providers can turn text after a tool result into a separate user message.
         // Keep discovery hints before the request. A resumed or compacted turn may have lost that message.

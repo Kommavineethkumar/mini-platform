@@ -141,6 +141,7 @@ it.each(["unique", "duplicate", "archived", "other project", "other workspace", 
     expect(p.requests).toHaveLength(1);
     const system = p.requests[0].system;
     expect(system?.includes("desk_273")).toBe(kind === "unique");
+    expect(system?.includes("one matching reference in this chat")).toBe(kind === "unique");
     expect(system).not.toMatch(/unrelated_bot|Unrelated helper|duplicate_bot/);
   },
 );
@@ -191,6 +192,40 @@ it("routes a restricted request to the named bot before offering follow-up app a
   }
   expect(p.requests[0].system).toContain('handoff_to_bot with botId "desk"');
   expect(p.requests[2].system).not.toContain('botId "desk"');
+});
+
+it.each(["same reply", "next reply"])("does not repeat a successful restricted read-only bot request in the %s", async when => {
+  const ask = (id: string) => tool(id, "handoff_to_bot", { botId: "desk", task: "SHIP-22" });
+  const p = new FakePlatform({ script: [
+    [ask("first"), ...(when === "same reply" ? [ask("again")] : []), done("tool_use")],
+    [text("Approved."), done()],
+    ...(when === "next reply" ? [[ask("again"), done("tool_use")]] : []),
+    [text("Approved."), done()],
+    [text("Unexpected follow-up."), done()],
+  ] });
+  await new AgentStore(p.store).saveConversation({ id: "desk", title: "Review desk", bot: true,
+    createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const turn = await runTurn(p, { text: "Ask the Review desk bot for a review. Share only SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  expect(turn.run.steps.filter(s => s.virtual === "handoff")).toHaveLength(1);
+  expect(p.requests[2].tools?.some(t => t.name === "handoff_to_bot") ?? false).toBe(false);
+  expect(turn.text).toBe("Approved.");
+});
+
+it("still offers a restricted handoff after invalid arguments are corrected", async () => {
+  const p = new FakePlatform({ script: [
+    [tool("incomplete", "handoff_to_bot", { botId: "desk" }), done("tool_use")],
+    [tool("corrected", "handoff_to_bot", { botId: "desk", task: "SHIP-22" }), done("tool_use")],
+    [text("Approved."), done()],
+    [text("Approved."), done()],
+  ] });
+  await new AgentStore(p.store).saveConversation({ id: "desk", title: "Review desk", bot: true,
+    createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const turn = await runTurn(p, { text: "Ask the Review desk bot for a review. Share only SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  expect(p.requests[1].tools?.some(t => t.name === "handoff_to_bot")).toBe(true);
+  expect(turn.run.steps.filter(s => s.virtual === "handoff" && s.status === "ok")).toHaveLength(1);
+  expect(turn.text).toBe("Approved.");
 });
 
 it.each(["recovers", "still missing", "question", "ambiguous"])("nudges a skipped read-only handoff at most once (%s)", async kind => {
