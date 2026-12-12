@@ -78,10 +78,12 @@ export async function islandDecide(id: string, key: string, d: Extract<Decision,
 
 /**
  * Deny and Approve on the island's row. Approve is guarded (TRUST-SPEC 5.10) from when the row appears, when its cells
- * change and when it moves to another place in the list (`place`). Both are off while an answer is on its way.
+ * change, when it moves to another place in the list (`place`) and when a Go to beside it comes or goes (`go`,
+ * frame/tideAskGoTo.ts), so a press never lands on an Approve that slid under the pointer. Both are off while an answer
+ * is on its way.
  */
-export function IslandAnswerButtons({ r, answer, place }: { r: ApprovalRequest; answer: IslandAnswer; place: number }) {
-  const armed = useClickGuard(answer.card, place);
+export function IslandAnswerButtons({ r, answer, place, go = false }: { r: ApprovalRequest; answer: IslandAnswer; place: number; go?: boolean }) {
+  const armed = useClickGuard(answer.card, place * 2 + (go ? 1 : 0));
   const [busy, setBusy] = useState(false);
   const key = cardKey(answer.card);
   const run = async (d: "allow_once" | "deny") => {
