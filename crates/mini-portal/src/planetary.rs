@@ -639,8 +639,8 @@ impl ScopeMask {
 
     #[inline]
     fn set_words(&self, words: [u64; REGION_WORDS]) {
-        for i in 0..REGION_WORDS {
-            self.0[i].store(words[i], Ordering::Release);
+        for (slot, word) in self.0.iter().zip(words) {
+            slot.store(word, Ordering::Release);
         }
     }
 

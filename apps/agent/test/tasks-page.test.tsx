@@ -145,14 +145,18 @@ describe("publishing the shared Tasks queue", () => {
   // This pane's previously queued run just stopped waiting. Publishing now must retire only its own stale row.
   async function seed() {
     const { c, mini, streams } = await setup();
-    c["lastQueued"] = "previously waiting";
-    const own = { id: "mine:waiting", owner: c["owner"], at: Date.now(), title: "Just stopped waiting" };
+    // TypeScript allows bracket access to private members so the fixture can drive publication without a model turn.
+    const pending = "lastQueued";
+    const owner = "owner";
+    const publish = "publishQueued";
+    c[pending] = "previously waiting";
+    const own = { id: "mine:waiting", owner: c[owner], at: Date.now(), title: "Just stopped waiting" };
     const other = { id: "peer:waiting", owner: "peer", at: Date.now(), title: "Peer’s waiting report" };
-    return { c, mini, own, other, streams };
+    return { c, publishQueued: () => c[publish](), mini, own, other, streams };
   }
 
   it.each(["read failure", "concurrent publication"] as const)("keeps another pane's waiting run after a %s", async issue => {
-    const { c, mini, own, other, streams } = await seed();
+    const { c, publishQueued, mini, own, other, streams } = await seed();
     const get = mini.kv.get.bind(mini.kv);
     await mini.kv.set(K.queued, issue === "read failure" ? [own, other] : [own]);
     let observed = false;
@@ -165,7 +169,7 @@ describe("publishing the shared Tasks queue", () => {
       return value;
     });
     try {
-      await c["publishQueued"]();
+      await publishQueued();
       read.mockRestore();
       expect(observed).toBe(true);
       expect(await get(K.queued)).toEqual(issue === "read failure" ? [own, other] : [other]);
@@ -176,7 +180,7 @@ describe("publishing the shared Tasks queue", () => {
   });
 
   it("retries stale own-row cleanup without dropping another pane’s queue", async () => {
-    const { c, mini, own, other, streams } = await seed();
+    const { publishQueued, mini, own, other, streams } = await seed();
     const get = mini.kv.get.bind(mini.kv);
     const set = mini.kv.set.bind(mini.kv);
     const cap = mini.cap.bind(mini);
@@ -191,11 +195,11 @@ describe("publishing the shared Tasks queue", () => {
       return cap(name, op, args);
     });
     try {
-      await c["publishQueued"]();
+      await publishQueued();
       expect(await get(K.queued)).toEqual([own, other]);
       setAttempt.mockRestore();
       capAttempt.mockRestore();
-      await c["publishQueued"]();
+      await publishQueued();
       expect(await get(K.queued)).toEqual([other]);
       expect(streams()).toBe(0);
     } finally { setAttempt.mockRestore(); capAttempt.mockRestore(); }

@@ -718,7 +718,7 @@ fn bench_one_billion_users_planetary() {
     hub.mark_users_online_range(0, total_users);
     // Populate 1,000,000 active team scopes with realistic regional spans (16–64 Regional Hubs each).
     for s in 0..total_scopes as u32 {
-        let shift = (s & 31) as u32;
+        let shift = s & 31;
         let w0 = 0x000F_000F_000F_000Fu64.rotate_left(shift); // 16 regions in word 0
         let w1 = if (s & 1) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
         let w2 = if (s & 3) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
