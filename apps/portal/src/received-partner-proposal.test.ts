@@ -1415,3 +1415,37 @@ it("does not claim a partner artifact is gone while its revised status cannot be
   expect(request.mock.calls.filter(([, , path]) => path.endsWith("/result-versions"))).toHaveLength(2);
   expect(request.mock.calls.some(([, , path]) => /result-version-open|approval|feedback/.test(path))).toBe(false);
 });
+
+it("blocks old partner artifact controls when the workspace changes before repaint", async () => {
+  const v = verified(); v.proposal.accepted = true;
+  const agreement = { revision: 1, digest: v.proposal.reviewDigest };
+  const artifact = { title: "Original workspace fixture", kind: "report", expiresAt: Date.now() + 60_000 };
+  const resultDigest = "c".repeat(64);
+  request.mockImplementation(async (_account, _method, path) => {
+    if (path.endsWith("/review")) return v;
+    if (path.endsWith("/counter-status")) return { messageId, counter: null };
+    if (path.endsWith("/result-status")) return { messageId, result: {
+      state: "available", agreement, resultDigest, attachedAt: 1, artifact, readOnly: true, accepted: false, workStarted: false,
+    } };
+    if (path.endsWith("/result-open")) return {
+      messageId, agreement, resultDigest, readOnly: true, resultAccepted: false, workStarted: false, artifact: { ...artifact, content: "Exact fixture bytes" },
+    };
+    throw new Error("Unexpected partner result action");
+  });
+  await show();
+  await click("Check for partner proposal");
+  await click("Check attached result");
+  await vi.waitFor(() => expect(topic()).toContain(artifact.title));
+  const open = mustButton("Open attached artifact");
+  const check = mustButton("Check attached result");
+  const before = request.mock.calls.length;
+  const original = context.workspace;
+  try {
+    await act(() => { context.workspace = "different-workspace"; open.click(); check.click(); });
+    expect(request.mock.calls).toHaveLength(before);
+    expect(topic()).not.toContain("Exact fixture bytes");
+  } finally { context.workspace = original; }
+  await click("Open attached artifact");
+  await vi.waitFor(() => expect(topic()).toContain("Exact fixture bytes"));
+  expect(request.mock.calls.slice(before).map(([, , path]) => path.split("/").at(-1))).toEqual(["result-open"]);
+});
