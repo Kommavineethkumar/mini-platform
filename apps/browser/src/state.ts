@@ -59,7 +59,13 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 
 // ---------------------------------------------------------------- tabs persistence
 
-const writeTabs = tabWriter(async (cap, op, args) => mini.cap?.(cap, op, args), (key, value) => mini.kv.set(key, value));
+function workspaceWriter(workspace: string | undefined) {
+  return tabWriter(
+    (cap, op, args) => mini.cap?.(cap, op, { ...args, expectedWorkspace: workspace }),
+    (key, value) => mini.kv.set(key, value, workspace),
+  );
+}
+
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
@@ -87,7 +93,10 @@ function same(a: unknown, b: unknown): boolean {
  * `rawShared` and `rawPriv` are the values as stored: the compare-and-swap write needs those as its expected value, not the checked copy.
  */
 async function readSavedTabs(withPrivate: boolean) {
-  const [rawShared, rawPriv] = await Promise.all([mini.kv.get<unknown>(KV.tabs), withPrivate ? mini.kv.get<unknown>(KV.private) : null]);
+  // Each compare-and-swap attempt needs a fresh host read, including writes from another pane.
+  const workspace = mini.context?.workspace;
+  const [rawShared, rawPriv] = await Promise.all([mini.kv.get<unknown>(KV.tabs, workspace), withPrivate ? mini.kv.get<unknown>(KV.private, workspace) : null]);
+  if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
   const shared = restoreTabs(rawShared, "shared");
   const priv = restoreTabs(rawPriv, "private");
   return { rawShared, rawPriv, shared, priv, all: [...shared.tabs, ...priv.tabs] };
@@ -107,8 +116,11 @@ function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): T
 }
 
 async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsState> {
+  const workspace = mini.context?.workspace;
+  const writeTabs = workspaceWriter(workspace);
   let sharedCommitted: { before: TabsState } | undefined;
   for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+    if (workspace !== mini.context?.workspace) throw new Error("The tabs workspace changed.");
     const { rawShared, rawPriv, shared, priv } = await readSavedTabs(true);
     // A private conflict replays against the pre-write public state. A mixed batch's public changes commit only once.
     const base = combineTabs(sharedCommitted ? sharedCommitted.before : shared, priv, local);
@@ -529,13 +541,20 @@ export function loadBookmarks() {
 }
 
 export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
+  const workspace = mini.context?.workspace;
+  const requireWorkspace = () => {
+    if (workspace !== mini.context?.workspace) throw new Error("The bookmarks workspace changed.");
+  };
   return enqueue(async () => {
-    const write = tabWriter((cap, op, args) => mini.cap?.(cap, op, args), (key, value) => mini.kv.set(key, value));
+    const write = workspaceWriter(workspace);
     for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
-      const stored = await mini.kv.get<BookmarksState>(KV.bookmarks);
+      requireWorkspace();
+      const stored = await mini.kv.get<BookmarksState>(KV.bookmarks, workspace);
+      requireWorkspace();
       const cur = readBookmarks(stored);
       const next = fn(cur);
       if (next !== cur && !await write(KV.bookmarks, stored, next)) continue;
+      requireWorkspace();
       bookmarks.value = next;
       return next;
     }

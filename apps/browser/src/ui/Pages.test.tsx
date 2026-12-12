@@ -959,6 +959,23 @@ it("lets the user retry History Undo after an unconfirmed restore without duplic
 });
 
 
+it("does not replay an old bookmark change after switching workspaces", async () => {
+  context.workspace = "first";
+  const replacement = emptyBookmarks();
+  const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(async <T,>() => {
+    context.workspace = "second";
+    store.set("browser.bookmarks", replacement);
+    return emptyBookmarks() as T;
+  });
+  const change = vi.fn(() => addBookmark(emptyBookmarks(), { id: "old", url: "https://first.example/", title: "First", at: 1 }));
+  try {
+    await expect(S.mutateBookmarks(change)).rejects.toThrow("The bookmarks workspace changed.");
+    expect(read).toHaveBeenCalledWith("browser.bookmarks", "first");
+    expect(change).not.toHaveBeenCalled();
+    expect(store.get("browser.bookmarks")).toEqual(replacement);
+  } finally { read.mockRestore(); }
+});
+
 describe("History during workspace changes", () => {
   const key = "browser.history";
   const old = { url: "https://first.example/", title: "First", visitedAt: 1, by: "you" as const };
