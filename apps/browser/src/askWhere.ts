@@ -9,7 +9,7 @@ import { answerForTask, answerOnce, dropTaskAnswer, endOnce, endTasks, taskAllow
 import type { AskFrom } from "./core/askAnchor";
 import type { AnsweredAsBefore, Decision } from "./core/askBefore";
 import { dropAgentNoesFor, endAgentNoes, noteAgentNoIn, type AgentNoes } from "./core/agentNo";
-import { endPopupFroms, notePopupIn, type PopupFrom, type PopupFroms } from "./core/askPopup";
+import { endPopupFroms, followPopupIn, notePopupIn, type PopupFrom, type PopupFroms, type PopupStep } from "./core/askPopup";
 import { endDownloadFroms, endDownloadOrigins, noteDownloadIn, noteDownloadOriginIn, type DownloadFroms, type DownloadOrigin, type DownloadOrigins } from "./core/askDownload";
 import { settings } from "./state";
 
@@ -121,6 +121,18 @@ export function notePopupFrom(e: Parameters<typeof notePopupIn>[1], now = Date.n
   if (!askWhereOn.peek()) return;
   const next = notePopupIn(popupFroms.peek(), e, now);
   if (next !== popupFroms.peek()) popupFroms.value = next;
+}
+
+/**
+ * Round sixty-six: the pop-up tab moved or finished loading while it was still opening, so a redirect keeps its mark (core/askPopup.ts
+ * `followPopupIn`). Only with the switch on; nothing for a tab that is no pop-up.
+ */
+export function followPopup(tabId: string, step: PopupStep, now = Date.now()): void {
+  if (!askWhereOn.peek()) return;
+  const list = popupFroms.peek();
+  if (list.length === 0) return;
+  const next = followPopupIn(list, tabId, step, now);
+  if (next !== list) popupFroms.value = next;
 }
 
 /** Where this tab came from as a pop-up, with the switch on. */
