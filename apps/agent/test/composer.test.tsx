@@ -175,6 +175,33 @@ describe("hero starters go through the composer's own submission", () => {
     expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Add a model in Settings › Models to start");
   });
 
+  it("keeps drafts editable and retries only the failed model check once", async () => {
+    const fixture = setup({ models:[], modelsError:"Internal fixture diagnostic" });
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish=resolve; });
+    const retry = vi.fn(() => pending);
+    Object.assign(fixture.c,{ loadModels:retry });
+    try {
+      await show(fixture);
+      const box = root.querySelector("textarea")!;
+      expect(box.disabled).toBe(false);
+      expect(root.textContent).not.toContain("Internal fixture diagnostic");
+      await type("This draft stays here");
+      const check = [...root.querySelectorAll("button")].find(b=>b.textContent?.trim()==="Retry model check")!;
+      await act(() => { check.click(); check.click(); });
+      expect(retry).toHaveBeenCalledTimes(1);
+      expect(fixture.sent).toEqual([]);
+      expect(box.value).toBe("This draft stays here");
+      expect(root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(true);
+      await act(async () => { finish(); await pending; });
+      Object.assign(fixture.s,{ models:[{id:"m1",name:"M1"}], modelsError:undefined });
+      await show(fixture);
+      expect(box.value).toBe("This draft stays here");
+      expect(root.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(false);
+      expect(fixture.sent).toEqual([]);
+    } finally { finish(); }
+  });
+
   it("opts Agent’s prompt field out of native autocorrection", async () => {
     await show(setup());
     const field = root.querySelector("#ag-input");
