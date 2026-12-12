@@ -106,9 +106,16 @@ export function ReplayTraceActions({ c, run, at, stepId }: { c: TraceHost; run: 
       const opened = view.current;
       if (!opened) return;
       if (live(run) || live(c.state.runs[run.id])) return WAIT;
-      const fresh = await c.store.getConversation(run.conversationId).catch(() => undefined);
+      let fresh: Conversation | undefined;
+      try {
+        fresh = await c.store.getConversation(run.conversationId);
+      } catch {
+        if (view.current === opened) return "Mini couldn't check this chat. Try again.";
+        return;
+      }
       if (view.current !== opened) return;
-      if (!fresh || replayLocked({ conv: fresh, sessions: c.state.sessions })) return fresh ? WAIT : "This chat is gone, so Replay can't open it.";
+      if (!fresh) return "This chat is gone, so Replay can't open it.";
+      if (replayLocked({ conv: fresh, sessions: c.state.sessions })) return WAIT;
       const now = replayStepIn(fresh, run, stepId);
       if (!now) return "This step is no longer in the chat's turns, so Replay can't open at it.";
       try {

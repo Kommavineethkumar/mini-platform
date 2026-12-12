@@ -734,6 +734,34 @@ describe("Replay: from a row of the run inspector's trace", () => {
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
   });
 
+  it.each([
+    ["unreadable chat", "Mini couldn't check this chat. Try again."],
+    ["missing chat", "This chat is gone, so Replay can't open it."],
+  ] as const)("explains why Replay could not open: %s", async (issue, notice) => {
+    const { c, opened, writes } = await inspect(undefined, "r1");
+    await settleUntil(() => !!traceStep("editor.write"));
+    await click(traceStep("editor.write"));
+    const read = vi.spyOn(c.store, "getConversation");
+    if (issue === "unreadable chat") read.mockRejectedValueOnce(new Error("Fixture chat read unavailable"));
+    else read.mockResolvedValueOnce(undefined);
+    try {
+      await click(inEntry("See the world here"));
+      await settleUntil(() => !!entry()?.querySelector('[role="alert"]'));
+      expect(entry()?.querySelector('[role="alert"]')?.textContent).toBe(notice);
+      expect(opened).toEqual([]);
+      expect(writes).toEqual([]);
+      if (issue === "unreadable chat") {
+        await click(inEntry("See the world here"));
+        await settleUntil(() => opened.length === 1);
+        expect(entry()?.querySelector('[role="alert"]')).toBeNull();
+        expect(opened).toEqual([{ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0" } } }]);
+        expect(writes).toEqual([]);
+      }
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("does not jump to the old chat if the trace row closes during a pending replay open", async () => {
     const { c, opened } = await inspect(undefined, "r1");
     await settleUntil(() => !!traceStep("editor.write"));
