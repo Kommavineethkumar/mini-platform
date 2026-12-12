@@ -202,7 +202,7 @@ export function App() {
   useLayoutEffect(() => { signView.current = { mode, selected }; }, [mode, selected]);
   const signScope = contextRevision.current;
   const runSigns = (fn: () => Promise<void>) => {
-    if (busy || writingSigns.current || !signsLoaded || loadingSigns) return;
+    if (busy || capturingRelease.current || writingSigns.current || !signsLoaded || loadingSigns) return;
     writingSigns.current = true;
     void run(async () => { try { await fn(); } finally { writingSigns.current = false; } });
   };
@@ -425,7 +425,10 @@ export function App() {
           }));
         }}>Add sign-off</Button></div>
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
-          if (capturingRelease.current || activeContext.current !== ctx) return;
+          const signoffs = loadedSigns.current;
+          if (capturingRelease.current || writingSigns.current || activeContext.current !== ctx
+            || signView.current.mode !== "gates" || signView.current.selected !== selected
+            || signoffs?.key !== key(ctx, `signoffs:${selected}`) || signoffs.entries !== checklist) return;
           capturingRelease.current = true;
           const scope = contextRevision.current;
           const isCurrent = () => scope === contextRevision.current;
