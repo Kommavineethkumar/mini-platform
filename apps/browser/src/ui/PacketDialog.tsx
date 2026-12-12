@@ -52,6 +52,8 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     && mini.context?.project === contextProject && mini.context?.org === contextOrg;
   const [destinations, setDestinations] = useState<{ account: string; choices: ProjectChoice[] } | null>(null);
   const choices = destinations && destinations.account === account ? destinations.choices : null;
+  const [destinationError, setDestinationError] = useState<string | null>(null);
+  const retryDestinations = useRef<() => void>(() => {});
   const [project, setProject] = useState("");
   const [title, setTitle] = useState("Research packet");
   const [base, setBase] = useState<ResearchPacket | null>(null);
@@ -113,9 +115,28 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
 
   useEffect(() => {
     if (!account) return;
-    let live = true;
-    projectChoices(mini.portal, account).then((c) => { if (live) { setDestinations({ account, choices: c }); setProject((p) => c.some((choice) => choice.projectId === p) ? p : c[0]?.projectId ?? ""); } }, (e) => { if (live) { setDestinations({ account, choices: [] }); setError(messageOf(e)); } });
-    return () => { live = false; };
+    let live = true, reading = false, failed = false;
+    const load = async () => {
+      if (!live || reading || !isCurrent()) return;
+      reading = true;
+      failed = false;
+      setDestinationError(null);
+      try {
+        const c = await projectChoices(mini.portal, account);
+        if (!live || !isCurrent()) return;
+        setDestinations({ account, choices: c });
+        setProject(p => c.some(choice => choice.projectId === p) ? p : c[0]?.projectId ?? "");
+      } catch (e) {
+        if (live && isCurrent()) { failed = true; setDestinationError(messageOf(e)); }
+      } finally { reading = false; }
+    };
+    const retry = () => { if (failed) void load(); };
+    retryDestinations.current = retry;
+    void load();
+    return () => {
+      live = false;
+      if (retryDestinations.current === retry) retryDestinations.current = () => {};
+    };
   }, [account]);
 
   useEffect(() => {
@@ -697,6 +718,10 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         {copyStatus && <div role="status">{copyStatus}</div>}
       </div>}
       {!account && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Sign in to a Portal account (Portal app) to send a packet.</div>}
+      {account && !choices && (destinationError ? <div>
+        <p role="alert">Couldn’t load Portal projects. {destinationError}</p>
+        <Button size="sm" onClick={() => retryDestinations.current()}>Retry loading projects</Button>
+      </div> : <p role="status">Loading Portal projects…</p>)}
       {account && choices && !choices.length && !error && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>You are not in any Portal project yet.</div>}
       {revisionLink && baseError && <div>
         <p role="alert">{baseError}</p>

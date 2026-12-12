@@ -82,7 +82,7 @@ export function filesSaveFailureKind(error: unknown): FilesSaveFailureKind {
   }
   if (code === "not_found") return "gone";
   if (code === "network_error" || code === "not_ready" || code === "timeout") return "host";
-  // The worker's plain refusals reach the UI as worker_error with the worker's message.
+  // The worker's plain refusals reach the UI as worker_error with the worker's message (a guarded save's refusal as conflict).
   if (CHANGED.test(msg)) return "changed";
   if (TOO_BIG.test(msg)) return "tooBig";
   if (CHECKPOINT_TOO_BIG.test(msg)) return "checkpointTooBig";

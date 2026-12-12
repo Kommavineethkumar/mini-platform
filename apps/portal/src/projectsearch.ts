@@ -153,10 +153,12 @@ export async function recheck(picked: SearchResult[], projectId: string, deps: R
     try {
       if (now.source === "task") {
         const task = await deps.task(now.id);
+        if (bare(task.id) !== bare(now.id)) { dropped.push({ result: now, reason: "Portal returned a different task." }); continue; }
         if (task.projectId && bare(task.projectId) !== bare(projectId)) { dropped.push({ result: now, reason: "Moved to another project." }); continue; }
         ok.push({ result: { ...now, title: task.title || now.title }, fetched: { kind: "task", task } });
       } else {
         const snapshot = await deps.snapshot(now.id);
+        if (bare(snapshot.id) !== bare(now.id)) { dropped.push({ result: now, reason: "Portal returned a different note or packet." }); continue; }
         if (bare(snapshot.projectId ?? "") !== bare(projectId)) { dropped.push({ result: now, reason: "Not shared to this project." }); continue; }
         if (isMachineRecord(snapshot.body, now.source)) { dropped.push({ result: now, reason: "Not searchable text: it is a record kept for an app." }); continue; }
         ok.push({ result: now, fetched: { kind: "snapshot", snapshot } });

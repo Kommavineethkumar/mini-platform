@@ -86,6 +86,31 @@ describe("useBoardRoom", () => {
     expect(host.setToast).toHaveBeenCalledWith("Error: offline");
   });
 
+  it("retires writes and late errors from the old Canvas while a different room opens", async () => {
+    const old = stubRoom(), next = stubRoom();
+    const opening = deferred<Stub>();
+    collab?.room.mockResolvedValueOnce(old).mockReturnValueOnce(opening.promise);
+    await mount();
+    let fail!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { fail = reject; });
+    old.batch.mockReturnValueOnce(held);
+    const before = sized(1), after = new Map(before).set(id(2), rect());
+    const ops: DocOp[] = [{ op: "create", id: id(2), shape: rect() }];
+    try {
+      api.write(before, after, ops);
+      await act(async () => { rescope({ ...scope, key: "ws:2" }); });
+      api.write(before, after, ops);
+      await act(async () => { fail(new Error("Old Canvas write refused")); });
+      expect(old.batch).toHaveBeenCalledTimes(1);
+      expect(host.setToast).not.toHaveBeenCalled();
+    } finally {
+      fail(new Error("Old Canvas write refused"));
+      await act(async () => { opening.resolve(next); });
+    }
+    api.write(before, after, ops);
+    expect(next.batch).toHaveBeenCalledTimes(1);
+  });
+
   it("a read-only room is never converted", async () => {
     await mount();
     const room = stubRoom([{ id: id(1), value: rect(), seq: 1 }]);
@@ -133,6 +158,29 @@ describe("useBoardRoom", () => {
     collab = { room: vi.fn().mockRejectedValue(new Error("no access")), onScope: vi.fn(() => off), scope: () => scope };
     await mount();
     expect(host.setError).toHaveBeenLastCalledWith("Error: no access");
+  });
+
+  it("retries an unavailable Canvas once without writing to the board", async () => {
+    const room = stubRoom([{ id: id(1), value: rect({ x: 19 }), seq: 1 }]);
+    const held = deferred<Stub>();
+    collab?.room.mockRejectedValueOnce(new Error("Room temporarily unavailable")).mockReturnValueOnce(held.promise);
+    await mount();
+    expect(host.setError).toHaveBeenLastCalledWith("Error: Room temporarily unavailable");
+    const retry = api.retryOpen;
+    if (!retry) throw new Error("Missing Retry canvas");
+    try {
+      await act(() => { retry(); retry(); });
+      expect(collab?.room).toHaveBeenCalledTimes(2);
+      expect(room.batch).not.toHaveBeenCalled();
+      expect(api.roomRef.current).toBeNull();
+      expect(api.retryOpen).toBeUndefined();
+    } finally { await act(async () => { held.resolve(room); }); }
+    expect(api.roomRef.current).toBe(room);
+    expect(host.store.current.doc.get(id(1))).toMatchObject({ x: 19 });
+    expect(host.setError).toHaveBeenLastCalledWith(null);
+    act(() => retry());
+    expect(collab?.room).toHaveBeenCalledTimes(2);
+    expect(room.batch).not.toHaveBeenCalled();
   });
 
   it("a stale open is closed and ignored", async () => {

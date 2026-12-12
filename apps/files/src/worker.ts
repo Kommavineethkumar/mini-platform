@@ -292,7 +292,9 @@ export default defineWorker<FilesActions>({
     const before = await stat(ctx, path);
     if (before.exists && before.kind !== "file") throw new Error(`${path} is not a regular file and cannot be written here.`);
     const expected = input.expectedRevision;
-    const stale = () => new Error("The file changed since you opened it. Review the current file before saving again.");
+    // A guarded write's refusal carries `conflict`, so a caller (Mini's Agent, Stain's "Swap in the file too") can tell it
+    // from any other failure; the words are as before.
+    const stale = () => Object.assign(new Error("The file changed since you opened it. Review the current file before saving again."), { code: "conflict" });
     let checked: string | undefined;
     if (expected !== undefined) {
       if (typeof expected !== "string" || !/^[0-9a-f]{16}$/.test(expected) || !before.exists) throw stale();

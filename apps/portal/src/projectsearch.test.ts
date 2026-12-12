@@ -63,6 +63,21 @@ describe("recheck before opening or handing off", () => {
     expect(r.dropped[0].reason).toMatch(/Not shared to this project/);
   });
 
+  it("refuses a different note or task returned from the same project", async () => {
+    const search = normSearch({ project: project("p_a", "Alpha"), results: [
+      row({ id: "s_a", title: "Reviewed note", projectId: "p_a" }),
+      row({ source: "task", id: "t_a", title: "Reviewed task", projectId: "p_a" }),
+    ] }, "p_a");
+    const task = (id: string): OrgTask => ({ id, title: "Synthetic task", workspaceId: "ws_eng", projectId: "p_a", column: "todo" });
+    const wrong = await recheck(search.results, "p_a", deps(() => search, { s_a: snap("s_b", "p_a", "Other note text") }, { t_a: task("t_b") }));
+    expect(wrong.ok).toEqual([]);
+    expect(wrong.dropped.map(x => [x.result.id, x.reason])).toEqual([
+      ["s_a", "Portal returned a different note or packet."], ["t_a", "Portal returned a different task."],
+    ]);
+    const exact = await recheck(search.results, "p_a", deps(() => search, { s_a: snap("scope/s_a", "p_a", "Exact note text") }, { t_a: task("scope/t_a") }));
+    expect(exact.ok.map(x => x.result.id)).toEqual(["s_a", "t_a"]);
+  });
+
   it("newly revoked membership: the search 404s and nothing is fetched or handed over", async () => {
     let fetched = 0;
     const d = deps(() => { throw notFound(); }, { s_a: snap("s_a", "p_a", "Use Postgres") });

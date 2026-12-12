@@ -5,9 +5,9 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false }));
+const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn(), search: vi.fn(), role: "member", disconnect: vi.fn() }));
 vi.mock("./session", () => ({
-  useSession: () => ({ account: "acme", org: { id: "org-1", name: "Halcyon Works" }, role: "member", isOperator: false }),
+  useSession: () => ({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: fx.role, isOperator: false }),
 }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
@@ -15,19 +15,25 @@ vi.mock("./host", async (orig) => ({
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
+  knowledgeRepo: async () => normStatus({ available: true, connected: true, repo: { url: "https://example.invalid/fixture" } }),
+  disconnectKnowledge: (...args: unknown[]) => fx.disconnect(...args),
+  knowledgeSearch: (...args: unknown[]) => fx.search(...args),
+  knowledgeEntry: (...args: unknown[]) => fx.readEntry(...args),
   knowledgeTree: async () => {
+    fx.treeReads++;
     if (fx.fail) throw { code: "unreachable", message: "Mini cannot reach the portal right now." };
     return fx.trees.length > 1 ? fx.trees.shift() : fx.trees[0];
   },
 }));
 import { Knowledge } from "./sections/Knowledge";
-import { normTree } from "./knowledge";
+import { ConfirmHost } from "./kitx";
+import { normEntry, normHits, normStatus, normTree } from "./knowledge";
 
 const entry = (path: string, updatedAt: number) => ({ path, title: path, kind: "note", share: "portal", state: "reviewed", author: "", updatedAt });
 const tree = (entries: unknown[]) => normTree({ connected: true, path: "", folders: [], entries, stamp: { commit: "abc", syncedAt: Date.now() - 60_000 } });
 
 const root = document.createElement("div");
-beforeEach(() => { fx.fail = false; document.body.append(root); });
+beforeEach(() => { fx.fail = false; fx.account = "acme"; fx.treeReads = 0; fx.readEntry.mockReset(); fx.search.mockReset(); fx.role = "member"; fx.disconnect.mockReset(); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const refresh = () => {
@@ -56,4 +62,147 @@ it("says nothing about changes when the refresh fails", async () => {
   await act(async () => { refresh().click(); });
   await settle();
   expect(root.textContent).not.toContain("Refreshed just now");
+});
+
+it("retires the old Knowledge entry on switching accounts in the same organisation", async () => {
+  const oldPath = "org/old-account-note.md";
+  const newPath = "org/current-account-note.md";
+  const oldCopy = (text: string) => ({
+    entry: normEntry({ entry: { ...entry(oldPath, 1), text } }),
+    stamp: { commit: "synthetic", syncedAt: Date.now() },
+  });
+  let finish!: (v: ReturnType<typeof oldCopy>) => void;
+  fx.trees = [tree([entry(oldPath, 1)])];
+  fx.readEntry.mockResolvedValueOnce(oldCopy("Old account reviewed body."))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  const note = [...root.querySelectorAll("button")].find(b => b.textContent?.includes(oldPath));
+  if (!note) throw new Error("Missing old account note fixture");
+  await act(() => note.click());
+  await settle();
+  expect(root.textContent).toContain("Old account reviewed body.");
+  await act(() => refresh().click());
+  await settle();
+  expect(fx.readEntry).toHaveBeenCalledTimes(2);
+  fx.trees = [tree([entry(newPath, 1)])];
+  fx.account = "replacement";
+  await act(() => {
+    render(h(Knowledge, null), root);
+    expect(root.textContent).not.toContain("Old account reviewed body.");
+  });
+  await act(() => finish(oldCopy("Late old account body.")));
+  await settle();
+  expect(root.textContent).not.toContain("Late old account body.");
+  expect(root.textContent).toContain(newPath);
+  expect(fx.readEntry.mock.calls).toEqual([["org-1", oldPath], ["org-1", oldPath]]);
+}, 5000);
+
+it("does not display a previously opened Knowledge body when access can no longer be confirmed", async () => {
+  const path = "org/access-fixture.md";
+  const reply = (text: string) => ({
+    entry: normEntry({ entry: { ...entry(path, 1), text } }),
+    stamp: { commit: "synthetic", syncedAt: Date.now() },
+  });
+  fx.trees = [tree([entry(path, 1)])];
+  fx.readEntry.mockResolvedValueOnce(reply("Original fixture body."))
+    .mockRejectedValueOnce({ code: "forbidden", message: "You can no longer read this Knowledge entry." })
+    .mockRejectedValueOnce({ code: "unreachable", message: "This Knowledge read could not connect." })
+    .mockResolvedValueOnce(reply("Fresh authorized fixture body."));
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  const note = [...root.querySelectorAll("button")].find(b => b.textContent?.includes(path));
+  if (!note) throw new Error("Missing Knowledge note fixture");
+  await act(() => note.click());
+  await settle();
+  expect(root.textContent).toContain("Original fixture body.");
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).not.toContain("Original fixture body.");
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).not.toContain("Original fixture body.");
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).toContain("Fresh authorized fixture body.");
+  expect(fx.readEntry).toHaveBeenCalledTimes(4);
+});
+
+it("does not show cached Knowledge search snippets after a refused read", async () => {
+  fx.trees = [tree([])];
+  fx.search.mockResolvedValueOnce(normHits({ query: "specific", results: [{ ...entry("org/result.md", 1), snippet: "Old snippet from the fixture." }] }))
+    .mockRejectedValueOnce({ code: "forbidden", message: "Knowledge search is not available here." })
+    .mockResolvedValueOnce(normHits({ query: "specific", results: [{ ...entry("org/new.md", 1), snippet: "Current snippet from the fixture." }] }));
+  await act(() => render(h(Knowledge, null), root));
+  const input = root.querySelector<HTMLInputElement>('input[placeholder="Search knowledge"]');
+  if (!input) throw new Error("Missing Knowledge search");
+  await act(() => { input.value = "specific"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Old snippet from the fixture."));
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).not.toContain("Old snippet from the fixture.");
+  expect(root.textContent).not.toContain("No results");
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).toContain("Current snippet from the fixture.");
+  expect(fx.search.mock.calls).toEqual(Array.from({ length: 3 }, () => ["org-1", "specific"]));
+});
+
+it("keeps unavailable Knowledge folder rows hidden while a retry is pending", async () => {
+  const oldPath = "org/old-folder-entry.md";
+  const newPath = "org/current-folder-entry.md";
+  fx.trees = [tree([entry(oldPath, 1)])];
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  expect(root.textContent).toContain(oldPath);
+  fx.fail = true;
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).not.toContain(oldPath);
+  let finish!: (v: ReturnType<typeof tree>) => void;
+  fx.fail = false;
+  fx.trees = [new Promise(resolve => { finish = resolve; })];
+  await act(() => refresh().click());
+  expect(root.textContent).not.toContain(oldPath);
+  expect(root.textContent).not.toContain("This folder is empty");
+  expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+  await act(() => finish(tree([entry(newPath, 1)])));
+  await settle();
+  expect(root.textContent).toContain(newPath);
+  expect(root.textContent).not.toContain(oldPath);
+});
+
+it("dismisses a Knowledge repository disconnect review when the account changes", async () => {
+  fx.role = "owner";
+  fx.trees = [tree([])];
+  fx.disconnect.mockResolvedValue({});
+  const page = () => h("div", null, h(Knowledge, null), h(ConfirmHost, null));
+  const disconnectButton = () => {
+    const b = [...document.querySelectorAll("button")].find(el => el.textContent?.trim() === "Disconnect");
+    if (!b) throw new Error("Missing repository Disconnect");
+    return b;
+  };
+  const dialog = () => document.querySelector('[role="dialog"], [role="alertdialog"]');
+  try {
+    await act(() => render(page(), root));
+    await settle();
+    await act(() => disconnectButton().click());
+    expect(dialog()?.textContent).toContain("Disconnect the repository?");
+    const old = [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Disconnect");
+    if (!old) throw new Error("Missing reviewed Disconnect");
+    fx.account = "replacement";
+    await act(() => render(page(), root));
+    await settle();
+    expect(dialog()).toBeNull();
+    await act(() => old.click());
+    expect(fx.disconnect).not.toHaveBeenCalled();
+    await act(() => disconnectButton().click());
+    const fresh = [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Disconnect");
+    if (!fresh) throw new Error("Missing fresh Disconnect");
+    await act(() => fresh.click());
+    await settle();
+    expect(fx.disconnect.mock.calls).toEqual([["org-1"]]);
+  } finally {
+    await act(() => [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent?.trim() === "Cancel")?.click());
+  }
 });

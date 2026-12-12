@@ -32,6 +32,7 @@ export interface BoardRoomHost {
 }
 
 export interface BoardRoomApi {
+  retryOpen?: () => void;
   roomRef: { current: CanvasRoom | null };
   /** Whether the room still holds entries in canvas coordinates, so a change must be re-read whole. */
   legacy: { current: boolean };
@@ -59,14 +60,20 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
   const legacy = useRef(false);
   const converting = useRef(new Set<string>());
   const openGen = useRef(0);
+  const [canRetry, setCanRetry] = useState(false);
+  const retryOpen = useRef<() => void>();
   // The open effect outlives the render it started in (a scope change reopens much later): it reads the host of the latest render.
   const hostRef = useRef(host);
   hostRef.current = host;
 
-  const failed = (e: unknown) => { if (!(e instanceof CollabConflictError)) hostRef.current.setToast(hostRef.current.explain(e)); };
   const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[], restore = false) => {
-    const r = roomRef.current;
-    if (r && ops.length) r.batch(roomOps(before, after, ops.map((o) => o.id), restore)).catch(failed);
+    const r = roomRef.current, generation = openGen.current;
+    if (!r || !ops.length) return;
+    r.batch(roomOps(before, after, ops.map((o) => o.id), restore)).catch(e => {
+      if (generation === openGen.current && roomRef.current === r && !(e instanceof CollabConflictError)) {
+        hostRef.current.setToast(hostRef.current.explain(e));
+      }
+    });
   };
   const reread = (r: CanvasRoom) => {
     const v = readRoom(r);
@@ -92,11 +99,17 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
   useEffect(() => {
     const c = hostRef.current.collabApi();
     let opened: { key: string; person?: string; role: string } | undefined;
+    let failedOpen = false;
     const open = async () => {
+      failedOpen = false;
+      setCanRetry(false);
       const gen = ++openGen.current;
       const h = hostRef.current;
       if (!c) { h.setError("This version of Mini cannot open a shared canvas. Update Mini and try again."); return; }
-      roomRef.current?.close();
+      h.setError(null);
+      const old = roomRef.current;
+      roomRef.current = null;
+      old?.close();
       h.setRoom(null);
       try {
         // A copy board is the person's own room on this device, whatever scope the pane is in.
@@ -115,18 +128,22 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
         h.setRoom(r); h.setRoomBoard(copyBoard);
         try { mini.ui.setTitle("Canvas", copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         h.invalidate();
-      } catch (e) { if (gen === openGen.current) h.setError(h.explain(e)); }
+      } catch (e) {
+        if (gen === openGen.current) { failedOpen = true; setCanRetry(true); h.setError(h.explain(e)); }
+      }
     };
+    const retry = () => { if (failedOpen) void open(); };
+    retryOpen.current = retry;
     void open();
     const off = c?.onScope((s) => {
       if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
     });
-    return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
+    return () => { failedOpen = false; retryOpen.current = undefined; off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
       // A cancelled frame must not stay booked: the draw loop asks for a new one only when none is pending.
       const req = hostRef.current.frameReq;
       if (req.current) { unraf(req.current); req.current = 0; }
     };
   }, [copyBoard]);
 
-  return { roomRef, legacy, converting, historyLen, syncHistory, write, reread, convert, roomFor };
+  return { retryOpen: canRetry ? retryOpen.current : undefined, roomRef, legacy, converting, historyLen, syncHistory, write, reread, convert, roomFor };
 }
