@@ -1671,6 +1671,362 @@ fn bench_hundred_billion_users_hyper() {
     );
 }
 
+/// 1T (1,000,000,000,000) concurrent users/devices/agents, 1,000,000,000 (1B) active scopes,
+/// and live event storms on a **2-core, 2 GB RAM, 2 GB storage** machine via `TeraHub` + `TeraEventWal`.
+#[test]
+#[ignore = "1T-user benchmark (~50-85 MiB RAM): CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo test -p mini-portal --release --lib bench_one_trillion_users_tera -- --ignored --nocapture --test-threads=1"]
+fn bench_one_trillion_users_tera() {
+    use crate::tera_scale::{TeraEventWal, TeraHub, TeraPresenceDelta, NUM_TERA_REGIONS};
+    use axum::body::Bytes;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let total_users: u64 = std::env::var("MINI_SCALE_1T")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1_000_000_000_000);
+    let total_scopes: u64 = 1_000_000_000; // 1 BILLION active scopes across 1 TRILLION endpoints!
+    let multinational_scopes: u64 = 500_000; // 500k giant multinational scopes (16-64 Tera-Regions)
+
+    let rss0 = rss_kib().unwrap_or(0);
+    let t_alloc = Instant::now();
+    let hub = Arc::new(TeraHub::new(total_users, total_scopes));
+
+    let t_online = Instant::now();
+    hub.mark_users_online_range(0, total_users);
+    let online_elapsed = t_online.elapsed();
+
+    let t_scopes = Instant::now();
+    hub.activate_home_scopes_range(0, total_scopes);
+    let home_scopes_elapsed = t_scopes.elapsed();
+
+    for s in 0..multinational_scopes {
+        let shift = (s & 31) as u32;
+        let w0 = 0x000F_000F_000F_000Fu64.rotate_left(shift);
+        let w1 = if (s & 1) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
+        let w2 = if (s & 3) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
+        let w3 = if (s & 7) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
+        hub.set_scope_mask(s, [w0, w1, w2, w3]);
+    }
+    let reg_elapsed = t_alloc.elapsed();
+    let rss1 = rss_kib().unwrap_or(0);
+    let delta_kib = rss1.saturating_sub(rss0);
+    let (online_b, rev_b, sc_act_b, sc_ov_b, rings_b) = hub.memory_breakdown_bytes();
+    let total_accounted = online_b + rev_b + sc_act_b + sc_ov_b + rings_b;
+    let bytes_per_user = (delta_kib * 1024) as f64 / total_users as f64;
+
+    assert_eq!(hub.online_user_count(), total_users);
+    assert_eq!(hub.active_scope_count(), total_scopes);
+    assert!(hub.is_user_online(0));
+    assert!(hub.is_user_online(500_000_000_000));
+    assert!(hub.is_user_online(total_users - 1));
+    assert!(!hub.is_user_online(total_users));
+    println!(
+        "BENCH 1T_register (users={total_users}, scopes={total_scopes}, tr={NUM_TERA_REGIONS}): online_1T={:?} scopes_1B={:?} total_init={:?} rss_delta={:.1} MiB ({:.8} bytes/user) [online={:.4}MiB revoked={:.2}MiB scopes_act+flt={:.2}MiB scopes_ov={:.1}MiB rings={:.1}MiB accounted={:.1}MiB]",
+        online_elapsed,
+        home_scopes_elapsed,
+        reg_elapsed,
+        delta_kib as f64 / 1024.0,
+        bytes_per_user,
+        online_b as f64 / (1024.0 * 1024.0),
+        rev_b as f64 / (1024.0 * 1024.0),
+        sc_act_b as f64 / (1024.0 * 1024.0),
+        sc_ov_b as f64 / (1024.0 * 1024.0),
+        rings_b as f64 / (1024.0 * 1024.0),
+        total_accounted as f64 / (1024.0 * 1024.0),
+    );
+    assert!(
+        delta_kib < 128 * 1024,
+        "1T user + 1B scope base footprint must stay < 128 MiB for 2 GB RAM hosts (got {:.1} MiB)",
+        delta_kib as f64 / 1024.0
+    );
+
+    let pct = |v: &[u128], q: f64| v[((v.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
+
+    // Workload A: Live random churn across 1T u64 users (200k random disconnects/reconnects across [0..1T)).
+    let t_churn = Instant::now();
+    for k in 0..100_000u64 {
+        let uid = (k.wrapping_mul(9_999_991)) % total_users;
+        assert!(hub.mark_user_offline(uid));
+    }
+    for k in 0..100_000u64 {
+        let uid = (k.wrapping_mul(9_999_991)) % total_users;
+        assert!(hub.mark_user_online(uid));
+    }
+    let churn_elapsed = t_churn.elapsed();
+    assert_eq!(hub.online_user_count(), total_users);
+    let rss_churn = rss_kib().unwrap_or(0).saturating_sub(rss0);
+    println!(
+        "BENCH 1T_live_churn (200000 random connect/disconnects across 1T users): elapsed={:?} throughput={:.0} churn/s rss_delta={:.1}MiB",
+        churn_elapsed,
+        200_000.0 / churn_elapsed.as_secs_f64(),
+        rss_churn as f64 / 1024.0,
+    );
+
+    // Workload B: Single-event home fanout across 999.5M home scopes + 2-core batch dispatch across 1B scopes!
+    let frame = Bytes::from_static(
+        b"event: message.created\nid: 1\ndata: {\"conv\":\"c_1\",\"body\":\"hello 1T\"}\n\n",
+    );
+    let mut home_ns = Vec::with_capacity(10_000);
+    let t_h = Instant::now();
+    let mut h_pushes = 0usize;
+    for i in 0..10_000u64 {
+        let scope = multinational_scopes + ((i * 99_991) % (total_scopes - multinational_scopes));
+        let t0 = Instant::now();
+        h_pushes += hub.dispatch_scope(scope, i + 1, &frame);
+        home_ns.push(t0.elapsed().as_nanos());
+    }
+    let h_elapsed = t_h.elapsed();
+    home_ns.sort_unstable();
+    println!(
+        "BENCH 1T_home_subbit_fanout (10000 events across 999.5M scopes, tr_pushes={h_pushes}): elapsed={:?} throughput={:.0} events/s p50={:.2}us p95={:.2}us p99={:.2}us",
+        h_elapsed,
+        10_000.0 / h_elapsed.as_secs_f64(),
+        pct(&home_ns, 0.50),
+        pct(&home_ns, 0.95),
+        pct(&home_ns, 0.99),
+    );
+
+    let batch_total_events = 1_000_000usize;
+    let batch_pushes = Arc::new(AtomicUsize::new(0));
+    let t_batch = Instant::now();
+    std::thread::scope(|sc| {
+        for tid in 0..2u64 {
+            let h = hub.clone();
+            let f = frame.clone();
+            let bp = batch_pushes.clone();
+            sc.spawn(move || {
+                let per_thread = batch_total_events / 2;
+                let mut buf = Vec::with_capacity(256);
+                let mut local = 0usize;
+                for base in (0..per_thread).step_by(256) {
+                    buf.clear();
+                    for j in 0..256 {
+                        let idx = (base + j) as u64;
+                        let scope = multinational_scopes
+                            + ((idx * 10_007 + tid * 50_000_017) % (total_scopes - multinational_scopes));
+                        buf.push((scope, idx, f.clone()));
+                    }
+                    local += h.dispatch_batch(&buf);
+                }
+                bp.fetch_add(local, Ordering::Relaxed);
+            });
+        }
+    });
+    let batch_elapsed = t_batch.elapsed();
+    println!(
+        "BENCH 1T_batch_dispatch_2cores (events={batch_total_events} across 1B scopes, tr_pushes={}): elapsed={:?} throughput={:.0} events/s",
+        batch_pushes.load(Ordering::Relaxed),
+        batch_elapsed,
+        batch_total_events as f64 / batch_elapsed.as_secs_f64(),
+    );
+
+    // Workload C: Global broadcast reaching ALL 1,000,000,000,000 users (1,000 broadcasts).
+    let mut bcast_ns = Vec::with_capacity(1_000);
+    let t_bcast = Instant::now();
+    let mut bcast_pushes = 0usize;
+    for seq in 1..=1_000u64 {
+        let t0 = Instant::now();
+        bcast_pushes += hub.broadcast_all(seq, &frame);
+        bcast_ns.push(t0.elapsed().as_nanos());
+    }
+    let bcast_elapsed = t_bcast.elapsed();
+    assert_eq!(bcast_pushes, 1_000 * NUM_TERA_REGIONS);
+    bcast_ns.sort_unstable();
+    let naive_tb_per_bcast = (frame.len() as f64 * total_users as f64) / 1e12;
+    let core_kib_per_bcast = (frame.len() * NUM_TERA_REGIONS) as f64 / 1024.0;
+    println!(
+        "BENCH 1T_global_broadcast (1000 broadcasts to ALL 1T users): elapsed={:?} throughput={:.0} bcast/s p50={:.2}us p95={:.2}us p99={:.2}us core_bw={:.2}KiB/bcast (vs {:.1}TB naive = 99.99999997% saved)",
+        bcast_elapsed,
+        1_000.0 / bcast_elapsed.as_secs_f64(),
+        pct(&bcast_ns, 0.50),
+        pct(&bcast_ns, 0.95),
+        pct(&bcast_ns, 0.99),
+        core_kib_per_bcast,
+        naive_tb_per_bcast,
+    );
+
+    // Workload D: 2-core batch-amortized 1T-user presence storm (4,000,000 raw events -> 100k unique peers in 1k rooms).
+    let raw_events = 4_000_000usize;
+    let t_pres = Instant::now();
+    std::thread::scope(|sc| {
+        for tid in 0..2u64 {
+            let h = hub.clone();
+            sc.spawn(move || {
+                let per_thread = raw_events / 2;
+                let mut pkt = Vec::with_capacity(50);
+                let batches_per_thread = per_thread / 50;
+                for b in 0..batches_per_thread {
+                    let scope = (b % 1_000) as u64;
+                    pkt.clear();
+                    for p in 0..50u64 {
+                        let peer = p + tid * 50;
+                        pkt.push((
+                            scope,
+                            TeraPresenceDelta {
+                                user_id: 900_000_000_000 + scope * 100 + peer,
+                                x: ((b + p as usize) & 0x3FFF) as i16,
+                                y: (((b >> 3) + p as usize) & 0x3FFF) as i16,
+                                flags: 1,
+                                tool: 6,
+                            },
+                        ));
+                    }
+                    h.presence.ingest_batch(&pkt);
+                }
+            });
+        }
+    });
+    let ingest_elapsed = t_pres.elapsed();
+    let t_flush = Instant::now();
+    let batches = hub.presence.flush_batches();
+    let binary_bytes: usize = batches.iter().map(|(_, b)| b.len()).sum();
+    let batch_count = batches.len();
+    let (_, _, coalesced_peers) = hub.presence.stats();
+    assert_eq!(coalesced_peers, 100_000);
+    let pres_events: Vec<(u64, u64, Bytes)> = batches.into_iter().map(|(s, b)| (s, 99_999, b)).collect();
+    let pres_pushes = hub.dispatch_batch(&pres_events);
+    let flush_elapsed = t_flush.elapsed();
+    let raw_json_bytes = raw_events * 150;
+    let bw_reduction_pct = (1.0 - (binary_bytes as f64 / raw_json_bytes as f64)) * 100.0;
+    println!(
+        "BENCH 1T_presence_storm_2cores (raw_events={raw_events} -> peers={coalesced_peers} batches={batch_count}, tr_pushes={pres_pushes}): ingest={:?} ({:.0} raw_ev/s) flush+dispatch={:?} wire={:.1}KiB vs {:.1}MiB raw JSON ({:.2}% wire reduction)",
+        ingest_elapsed,
+        raw_events as f64 / ingest_elapsed.as_secs_f64(),
+        flush_elapsed,
+        binary_bytes as f64 / 1024.0,
+        raw_json_bytes as f64 / (1024.0 * 1024.0),
+        bw_reduction_pct,
+    );
+
+    // Workload E: Single-user O(1) revocation + Bulk 50,000-bot revocation out of 1T users.
+    let mut rev_ns = Vec::with_capacity(10_000);
+    for k in 0..10_000u64 {
+        let uid = (k.wrapping_mul(99_999_989) + 500_000_000_001) % total_users;
+        let t0 = Instant::now();
+        let ok = hub.revoke_user(uid);
+        rev_ns.push(t0.elapsed().as_nanos());
+        assert!(ok);
+        assert!(hub.is_revoked(uid));
+        assert!(!hub.is_user_online(uid));
+    }
+    rev_ns.sort_unstable();
+    let bulk_bots: Vec<u64> = (0..50_000u64)
+        .map(|k| (k.wrapping_mul(19_999_999) + 800_000_000_007) % total_users)
+        .collect();
+    let t_bulk_rev = Instant::now();
+    let bulk_n = hub.revoke_users_batch(&bulk_bots);
+    let bulk_rev_elapsed = t_bulk_rev.elapsed();
+    assert_eq!(bulk_n, 50_000);
+    let (_, rev_b_after, _, _, _) = hub.memory_breakdown_bytes();
+    println!(
+        "BENCH 1T_revocation (10k single + 50k bulk out of 1T users): single_p50={:.2}us single_p95={:.2}us bulk_50k={:?} ({:.0} rev/s) revoked_mem={:.2}MiB",
+        pct(&rev_ns, 0.50),
+        pct(&rev_ns, 0.95),
+        bulk_rev_elapsed,
+        50_000.0 / bulk_rev_elapsed.as_secs_f64(),
+        rev_b_after as f64 / (1024.0 * 1024.0),
+    );
+
+    // Workload F: Strict 2 GB-storage zigzag-delta binary WAL (2,000,000 persisted events under hard 4 MiB cap).
+    let wal_dir = tempfile::tempdir().unwrap();
+    let wal_cap: u64 = 4 * 1024 * 1024;
+    let mut wal = TeraEventWal::open(wal_dir.path(), wal_cap, 512 * 1024).unwrap();
+    let t_wal = Instant::now();
+    let mut raw_written_bytes = 0u64;
+    for i in 1..=2_000_000u64 {
+        raw_written_bytes += wal
+            .append(i, 1_780_000_000_000 + i, 900_000_000 + (i % 100_000_000), 950_000_000_000 + i, 2, b"ok")
+            .unwrap() as u64;
+    }
+    wal.flush().unwrap();
+    let wal_elapsed = t_wal.elapsed();
+    let bytes_per_rec = raw_written_bytes as f64 / 2_000_000.0;
+    let disk_after = wal.total_disk_bytes();
+    assert!(disk_after <= wal_cap);
+    println!(
+        "BENCH 1T_bounded_wal_storage (2000000 events, hard_cap=4.0MiB): elapsed={:?} throughput={:.0} rec/s avg={:.1}B/rec (vs ~450B SQLite+JSON = {:.1}% disk saved) retained_disk={:.2}MiB evicted_segs={}",
+        wal_elapsed,
+        2_000_000.0 / wal_elapsed.as_secs_f64(),
+        bytes_per_rec,
+        (1.0 - bytes_per_rec / 450.0) * 100.0,
+        disk_after as f64 / (1024.0 * 1024.0),
+        wal.evicted_segments(),
+    );
+
+    // Workload G: Concurrent 2-core 1T-user mixed event storm (600,000 ops across 1T users & 1B scopes).
+    let storm_ops_per_thread = 300_000usize;
+    let total_tr_pushes = Arc::new(AtomicUsize::new(0));
+    let t_storm = Instant::now();
+    std::thread::scope(|sc| {
+        for tid in 0..2u64 {
+            let h = hub.clone();
+            let f = frame.clone();
+            let pushes = total_tr_pushes.clone();
+            sc.spawn(move || {
+                let mut local_pushes = 0usize;
+                for i in 0..storm_ops_per_thread {
+                    let kind = i % 100;
+                    if kind < 65 {
+                        let scope = ((i + tid as usize * 333) % 2_000) as u64;
+                        h.presence.ingest(
+                            scope,
+                            TeraPresenceDelta {
+                                user_id: 980_000_000_000 + scope * 64 + (i % 64) as u64,
+                                x: (i & 0x1FFF) as i16,
+                                y: ((i >> 3) & 0x1FFF) as i16,
+                                flags: 1,
+                                tool: 2,
+                            },
+                        );
+                        if (i % 15_000) == 14_999 && tid == 0 {
+                            let (_, rp) = h.flush_presence_batches(i as u64);
+                            local_pushes += rp;
+                        }
+                    } else if kind < 90 {
+                        let scope = if (i & 7) == 0 {
+                            (i as u64 * 97 + tid * 13) % multinational_scopes
+                        } else {
+                            multinational_scopes
+                                + ((i as u64 * 99_991 + tid * 31) % (total_scopes - multinational_scopes))
+                        };
+                        local_pushes += h.dispatch_scope(scope, i as u64, &f);
+                    } else if kind < 95 {
+                        let uid = (400_000_000_000 + tid * 5_000_000_000 + (i as u64) * 17) % total_users;
+                        let _ = h.mark_user_offline(uid);
+                    } else if kind < 99 {
+                        let uid = (700_000_000_000 + tid * 5_000_000_000 + (i as u64) * 19) % total_users;
+                        if h.revoke_user(uid) {
+                            local_pushes += 1;
+                        }
+                    } else {
+                        local_pushes += h.broadcast_all(i as u64 + tid, &f);
+                    }
+                }
+                pushes.fetch_add(local_pushes, Ordering::Relaxed);
+            });
+        }
+    });
+    let storm_elapsed = t_storm.elapsed();
+    let (_, tail_rp) = hub.flush_presence_batches(999_999);
+    let final_pushes = total_tr_pushes.load(Ordering::Relaxed) + tail_rp;
+    let peak_rss_delta_kib = rss_kib().unwrap_or(0).saturating_sub(rss0);
+    let total_storm_ops = storm_ops_per_thread * 2;
+    println!(
+        "BENCH 1T_mixed_storm_2cores (ops={total_storm_ops}, tr_pushes={final_pushes}): elapsed={:?} sustained={:.0} ops/s peak_rss_delta={:.1} MiB ({:.8} bytes/user)",
+        storm_elapsed,
+        total_storm_ops as f64 / storm_elapsed.as_secs_f64(),
+        peak_rss_delta_kib as f64 / 1024.0,
+        (peak_rss_delta_kib * 1024) as f64 / total_users as f64,
+    );
+    assert!(
+        peak_rss_delta_kib < 160 * 1024,
+        "Peak RSS under 1T-user storm must stay < 160 MiB for 2 GB RAM hosts (got {:.1} MiB)",
+        peak_rss_delta_kib as f64 / 1024.0
+    );
+}
+
+
 
 
 

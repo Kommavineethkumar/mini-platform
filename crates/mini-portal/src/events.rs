@@ -1423,6 +1423,7 @@ pub struct EventHub {
     planetary: std::sync::OnceLock<Arc<crate::planetary::PlanetaryHub>>,
     global: std::sync::OnceLock<Arc<crate::global_scale::GlobalHub>>,
     hyper: std::sync::OnceLock<Arc<crate::hyper_scale::HyperHub>>,
+    tera: std::sync::OnceLock<Arc<crate::tera_scale::TeraHub>>,
 }
 
 impl Default for EventHub {
@@ -1451,6 +1452,7 @@ impl EventHub {
             planetary: std::sync::OnceLock::new(),
             global: std::sync::OnceLock::new(),
             hyper: std::sync::OnceLock::new(),
+            tera: std::sync::OnceLock::new(),
         }
     }
 
@@ -1491,6 +1493,19 @@ impl EventHub {
 
     pub fn hyper(&self) -> Option<&Arc<crate::hyper_scale::HyperHub>> {
         self.hyper.get()
+    }
+
+    /// Attaches a [`crate::tera_scale::TeraHub`] for 5-tier 1T-user tera-regional fanout.
+    /// Zero overhead when unattached (single relaxed pointer check on publish).
+    pub fn attach_tera(
+        &self,
+        hub: Arc<crate::tera_scale::TeraHub>,
+    ) -> Result<(), Arc<crate::tera_scale::TeraHub>> {
+        self.tera.set(hub)
+    }
+
+    pub fn tera(&self) -> Option<&Arc<crate::tera_scale::TeraHub>> {
+        self.tera.get()
     }
 
     /// Starts the single shared keepalive wheel task for this hub (1 timer task for 1M+ streams).
@@ -1932,12 +1947,54 @@ impl EventHub {
         }
     }
 
+    /// Routes an event into the attached [`crate::tera_scale::TeraHub`] (zero cost when unattached).
+    #[inline]
+    fn forward_to_tera(&self, ev: &Event) {
+        let Some(t) = self.tera.get() else {
+            return;
+        };
+        Self::forward_audience_to_tera(t, ev, &ev.audience);
+    }
+
+    fn forward_audience_to_tera(t: &crate::tera_scale::TeraHub, ev: &Event, audience: &Audience) {
+        match audience {
+            Audience::Org => {
+                let frame = ev.to_sse_bytes();
+                t.broadcast_all(ev.seq, &frame);
+            }
+            Audience::Workspace(w) => {
+                let key = format!("{}:ws:{w}", ev.org_id);
+                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Project(pr) => {
+                let key = format!("{}:proj:{pr}", ev.org_id);
+                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Conversation(c) | Audience::Message(c, _) => {
+                let key = format!("{}:conv:{c}", ev.org_id);
+                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::OrgAdmin => {
+                let key = format!("{}:admin", ev.org_id);
+                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::AgentRequest { .. } => {
+                let key = format!("{}:requests", ev.org_id);
+                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+            }
+            Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
+                Self::forward_audience_to_tera(t, ev, scope);
+            }
+        }
+    }
+
     /// `collab.presence`: sent to the open streams only. It gets no sequence number and is not kept, so
     /// heartbeats cannot flush the replay buffer.
     pub fn publish_collab_presence(&self, d: CollabDraft) {
         let has_planetary = self.planetary.get().is_some();
         let has_global = self.global.get().is_some();
         let has_hyper = self.hyper.get().is_some();
+        let has_tera = self.tera.get().is_some();
         let live_bus = match self.slot(&d.org_id) {
             OrgSlot::Live(bus) => Some(bus),
             OrgSlot::Pruned(_) => None,
@@ -1952,7 +2009,7 @@ impl EventHub {
         } else {
             (0, false, false)
         };
-        if !has_topics && !has_legacy && !has_planetary && !has_global && !has_hyper {
+        if !has_topics && !has_legacy && !has_planetary && !has_global && !has_hyper && !has_tera {
             return;
         }
         let d = d.into_draft("collab.presence");
@@ -1979,6 +2036,9 @@ impl EventHub {
         }
         if has_hyper {
             self.forward_to_hyper(&ev);
+        }
+        if has_tera {
+            self.forward_to_tera(&ev);
         }
         if let Some(bus) = live_bus {
             if has_topics {
@@ -2043,6 +2103,9 @@ impl EventHub {
         }
         if self.hyper.get().is_some() {
             self.forward_to_hyper(&ev);
+        }
+        if self.tera.get().is_some() {
+            self.forward_to_tera(&ev);
         }
     }
 
@@ -3933,5 +3996,60 @@ mod tests {
             .map(|r| hyper.hyper_region(r as u8).delivered_count())
             .sum();
         assert_eq!(total_delivered, 2 + 1 + NUM_HYPER_REGIONS as u64);
+    }
+
+    #[test]
+    fn tera_bridge_forwards_published_and_ephemeral_events() {
+        use crate::tera_scale::{TeraHub, NUM_TERA_REGIONS};
+        let hub = EventHub::new();
+        let tera = Arc::new(TeraHub::new(1_000_000_000_000, 1024));
+        hub.attach_tera(tera.clone()).ok().unwrap();
+
+        let ws_scope = tera.intern_scope("o:ws:ws_tera").unwrap();
+        tera.subscribe_scope_tera_region(ws_scope, 11);
+        tera.subscribe_scope_tera_region(ws_scope, 222);
+
+        let conv_scope = tera.intern_scope("o:conv:c_tera").unwrap();
+        tera.subscribe_scope_tera_region(conv_scope, 77);
+
+        hub.publish_collab_presence(CollabDraft {
+            org_id: "o".into(),
+            actor_id: "u999999999999".into(),
+            workspace_id: "ws_tera".into(),
+            project_id: None,
+            target_id: "dev.mini.canvas/main".into(),
+            data: json!({"x": 1, "y": 2}),
+        });
+        assert_eq!(tera.tera_region(11).delivered_count(), 1);
+        assert_eq!(tera.tera_region(222).delivered_count(), 1);
+        assert_eq!(tera.tera_region(77).delivered_count(), 0);
+
+        hub.publish_message_created(MessageDraft {
+            org_id: "o".into(),
+            actor_id: "u1".into(),
+            conversation_id: "c_tera".into(),
+            seq: 1,
+            workspace_id: None,
+            project_id: None,
+            data: json!({"body": "hello 1T"}),
+        });
+        assert_eq!(tera.tera_region(77).delivered_count(), 1);
+
+        hub.publish(Draft {
+            org_id: "o".into(),
+            kind: "org.updated",
+            audience: Audience::Org,
+            at: now_ms(),
+            actor_id: Some("u1".into()),
+            target_kind: "org".into(),
+            target_id: "o".into(),
+            workspace_id: None,
+            project_id: None,
+            data: json!({"name": "Acme Tera"}),
+        });
+        let total_delivered: u64 = (0..NUM_TERA_REGIONS)
+            .map(|r| tera.tera_region(r as u8).delivered_count())
+            .sum();
+        assert_eq!(total_delivered, 2 + 1 + NUM_TERA_REGIONS as u64);
     }
 }
