@@ -115,6 +115,33 @@ describe("WorktreeDoneCard", () => {
     expect(c.removeWorktree).toHaveBeenCalledExactlyOnceWith("chat-1", { deleteBranch: true, force: true });
   });
 
+  it("does not remove a worktree when Cancel wins before the confirmation repaints", async () => {
+    const c = ctl({ diffFiles: [dfile("src/login.ts")] });
+    await show(c);
+    await act(() => button("Remove worktree…").click());
+    await act(() => {
+      const confirmation = button("Remove");
+      button("Cancel").click();
+      confirmation.click();
+    });
+    expect(c.removeWorktree).not.toHaveBeenCalled();
+  });
+
+  it("does not carry a removal confirmation over to a replacement worktree", async () => {
+    const c = ctl({ diffFiles: [dfile("src/login.ts")] });
+    await show(c);
+    await act(() => button("Remove worktree…").click());
+    const previous = button("Remove");
+    const next = { ...conv, id: "chat-next", worktree: { ...WT, path: "/repo/.mini/worktrees/next", branch: "mini/next" } };
+    await act(async () => {
+      render(<WorktreeDoneCard c={c as never} conv={next} run={run} running={false} />, root);
+      const stale = [...root.querySelectorAll("button")].find(b => b.textContent === "Remove");
+      stale?.click();
+      if (stale !== previous) previous.click();
+    });
+    expect(c.removeWorktree).not.toHaveBeenCalled();
+  });
+
   it("offers no merge (host.git has none) and keeps actions off while a run goes", async () => {
     const c = ctl({ diffFiles: [dfile("src/login.ts")] });
     await show(c, true);
