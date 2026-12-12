@@ -6,6 +6,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, FilePicker, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
+import { bare } from "../util";
 import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
 import {
   bundleFileName, countsText, eligibleArtifacts, identityMap, initialChoice, parseBundle, receiptSummary,
@@ -162,7 +163,16 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
     try {
       await wrap(() => run(
         { done: (r: ImportReceipt) => r.alreadyImported ? "Already imported; nothing new was created." : `Imported ${r.project.name}` },
-        async () => { const r = await api.importProject(selected.workspaceId, { bundle: picked.bundle, identityMap: reviewedMap, name: selected.name.trim() || undefined }); setReceipt(r); return r; },
+        async () => {
+          const r = await api.importProject(selected.workspaceId, { bundle: picked.bundle, identityMap: reviewedMap, name: selected.name.trim() || undefined });
+          const { exportId, payloadSha256 } = picked.bundle.manifest;
+          if (r?.exportId !== exportId || r.payloadSha256 !== payloadSha256 || !r.project?.id ||
+              bare(r.project.workspaceId) !== bare(selected.workspaceId)) {
+            throw new Error("Portal did not confirm the exact project import. Check the destination workspace before trying again.");
+          }
+          setReceipt(r);
+          return r;
+        },
         onImported,
       ));
     } finally { importing.current = false; }
