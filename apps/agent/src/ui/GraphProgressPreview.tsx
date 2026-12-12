@@ -19,12 +19,13 @@ export function GraphProgressPreview({ c, observe }: { c: Controller; observe: (
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const sequence = useRef(0);
+  const resetPreview = () => {
+    sequence.current++; lock.current = false;
+    setSnapshot(undefined); setBusy(false); setFailed(false);
+  };
   useEffect(() => {
     live.current = true;
-    const off = c.mini.on("context", () => {
-      sequence.current++; lock.current = false;
-      setSnapshot(undefined); setBusy(false); setFailed(false);
-    });
+    const off = c.mini.on("context", resetPreview);
     return () => { live.current = false; sequence.current++; off(); };
   }, [c]);
 
@@ -53,7 +54,7 @@ export function GraphProgressPreview({ c, observe }: { c: Controller; observe: (
       <p role="status">{progressStatusLabel[snapshot.status]} · Observed <time dateTime={at.toISOString()}>{at.toLocaleString()}</time></p>
       <p>This is a point-in-time status, not live progress or proof of a change. Nothing was shared.</p>
       {!busy && <GraphProgressSenderReview c={c} snapshot={snapshot} />}
-      <Button size="sm" disabled={busy} onClick={() => setSnapshot(undefined)}>Close preview</Button>
+      <Button size="sm" onClick={resetPreview}>Close preview</Button>
     </section>}
     {!snapshot && !busy && <GraphProgressSenderReview c={c} />}
   </div>;
