@@ -551,6 +551,20 @@ describe("controller review steps (Prompt 35)", () => {
     expect(sent).toEqual([]);
   });
 
+  it("reviews the blocked turn's own message even when a newer message has the same timestamp", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const blocked = { id: "blocked-run", conversationId: conv.id, startedAt: 10, prompt: "Stored original" } as Run;
+    const withTurns: Conversation = { ...conv, items: [
+      { kind: "user", id: "original", at: 10, text: "Review this original message" },
+      { kind: "run", id: "blocked-row", at: 10, runId: blocked.id },
+      { kind: "user", id: "later", at: 10, text: "Different newer message" },
+    ] };
+    const { h, sent } = fakeHost(p, withTurns);
+    await reviews.reviewRunAgain(h, blocked);
+    expect(h.state.contextReview?.text).toBe("Review this original message");
+    expect(sent).toEqual([]);
+  });
+
   it("a reopened draft whose file changed is marked and cannot launch until reviewed again", async () => {
     const body = { current: "ALPHA-RULES" };
     const p = agentsHost(body);
