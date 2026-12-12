@@ -58,7 +58,7 @@ it("does not restore files from a dismissed Agent receipt review", async () => {
   const el = document.createElement("div");
   document.body.append(el);
   const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => opts?.dryRun ?
-    { restored: 0, errors: [], steps: [{ op: "restore", path: "fixture.txt" }] } : { restored: 1, errors: [] });
+    { restored: 0, errors: [], steps: [{ op: "restore", path: "fixture.txt", action: "editor.write.v1" }] } : { restored: 1, errors: [] });
   const controller = { restoreCheckpointFiles: restore } as unknown as Controller;
   const checkpoint = { id: "receipt-review", runId: "fixture", label: "Fixture review", itemCount: 0, historyLength: 0, createdAt: 0,
     files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
@@ -76,7 +76,7 @@ it("does not restore files from a dismissed Agent receipt review", async () => {
     await vi.waitFor(() => expect(button()?.disabled).toBe(false));
     const fresh = must(button(), "fresh restore button");
     await act(async () => { fresh.click(); fresh.click(); });
-    expect(writes()).toEqual([["receipt-review", {}]]);
+    expect(writes()).toEqual([["receipt-review", { targets: [{ path: "fixture.txt", action: "editor.write.v1" }] }]]);
   } finally {
     await act(() => render(null, el));
     el.remove();
@@ -237,6 +237,36 @@ it.each(["did not save", "saved but lost the reply"] as const)("reports a comple
     expect(status()).toContain("Mini could not confirm that this chat was updated.");
     expect(within(root, "Undo")).toBeUndefined();
   } finally { record.mockRestore(); }
+});
+
+it.each(["unreadable", "changed"] as const)("Agent receipt restores only reviewed files when a skipped %s file becomes eligible", async skip => {
+  const cp = { id: "two-file-review", runId: "r2", label: "Two file review", itemCount: 3, historyLength: 2, createdAt: 2,
+    files: [snap("q3.csv", "q1", "q2", 10), snap("budgets.md", "b1", "b2", 20)] };
+  const { c, mini, files, invoked } = await setup({ conv: chat({ checkpoints: [cp] }) });
+  const cap = mini.cap.bind(mini);
+  let cannotRead = skip === "unreadable";
+  if (skip === "changed") files.set("budgets.md", "teammate edits");
+  const read = vi.spyOn(mini, "cap").mockImplementation(async (name, op, arg) => {
+    if (cannotRead && name === "actions.invoke" && op === "invoke" && arg.action === "editor.read.v1" && arg.input.path === "budgets.md") {
+      throw new Error("Fixture file reader unavailable");
+    }
+    return cap(name, op, arg);
+  });
+  try {
+    await act(() => render(<Rewind c={c} cp={cp} locked={false} />, root));
+    await click(root.querySelector('button[aria-label="Review what undoing would do: Two file review"]'));
+    const review = () => document.querySelector<HTMLElement>(".ag-rewind");
+    await vi.waitFor(() => expect(review()?.textContent).toContain(skip === "unreadable"
+      ? "Cannot verify whether the file changed" : "It was changed after the run."));
+    expect(invoked.filter(action => action === "editor.write.v1")).toEqual([]);
+    cannotRead = false;
+    files.set("budgets.md", "b2"); // It now passes a fresh comparison, but was not included in what the person reviewed.
+    await click(within(review(), "Restore files"));
+    await vi.waitFor(() => expect(review()?.textContent).toContain("Put back"));
+    expect(files.get("q3.csv")).toBe("q1");
+    expect(files.get("budgets.md")).toBe("b2");
+    expect(invoked.filter(action => action === "editor.write.v1")).toEqual(["editor.write.v1"]);
+  } finally { read.mockRestore(); }
 });
 
 describe("checkpoints: the turn picker", () => {

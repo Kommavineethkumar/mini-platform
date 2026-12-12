@@ -416,6 +416,12 @@ describe("PageView", () => {
 describe("PageView links", () => {
   const anchors = () => [...host.querySelectorAll<HTMLAnchorElement>(".page .linkLayer a")];
   const boxOf = (a: HTMLElement) => [a.style.left, a.style.top, a.style.width, a.style.height];
+  const finishPicture = async (draws: Draw[]) => {
+    const draw = draws.at(-1);
+    if (!draw || draw.cancelled) throw new Error("missing current page draw");
+    draw.finish();
+    await flush();
+  };
   /** A promise the test settles by hand. */
   const later = <T,>() => {
     let resolve!: (v: T) => void, reject!: (e: unknown) => void;
@@ -432,11 +438,33 @@ describe("PageView links", () => {
     expect([...el().children].map((c) => c.tagName.toLowerCase() + (c.className ? `.${c.className}` : ""))).toEqual(["canvas", "div.textLayer"]);
   });
 
-  it("with onLink, reads annotations once and draws the links after the text layer; a click reports the target", async () => {
-    const { at, el, getAnnotations } = setup();
+  it("does not put a clickable or tabbable link on a page until its picture is visible", async () => {
+    const { at, draws, drawn, getAnnotations } = setup();
     const onLink = vi.fn();
     await act(async () => { at(1, { onLink }); });
     await flush();
+    expect(getAnnotations).toHaveBeenCalledOnce();
+    expect(drawn()).toBe(false);
+    expect(anchors()).toHaveLength(0);
+
+    const paint = draws[0];
+    if (!paint) throw new Error("missing page draw");
+    paint.finish();
+    await flush();
+    expect(drawn()).toBe(true);
+    const [link] = anchors();
+    if (!link) throw new Error("missing painted link");
+    expect(link.tabIndex).toBe(0);
+    await act(() => link.click());
+    expect(onLink).toHaveBeenCalledExactlyOnceWith({ kind: "url", url: "https://example.com/" });
+  });
+
+  it("with onLink, reads annotations once and draws the links after the text layer; a click reports the target", async () => {
+    const { at, el, draws, getAnnotations } = setup();
+    const onLink = vi.fn();
+    await act(async () => { at(1, { onLink }); });
+    await flush();
+    await finishPicture(draws);
     expect(getAnnotations).toHaveBeenCalledTimes(1);
     const kids = [...el().children];
     expect(kids.indexOf(el().querySelector(".linkLayer")!)).toBe(kids.indexOf(el().querySelector(".textLayer")!) + 1);
@@ -450,74 +478,85 @@ describe("PageView links", () => {
   });
 
   it("follows zoom and rotation without reading annotations again; a new gen reads them again", async () => {
-    const { at, getAnnotations } = setup();
+    const { at, draws, getAnnotations } = setup();
     const onLink = vi.fn();
     await act(async () => { at(1, { onLink }); });
     await flush();
     await act(async () => { at(2.5, { onLink }); });
     await flush();
+    await finishPicture(draws);
     expect(boxOf(anchors()[0]!)).toEqual(["10%", "60%", "50%", "20%"]);
     // Turned 90° clockwise the page is 150 × 100: x' = y, y' = x.
     await act(async () => { at(2.5, { onLink, rotation: 90 }); });
     await flush();
+    await finishPicture(draws);
     expect(boxOf(anchors()[0]!)).toEqual(["20%", "10%", "20%", "50%"]);
     // 180°: x' = w - x, y' = y.
     await act(async () => { at(1, { onLink, rotation: 180 }); });
     await flush();
+    await finishPicture(draws);
     expect(boxOf(anchors()[0]!)).toEqual(["40%", "20%", "50%", "20%"]);
     // 270°: x' = h - y, y' = w - x, so the corners come back reversed.
     await act(async () => { at(1, { onLink, rotation: 270 }); });
     await flush();
+    await finishPicture(draws);
     expect(boxOf(anchors()[0]!)).toEqual(["60%", "40%", "20%", "50%"]);
     expect(getAnnotations).toHaveBeenCalledTimes(1);
 
     await act(async () => { at(1, { onLink, gen: 2 }); });
     await flush();
+    await finishPicture(draws);
     expect(getAnnotations).toHaveBeenCalledTimes(2);
     expect(anchors()).toHaveLength(1);
   });
 
   it("adds the page's own /Rotate to the reader's rotation", async () => {
-    const { at, getAnnotations } = setup(90);
+    const { at, draws, getAnnotations } = setup(90);
     const onLink = vi.fn();
+    const shape = { w: 150, h: 100 }; // the intrinsic page size already includes its own rotation
     // /Rotate 90, reader 0: total 90, the page shows 150 × 100 and x' = y, y' = x. [10, 30, 60, 60] has corners (30, 10)
     // and (60, 60): 30/150 = 20% in, 10/100 = 10% down, 30/150 = 20% wide, 50/100 = 50% tall. Without /Rotate it would be
     // the upright box, 10% 60% 50% 20%.
-    await act(async () => { at(1, { onLink }); });
+    await act(async () => { at(1, { onLink, shape }); });
     await flush();
+    await finishPicture(draws);
     expect(boxOf(anchors()[0]!)).toEqual(["20%", "10%", "20%", "50%"]);
     // /Rotate 90, reader 90: total 180, 100 × 150 and x' = w - x, y' = y: corners (90, 30) and (40, 60), so 40% in, 20% down,
     // 50% wide, 20% tall. Without /Rotate it would be the 90° box above.
-    await act(async () => { at(1, { onLink, rotation: 90 }); });
+    await act(async () => { at(1, { onLink, rotation: 90, shape }); });
     await flush();
+    await finishPicture(draws);
     expect(boxOf(anchors()[0]!)).toEqual(["40%", "20%", "50%", "20%"]);
     expect(getAnnotations).toHaveBeenCalledTimes(1);
   });
 
   it("shows the links only while the page is live, and brings them back without reading them again", async () => {
-    const { at, getAnnotations } = setup();
+    const { at, draws, getAnnotations } = setup();
     const onLink = vi.fn();
     await act(async () => { at(1, { onLink }); });
     await flush();
+    await finishPicture(draws);
     expect(host.querySelector(".linkLayer")).not.toBeNull();
     await act(async () => { at(1, { onLink, live: false }); });
     await flush();
     expect(host.querySelector(".linkLayer")).toBeNull();
     await act(async () => { at(1, { onLink }); });
     await flush();
+    await finishPicture(draws);
     expect(host.querySelector(".linkLayer")).not.toBeNull();
     expect(anchors()).toHaveLength(1);
     expect(getAnnotations).toHaveBeenCalledTimes(1);
   });
 
   it("reports a click to the newest onLink", async () => {
-    const { at, getAnnotations } = setup();
+    const { at, draws, getAnnotations } = setup();
     const a = vi.fn();
     const b = vi.fn();
     await act(async () => { at(1, { onLink: a }); });
     await flush();
     await act(async () => { at(1, { onLink: b }); });
     await flush();
+    await finishPicture(draws);
     await act(async () => { anchors()[0]!.click(); });
     expect(b).toHaveBeenCalledTimes(1);
     expect(a).not.toHaveBeenCalled();
@@ -551,7 +590,7 @@ describe("PageView links", () => {
   });
 
   it("does not read annotations while the page is not live", async () => {
-    const { at, getAnnotations } = setup();
+    const { at, draws, getAnnotations } = setup();
     const onLink = vi.fn();
     await act(async () => { at(1, { onLink, live: false }); });
     await flush();
@@ -563,6 +602,7 @@ describe("PageView links", () => {
     await act(async () => { at(1, { onLink }); });
     await flush();
     expect(getAnnotations).toHaveBeenCalledTimes(1);
+    await finishPicture(draws);
     expect(anchors()).toHaveLength(1);
   });
 
@@ -590,7 +630,7 @@ describe("PageView links", () => {
   });
 
   it("drops a result that arrives after the page stops being live or changes gen", async () => {
-    const { at, getAnnotations } = setup();
+    const { at, draws, getAnnotations } = setup();
     const onLink = vi.fn();
     const first = later<PdfAnnotation[]>();
     getAnnotations.mockImplementationOnce(() => first.promise);
@@ -609,6 +649,7 @@ describe("PageView links", () => {
     expect(host.querySelector(".linkLayer")).toBeNull();
     await act(async () => { again.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://again.example/" }]); });
     await flush();
+    await finishPicture(draws);
     expect(anchors().map((a) => a.title)).toEqual(["https://again.example/"]);
 
     const second = later<PdfAnnotation[]>();
@@ -618,6 +659,7 @@ describe("PageView links", () => {
     await flush();
     await act(async () => { second.resolve([{ subtype: "Link", rect: [0, 0, 10, 10], url: "https://stale.example/" }]); });
     await flush();
+    await finishPicture(draws);
     expect(anchors().map((a) => a.title)).toEqual(["https://example.com/"]);
     // first, again, second (gen 2) and gen 3's own read. Kept, gen 2's late result would replace gen 3's links; `linksNow`
     // hides it, but the page would then read a fifth time.

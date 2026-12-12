@@ -357,3 +357,18 @@ describe("fullscreen", () => {
     expect(onExit).not.toHaveBeenCalled();
   });
 });
+
+it("lets the visible page's Retry button retry without advancing the presentation", async () => {
+  const retry = vi.fn();
+  await act(() => render(
+    <Presentation page={3} pages={12} onGo={onGo} onExit={onExit}>
+      <div class="page-error"><p>This page could not be shown</p><button type="button" onClick={retry}><span>Retry</span></button></div>
+    </Presentation>, host));
+  const label = host.querySelector(".page-error button span");
+  if (!label) throw new Error("missing Retry button");
+  fire(label, "click");
+  expect(retry).toHaveBeenCalledOnce();
+  expect(onGo).not.toHaveBeenCalled();
+  fire(root(), "click");
+  expect(onGo).toHaveBeenCalledExactlyOnceWith(4);
+});

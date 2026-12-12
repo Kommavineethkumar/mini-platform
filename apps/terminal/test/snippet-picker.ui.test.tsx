@@ -64,3 +64,35 @@ it("uses the new query and arrow selection even before the list repaints", async
     root.remove();
   }
 });
+
+it("does not insert a snippet from an unfinished search composition", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const pick = vi.fn();
+  try {
+    await act(() => render(<SnippetPicker snippets={[
+      { id: "draft", name: "仮", text: "unfinished fixture", run: false },
+      { id: "final", name: "確定", text: "finished fixture", run: false },
+    ]} ended={false} onPick={pick} onSave={() => {}} onClose={() => {}} />, root));
+    const search = root.querySelector<HTMLInputElement>('[aria-label="Search snippets"]');
+    if (!search) throw new Error("Missing snippet search");
+    const enter = () => search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await act(() => {
+      search.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      search.value = "仮";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const option = root.querySelector<HTMLElement>('[role="option"]');
+    if (!option?.textContent?.includes("unfinished fixture")) throw new Error("Missing uncommitted result");
+    await act(() => { option.click(); enter(); });
+    expect(pick).not.toHaveBeenCalled();
+    await act(() => {
+      search.value = "確定";
+      search.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確定" }));
+      enter();
+    });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("finished fixture", false);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

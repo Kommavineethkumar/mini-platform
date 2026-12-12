@@ -455,6 +455,11 @@ export function App() {
       bookmarkWorkspace = mini.context?.workspace;
       folderRequest.current++;
       settledListing.current = undefined;
+      // Don't carry a checkpoint list, loading state, or reviewed restore into a different workspace.
+      closeCheckpoints();
+      checkpointScope.current = undefined;
+      setCheckpointRows([]);
+      setCheckpointList("loading");
       noFolderLookup.current++;
       folderSeen.current = false;
       folderListing.current = false;

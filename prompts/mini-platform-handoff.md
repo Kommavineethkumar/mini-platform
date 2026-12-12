@@ -16497,7 +16497,7 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 ## Prompt 1915: Preserve unsaved Team Board notes across one teammate’s reconnect
 
-**Status:** Planned. Existing mounted tests inject a reconnect, and the installed suite has a shared Portal outage test; neither proves this one-client installed flow. A narrower SDK/API test can verify independent event interruption and field merge without proving UI draft retention.
+**Status:** Narrower SDK/API rehearsal passed twice (matching receipt SHA-256 `fa6cc6da87872e6390d1471255890a7f77fd4920b40a07b80cd98ae98ba873ef`). One fixture client closed only its SDK event socket; its teammate kept writing. After reconnect, no passive task write occurred and one explicit Notes edit preserved the teammate's changes on the exact task. Both fresh reads matched, and the same-title decoy was untouched. This does not prove in-memory draft preservation, automatic UI refresh, or a Host-to-Portal outage. The repeatable opt-in `--board-sdk-gap` is on main (`4c32bc34b`) and passed twice again with matching receipts (SHA-256 beginning `6b2788cc`); both existing Workshop modes passed too. Installed UI acceptance remains open.
 
 **Prompt:** Use two separate disposable installed Mini profiles with ordinary invited teammates in the same shared project. In the first, open an exact task and type unsaved notes. Interrupt only that client’s link, keeping the second online. From the second client, edit the same task’s title and blocker. Reconnect the first client without reopening its task sheet, confirm the updated title and blocker and the unchanged unsaved notes, and confirm that reconnection caused no task write. Then explicitly Save the notes once. Verify the exact task has both sets of edits, both teammates agree on readback, and a same-titled task in another project is unchanged.
 
@@ -16510,3 +16510,83 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Resolve text and embedded bookmarks independently while preserving current-document guards and bookmark priority when the outline becomes available.
 
 **Verification:** 111 focused Reader tests and TypeScript passed. No native PDF test.
+
+## Prompt 1917: Align Terminal history highlighting with Unicode text
+
+**Status:** Verified on main (8c981cbf0). Not deployed.
+
+**Prompt:** Map offsets back to the original display string when case folding expands a character. Preserve match and insertion behavior.
+
+**Verification:** 12 Terminal tests and strict TypeScript passed. No command ran.
+
+## Prompt 1918: Do not use a bare Files filename as its extension
+
+**Status:** Verified on main (8ebadd629). Not deployed.
+
+**Prompt:** Only select specialized previews from real basename suffixes. Extensionless readable files such as pdf, png, json, and csv render as text.
+
+**Verification:** 124 Files tests and TypeScript passed. Mocked files only.
+
+## Prompt 1919: Do not stop Browser thumbnails after intermittent failures
+
+**Status:** Verified on main (94dfc8525). Not deployed.
+
+**Prompt:** Reset the failure streak when the current thumbnail is saved. Keep the existing no-support and consecutive-failure cutoff.
+
+**Verification:** 30 Browser tests and TypeScript passed. No actual sites captured.
+
+## Prompt 1920: Preserve a child Agent’s exact completion when its trace cannot reopen
+
+**Status:** Verified on main (dbd3e83a9). Not deployed.
+
+**Prompt:** Use the parent’s recorded delivery for the same child ID when it already knows completion or cancellation. Fall back to a trace read only when there is no delivery.
+
+**Verification:** 67 focused Agent tests and TypeScript passed. No model provider used.
+
+## Prompt 1921: Keep the finished text when saving Terminal Profiles
+
+**Status:** Verified on main (456d65f2e). Not deployed.
+
+**Prompt:** Capture the finalized editor value at composition end so immediately pressing Keep and Save cannot persist partial text.
+
+**Verification:** 9 rendered mocks and strict TypeScript passed. No real profile written.
+
+## Prompt 1922: Stop the Browser Labs listing spinner if the renderer does not answer
+
+**Status:** Verified on main (070ff4e12). Not deployed.
+
+**Prompt:** After a bounded wait, show the existing unread fallback. Do not substitute a late result or start another read.
+
+**Verification:** 41 Browser tests and TypeScript passed. No real store page read.
+
+## Prompt 1923: Close stale Files Checkpoints panels on workspace switch
+
+**Status:** Verified on main (79d239d75). Not deployed.
+
+**Prompt:** Retire the prior workspace’s list and pending loading state. Opening the panel again reads only the new workspace.
+
+**Verification:** 67 Files tests and TypeScript passed. No actual snapshot accessed.
+
+## Prompt 1924: Wait for finalized text before selecting a Terminal snippet
+
+**Status:** Verified on main (75c65baf3). Not deployed.
+
+**Prompt:** Block selection while the search is composing; use the committed query on a fresh click or Enter.
+
+**Verification:** 8 Terminal UI tests and TypeScript passed. No command run.
+
+## Prompt 1925: Show PDF links only once the Reader page is visible
+
+**Status:** Verified on main (98cc0c7c7). Not deployed.
+
+**Prompt:** Prefetch annotations as before, but hold keyboard and pointer links until there is a drawn page or a retained visible bitmap.
+
+**Verification:** 170 Reader tests and TypeScript passed. No actual URL opened.
+
+## Prompt 1926: Clear Browser Find results on a same-address reload
+
+**Status:** Verified on main (ff47dd196). Not deployed.
+
+**Prompt:** Fence search results and count to the rendered document instance, not just tab and URL. Do not clear an unreviewed replacement page.
+
+**Verification:** 84 Browser tests and TypeScript passed. Native address click-away remains separate.

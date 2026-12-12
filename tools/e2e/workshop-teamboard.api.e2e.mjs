@@ -1,9 +1,11 @@
 // Opt-in, synthetic API-only. Never launches a browser or builds/downloads fixtures.
-// env -i PATH=/usr/bin:/bin TMPDIR=/tmp <absolute-node> tools/e2e/workshop-teamboard.api.e2e.mjs INPUT_JSON INPUT_SHA256 [--restart-teammate]
+// env -i PATH=/usr/bin:/bin TMPDIR=/tmp <absolute-node> tools/e2e/workshop-teamboard.api.e2e.mjs INPUT_JSON INPUT_SHA256 [--restart-teammate | --board-sdk-gap]
 // INPUT_JSON pins sourceCommit, host/portal { path, sha256 }, catalog { commit, path, sha256 },
 // and packages [{ id, version, sha256, path, files: { archiveMemberPath: sha256 } }] for Canvas and Team Board, in that order.
 // Generate files from the exact verified archives (not from the installed tree). Paths may be relative to INPUT_JSON.
 // --restart-teammate adds readback after restarting only the owned teammate Host with the same disposable profile.
+// --board-sdk-gap installs Board only and requires sdk { commit, path, sha256 } in INPUT_JSON.
+// See teamboard-sdk-gap.md for preparing the pinned SDK bundle and for the exact acceptance boundary.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -12,12 +14,14 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/p
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { guardedHostFixture } from "./guarded-host-fixture.ts";
+import { boardSdkGap } from "./teamboard-sdk-gap.mjs";
 
 if (process.platform === "darwin") delete process.env.__CF_USER_TEXT_ENCODING;
 const [inputPath, inputSha, mode] = process.argv.slice(2);
 const restartTeammate = mode === "--restart-teammate";
+const sdkGap = mode === "--board-sdk-gap";
 assert(process.execArgv.length === 0 && ((process.argv.length === 4 && mode === undefined) ||
-  (process.argv.length === 5 && restartTeammate)) &&
+  (process.argv.length === 5 && (restartTeammate || sdkGap))) &&
   Object.keys(process.env).every(key => key === "PATH" || key === "TMPDIR") &&
   process.env.PATH === "/usr/bin:/bin" && isAbsolute(process.env.TMPDIR ?? ""),
   "Launch with the documented sterile environment, input path and exact input SHA-256.");
@@ -55,9 +59,17 @@ async function loadInputs() {
     assert(Object.entries(app.files).every(([member, sha]) => safeMember(member) && isSha(sha)));
     return { ...app, capabilities: listing.manifest.capabilities.map(cap => cap.id).sort() };
   }));
-  return { input, host, portal, apps };
+  let sdk;
+  if (sdkGap) {
+    assert.match(input.sdk.commit, /^[a-f0-9]{40}$/);
+    const sdkBytes = await pinnedFile(fromInput(input.sdk), input.sdk.sha256);
+    sdk = await import(`data:text/javascript;base64,${sdkBytes.toString("base64")}`);
+    assert.equal(typeof sdk.HostClient, "function");
+    assert.equal(typeof sdk.EventsSocket, "function");
+  }
+  return { input, host, portal, apps, sdk };
 }
-const { input, host, portal, apps } = await loadInputs().catch(() => { throw new Error("Pinned API rehearsal inputs did not match; no fixtures started."); });
+const { input, host, portal, apps, sdk } = await loadInputs().catch(() => { throw new Error("Pinned API rehearsal inputs did not match; no fixtures started."); });
 
 const root = await mkdtemp(join(await realpath(process.env.TMPDIR), "mini-workshop-api-"));
 const ownedHosts = [];
@@ -310,33 +322,41 @@ try {
   assert(localId(outsider.token));
   const control = await call("GET", "/me", outsider.token);
   assert.deepEqual(orgRoles(control.orgs), [[org.id, "member", [[outside, "member"]]]]);
-  for (const app of apps) ownedHosts.push(await guardedHostFixture(host, app.id, apiError, { ownedTmpRoot: root }));
+  const installApps = sdkGap ? [apps[1]] : apps;
+  for (const app of (sdkGap ? [apps[1], apps[1]] : apps)) {
+    ownedHosts.push(await guardedHostFixture(host, app.id, apiError, { ownedTmpRoot: root }));
+  }
   const a = await connect(ownedHosts[0], pa, address, org.id, workspace, 1);
   let b = await connect(ownedHosts[1], pb, address, org.id, workspace, 2);
   assert.equal(new Set([address, a.origin, b.origin]).size, 3);
   assert.notEqual(a.profile, b.profile); assert.notEqual(a.wanted.account, b.wanted.account);
   assert.equal(new Set([a.user, b.user, control.user.id]).size, 3);
   const installed = [];
-  for (const device of [a, b]) for (const app of apps) installed.push(await install(device, app));
+  for (const device of [a, b]) for (const app of installApps) installed.push(await install(device, app));
   const reopenTeammate = restartTeammate ? async () => {
     const restart = await restartMember(ownedHosts[1], b, a, address);
     b = restart.reopened;
     return restart;
   } : undefined;
-  const actions = await runActions(a, b, org.id, workspace, outsider.token, call, reopenTeammate);
+  const actions = sdkGap
+    ? await boardSdkGap({ a, b, workspace, app: apps[1], sdk, view, checkContext, errorStatus, localId, markStage: next => { stage = next; } })
+    : await runActions(a, b, org.id, workspace, outsider.token, call, reopenTeammate);
   for (const device of [a, b]) {
     stage = `Confirm provider and release updater guards and expected app inventory on Host ${device.slot}`;
     checkContext((await device.shell("GET", "/contexts")).active, device.wanted);
-    assert.deepEqual((await device.shell("GET", "/apps")).map(row => row.id).sort(), apps.map(app => app.id).sort());
+    assert.deepEqual((await device.shell("GET", "/apps")).map(row => row.id).sort(), installApps.map(app => app.id).sort());
     assert.deepEqual(await device.shell("GET", "/models/providers"), []);
     assert.equal((await device.shell("GET", "/app-update")).configured, false);
   }
-  result = { outcome: "passed", scope: restartTeammate
+  result = { outcome: "passed", scope: sdkGap
+    ? "Fixture SDK event socket gap and exact Board API merge only; no mounted UI, Host-to-Portal outage, deployment or release proof"
+    : restartTeammate
     ? "synthetic API actions and same-profile teammate Host restart only; no rendered UI, sign-in re-enrollment, deployment or release proof"
     : "synthetic API actions only; no rendered UI, client rejoin, deployment or release proof",
     inputSha256: inputSha, sourceCommit: input.sourceCommit, catalogCommit: input.catalog.commit, catalogSha256: input.catalog.sha256,
     fixtureHostSha256: input.host.sha256, fixturePortalSha256: input.portal.sha256,
-    packages: apps.map(({ id, version, sha256 }) => ({ id, version, sha256 })), profiles: 2, orgRole: "member", workspaceRole: "member",
+    ...(sdkGap ? { sdkCommit: input.sdk.commit, sdkSha256: input.sdk.sha256 } : {}),
+    packages: installApps.map(({ id, version, sha256 }) => ({ id, version, sha256 })), profiles: 2, orgRole: "member", workspaceRole: "member",
     installed, actions, explicitAllowedGrant: "portal.api", modelProviders: 0, releaseUpdaterConfigured: false, browserStarted: false };
 } catch (error) {
   const safeHttpStatus = Number.isInteger(error?.safeHttpStatus) ? error.safeHttpStatus : undefined;

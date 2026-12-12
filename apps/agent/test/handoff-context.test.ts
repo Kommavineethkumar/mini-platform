@@ -9,6 +9,7 @@ it("keeps intentional summaries and passes on only a directly quoted message whe
   const original = { task: "Plan pickup", contextSummary: "Use the west gate" };
   expect(handoffPayload("Send the delivery details to Logistics", original.task, original.contextSummary, () => [])).toEqual(original);
   expect(handoffPayload("Ask Logistics about pickup. Only give me the ETA.", original.task, original.contextSummary, () => [])).toEqual(original);
+  expect(handoffPayload("Only provide me the ETA.", original.task, original.contextSummary, () => [])).toEqual(original);
   expect(handoffPayload("Send only BOX-42.", original.task, original.contextSummary, () => []))
     .toEqual({ task: "BOX-42", contextSummary: "" });
   expect(handoffPayload('Share only "Please confirm pickup."', original.task, original.contextSummary, () => []))
@@ -16,9 +17,22 @@ it("keeps intentional summaries and passes on only a directly quoted message whe
 });
 
 it.each([
+  "Only provide the bot SHIP-22.",
+  "Only share with them SHIP-22.",
+  "Only tell the assistant SHIP-22.",
+])("respects the exact reference in %s", prompt => {
+  expect(handoffPayload(prompt, "Review SHIP-22 for Nora", "Private note", () => []))
+    .toEqual({ task: "SHIP-22", contextSummary: "" });
+});
+
+it.each([
   "Send only the order ID and a request for its status to the bot.",
   "Pass along just the order ID and a request for its status.",
   "Only pass along the order ID and the request for its status.",
+  "Only provide the order ID and a request for its status.",
+  "Only tell the bot the order ID and a request for its status.",
+  "Only share with them the order ID and a request for its status.",
+  "Only give it the order ID and a request for its status.",
   "Send the bot only the order ID and a request for its status.",
   "Share with the bot only the order ID and a request for its status.",
   "Forward to them just the order ID and a request for its status.",
@@ -84,6 +98,7 @@ it.each([
   expect(parent.system).toContain("Sequoia");
   expect(JSON.stringify(parent.messages)).toContain("awaiting usability review");
   expect(child.system).toContain("Release reference desk");
+  expect(child.tools?.some(t => ["delegate", "delegate_parallel", "handoff_to_bot"].includes(t.name))).toBe(false);
   expect(child.messages[0].content).toContain("ZETA-391");
   expect(child.messages[0].content).toContain("review code");
   expect(JSON.stringify(child)).not.toMatch(/Asha|Sequoia|awaiting usability review|QUARTZ-593|release__publish__v1/i);
@@ -165,18 +180,21 @@ it.each(["delegate", "delegate_parallel"])("keeps a limited named bot request ou
   expect(names).not.toContain(method);
 });
 
-it("routes a restricted request to the named bot before offering follow-up app actions", async () => {
+it.each(["delegate", "handoff_to_bot"])("allows follow-up app actions but keeps the restricted bot from forwarding via %s", async method => {
   const p = new FakePlatform({ actions: [action("release.lookup.v1"), action("notes.read.v1")], script: [
     [tool("guess", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
     [tool("h", "handoff_to_bot", { botId: "desk", task: "SHIP-22" }), tool("same-batch", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
-    [tool("child", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
+    [tool("relay", method, { botId: "other", task: "Review SHIP-22" }),
+      tool("child", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
     [text("Reviewed."), done()],
     [tool("follow", "notes__read__v1", {}), done("tool_use")],
     [text("Reviewed, notes checked."), done()],
   ] });
   await new AgentStore(p.store).saveConversation({ id: "desk", title: "Review desk", bot: true,
     createdAt: 1, updatedAt: 1, items: [], history: [] });
-  const turn = await runTurn(p, { text: "Ask the Review desk bot for a review. Share only SHIP-22. Then check my notes.",
+  await new AgentStore(p.store).saveConversation({ id: "other", title: "Other desk", bot: true,
+    createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const turn = await runTurn(p, { text: "Ask the Review desk bot for a review. Only provide the bot SHIP-22. Then check my notes.",
     options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
   const childId = turn.run.steps.find(s => s.virtual === "handoff")?.subRunId;
   expect(childId).toBeTruthy();
@@ -186,6 +204,9 @@ it("routes a restricted request to the named bot before offering follow-up app a
     properties: { botId: { enum: ["desk"] } },
   });
   expect(p.requests[4].tools?.some(t => t.name === "notes__read__v1")).toBe(true);
+  expect(p.requests[2].tools?.some(t => t.name === method)).toBe(false);
+  expect(p.requests).toHaveLength(6);
+  expect(turn.text).toBe("Reviewed, notes checked.");
   for (const request of [p.requests[0], p.requests[2]]) {
     expect(request.system).toContain("Use the available read-only tools");
     expect(request.system).toContain("Do not change data");

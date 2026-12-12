@@ -15,7 +15,9 @@ export function namedHandoffBot(prompt: string, list: readonly ConversationSumma
   return null; // Named, but unavailable or ambiguous.
 }
 
-const limited = /\b(?:(?:give|tell|send|share|pass(?:\s+along)?|forward|provide|include)\s+(?:(?:(?:with|to)\s+)?(?:(?:the|my|this)\s+)?(?:bot|agent|assistant|it|them)\s+)?(?:only|just)|only\s+(?:share|send|pass(?:\s+along)?|forward|include|give|tell))\s+(?!me\b)/i;
+// Keep “provide the bot only …” and “only provide the bot …” in sync.
+const sharingAction = /(?:give|tell|send|share|pass(?:\s+along)?|forward|provide|include)\s+(?:(?:(?:with|to)\s+)?(?:(?:the|my|this)\s+)?(?:bot|agent|assistant|it|them)\s+)?/.source;
+const limited = new RegExp(String.raw`\b(?:${sharingAction}(?:only|just)\s+|only\s+${sharingAction})(?!me\b)`, "i");
 export const hasSharingLimit = (prompt: string) => limited.test(prompt);
 const identifier = /^(?:[\w-]+\s+){0,4}(?:id|identifier|number|reference|code)(?:\s+and\s+(?:(?:the|a)\s+)?(?:request|question)\s+for\s+([\w -]+))?$/i;
 const refs = (value: string) => value.match(/(?<![\w-])(?:[a-z][a-z0-9]*-\d+|#?\d+)(?![\w-])/gi) ?? [];

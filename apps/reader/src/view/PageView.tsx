@@ -286,10 +286,9 @@ export function PageView({ doc, box, rotation, live, label, queue, gen, priority
       {/* Under the text layer, so selection and links stay on top; only while the page shows its picture and text. */}
       {shownMarks.length > 0 && <MarksLayer rects={shownMarks} />}
       <div class="textLayer" ref={textRef} />
-      {/* Only while live and not failed: a page that is not live has given up its canvas and text, and a failed page
-          shows an error box, so its anchors would be click and Tab targets over nothing the reader can see. The links
-          stay held for the generation and come back without a second read. */}
-      {wantsLinks && live && !failed && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
+      {/* Annotations may arrive before the picture. Only show their click and Tab targets over a visible page.
+          The links stay held for the generation and come back without a second read. */}
+      {wantsLinks && live && !failed && drawn && toBox && linksNow!.links.length > 0 && <LinkLayer links={linksNow!.links} toBox={toBox} onLink={follow} />}
       {failed && (
         <div class="page-error">
           <p>This page could not be shown</p>

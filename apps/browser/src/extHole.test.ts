@@ -64,6 +64,24 @@ describe("reading the listing", () => {
     expect(h?.listing).toMatchObject({ name: "uBlock Origin", fromPage: false, description: "" });
   });
 
+  it("falls back rather than leaving the listing spinner on a missing page reply", async () => {
+    vi.useFakeTimers();
+    let answer: (value: unknown) => void = () => {};
+    const run = vi.fn(() => new Promise(resolve => { answer = resolve; }));
+    const read = readHole(tab, run);
+    try {
+      expect(holeFor(tab)?.state).toBe("reading");
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(holeFor(tab)).toMatchObject({ state: "ready", listing: { fromPage: false } });
+      expect((await read)?.listing?.fromPage).toBe(false);
+      answer(page());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(holeFor(tab)?.listing?.fromPage).toBe(false);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { answer(page()); await read; vi.useRealTimers(); }
+  });
+
   it("asks a page that is still arriving again, and never keeps the page before's name for it", async () => {
     vi.useFakeTimers();
     try {

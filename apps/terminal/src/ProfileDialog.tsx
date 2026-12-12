@@ -47,6 +47,12 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
     if (draft.current) setEdit({ ...draft.current, [key]: value });
   };
 
+  const endComposition = (key: keyof Draft, value: string) => {
+    if (!composing.current) return;
+    composing.current = false;
+    patch(key, value);
+  };
+
   const finish = async (save: boolean) => {
     if (closed.current || saving.current || (save && draft.current)) return;
     if (save) {
@@ -72,8 +78,10 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
   const field = (k: Exclude<keyof Draft, "host">, label: string, hint: string, multi = false) => (
     <label class="pfield"><span>{label}</span>
       {multi
-        ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)} placeholder={hint} />
-        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)} placeholder={hint} />}
+        ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
+          onCompositionEnd={(e) => endComposition(k, e.currentTarget.value)} placeholder={hint} />
+        : <input class="inp" spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)}
+          onCompositionEnd={(e) => endComposition(k, e.currentTarget.value)} placeholder={hint} />}
     </label>
   );
 
@@ -86,8 +94,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
     >
       {saveFailed && <p role="alert">Couldn’t save Terminal profiles. Your edits are still here. Try saving again.</p>}
       {edit ? (
-        <div class="pform" onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={() => { composing.current = false; }}>
+        <div class="pform" onCompositionStart={() => { composing.current = true; }}>
           {field("name", "Name", edit.host === null ? "Node REPL" : "Build server")}
           {edit.host === null ? (
             <>
@@ -97,7 +104,8 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
             </>
           ) : (
             <label class="pfield"><span>Host</span>
-              <input class="inp" spellcheck={false} value={edit.host} onInput={(e) => patch("host", e.currentTarget.value)} placeholder="deploy@build.example.com, or a name from your ssh config" />
+              <input class="inp" spellcheck={false} value={edit.host} onInput={(e) => patch("host", e.currentTarget.value)}
+                onCompositionEnd={(e) => endComposition("host", e.currentTarget.value)} placeholder="deploy@build.example.com, or a name from your ssh config" />
               {edit.host.trim() !== "" && !isSshHost(edit.host.trim()) && <span class="muted" role="alert">Use a host name or user@host, with no spaces and not starting with a dash.</span>}
               <span class="muted">Tabs to the same host share one connection, so only the first asks you to sign in.</span>
             </label>

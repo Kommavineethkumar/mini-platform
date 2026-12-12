@@ -37,7 +37,7 @@ it("keeps Terminal profile edits open when saving fails and retries only when as
   }
 });
 
-it("waits for the input method before keeping profile arguments", async () => {
+it("keeps the final composed profile arguments without waiting for another input event", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const onSave = vi.fn();
   const profile = { id: "fixture", name: "Fixture profile", shell: "", args: [], cwd: "", env: {}, scheme: "" as const };
@@ -60,8 +60,8 @@ it("waits for the input method before keeping profile arguments", async () => {
     expect(document.body.contains(args)).toBe(true);
     expect(onSave).not.toHaveBeenCalled();
     await act(() => {
-      type('"東京 駅"');
-      args.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      args.value = '"東京 駅"';
+      args.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "東京 駅" }));
       button("Keep").click();
     });
     await act(() => button("Save").click());
