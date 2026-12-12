@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "ff6b1ff443ac3a36673d702c45509e5cfcf553ea713993af53e06caa54337e3e",
-    "size": 1320247,
+    "sha256": "f3c1109e0b2fc4fc230dd16577a3c694fba85498d1a6d0c23c3cee9d7332de70",
+    "size": 1322641,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -4642,8 +4642,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "3c0b4bc2a28f5b4dcab4383d57d24339d8dd795a986271048ba991f7dd8f2822",
-    "size": 511198,
+    "sha256": "d49fef66f4c342472bcac23f01e7e5d9f7aeed934efe36983f04e7f49a871af0",
+    "size": 546205,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -7005,7 +7005,7 @@
           "key": "maxLiveTabs",
           "type": "number",
           "title": "Open tabs kept in memory",
-          "description": "Beyond this many open pages, the least recently used background tabs sleep and reload when you click them. Pinned tabs, agent tabs and tabs playing sound stay. 0 turns this off.",
+          "description": "Browser shares this target across panes in the same workspace on this device when supported. Each pane keeps at least one page. Active tabs, agent tabs, audio and unsaved forms can keep more pages awake. Pinned tabs can sleep and keep their place. Set to 0 to disable the limit.",
           "default": 8
         },
         {
@@ -7017,8 +7017,8 @@
         {
           "key": "tabStrip",
           "type": "enum",
-          "title": "Tab strip inside the Browser",
-          "description": "Auto shows a compact strip only while Mini's sidebar is hidden.",
+          "title": "Horizontal tabs",
+          "description": "Auto moves tabs to the top when the sidebar closes. Choose Always for horizontal tabs only or Never for sidebar tabs only.",
           "options": [
             "auto",
             "always",
@@ -7146,8 +7146,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "85f6a30ccdfd3678fdd4b67e16789f0a9a557518ef512effcc3f98aa87842867",
-    "size": 315195,
+    "sha256": "510e1b17cc1b67cb33978e1fdd71a2aa216db99e90287dc26a2b44dd2ce30817",
+    "size": 319927,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -7449,8 +7449,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "1334fe5440c552caa7bc6ae150c678bbc1abef0c9e8bedd93696d892a13a2dcd",
-    "size": 305455,
+    "sha256": "f087521c09da704d2d5282aa525b710f6baa355767ee931208d7cd664f1d2edb",
+    "size": 314920,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -7998,8 +7998,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "0cc5e7ca882bab4726e05838c563997456f2305ff8db3415d409116da6440497",
-    "size": 130089,
+    "sha256": "2bfa846f8cf0585845a4af28abec625f6be423813d044933020ec4fd21a8194f",
+    "size": 140582,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -8105,6 +8105,10 @@
             "type": "object",
             "properties": {}
           },
+          "preview": {
+            "kind": "text",
+            "template": "Plans the hour {intention} at {startTime} on {date}, kept on this device"
+          },
           "sideEffect": "local",
           "handler": "worker"
         },
@@ -8168,6 +8172,10 @@
           "output": {
             "type": "object",
             "properties": {}
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Closes the hour {id}: what you did, a value and focus from 1 to 5, energy and interruptions"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -8243,6 +8251,10 @@
             "type": "object",
             "properties": {}
           },
+          "preview": {
+            "kind": "text",
+            "template": "Adds {title} to the backlog as a {minutes}-minute opportunity"
+          },
           "sideEffect": "local",
           "handler": "worker"
         },
@@ -8290,6 +8302,10 @@
             "type": "object",
             "properties": {}
           },
+          "preview": {
+            "kind": "text",
+            "template": "Marks the opportunity {id} completed and takes it off the open backlog"
+          },
           "sideEffect": "local",
           "handler": "worker"
         },
@@ -8320,6 +8336,10 @@
           "output": {
             "type": "object",
             "properties": {}
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Adds {title} to the Agent queue; nothing goes to the Agent until you hand it over"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -8384,6 +8404,10 @@
           "output": {
             "type": "object",
             "properties": {}
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Sets the agent task {id} to {status} in Capital; the Agent is not told"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -8521,10 +8545,49 @@
               "expectedWorkspace": {
                 "type": "string",
                 "description": "The workspace that must still be active when saving."
+              },
+              "expectedUpdatedAt": {
+                "type": "string",
+                "description": "The updatedAt the record had when this was read; the change is refused if it changed since."
               }
             },
             "required": [
               "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Deletes the hour {id} from your plan; for 10 minutes Undo in the bar can put it back"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.hour.restore.v1",
+          "title": "Put an hour back",
+          "description": "Put back an hour as an earlier change or delete left it. Refused when the hour changed since.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "hour": {
+                "type": "object",
+                "description": "The hour as it was, with its id, from an earlier answer's way back."
+              },
+              "expectedUpdatedAt": {
+                "type": "string",
+                "description": "When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "hour"
             ]
           },
           "output": {
@@ -8548,10 +8611,49 @@
               "expectedWorkspace": {
                 "type": "string",
                 "description": "The workspace that must still be active when saving."
+              },
+              "expectedUpdatedAt": {
+                "type": "string",
+                "description": "The updatedAt the record had when this was read; the change is refused if it changed since."
               }
             },
             "required": [
               "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Deletes the opportunity {id} from the backlog; for 10 minutes Undo in the bar can put it back"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "capital.backlog.restore.v1",
+          "title": "Put an opportunity back",
+          "description": "Put back a backlog opportunity as an earlier change or delete left it. Refused when it changed since.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "object",
+                "description": "The opportunity as it was, with its id, from an earlier answer's way back."
+              },
+              "expectedUpdatedAt": {
+                "type": "string",
+                "description": "When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet."
+              },
+              "expectedWorkspace": {
+                "type": "string",
+                "description": "The workspace that must still be active when saving."
+              }
+            },
+            "required": [
+              "item"
             ]
           },
           "output": {
@@ -8608,6 +8710,10 @@
           "output": {
             "type": "object",
             "properties": {}
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Changes only the fields you give on the opportunity {id}"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -8722,8 +8828,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "1d8ee28eef14fe3f38ec5abc93f09f418694870162972673480b018c661fe1a6",
-    "size": 143237,
+    "sha256": "ee6a0d60b087a2a6d7ef326b7faff44d97e22270b68b0487fd90ae03fa6265f3",
+    "size": 147145,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -9098,8 +9204,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "b8b3e01a05b65da37e1626f8936d6c0f99092c0780c587732be23afeefebad9d",
-    "size": 147011,
+    "sha256": "0d7674d463add5883b3e9da4e5d5d6e2cdc2607411cfdd17277a35af393222c4",
+    "size": 149996,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -9152,8 +9258,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "2ad24914f9321ad2bfc3d880a455a55d2e87af3aa6d66d28bd2456c1254cbdb6",
-    "size": 230158,
+    "sha256": "85e307f4354b77f56814c33368af7064d75fc3bc2f73c8ff82d80f39be2705cc",
+    "size": 234622,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -9534,8 +9640,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "8ac32b79937492532df374d83fc0defaf617e140cbc0e9463ed0a031ba8e6ee1",
-    "size": 443266,
+    "sha256": "718e551ccbbc1e728dcb12f5c2a6fdfba1c5fa62c74b4c81f26752531aa71b3d",
+    "size": 454311,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -9700,6 +9806,10 @@
               },
               "size": {
                 "type": "integer"
+              },
+              "sha256": {
+                "type": "string",
+                "description": "Hex SHA-256 of the content's UTF-8 bytes, for a guarded editor.write.v1 (expectedSha256)"
               }
             },
             "required": [
@@ -9713,7 +9823,7 @@
         {
           "id": "editor.write.v1",
           "title": "Write a workspace file",
-          "description": "Creates or replaces a text file inside the workspace folder.",
+          "description": "Creates or replaces a text file inside the workspace folder. With expectedSha256, only replaces a file that still holds the text read.",
           "input": {
             "type": "object",
             "properties": {
@@ -9731,6 +9841,11 @@
               "kinFrom": {
                 "type": "string",
                 "description": "Kin: from an agent run, Mini fills in the chat the run belongs to, kept as a made link on a file this call creates; leave it out. Ids only"
+              },
+              "expectedSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{64}$",
+                "description": "Write only while the file exists and its current text has this hex SHA-256 (editor.read.v1's sha256); otherwise nothing is written and the call fails with conflict"
               }
             },
             "required": [
@@ -9804,6 +9919,10 @@
               "bytes",
               "restored"
             ]
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Puts {path} back as it was before your write from the bar, only while the file still holds what that write left there"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -10037,8 +10156,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "3bbfc7c32ff6417e4afbc3fb09c364802453a2194391f099b8e835c4bd75b469",
-    "size": 117648,
+    "sha256": "d9b09068456c8e5b29a962fbe38bacda4e725e8971ae9a4b51dcb36428669147",
+    "size": 120343,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -10130,8 +10249,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "c6cdb04d50ea45ce840541d8f6d166917f093b63ba1e58a8bf1d6f949d60821c",
-    "size": 158660,
+    "sha256": "2ebf0606dae6f0e007a4e39c58e6f59585bd31a3f5122948ae5e7bb9f60d53eb",
+    "size": 163778,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -10699,8 +10818,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "fd0c13f9920cf28758204818451e83a6c7b22ca07c11b738526e35d0322bef8a",
-    "size": 125799,
+    "sha256": "5f230c44cf314ad37e045e00fdda26518d269b29da5cd020d3308b4f48129763",
+    "size": 128628,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -11165,8 +11284,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "dfb41a4f7b0d0468699418dc36caf708eed38af9d837659ca2ea0ad3cb4825c6",
-    "size": 136913,
+    "sha256": "29ada91dae07a4bbd535e0126598246d359203f11979499a63838e5b22d68b0f",
+    "size": 139691,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -11250,8 +11369,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "9152129509239c409e05a09d9826ff37a307d9ac8f28774a05b28c36a30d3331",
-    "size": 224158,
+    "sha256": "41279796f7c664354d459914b2d7edcca5b418cc05c06a67bcf7aae35dda272e",
+    "size": 227339,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -11715,8 +11834,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "be51fbc1b4a2470d338cfd35b0d92d82d1a54e6256e8c2e8692dd1bf281a901c",
-    "size": 233194,
+    "sha256": "78d60fcde8bcab2ec6c4890d65985271d6bf2c4d9ab84a8971153e35db5d7096",
+    "size": 246387,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -12036,6 +12155,11 @@
               "id": {
                 "type": "string"
               },
+              "expectedTrashedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "For Undo, restore only the note moved to Trash at this timestamp"
+              },
               "expectedWorkspace": {
                 "type": "string",
                 "description": "Reject the write if the active workspace has changed"
@@ -12060,7 +12184,11 @@
             ]
           },
           "sideEffect": "local",
-          "handler": "worker"
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Takes note {id} out of Trash, with its text, pin and versions as they were"
+          }
         },
         {
           "id": "notes.trash.list.v1",
@@ -12185,7 +12313,11 @@
             ]
           },
           "sideEffect": "local",
-          "handler": "worker"
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Puts back version {revisionId} of note {id}; the text it replaces is kept as a version first"
+          }
         },
         {
           "id": "notes.widget.pinned.v1",
@@ -12488,8 +12620,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "d946b14ceb9b6a54be866cfcfa38c39d8d99f0ba1784a170620b0c78d625c044",
-    "size": 555585,
+    "sha256": "4e0229da80cb78ac776ec32130ce8f7fbf6aaa3f7e15591569f5ae44717d02ad",
+    "size": 572074,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -12849,8 +12981,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "3c2c2802d1a6dc8cc98298493f5fd459106c898bf0194fa5eb31725ecae1805f",
-    "size": 725243,
+    "sha256": "4b6fa3486269db0e17ded67f4f277996a17eea39f3d6bbd1f2d9de649107987d",
+    "size": 731491,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -13438,8 +13570,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "e3b5d4cffd13cd79254a353cf93bc0c718c6886f8a846751c71bfc9fc88f31c3",
-    "size": 180794,
+    "sha256": "b5ca34fe407f38a803ed0a3682125d06c282bdd2d1822a7531e8e5610b889d0b",
+    "size": 188475,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -13670,6 +13802,21 @@
             "properties": {
               "recipe": {
                 "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -13682,12 +13829,16 @@
         {
           "id": "recipes.delete.v1",
           "title": "Delete a recipe",
-          "description": "Deletes one of your recipes, or hides a built-in one.",
+          "description": "Deletes one of your recipes, or hides a built-in one. Recipes keeps it for 30 days and answers with a way back that puts it back.",
           "input": {
             "type": "object",
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "expectedUpdatedAt": {
+                "type": "number",
+                "description": "The recipe's updatedAt as you last saw it; the action refuses if it has changed since."
               }
             },
             "required": [
@@ -13699,6 +13850,21 @@
             "properties": {
               "deleted": {
                 "type": "boolean"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -13706,6 +13872,59 @@
             ]
           },
           "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.restore.v1",
+          "title": "Put back a recipe",
+          "description": "Puts back a recipe deleted in the last 30 days, or the version a save replaced, as it was. Only the person, or whoever deleted or saved over it, can put it back; a deleted one only while no recipe has its id, an earlier version only while the recipe is as that save left it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "keptAt": {
+                "type": "number",
+                "description": "When the delete or the save kept it, from that change's undo."
+              },
+              "expectedUpdatedAt": {
+                "type": "number",
+                "description": "For an earlier version: the recipe's updatedAt as the save left it, from that save's undo."
+              }
+            },
+            "required": [
+              "id",
+              "keptAt"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "recipe": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "recipe"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -13902,6 +14121,21 @@
               },
               "note": {
                 "type": "string"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             },
             "required": [
@@ -14077,12 +14311,16 @@
         {
           "id": "recipes.routine.delete.v1",
           "title": "Delete a routine",
-          "description": "Removes a routine, its schedule and its run history.",
+          "description": "Removes a routine, its schedule and its run history. The routine is kept for 30 days so it can be put back.",
           "input": {
             "type": "object",
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "expectedRoutine": {
+                "type": "object",
+                "description": "The routine as you last saw it (its updatedAt and whether it is on); the action refuses if it has changed since."
               }
             },
             "required": [
@@ -14094,10 +14332,74 @@
             "properties": {
               "deleted": {
                 "type": "boolean"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             }
           },
           "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.routine.restore.v1",
+          "title": "Put back a deleted routine",
+          "description": "Puts a routine deleted in the last 30 days back as it was, with its schedule and run history. Only the person, or whoever deleted it, can put it back, and only while no routine has its id.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "keptAt": {
+                "type": "number",
+                "description": "When the delete kept it, from the delete's undo."
+              }
+            },
+            "required": [
+              "id",
+              "keptAt"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "routine": {
+                "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar and the Agent's Replay offer it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "routine"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -14267,8 +14569,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "1c16977703d4ea5986cb058316cad957de921052440c144f76c0c411b9b9f905",
-    "size": 275332,
+    "sha256": "984bc1eeca29886affb40aca7ffea3715ba9d06190f525818880708f7d27e9ce",
+    "size": 278357,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -14598,8 +14900,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "de3e0da414947b800a676f61dbf85e645d9a4e5174ab3dacd7d52119db72224f",
-    "size": 159378,
+    "sha256": "dc2fd8ca5d7b829701c2ee0275bbd5f79e964430126352bb6ed875a9f849557f",
+    "size": 163218,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -14748,8 +15050,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "d23ce206a7ec77f50f3f2f97dd77d30dd57a96ee8a10990920b029b8617597f4",
-    "size": 184366,
+    "sha256": "32fe5e1c74747d021ac681eb2babfbbefbaa65c6dda60d986f4b10f0accd8787",
+    "size": 188903,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -15119,8 +15421,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "18933a02829b6eea5e7d8f01e0ba9da778a11b9a7e665f96e83826192418f141",
-    "size": 271883,
+    "sha256": "ff6e55aad3a0d506789fdaa7dc251e0a50f5f4f3241df7e7f66ec127a3b068fd",
+    "size": 280700,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -15878,8 +16180,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "606d85590a25363ae4a61d49c71f191a1faab1ce9e157ba5a78a3bfa6279129d",
-    "size": 350112,
+    "sha256": "cbe7852525871cf55842df4906f5523d0de577fd6200deb8ca5ea6b01bcc1b71",
+    "size": 353798,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -16791,8 +17093,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "1ea1f6efdbfc2ce2281231386d6207e9f32ae7a75cd9529b9553121f63f265e3",
-    "size": 128165,
+    "sha256": "c9ddc8ade8c5857f9ebd1071c4ad53fa0452dc744b97a91641d7faf2bd0bd79f",
+    "size": 130980,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -16904,8 +17206,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "1743bc880c255bac948f5fbd9fe5064222614ae2a1be1fdb54b688cf1772bc3a",
-    "size": 169710,
+    "sha256": "402b8b0355e17645d2735ca5000d4f7158ec18c3f26744c7e99c604d408ad2ab",
+    "size": 172917,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -17169,7 +17471,7 @@
         {
           "key": "provider",
           "type": "string",
-          "title": "Transcription provider",
+          "title": "Speech recognition",
           "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
           "default": ""
         },

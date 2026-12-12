@@ -15078,3 +15078,75 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When opening Downloads again, reload dismissed items instead of treating a failed read as a cached success.
 
 **Verification:** b02d43368: 61 focused Browser tests, 1 opt-in skipped and Browser TypeScript; no native launcher.
+
+## Prompt 1738: Keep member removal tied to its originating workspace and account
+
+**Status:** Verified on main (5bd621fc2). Not deployed.
+
+**Prompt:** Do not submit or fall back to a group update after the confirmation scope changes.
+
+**Verification:** 5bd621fc2: 7 mocked Portal tests and focused TypeScript; no access changes.
+
+## Prompt 1739: Keep the latest Reader page through opening and password entry
+
+**Status:** Verified on main (ca1ab901a). Not deployed.
+
+**Prompt:** If someone requests a newer page while the same PDF loads, keep it and preserve the requested jump through password entry.
+
+**Verification:** ca1ab901a: 89 focused tests and full Reader TypeScript.
+
+## Prompt 1740: Keep Canvas Inspector comments until a matching receipt
+
+**Status:** Verified on main (c61527ba1). Not deployed.
+
+**Prompt:** A queued comment must stay visible until exactly confirmed; if refused, keep the draft for explicit retry.
+
+**Verification:** c61527ba1: 68 focused tests and Canvas TypeScript; unrelated local Inspector annotation preserved.
+
+## Prompt 1741: Keep case-sensitive Browser history entries distinct
+
+**Status:** Verified on main (230966548). Not deployed.
+
+**Prompt:** Preserve address path and query case in history, while continuing to treat expected aliases as the same page.
+
+**Verification:** 230966548: 83 focused Browser tests, 1 opt-in skipped, Browser TypeScript.
+
+## Prompt 1742: Keep saved Canvas annotations after a failed queue read
+
+**Status:** Verified on main (fc6886960). Not deployed.
+
+**Prompt:** Do not write a new outgoing queue before reading its saved state; offer read-only Retry, preserve the draft, and append only when explicitly queued.
+
+**Verification:** fc6886960: 76 focused Canvas tests, 3 SDK tests, full Canvas TypeScript; no provider calls.
+
+## Prompt 1743: Protect Team Board task drafts while Save is pending
+
+**Status:** Verified on main (af8a43735). Not deployed.
+
+**Prompt:** Make task draft fields read-only until the outstanding save resolves, and retain the draft when it fails.
+
+**Verification:** af8a43735: 134 focused tests, 4 opt-ins skipped, full Team Board TypeScript.
+
+## Prompt 1744: Scroll Reader Reflow to the new document's linked page
+
+**Status:** Verified on main (8251e7702). Not deployed.
+
+**Prompt:** Advance the placement token for each ready document, so an explicit page link scrolls even when Reflow was already open.
+
+**Verification:** 8251e7702: 136 focused Reader tests including rendered geometry fixture, and TypeScript.
+
+## Prompt 1745: Keep Portal recorded-approval checks in their workspace
+
+**Status:** Verified on main (34b55e5a6). Not deployed.
+
+**Prompt:** Do not send a stale check, show a late confirmation, or retire its saved uncertain marker from a replacement workspace.
+
+**Verification:** 34b55e5a6: 31 mocked tests, 5 opt-ins skipped, focused Portal TypeScript.
+
+## Prompt 1746: Keep snoozed Browser tabs inactive on restore
+
+**Status:** Verified on main (214c0e8d0). Not deployed.
+
+**Prompt:** Do not restore snoozed tabs as active, including in older saved sessions; preserve their wake times.
+
+**Verification:** 214c0e8d0: 32 focused Browser tests and full Browser TypeScript. No native launch.
