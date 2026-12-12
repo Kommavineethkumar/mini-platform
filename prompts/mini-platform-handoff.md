@@ -15574,3 +15574,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If the exact local dispatch reservation landed but its reply was lost, release only that unsent marker and require a fresh review; never repeat an ambiguous real send.
 
 **Verification:** 91 focused tests across offers, loop and task graph, one opt-in real Portal test skipped, full Agent TypeScript.
+
+## Prompt 1800: Confirm all next-version edits before Canvas marks feedback done
+
+**Status:** Verified on main (1c205f66d). Not deployed.
+
+**Prompt:** Wait for the accepted frame and shapes; partial acceptance remains undoable and must not publish misleading version or comment receipts.
+
+**Verification:** 68 rendered and focused Canvas tests, full TypeScript.
+
+## Prompt 1801: Retire the old Team Board presence view on workspace change
+
+**Status:** Verified on main (d322f6206). Not deployed.
+
+**Prompt:** Clear the old handle while joining another scope; a failed same-scope refresh keeps the valid room.
+
+**Verification:** 91 tests, three opt-ins skipped, full Team Board TypeScript.
+
+## Prompt 1802: Ignore duplicate Reader password attempts while a PDF loads
+
+**Status:** Verified on main (b86257207). Not deployed.
+
+**Prompt:** Accept one password submission from the password state; keep normal retry after a genuine wrong password.
+
+**Verification:** 123 Reader tests and full TypeScript.
+
+## Prompt 1803: Require fresh Portal project evidence before changing pins
+
+**Status:** Verified on main (e0c446066). Not deployed.
+
+**Prompt:** Show the last verified details on refresh failure but wait for successful refresh before permitting Pin or Unpin.
+
+**Verification:** 17 mocked Portal tests and focused TypeScript.
+
+## Prompt 1804: Do not invoke Browser Reader rewrite after cancellation
+
+**Status:** Verified on main (a12041006). Not deployed.
+
+**Prompt:** Recheck the exact active review and setting after module load before calling a provider.
+
+**Verification:** 66 focused Browser tests with mocked providers and full TypeScript.
