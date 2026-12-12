@@ -54,8 +54,10 @@ it("opens matches without advertising a fold action or changing the normal chart
   const fold = () => root.querySelector<HTMLButtonElement>("button[aria-expanded]");
   try {
     await show("");
-    expect(fold()?.getAttribute("aria-expanded")).toBe("true");
-    await act(() => fold()!.click());
+    const toggle = fold();
+    if (!toggle) throw new Error("Missing org chart fold button");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    await act(() => toggle.click());
     expect(root.textContent).not.toContain("Designer");
     await show("designer");
     expect(root.textContent).toContain("Designer");

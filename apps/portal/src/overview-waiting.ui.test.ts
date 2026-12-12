@@ -21,7 +21,8 @@ it("reports unknown approvals when the catalog approval list fails, then recover
     await vi.waitFor(() => expect(root.textContent).toContain("Could not check catalog approvals"));
     expect(root.textContent).not.toContain("Nothing waiting");
     expect(root.querySelector('[aria-label="Approvals waiting"]')?.textContent).toContain("Unknown");
-    const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry catalog approvals")!;
+    const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Retry catalog approvals");
+    if (!retry) throw new Error("Missing Retry catalog approvals button");
     await act(() => retry.click());
     await vi.waitFor(() => expect(root.textContent).toContain("Nothing waiting"));
     expect(root.textContent).not.toContain("Could not check catalog approvals");
