@@ -3309,6 +3309,91 @@ mod tests {
         assert!(r(200, None).headers().get("retry-after").is_none());
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn notes_first_brief_converges_through_two_hosts() {
+        async fn call(base: &str, method: &str, path: &str, token: &str, body: Option<Value>) -> portal::PortalResponse {
+            let body = body.map(|v| (serde_json::to_vec(&v).unwrap(), "application/json".to_owned()));
+            portal::request(method, format!("{base}{path}"), (!token.is_empty()).then(|| token.to_owned()), body).await.unwrap()
+        }
+        fn ok(response: portal::PortalResponse) -> Value {
+            assert_eq!(response.status, 200);
+            response.json()
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let portal_state = mini_portal::open_state(&dir.path().join("portal"), None, Some(false)).unwrap();
+        let code = portal_state.store.write(|tx| mini_portal::setup_code::issue(tx)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let portal_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, mini_portal::http::router(portal_state)).await.unwrap() });
+        let api = format!("{portal_url}/portal/v1");
+        let password = "notes integration fixture only";
+        let owner = ok(call(&api, "POST", "/auth/register", "", Some(json!({
+            "email": "owner@notes.test", "name": "Owner", "password": password, "setupCode": code,
+        }))).await);
+        let owner_token = owner["token"].as_str().unwrap();
+        let org = ok(call(&api, "POST", "/orgs", owner_token, Some(json!({"name": "Notes test", "slug": "notes-brief-test"}))).await);
+        let org = org["org"]["id"].as_str().unwrap();
+        let ws = ok(call(&api, "POST", &format!("/orgs/{org}/workspaces"), owner_token, Some(json!({"name": "Notes workspace"}))).await);
+        let ws = ws["workspace"]["id"].as_str().unwrap();
+        let project = ok(call(&api, "POST", &format!("/workspaces/{ws}/projects"), owner_token, Some(json!({"name": "Launch"}))).await);
+        let project = project["project"]["id"].as_str().unwrap();
+
+        let mut clients = Vec::new();
+        for name in ["alpha", "beta"] {
+            let email = format!("{name}@notes.test");
+            let invite = ok(call(&api, "POST", &format!("/orgs/{org}/invites"), owner_token,
+                Some(json!({"email": email, "role": "member", "workspaceIds": [ws]}))).await);
+            let who = ok(call(&api, "POST", "/auth/register", "", Some(json!({
+                "email": email, "name": name, "password": password, "inviteToken": invite["token"],
+            }))).await);
+            let actor = who["user"]["id"].as_str().unwrap().to_owned();
+            let host = crate::HostBuilder::new(dir.path().join(name)).detect_agents(false).memory_keystore()
+                .port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+            let base = format!("{}/api/v1", host.url());
+            let account = ok(call(&base, "POST", "/accounts", &host.shell_token, Some(json!({
+                "portalUrl": portal_url, "email": email, "password": password,
+            }))).await);
+            let account = account["id"].as_str().unwrap();
+            let (token, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.notes"), None, json!({}), None).unwrap();
+            let path = format!("/collab/project/{project}/notes.brief");
+            let query = format!("account={account}&org={org}");
+            let read = format!("{path}?{query}");
+            let write = format!("{path}/notes-brief-initialize-v1?{query}");
+            assert_eq!(ok(call(&base, "GET", &read, &token, None).await)["head"], 0);
+            clients.push((name, actor, host, base, token, read, write));
+        }
+
+        let a = &clients[0];
+        let b = &clients[1];
+        let first_brief = |name: &str| json!({"sections": [
+            {"id": format!("s_{name}_1"), "heading": "Goal", "body": format!("Reviewed by {name}")},
+            {"id": format!("s_{name}_2"), "heading": "Next", "body": "Check the notes"},
+        ]});
+        // Each already read an empty room, and these two app requests travel through independent Hosts.
+        let (left, right) = tokio::join!(
+            call(&a.3, "POST", &a.6, &a.4, Some(first_brief(a.0))),
+            call(&b.3, "POST", &b.6, &b.4, Some(first_brief(b.0))),
+        );
+        let (winner, loser, refused) = match (left.status, right.status) {
+            (200, 409) => (a, b, right),
+            (409, 200) => (b, a, left),
+            statuses => panic!("expected one success and one conflict, got {statuses:?}"),
+        };
+        assert_eq!(refused.json()["error"]["detail"]["code"], "notes_brief_initialized");
+        let doc = ok(call(&winner.3, "GET", &winner.5, &winner.4, None).await);
+        let peer = ok(call(&loser.3, "GET", &loser.5, &loser.4, None).await);
+        assert_eq!(doc["entries"], peer["entries"]);
+        let id = format!("s_{}_1", winner.0);
+        let id2 = format!("s_{}_2", winner.0);
+        assert_eq!(doc["entries"].as_object().unwrap().len(), 2);
+        assert_eq!(doc["entries"][&id]["by"], winner.1);
+        assert_eq!(doc["entries"][&id]["value"]["body"], format!("Reviewed by {}", winner.0));
+        assert_eq!(doc["arrangement"]["order"]["value"], json!([id, id2]));
+        for (_, _, host, _, _, _, _) in clients { host.stop().await.unwrap(); }
+        server.abort();
+    }
+
     /// A portal that signs anyone in, has one workspace with one project, and echoes what reaches its collab routes.
     async fn echo_portal() -> String {
         use axum::http::Uri;
