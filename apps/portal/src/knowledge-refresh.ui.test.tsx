@@ -93,3 +93,33 @@ it("retires the old Knowledge entry on switching accounts in the same organisati
   expect(root.textContent).toContain(newPath);
   expect(fx.readEntry.mock.calls).toEqual([["org-1", oldPath], ["org-1", oldPath]]);
 }, 5000);
+
+it("does not display a previously opened Knowledge body when access can no longer be confirmed", async () => {
+  const path = "org/access-fixture.md";
+  const reply = (text: string) => ({
+    entry: normEntry({ entry: { ...entry(path, 1), text } }),
+    stamp: { commit: "synthetic", syncedAt: Date.now() },
+  });
+  fx.trees = [tree([entry(path, 1)])];
+  fx.readEntry.mockResolvedValueOnce(reply("Original fixture body."))
+    .mockRejectedValueOnce({ code: "forbidden", message: "You can no longer read this Knowledge entry." })
+    .mockRejectedValueOnce({ code: "unreachable", message: "This Knowledge read could not connect." })
+    .mockResolvedValueOnce(reply("Fresh authorized fixture body."));
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  const note = [...root.querySelectorAll("button")].find(b => b.textContent?.includes(path));
+  if (!note) throw new Error("Missing Knowledge note fixture");
+  await act(() => note.click());
+  await settle();
+  expect(root.textContent).toContain("Original fixture body.");
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).not.toContain("Original fixture body.");
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).not.toContain("Original fixture body.");
+  await act(() => refresh().click());
+  await settle();
+  expect(root.textContent).toContain("Fresh authorized fixture body.");
+  expect(fx.readEntry).toHaveBeenCalledTimes(4);
+});

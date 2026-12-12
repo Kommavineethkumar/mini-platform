@@ -211,7 +211,7 @@ function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; pa
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div><Button icon="left" size="sm" kind="ghost" onClick={onBack}>Back</Button></div>
-      <Async res={res}>
+      <Async res={res.loading || res.error ? { ...res, data: undefined, loadedAt: undefined } : res}>
         {({ entry, stamp }) => {
           if (entry === null) return <EmptyState icon="doc" title="This entry is not available." action={<Button onClick={onFolder}>Back to its folder</Button>} />;
           const note = staleNote(stamp, now);
