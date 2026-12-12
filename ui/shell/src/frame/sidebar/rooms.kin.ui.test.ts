@@ -204,6 +204,49 @@ describe("Kin in Rooms, lab on", () => {
     expect(root.querySelector(".rm-kin-list")!.hasAttribute("data-long")).toBe(false);
   });
 
+  it("a thread longer than what is listed says so: 12 of 15 related, and a line for the rest that is not an item", async () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    btnOf("t1").focus();
+    press(btnOf("t1"), "k");
+    await Promise.resolve();
+    expect(politeText.value).toBe("Showing 12 of 15 related: 12 opened from it");
+    const panel = root.querySelector<HTMLElement>("section.rm-kin");
+    expect(panel?.querySelector(".rm-kin-head .t")?.textContent).toBe("12 of 15 related");
+    expect(panel?.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("12 of 15 related");
+    const items = [...(panel?.querySelectorAll<HTMLButtonElement>(".rm-kin-item") ?? [])];
+    expect(items).toHaveLength(12);
+    const more = panel?.querySelector<HTMLElement>(".rm-kin-more");
+    expect(more?.textContent).toBe("And 3 more on this thread, not listed.");
+    expect(more?.tagName).toBe("P");
+    expect(more?.hasAttribute("tabindex")).toBe(false);
+    // The keys move over the listed relatives only: End goes to the last of them, not to the line.
+    const first = items[0];
+    if (!first) throw new Error("no items");
+    press(first, "End");
+    expect(document.activeElement).toBe(items[11]);
+    press(first, "Home");
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("says 1 more in the singular", () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 13 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    press(btnOf("t1"), "k");
+    expect(root.querySelector(".rm-kin-more")?.textContent).toBe("And 1 more on this thread, not listed.");
+    expect(root.querySelector(".rm-kin-head .t")?.textContent).toBe("12 of 13 related");
+  });
+
+  it("a thread that lists every relative has no line for the rest", () => {
+    draw();
+    press(btnOf("t1"), "k");
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(2);
+    expect(root.querySelector(".rm-kin-head .t")?.textContent).toBe("2 related");
+    expect(root.querySelector(".rm-kin-more")).toBeNull();
+  });
+
   it("a closed opener stays in the thread, and a private one is never named", () => {
     sidebarEntries.value = [tab("t2", { from: [{ rel: "opened", id: "gone" }] }), tab("p", { private: true, title: "Private tab" }), tab("t4", { from: [{ rel: "opened", id: "p" }] })];
     draw();

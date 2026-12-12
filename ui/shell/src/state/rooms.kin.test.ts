@@ -184,6 +184,49 @@ describe("the thread (pulling it)", () => {
     expect(back[0]!.key).toBe(K(`c${19 - KIN_THREAD_DEPTH}`));
     const fan = [tab("r"), ...Array.from({ length: 12 }, (_, i) => tab(`k${i}`, { from: [{ rel: "opened", id: "r" }] })), ...Array.from({ length: 30 }, (_, i) => tab(`g${i}`, { from: [{ rel: "opened", id: `k${i % 12}` }] }))];
     expect(kinGraph(fan, []).thread(K("r"))).toHaveLength(KIN_THREAD_MAX);
+    // What the caps leave out is counted. The chain: c19 came from 19 tabs (c0 to c18); 8 are listed, so 11 more.
+    expect(kinGraph(chain, []).threadMore(K("c19"))).toBe(19 - KIN_THREAD_DEPTH);
+    // The fan: 12 opened from r and 30 opened from those (none of them has more than 12 children), 42 in all; 24 listed.
+    expect(kinGraph(fan, []).threadMore(K("r"))).toBe(12 + 30 - KIN_THREAD_MAX);
+  });
+  it("counts the relatives a long thread leaves out (threadMore)", () => {
+    const fifteen = [tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }] }))];
+    const g = kinGraph(fifteen, []);
+    const list = g.thread(K("t1"));
+    expect(list).toHaveLength(12); // the newest 12 opened from it
+    expect(list.map((r) => r.key)).not.toContain(K("k0"));
+    expect(g.threadMore(K("t1"))).toBe(3);
+    expect(kinAnnouncement(list, g.threadMore(K("t1")))).toBe("Showing 12 of 15 related: 12 opened from it");
+    expect(kinAnnouncement(list)).toBe("Showing 12 related: 12 opened from it");
+    expect(kinAnnouncement(list, 0)).toBe("Showing 12 related: 12 opened from it");
+    // From one of them, the thread is t1 and that one's siblings are not on it: nothing left out.
+    expect(g.threadMore(K("k3"))).toBe(0);
+    // A private row has no thread, so nothing is left out of it.
+    expect(kinGraph([tab("p", { private: true }), ...Array.from({ length: 15 }, (_, i) => tab(`q${i}`, { from: [{ rel: "opened", id: "p" }] }))], []).threadMore(K("p"))).toBe(0);
+  });
+  it("stops counting at a private row, as the walk does", () => {
+    // Back: c0 to c11, c2 private. From c11, 8 are listed (c3 to c10); the whole walk adds the private c2 and stops there.
+    const chain = Array.from({ length: 12 }, (_, i) => tab(`c${i}`, { ...(i === 2 ? { private: true } : {}), ...(i ? { from: [{ rel: "opened", id: `c${i - 1}` }] } : {}) }));
+    expect(kinGraph(chain, []).thread(K("c11"))).toHaveLength(KIN_THREAD_DEPTH);
+    expect(kinGraph(chain, []).threadMore(K("c11"))).toBe(1);
+    expect(kinGraph(chain.map((e) => ({ ...e, private: false })), []).threadMore(K("c11"))).toBe(3); // c0 to c2
+    // On: 13 opened from r, and a private tab opened from r with 5 opened from it. The private one and its 5 are not on the
+    // thread at all, so only the 13th is left out.
+    const fan = [
+      tab("r"),
+      ...Array.from({ length: 13 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "r" }] })),
+      tab("p", { private: true, from: [{ rel: "opened", id: "r" }] }),
+      ...Array.from({ length: 5 }, (_, i) => tab(`x${i}`, { from: [{ rel: "opened", id: "p" }] })),
+    ];
+    expect(kinGraph(fan, []).thread(K("r"))).toHaveLength(12);
+    expect(kinGraph(fan, []).threadMore(K("r"))).toBe(1);
+  });
+  it("leaves nothing out of a short thread", () => {
+    const short = [tab("t1"), tab("t2", { from: [{ rel: "opened", id: "t1" }] }), tab("t3", { from: [{ rel: "opened", id: "t2" }] })];
+    const g = kinGraph(short, []);
+    expect(g.thread(K("t2"))).toHaveLength(2);
+    expect(g.threadMore(K("t2"))).toBe(0);
+    expect(g.threadMore(K("t1"))).toBe(0);
   });
   it("is empty with the lab off", () => {
     expect(kinGraph(kinEntries(es, false), []).thread(K("t4"))).toEqual([]);

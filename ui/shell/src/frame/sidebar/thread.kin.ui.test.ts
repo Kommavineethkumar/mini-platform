@@ -148,6 +148,25 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(root.querySelector(".rm-kin")).toBeNull();
   });
 
+  it("a thread longer than what is listed says 12 of 15 related, and a line for the rest; a short one has no such line", async () => {
+    sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))];
+    draw();
+    press(btnOf("t1"), "k");
+    await Promise.resolve();
+    expect(politeText.value).toBe("Showing 12 of 15 related: 12 opened from it");
+    const panel = must(root.querySelector<HTMLElement>("section.rm-kin"), "kin panel");
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("12 of 15 related");
+    expect(panel.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("12 of 15 related");
+    expect(panel.querySelectorAll(".rm-kin-item")).toHaveLength(12);
+    expect(panel.querySelector(".rm-kin-more")?.textContent).toBe("And 3 more on this thread, not listed.");
+    press(btnOf("t1"), "K");
+    sidebarEntries.value = ROWS;
+    draw();
+    press(btnOf("t2"), "k");
+    expect(root.querySelector(".rm-kin")).not.toBeNull();
+    expect(root.querySelector(".rm-kin-more")).toBeNull();
+  });
+
   it("offers Open beside for an open Browser relative, which moves panes only on the press and offers Undo", () => {
     draw();
     press(btnOf("t2"), "k");

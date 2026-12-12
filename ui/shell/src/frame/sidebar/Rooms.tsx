@@ -91,6 +91,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const graph: KinGraph | null = kinOn ? kinGraph(live, list) : null;
   const shownKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
   const thread = shownKey && graph ? graph.thread(shownKey) : [];
+  // What the listed thread leaves out (more than 12 opened from one tab, more steps, more than 24 in all): said, not listed.
+  const threadMore = shownKey && graph ? graph.threadMore(shownKey) : 0;
   const kinBy = new Map(thread.map((r) => [r.key, r] as const));
   // Spec 3.8: a relative on screen in a pane gets a ring on its cell in the big miniature.
   const ring = shownKey ? panesShowing(l, live, new Set(thread.filter((r) => r.entry && !r.private).map((r) => r.key)), maxCols) : undefined;
@@ -114,7 +116,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       <Fragment key={k}>
         <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze pane={pane} sibs={sibs} meta={meta}
           metaLabel={rel ? kinRelLabel(rel) : mark || undefined} dim={!!shownKey && shownKey !== k && !rel} />
-        {shownKey === k && <KinThread entry={e} list={thread} here={cur} />}
+        {shownKey === k && <KinThread entry={e} list={thread} more={threadMore} here={cur} />}
       </Fragment>
     );
   };
@@ -337,7 +339,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         // Drawn after the lists above: when the row whose kin is shown is not among them (it moved to another room), the
         // thread still shows, here.
         const e = live.find((x) => keyOf(x) === shownKey);
-        return e && !drawn.has(shownKey) && !(hallOpen && hall.loose.some((x) => keyOf(x) === shownKey)) ? <KinThread entry={e} list={thread} here={cur} /> : null;
+        return e && !drawn.has(shownKey) && !(hallOpen && hall.loose.some((x) => keyOf(x) === shownKey)) ? <KinThread entry={e} list={thread} more={threadMore} here={cur} /> : null;
       })()}
 
       <section class="rm-hall" aria-label="Hallway">
@@ -459,9 +461,11 @@ const KIN_INDENT_MAX = 4;
  * the thread can go together, "Stack N tabs" (kinStack.ts) puts them in one new stack on the person's press, with Undo. A
  * closed Browser tab on the thread has "Reopen" (kinReopen.ts): the Browser brings it back with the same id, in the
  * background, on the person's press, with Undo. A closed note (no longer pinned) has "Open": Notes opens it as it is.
- * A press whose button goes leaves the keyboard on its relative (or the first relative, after a stack).
+ * A press whose button goes leaves the keyboard on its relative (or the first relative, after a stack). When the thread
+ * is longer than what is listed (`more`, `KinGraph.threadMore`), the head and the list say "12 of 15 related" and a line
+ * under the list says how many are left out; that line is not an item, and every action still reaches only listed rows.
  */
-export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
+export function KinThread({ entry, list, more, here }: { entry: SbEntry; list: KinRelative[]; more: number; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
   const k = keyOf(entry);
   useEffect(() => { ref.current?.querySelector<HTMLElement>(".rm-kin-item")?.focus(); }, [k]);
@@ -515,6 +519,7 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
   const on = list.filter((r) => r.dir === "to");
   const long = list.some((r) => (r.depth ?? 1) > 1);
   const deepest = Math.max(0, ...back.map((r) => r.depth ?? 1));
+  const related = more > 0 ? `${list.length} of ${list.length + more} related` : `${list.length} related`;
   const indent = (r: KinRelative | null) => (long ? Math.min(KIN_INDENT_MAX, r ? (r.dir === "from" ? deepest - (r.depth ?? 1) : deepest + (r.depth ?? 1)) : deepest) : 0);
   const item = (r: KinRelative) => {
     const label = kinRelLabel(r);
@@ -562,7 +567,7 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
     <section class="rm-kin" aria-label={`Related to ${entry.title}`} ref={ref}>
       <div class="rm-kin-head">
         <Icon name="branch" size={12} />
-        <span class="t">{opener ? `Opened from ${kinName(opener)}` : `${list.length} related`}</span>
+        <span class="t">{opener ? `Opened from ${kinName(opener)}` : related}</span>
         {stack && (
           <button type="button" class="rm-ghost rm-kin-stack" title={`Put ${stack.tabs.length} Browser tabs from this thread in one stack`}
             aria-label={`Make a stack of ${stack.tabs.length} tabs from this thread`} onClick={(ev) => { void stackNow(ev.currentTarget); }}>
@@ -571,7 +576,7 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
         )}
         <button type="button" class="rm-ghost" onClick={close} aria-label="Done, show all tabs">Done</button>
       </div>
-      <ul class="rm-kin-list" aria-label={`${list.length} related`} data-long={long ? "" : undefined}>
+      <ul class="rm-kin-list" aria-label={related} data-long={long ? "" : undefined}>
         {back.map(item)}
         {long && (
           <li class="rm-kin-here" aria-current="true" style={{ "--rm-kin-d": indent(null) }}>
@@ -584,6 +589,7 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
         )}
         {on.map(item)}
       </ul>
+      {more > 0 && <p class="rm-kin-more muted">{`And ${more} more on this thread, not listed.`}</p>}
     </section>
   );
 }
