@@ -4,7 +4,7 @@
 // this work was reviewed under, the version that applied then, and whether it still applies.
 // The portal enforces every rule (who may suggest, approve or decline, which evidence a reader may open); the
 // panel only hides buttons the reader cannot use.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
@@ -39,11 +39,19 @@ function VersionBody({ v }: { v: DecisionVersion }) {
 }
 
 /** The record of a task labelled "Decision". */
-export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[] }) {
+type RecordProps = { task: Task; api: BoardApi; meId: string; people: Person[]; tasks: Task[] };
+
+export function DecisionRecordPanel(p: RecordProps) {
+  return <DecisionRecordView key={JSON.stringify([p.task.workspaceId, p.task.projectId, p.task.id, p.meId])} {...p} />;
+}
+
+function DecisionRecordView({ task, api, meId, people, tasks }: RecordProps) {
   const [rec, setRec] = useState<DecisionRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [draft, renderDraft] = useState<DecisionVersionIn | null>(null);
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const latest = useRef<DecisionVersionIn | null>(null);
   const acting = useRef(false);
   const setDraft = (next: DecisionVersionIn | null) => { latest.current = next; renderDraft(next); };
@@ -51,18 +59,24 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
     if (!acting.current && latest.current) setDraft(update(latest.current));
   };
 
-  const load = () => api.decision(task.id).then((r) => { setRec(r); setError(null); }).catch((e) => setError(explain(e)));
-  useEffect(() => { setRec(null); setDraft(null); void load(); }, [task.id]);
+  const load = () => api.decision(task.id).then((r) => {
+    if (live.current) { setRec(r); setError(null); }
+  }).catch((e) => { if (live.current) setError(explain(e)); });
+  useEffect(() => { void load(); }, []);
 
   const act = async (fn: () => Promise<unknown>, after?: () => void) => {
-    if (acting.current) return;
+    if (!live.current || acting.current) return;
     acting.current = true;
     setBusy(true);
     try {
-      try { await fn(); after?.(); }
-      catch (e) { await load(); setError(explain(e)); return; }
-      await load();
-    } finally { acting.current = false; setBusy(false); }
+      try { await fn(); if (live.current) after?.(); }
+      catch (e) {
+        if (live.current) await load();
+        if (live.current) setError(explain(e));
+        return;
+      }
+      if (live.current) await load();
+    } finally { acting.current = false; if (live.current) setBusy(false); }
   };
 
   if (!rec) return <section class="dr" aria-label="Decision record"><div class="cap">Decision record</div>{error ? <ErrorNote error={error} /> : <span class="muted">Loading…</span>}</section>;

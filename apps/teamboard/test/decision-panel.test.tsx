@@ -72,6 +72,29 @@ describe("the decision record on a decision task", () => {
     expect(text()).toContain("Ship export · version 1 · superseded since");
   });
 
+  it("never shows or approves a decision from the previous task after switching", async () => {
+    const prior = ver(3, { status: "suggested", canDecide: true, outcome: "Old task proposal" });
+    const next = { ...v2, taskId: "next", outcome: "Current task decision" };
+    const nextTask = mkTask("next", "Backup policy", ["Decision"]);
+    let finish = (_record: DecisionRecord) => {};
+    const held = new Promise<DecisionRecord>((resolve) => { finish = resolve; });
+    const a = api({ decision: vi.fn(async (id: string) => id === "dec" ? held : record({
+      decision: { taskId: "next", title: nextTask.title, workspaceId: "ws1", projectId: "p1" },
+      current: next, versions: [next], reviewedWork: [],
+    })) });
+    const panel = (task: Task) => h(DecisionRecordPanel, { task, api: a as never, meId: "rahul", people: people as never, tasks: [decision, nextTask] });
+    await act(async () => { render(panel(decision), host); });
+    await vi.waitFor(() => expect(a.decision).toHaveBeenCalledWith("dec"));
+    await act(async () => { render(panel(nextTask), host); });
+    await vi.waitFor(() => expect(text()).toContain("Current task decision"));
+    await act(async () => { finish(record({ versions: [prior, v2] })); });
+    await flush();
+    expect(text()).toContain("Current task decision");
+    expect(text()).not.toContain("Old task proposal");
+    expect(btn("Approve")).toBeUndefined();
+    expect(a.decideDecision).not.toHaveBeenCalled();
+  });
+
   it("names evidence the reader can still open and says only that the rest exists", async () => {
     await showRecord(api());
     expect(text()).toContain("Benchmark SQLite vs files");
