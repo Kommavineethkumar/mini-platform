@@ -307,16 +307,26 @@ function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
 const SUB_LOST = "The run that started it ended before it reported back.";
 
 /**
- * Where the engine cuts a sub-agent's report, with no mark (core/loop.ts, through `reportSummary`): a sub-task's step
- * summary keeps 80 characters of it, a parallel child's summary 200. A line that long is taken as cut.
+ * Where the engine cuts a sub-agent's report (core/loop.ts, through `reportSummary`): a sub-task's step summary keeps 80
+ * characters of it, a parallel child's summary 200. The engine now cuts on a word and ends the cut in "…" itself; runs
+ * stored before that carry the cut unmarked, often mid-word, at exactly that length.
  */
 const STEP_REPORT_CHARS = 80;
 const CHILD_REPORT_CHARS = 200;
 /** The report line's tooltip stops here; the Agents list has the whole report. */
 const SAID_TIP_CHARS = 300;
 
-/** A report the engine may have cut, with the cut marked the way the engine's own "..." is (`childLine` ends it on a whole word). */
-const markCut = (text: string, max: number): string => (text.length >= max ? `${text}...` : text);
+/**
+ * A summary from a run stored before the engine marked its cuts: one exactly at the engine's limit that does not end a
+ * sentence was cut there, so its last (likely half) word goes and the cut is marked. A summary that already ends in "…"
+ * (the engine's own mark), is shorter than the limit, or ends in sentence punctuation is left as it is, so a complete
+ * sentence is never marked and a marked cut is never marked twice.
+ */
+export function markCut(text: string, max: number): string {
+  if (text.length !== max || /[.!?…)\]"'”’]$/.test(text)) return text;
+  const space = text.lastIndexOf(" ");
+  return `${(space > 0 ? text.slice(0, space) : text).replace(/[\s,;:]+$/, "")}…`;
+}
 
 /**
  * What a finished sub-task reported, as one line: the whole report when the step keeps it (the stylesheet ends the line
@@ -413,8 +423,9 @@ export function fanoutChildState(child: Pick<FanoutChild, "status">, sub: Pick<R
  * (meant for the parent model) left out; any other "Status: …" lead reads as a sentence.
  */
 export function childLine(text: string | undefined): string {
-  // The engine cuts a report at a character count and adds "...": a word cut in half goes, and the mark is one ellipsis.
-  const flat = plainLine(text).replace(/(\s)\S*[^\s.…]\s?(?:\.{3}|…)$/, "$1…").replace(/\s+…$/, "…");
+  // A cut is marked on a whole word already (the engine's `reportSummary`, or `markCut` for an older run): its mark only
+  // closes up to the word before it.
+  const flat = plainLine(text).replace(/\s+…$/, "…");
   return flat.replace(/^((?:\d+ steps? · )?)Status: finished\.\s*/, "$1").replace(/^Status: (\S)/, (_, ch: string) => ch.toUpperCase());
 }
 
@@ -709,8 +720,8 @@ export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: 
         {live && quiet
           ? <span class="sicon" data-s="running" data-quiet="" aria-hidden="true" />
           : <span class="sicon">{live ? <Spinner size={11} color="var(--muted)" /> : <Icon name="search" size={12} />}</span>}
-        <span class="t">{live ? "Exploring" : "Explored"} {counts}</span>
-        <span class="muted num">· {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
+        {/* The time is part of the line's text (" · 2s"), not a flex item of its own: the head's gap would stand before the dot as a double space. */}
+        <span class="t">{live ? "Exploring" : "Explored"} {counts}<span class="muted num"> · {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span></span>
         <Icon name={open ? "down" : "right"} size={10} />
       </button>
       {open && <div class="explore-body" id={bodyId}><QuietLiveSteps.Provider value={live}>{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}</QuietLiveSteps.Provider></div>}
@@ -727,6 +738,16 @@ export function StepList({ steps, groups, c, compact, trace, marks }: { steps: S
         : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
     </>
   );
+}
+
+/**
+ * The steps counted by kind for a block's head, parted by the head's one separator: "1 read · 3 sub-tasks". Steps of no
+ * named kind are "other steps", and when that is all there is, just "steps" ("2 steps").
+ */
+export function headFamilies(steps: readonly Step[]): string {
+  const parts = familySummary(steps).split(", ").filter(Boolean);
+  if (parts.length === 1 && /^\d+ other$/.test(parts[0]!)) return `${steps.length} step${steps.length === 1 ? "" : "s"}`;
+  return parts.map((p) => p.replace(/^(\d+) other$/, (_, n: string) => `${n} other step${n === "1" ? "" : "s"}`)).join(" · ");
 }
 
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
@@ -762,7 +783,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
     setReveal(undefined);
     showStep(reveal);
   }, [reveal, open]);
-  const families = familySummary(steps);
+  const families = headFamilies(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);
   const failed = steps.filter((s) => s.status === "error").length;
@@ -776,11 +797,11 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
             {running
               ? <span class="sicon"><Spinner size={11} color="var(--muted)" /></span>
               : <span class="sicon" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
-            {/* One line of text, its pieces parted by " · " and nothing else (no flex gap between them). One step is named
-                by its kind alone ("1 sub-task"); several are counted, then by kind ("4 steps · 1 read, 3 sub-tasks"). */}
+            {/* One line of text, every piece parted by " · " and nothing else (no flex gap between them), the same at
+                every width (the line ends in an ellipsis when it is cut). The steps are counted by kind alone ("1 read ·
+                3 sub-tasks"): a separate "4 steps" would only say the sum again. */}
             <span class="steps-sum">
-              <span class="steps-label">{steps.length === 1 && families ? families : `${steps.length} step${steps.length === 1 ? "" : "s"}`}</span>
-              {steps.length > 1 && families && <>{" "}<span class="steps-fam">· {families}</span></>}
+              <span class="steps-label">{families || `${steps.length} step${steps.length === 1 ? "" : "s"}`}</span>
               {failed > 0 && <>{" "}<span class="steps-failed">· {failed} failed</span></>}
               {running && <>{" "}<span class="steps-now">· {subTaskTitle(running)}</span></>}
             </span>

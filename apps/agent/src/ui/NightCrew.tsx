@@ -203,10 +203,13 @@ function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView })
       <p class="muted">Written after the night's run. Set the budget, choose who is on duty, add tasks, then run the night.</p>
     </aside>
   );
+  const headline = standupHeadline(board) ?? s.headline;
+  // The headline counts who needs the person ("0 need you", "nothing needs you"); a sentence saying so again is left out.
+  const saysNone = /\b(0 need you|nothing needs you)\b/.test(headline);
   return (
     <aside class="nc-paper" aria-label="Standup" aria-live="polite">
       <h3>{`Standup · night ${board.night?.n ?? 1}`}</h3>
-      <p><b>{standupHeadline(board) ?? s.headline}</b> <span class="muted">{`Used ${crewTokens(CREW.reduce((n, m) => n + (night.spent[m.id] ?? 0), 0))} of ${tokensLabel(night.budget)} tokens.`}</span></p>
+      <p><b>{headline}</b> <span class="muted">{`Used ${crewTokens(CREW.reduce((n, m) => n + (night.spent[m.id] ?? 0), 0))} of ${tokensLabel(night.budget)} tokens.`}</span></p>
       {/* While it runs the headline already says so ("Running: ..."); the note only says how a night ended. */}
       {s.note && night.endedAt && <p class="muted">{s.note}</p>}
       {s.needs.length ? (
@@ -221,7 +224,7 @@ function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView })
             ))}
           </ul>
         </>
-      ) : <p>Nothing is waiting on you.</p>}
+      ) : saysNone ? null : <p>Nothing is waiting on you.</p>}
       <h4>The crew</h4>
       <ul class="nc-lines">{s.lines.map((l) => <li>{l.on ? `${l.member.name} (${l.member.role.toLowerCase()}): finished ${l.finished}, used ${crewTokens(l.used)} of ${tokensLabel(l.share)} tokens.` : standupLine(l)}</li>)}</ul>
     </aside>

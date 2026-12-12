@@ -175,13 +175,28 @@ describe("the footer line", () => {
     expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, endedAt: 42_000, steps: reads }), undefined, realDur)).toMatch(/^2 steps · 42s · /);
     // An older record with no end: its owner's last heartbeat, or its latest step.
     expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, steps: reads, resume: { heartbeatAt: 65_000 } as Run["resume"] }), undefined, realDur)).toMatch(/^2 steps · 1m 05s · /);
-    expect(runEnd({ startedAt: 0, steps: reads })).toBe(4000);
-    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, steps: reads }), undefined, realDur)).toMatch(/^2 steps · 4s · /);
+    // Its latest step is one it never left: that it began says nothing about how long it waited there, so no time.
+    expect(runEnd({ startedAt: 0, steps: reads })).toBeUndefined();
+    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, steps: reads }), undefined, realDur)).toMatch(/^2 steps · (?!\d)/);
+    expect(runEnd({ startedAt: 0, steps: reads.slice(0, 1) })).toBe(3000);
     // Nothing known after the start: no time at all, not "0s".
     const line = runSummaryLine(run({ status: "interrupted", startedAt: 5000, steps: [step({ startedAt: 5000 })] }), undefined, realDur);
     expect(line).not.toMatch(/\b0s\b/);
     expect(line.startsWith("1 step · ")).toBe(true);
     expect(line.split(" · ")).toHaveLength(2);
     expect(runEnd({ startedAt: 5000 })).toBeUndefined();
+  });
+
+  it("says no time for a run interrupted while it waited, whose recorded end is only when the wait began", () => {
+    // handoff-4: the run waited about 9s on a request, then lost its owner before a heartbeat fell inside the wait, so
+    // recovery recorded its end as its last sign of life, the moment the wait began ("Interrupted after under 1s").
+    const waited = [step({ action: "notes.read.v1", risk: "read", startedAt: 100, endedAt: 300 }), step({ action: "notes.create.v1", risk: "write_local", status: "waiting", startedAt: 400, request: "req_1" })];
+    expect(runEnd({ status: "interrupted", startedAt: 0, endedAt: 450, steps: waited })).toBeUndefined();
+    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, endedAt: 450, steps: waited }), undefined, realDur)).not.toMatch(/under 1s|\d+s\b/);
+    // A heartbeat well inside the wait proves it was still waiting then: that end stands.
+    expect(runEnd({ status: "interrupted", startedAt: 0, endedAt: 12_000, steps: waited })).toBe(12_000);
+    // A run that ended in another way keeps its recorded end, open step or not.
+    expect(runEnd({ status: "stopped", startedAt: 0, endedAt: 450, steps: waited })).toBe(450);
+    expect(runEnd({ status: "interrupted", startedAt: 0, endedAt: 450, steps: waited.slice(0, 1) })).toBe(450);
   });
 });

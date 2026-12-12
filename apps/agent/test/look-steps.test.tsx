@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 // The look's Tool steps choice: a turn's steps are listed from the start, or folded to their summary line
 // until opened. A step that waits on the person opens the block either way, so a request is never hidden.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -96,17 +98,35 @@ describe("a finished run's steps", () => {
 });
 
 describe("the block's head line", () => {
-  it("names one step by its kind alone, counts several then by kind, and parts the pieces with one separator", async () => {
+  it("counts the steps by kind alone, every piece parted by the middle dot", async () => {
     const sub = step({ id: "d1", action: "agent.delegate.v1", virtual: "delegate", title: "Explore · List every note", input: { task: "List every note" } });
     let toggle = await show([sub], "done");
     expect(toggle.querySelector(".steps-label")?.textContent).toBe("1 sub-task");
-    expect(toggle.querySelector(".steps-fam")).toBeNull();
     expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 sub-task");
     render(null, root);
     toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2" }, { ...sub, id: "d3" }], "done");
-    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("3 steps · 1 read, 2 sub-tasks");
+    // No "3 steps" before the kinds (it would only say their sum again), and no comma beside the dots.
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 read · 2 sub-tasks");
+    render(null, root);
+    toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2", status: "error", error: "No." }], "done");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 read · 1 sub-task · 1 failed");
     // The pieces sit in one line of text: no flex gap adds to the space before a separator.
-    expect(toggle.querySelector(".steps-fam")?.parentElement?.classList.contains("steps-sum")).toBe(true);
+    expect([...toggle.querySelector(".steps-sum")!.children].map((el) => el.className)).toEqual(["steps-label", "steps-failed"]);
+  });
+
+  it("calls steps of no named kind steps, and others beside named ones other steps", async () => {
+    const { headFamilies } = await import("../src/ui/parts");
+    const other = (id: string) => step({ id, action: "weather.now.v1", title: "Weather" });
+    expect(headFamilies([other("a"), other("b")])).toBe("2 steps");
+    expect(headFamilies([other("a")])).toBe("1 step");
+    expect(headFamilies([step({ id: "r", action: "notes.read.v1" }), other("a")])).toBe("1 read · 1 other step");
+  });
+
+  it("keeps the same words in a narrow block: no rule hides the kinds or a fan-out child's task", () => {
+    const css = readFileSync(resolve(__dirname, "../src/ui/agent.css"), "utf8");
+    expect(css).not.toMatch(/\.steps-fam\s*\{[^}]*display:\s*none/);
+    expect(css).not.toMatch(/\.fan-task\s*\{[^}]*display:\s*none/);
+    expect(css).toMatch(/\.fan-report \{[^}]*color: var\(--muted\)/);
   });
 });
 

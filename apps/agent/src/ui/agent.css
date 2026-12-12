@@ -30,10 +30,15 @@ body { background: var(--ground); overflow: hidden; }
 .ag-thread-pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
 /* The chat's thread meets the strip and the composer under a short fade, not a hard cut: a mask on the scroller (no
-   colour of its own, so it suits every surface and material). The thread's foot padding is never less than the fade,
-   so scrolled to the end its last line stands clear of it. It joins the kit's top fade while there is more above. */
-.ag-thread-pane > .ag-scroll { --ag-foot-fade: var(--sp-4); -webkit-mask-image: linear-gradient(to top, transparent, black var(--ag-foot-fade)); mask-image: linear-gradient(to top, transparent, black var(--ag-foot-fade)); }
-.ag-thread-pane > .ag-scroll.mini-scroll-fade-top:is([data-more="above"], [data-more="both"]) { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--ag-foot-fade)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--ag-foot-fade)), transparent); }
+   colour of its own, so it suits every surface and material), only while there is more of the thread below
+   (useScrollEdges' data-more), so scrolled to the end its last line is never faded. It joins the kit's top fade while
+   there is more above. The scroller is the containing block of what is placed inside the thread: a visually hidden
+   span (the run foot's tokens and model) whose block was the pane sat at its unscrolled place, far below the window,
+   gave the page an overflow, and a scrollIntoView then scrolled the whole page up (the header gone, an empty band under
+   the composer, the thread's foot under the strip). */
+.ag-thread-pane > .ag-scroll { --ag-foot-fade: var(--sp-4); position: relative; }
+.ag-thread-pane > .ag-scroll[data-more="below"] { -webkit-mask-image: linear-gradient(to top, transparent, black var(--ag-foot-fade)); mask-image: linear-gradient(to top, transparent, black var(--ag-foot-fade)); }
+.ag-thread-pane > .ag-scroll.mini-scroll-fade-top[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--ag-foot-fade)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--ag-foot-fade)), transparent); }
 :root[data-contrast="more"] .ag-thread-pane > .ag-scroll.ag-scroll { -webkit-mask-image: none; mask-image: none; }
 @media (forced-colors: active) { .ag-thread-pane > .ag-scroll.ag-scroll.ag-scroll { -webkit-mask-image: none; mask-image: none; } }
 .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-35); }
@@ -1035,8 +1040,11 @@ button.bot-working-open:hover { background: var(--wash); }
    drawn quiet (StepIcon: data-quiet, no spinner) and shows a static dot. */
 .sicon[data-s="running"][data-quiet]::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); }
 
-/* parallel sub-agents: a list under the row with one hairline, not a grid of cards. Each child is up to three lines:
-   the head (face, name, state word), the time and steps, the links; then the task; then the report. */
+/* parallel sub-agents: a list under the row with one hairline, not a grid of cards. Each child is up to three lines,
+   the same at every width: the head (face, name, state word, the time and steps, the links); then the task; then the
+   report, muted like a single sub-agent's (.sub-said). Each line ends in an ellipsis where the column cuts it. In a
+   narrow block the head keeps View at its end: the name gives way first (its ellipsis), then the time and steps wrap
+   inside their own cell. */
 .fan-card { position: relative; min-width: 0; margin: 0 0 var(--sp-15) var(--step-indent, calc(var(--sp-1) + var(--sp-4) + var(--sp-25))); padding: var(--sp-05) 0 var(--sp-05) var(--sp-25); border-inline-start: var(--bw) solid var(--hair2); font-size: var(--fs-sm); }
 /* Visually hidden, read aloud (the same clip as .visually-hidden): the top line repeats the row, tokens and model are detail. */
 .fan-top, .fan-model, .fan-tok { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -1050,19 +1058,11 @@ button.bot-working-open:hover { background: var(--wash); }
 .fan-task { grid-area: task; font-size: var(--fs-meta); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .fan-meta { grid-area: meta; color: var(--muted); display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; min-width: 0; font-size: var(--fs-meta); }
 .fan-meta > :is(*) { flex: none; white-space: nowrap; }
-.fan-report { grid-area: report; font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.fan-report { grid-area: report; font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .fan-report.error { color: var(--danger-ink); -webkit-line-clamp: 2; }
 .fan-foot { grid-area: foot; display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; margin-top: 0; padding-top: 0; font-size: var(--fs-meta); }
 .fan-model { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fan-acts { display: inline-flex; align-items: center; gap: var(--sp-15); flex: none; margin-left: auto; white-space: nowrap; }
-/* A narrow block (a 360px window): no families in the head; a fan-out child drops its task line. Its head line keeps
-   face, name, state, time and steps with View at the end: the name gives way first (its ellipsis), then the time and
-   steps wrap inside their own cell; View never leaves the line. After the fan rules so it wins over them. */
-@container steps-chat (max-width: 26rem) {
-  .steps-fam { display: none; }
-  .fan-child { grid-template-areas: "head meta foot" "report report report"; }
-  .fan-task { display: none; }
-}
 /* Labs: Crew. One lead, its crew and the merged summary, joined by rails in each sub-agent's colour. */
 .crew { --rail: var(--hair2); --n: 1; display: flex; flex-direction: column; gap: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); font-size: var(--fs-sm); min-width: 0; }
 .crew-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding-bottom: var(--sp-2); margin-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); }
@@ -1773,12 +1773,16 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-paper p { margin: 0 0 var(--sp-15); }
 .nc-needs, .nc-lines { margin: 0; padding-left: var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); }
 
-/* The receipt under a turn that changed files: "3 files +12 −4", Undo and Review. */
-.ag-rewind-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+/* The receipt under a turn that changed files or notes: "1 note · Undo · Review", "3 files +12 −4 · Undo · Review". */
+/* The receipt reads as a second run-footer line: the same muted meta text, Undo and Review as the footer's quiet links
+   (Open trace), its parts spaced evenly by the middle dots the footer's facts use. */
+.ag-rewind-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-1); margin-top: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ag-rewind-row > .ag-receipt-act.btn { font-size: var(--fs-meta); font-weight: inherit; letter-spacing: inherit; }
+.ag-rewind-row > .ag-receipt-act.btn:focus-visible { text-decoration-color: currentColor; }
 .ag-receipt { font-variant-numeric: tabular-nums; color: var(--muted); }
 .ag-receipt .add { color: var(--ok-ink); }
 .ag-receipt .del { color: var(--danger-ink); }
-.ag-receipt-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.ag-receipt-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); align-self: center; margin-inline-start: var(--sp-1); }
 
 /* A bot's version history (flow AGT-43): each row can open one version on its own, with Removed / Added cards per
    changed part and everything the version holds. */

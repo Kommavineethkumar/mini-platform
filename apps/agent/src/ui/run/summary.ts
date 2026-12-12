@@ -139,23 +139,38 @@ export function changesLine(c: RunChanges): string {
 /** The steps the thread shows for a run: every step but the model's own turns. */
 export const stepCount = (run: Pick<Run, "steps">): number => run.steps.filter((s) => s.kind !== "model").length;
 
+/** How soon after a step began a sign of life still says nothing about how long the run stayed in it. */
+const OPEN_STEP_SLACK_MS = 1000;
+
 /**
  * When a finished run ended, as best it is known: its recorded end, else (an older record of a run that lost its owner)
  * the last moment it was seen alive, its latest step or its owner's last heartbeat. Nothing when there is no such
  * moment after it started, so a length of time is left out rather than shown as none.
+ * An interrupted run's recorded end is only its last sign of life (`lastAlive` in core/resume.ts). When it was still in
+ * a step it never left (waiting on a request, say) and that sign came as the step began, the run went on in that step
+ * for a time no record holds: "Interrupted after under 1s" for a run that waited 9s would be wrong, so nothing is said.
+ * A heartbeat well inside the step does prove it was still there then, and that end is kept.
  */
-export function runEnd(run: Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume">> & { steps?: readonly Pick<Step, "startedAt" | "endedAt">[] }): number | undefined {
-  if (run.endedAt !== undefined) return run.endedAt;
-  let at = run.resume?.heartbeatAt ?? run.startedAt;
-  for (const step of run.steps ?? []) at = Math.max(at, step.endedAt ?? step.startedAt);
-  return at > run.startedAt ? at : undefined;
+export function runEnd(run: Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume" | "status">> & { steps?: readonly Pick<Step, "startedAt" | "endedAt">[] }): number | undefined {
+  let at: number;
+  if (run.endedAt !== undefined) at = run.endedAt;
+  else {
+    at = run.resume?.heartbeatAt ?? run.startedAt;
+    for (const step of run.steps ?? []) at = Math.max(at, step.endedAt ?? step.startedAt);
+    if (at <= run.startedAt) return undefined;
+  }
+  if (run.endedAt === undefined || run.status === "interrupted") {
+    const open = (run.steps ?? []).filter((s) => s.endedAt === undefined);
+    if (open.some((s) => at - s.startedAt < OPEN_STEP_SLACK_MS)) return undefined;
+  }
+  return at;
 }
 
 /**
  * The footer's first words for a finished run: "4 steps · 3s · nothing changed on your Mac". The step count is left out
  * for a run that took none, the time for one with no known end. `dur` formats a length of time.
  */
-export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string): string {
+export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume" | "status">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string): string {
   const n = stepCount(run);
   const end = runEnd(run);
   return [

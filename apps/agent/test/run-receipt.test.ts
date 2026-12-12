@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runReceipt } from "../src/core/rewind-files";
-import { receiptWhat } from "../src/ui/RunReceipt";
+import { receiptWhat, receiptWords } from "../src/ui/RunReceipt";
 import type { FileSnapshot } from "../src/core/types";
 
 const snap = (o: Partial<FileSnapshot>): FileSnapshot => ({ action: "editor.write.v1", app: "dev.mini.editor", path: "a.ts", existed: true, at: 1, ...o });
@@ -29,5 +29,19 @@ describe("receiptWhat", () => {
     expect(receiptWhat([snap({}), snap({ at: 2 })])).toBe("1 file");
     expect(receiptWhat([snap({}), snap({ path: "b.ts" })])).toBe("2 files");
     expect(receiptWhat([snap({}), note("n1")])).toBe("1 file and 1 note");
+  });
+});
+
+describe("receiptWords", () => {
+  const note = (id: string): FileSnapshot => ({ action: "notes.create.v1", app: "notes", id, existed: false, at: 1 });
+  it("names what Undo puts back as the receipt names it, singular or plural", () => {
+    expect(receiptWords([note("n1")], 1)).toMatchObject({ these: "this note", since: "Notes" });
+    expect(receiptWords([note("n1")], 1).counted(1)).toBe("1 note");
+    const two = receiptWords([note("n1"), note("n2")], 2);
+    expect([two.these, two.counted(2), two.noun(1), two.since]).toEqual(["these 2 notes", "2 notes", "note", "Notes"]);
+    const files = receiptWords([snap({}), snap({ path: "b.ts" })], 2);
+    expect([files.these, files.counted(2), files.since]).toEqual(["these 2 files", "2 files", "Files"]);
+    const mix = receiptWords([snap({}), note("n1"), note("n2")], 3);
+    expect([mix.these, mix.counted(3), mix.noun(2), mix.since]).toEqual(["the 1 file and 2 notes", "3 (1 file and 2 notes)", "changes", "Anything"]);
   });
 });

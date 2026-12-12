@@ -106,6 +106,8 @@ describe("Labs: The night crew view", () => {
     const running = must(root.querySelector(".nc-paper")).textContent ?? "";
     expect(running).toContain("Running: 0 done so far, 0 need you.");
     expect(running).not.toContain("The night is still running.");
+    // The headline already says nobody needs the person: the sentence that says it again is left out.
+    expect(running).not.toContain("Nothing is waiting on you.");
     // While it runs, who is on duty and the budget cannot change.
     expect([...root.querySelectorAll<HTMLInputElement>(".nc-member input[type=checkbox]")].every((i) => i.disabled)).toBe(true);
     expect(must(root.querySelector<HTMLInputElement>("#nc-budget")).disabled).toBe(true);
@@ -114,6 +116,7 @@ describe("Labs: The night crew view", () => {
     await until(() => !!button("Run the night"), "the night to stop");
     expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(2);
     expect(must(root.querySelector(".nc-paper")).textContent).toContain("You stopped the night early.");
+    expect(must(root.querySelector(".nc-paper")).textContent).not.toContain("Nothing is waiting on you.");
   });
 
   it("the lab turned off while the night runs stops every colleague at once, and nothing can be started or changed until it is on again", async () => {

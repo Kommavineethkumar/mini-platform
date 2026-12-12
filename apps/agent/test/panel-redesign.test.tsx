@@ -110,7 +110,9 @@ describe("the panel's transcript, as words", () => {
     const two = [step("a", "Read the notes", { startedAt: T0 + 1000, endedAt: T0 + 2000 }), step("b", "Create a note", { status: "waiting", startedAt: T0 + 3000, endedAt: undefined, request: "req_1" })];
     expect(activitySummary(run("r", { status: "interrupted", endedAt: T0 + 48_000 }), two)).toBe("Interrupted after 48s · 2 steps");
     expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined, resume: { heartbeatAt: T0 + 65_000 } as Run["resume"] }), two)).toBe("Interrupted after 1m 05s · 2 steps");
-    expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined }), two)).toBe("Interrupted after 3s · 2 steps");
+    // Last seen only as it began the wait it never left: how long it waited is not known, so no time.
+    expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined }), two)).toBe("Interrupted · 2 steps");
+    expect(activitySummary(run("r", { status: "interrupted", endedAt: T0 + 3200 }), two)).toBe("Interrupted · 2 steps");
     const still = [step("a", "Read", { startedAt: T0, endedAt: undefined, status: "waiting" })];
     expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined }), still)).toBe("Interrupted · 1 step");
     expect(activitySummary(run("r", { status: "done", endedAt: T0 + 300 }), [must(seven[0])])).toBe("Worked for under 1s · 1 step");
