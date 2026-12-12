@@ -499,8 +499,10 @@ export function App() {
       await opening;
       if (!current()) return;
       setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace });
+      const openedPage = session.state.page;
       const model = await session.ensureModel();
-      if (!current()) return;
+      // The PDF is already readable in page view. Don't return someone who moved on to the original review page.
+      if (!current() || session.state.page !== openedPage) return;
       const at = locate(model, ref);
       if (at.blockId) blockTarget.current = at.blockId;
       session.goto(at.page);

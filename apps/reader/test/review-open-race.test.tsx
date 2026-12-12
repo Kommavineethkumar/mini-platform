@@ -14,6 +14,9 @@ const fx = vi.hoisted(() => ({
   context: { account: "fixture", workspace: "fixture/work" },
   request: vi.fn(),
   workspacePdf: "",
+  modelHold: undefined as Promise<void> | undefined,
+  modelStarted: vi.fn(),
+  modelFinished: vi.fn(),
   commands: new Map<string, (data: { name: string; args: unknown }) => void>(),
 }));
 vi.mock("@mini/sdk", () => ({
@@ -45,6 +48,21 @@ vi.mock("@mini/sdk", () => ({
     } }),
   },
 }));
+vi.mock("../src/session", async (load) => {
+  const actual = await load<typeof import("../src/session")>();
+  class HeldReaderSession extends actual.ReaderSession {
+    override async ensureModel() {
+      const hold = fx.modelHold;
+      if (!hold) return super.ensureModel();
+      fx.modelStarted();
+      await hold;
+      const model = await super.ensureModel();
+      fx.modelFinished();
+      return model;
+    }
+  }
+  return { ...actual, ReaderSession: HeldReaderSession };
+});
 vi.mock("../src/view/PageScroller", () => ({ PageScroller: () => <div class="pages" /> }));
 vi.mock("../src/pdf", async (load) => {
   const actual = await load<typeof import("../src/pdf")>();
@@ -229,5 +247,41 @@ it.each(["document", "account", "workspace", "closed panel", "newer review link"
     finishLink(first);
     fx.context.account = "fixture";
     fx.context.workspace = "fixture/work";
+  }
+});
+
+
+it("keeps the reader on a newer page when the review passage finishes preparing", async () => {
+  const pages = [1, 2].map(page => ({ page, text: `Synthetic text from page ${page} of a shared review PDF.`, hasText: true }));
+  const bytes = synthPdf(pages.map(page => ({ lines: [page.text] })));
+  const revision = { ...first.revision, pages: 2, textPages: 2, bytes: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex") };
+  const shared: RevisionPages = { revision, pages, textLayer: true, pdf: Buffer.from(bytes).toString("base64") };
+  fx.request.mockImplementation(async (_account, _method, path) => {
+    if (path === "/document-reviews/review") return { ...view, revisions: [revision, second.revision] };
+    if (path.endsWith("/revisions/1?pdf=1")) return shared;
+    throw new Error(`Unexpected route ${path}`);
+  });
+  let release: () => void = () => { throw new Error("missing extraction hold"); };
+  fx.modelHold = new Promise(resolve => { release = resolve; });
+  fx.modelStarted.mockClear();
+  fx.modelFinished.mockClear();
+  const number = () => host.querySelector<HTMLInputElement>('input[aria-label="Page, of 2"]')?.value;
+  try {
+    await act(async () => { render(<App />, host); });
+    await open(1);
+    await vi.waitFor(() => expect(fx.modelStarted).toHaveBeenCalledOnce(), { timeout: 8000 });
+    expect(number()).toBe("1");
+    const next = host.querySelector<HTMLButtonElement>('button[aria-label="Next page"]');
+    if (!next) throw new Error("missing next page control");
+    await act(() => next.click());
+    expect(number()).toBe("2");
+
+    release();
+    await vi.waitFor(() => expect(fx.modelFinished).toHaveBeenCalledOnce());
+    await act(async () => { await Promise.resolve(); });
+    expect(number()).toBe("2");
+  } finally {
+    release();
+    fx.modelHold = undefined;
   }
 });
