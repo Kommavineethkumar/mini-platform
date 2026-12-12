@@ -479,10 +479,16 @@ pub(crate) fn next_prefix(prefix: &str) -> Option<String> {
 // ---------------------------------------------------------------- store
 
 const READER_POOL_MAX: usize = 8;
+/// Tries to open one more reader before `checkout` gives up and reports the error.
+const READER_OPEN_ATTEMPTS: u32 = 3;
+const READER_OPEN_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(25);
+/// After `checkout` gives up, later calls fail at once for this long instead of paying the retries again.
+const READER_OPEN_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(1);
 
 pub(crate) struct PoolInner {
     conns: Vec<Connection>,
     opened: usize,
+    open_failed: Option<(std::time::Instant, MiniError)>,
 }
 
 struct ReaderPool {
@@ -550,20 +556,32 @@ impl ReaderPool {
         conns.push(Self::open_one(path)?);
         Ok(Self {
             path: path.to_path_buf(),
-            inner: Mutex::new(PoolInner { conns, opened: 1 }),
+            inner: Mutex::new(PoolInner {
+                conns,
+                opened: 1,
+                open_failed: None,
+            }),
             cv: Condvar::new(),
             max,
         })
     }
 
-    fn checkout(&self) -> PooledConn<'_> {
+    /// Hands out a pooled reader. A reader that cannot be opened is retried a few times with a short
+    /// sleep, then the open error is returned so callers can fall back instead of spinning.
+    fn checkout(&self) -> MiniResult<PooledConn<'_>> {
+        let mut failures = 0;
         let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         loop {
             if let Some(conn) = guard.conns.pop() {
-                return PooledConn {
+                return Ok(PooledConn {
                     pool: self,
                     conn: Some(conn),
-                };
+                });
+            }
+            match &guard.open_failed {
+                Some((at, e)) if at.elapsed() < READER_OPEN_COOLDOWN => return Err(e.clone()),
+                Some(_) => guard.open_failed = None,
+                None => {}
             }
             if guard.opened < self.max {
                 // Reserve a slot before releasing the lock so parallel readers can open without blocking other checkouts.
@@ -571,15 +589,23 @@ impl ReaderPool {
                 drop(guard);
                 match Self::open_one(&self.path) {
                     Ok(conn) => {
-                        return PooledConn {
+                        return Ok(PooledConn {
                             pool: self,
                             conn: Some(conn),
-                        }
+                        })
                     }
-                    Err(_) => {
+                    Err(e) => {
                         guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
                         guard.opened -= 1;
                         self.cv.notify_one();
+                        failures += 1;
+                        if failures >= READER_OPEN_ATTEMPTS {
+                            guard.open_failed = Some((std::time::Instant::now(), e.clone()));
+                            return Err(e);
+                        }
+                        drop(guard);
+                        std::thread::sleep(READER_OPEN_RETRY_DELAY);
+                        guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
                         continue;
                     }
                 }
@@ -759,7 +785,11 @@ impl Store {
     /// Checkout a concurrent read-only WAL connection when file-backed (falls back to the writer for in-memory stores).
     pub(crate) fn reader(&self) -> ConnRef<'_> {
         match &self.readers {
-            Some(pool) => ConnRef::Reader(pool.checkout()),
+            Some(pool) => match pool.checkout() {
+                Ok(reader) => ConnRef::Reader(reader),
+                // Reads still work through the writer when no reader can be opened.
+                Err(_) => ConnRef::Writer(self.conn()),
+            },
             None => ConnRef::Writer(self.conn()),
         }
     }
@@ -3669,6 +3699,44 @@ mod tests {
             "publisher": {"id": "t", "name": "T"}
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn checkout_of_unopenable_reader_errors_within_bounded_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = ReaderPool {
+            path: dir.path().join("missing.db"),
+            inner: Mutex::new(PoolInner {
+                conns: Vec::new(),
+                opened: 0,
+                open_failed: None,
+            }),
+            cv: Condvar::new(),
+            max: 2,
+        };
+        let started = std::time::Instant::now();
+        assert!(pool.checkout().is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!(pool.inner.lock().unwrap().opened, 0);
+    }
+
+    #[test]
+    fn checkout_after_a_failed_open_fails_without_retrying() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = ReaderPool {
+            path: dir.path().join("missing.db"),
+            inner: Mutex::new(PoolInner {
+                conns: Vec::new(),
+                opened: 0,
+                open_failed: None,
+            }),
+            cv: Condvar::new(),
+            max: 2,
+        };
+        assert!(pool.checkout().is_err());
+        let started = std::time::Instant::now();
+        assert!(pool.checkout().is_err());
+        assert!(started.elapsed() < READER_OPEN_RETRY_DELAY);
     }
 
     #[test]

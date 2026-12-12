@@ -45,6 +45,27 @@ mini_version() {
   (cd "$ROOT" && cargo pkgid -p mini) | sed 's/.*[#@]//'
 }
 
+# A shipped Mini keeps terminals running after it quits by starting itself again as `mini pty-host <folder>` (there is
+# no second file to ship), so the packaged binary has to answer that. An empty host stops by itself after a few seconds.
+# Skipped on Windows, where the detached host does not exist yet.
+check_pty_host() {
+  local exe=$1 dir pid i=0
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/mini-pty-host.XXXXXX") || die "cannot make a scratch folder"
+  "$exe" pty-host "$dir" >/dev/null 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    rm -rf "$dir"
+    die "$exe pty-host did not stop on its own: terminals could not be kept after quitting"
+  fi
+  if ! wait "$pid"; then
+    rm -rf "$dir"
+    die "$exe does not answer 'pty-host': terminals could not be kept after quitting"
+  fi
+  rm -rf "$dir"
+}
+
 # A key from [package.metadata.mini-release] in crates/mini/Cargo.toml (single-line string values).
 meta() {
   awk -v key="$1" '

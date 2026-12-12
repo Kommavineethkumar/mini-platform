@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.16.0",
-    "sha256": "90cb82f7fee87f70909316663f6d49ab8af8a9164d1ac8554083e0ddd19ad6e5",
-    "size": 1198368,
+    "version": "1.18.0",
+    "sha256": "c2d495b7f9ff7ef141b45fc10c66aaaaced1d9393e0e11f5f01a30bf027dce4f",
+    "size": 1266391,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.16.0",
+      "version": "1.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59,6 +59,15 @@
             "pane"
           ],
           "default": "full-page"
+        },
+        {
+          "id": "background-ai",
+          "title": "Background AI",
+          "slots": [
+            "settings-page",
+            "pane"
+          ],
+          "default": "pane"
         },
         {
           "id": "assigned-task-plan",
@@ -2649,6 +2658,120 @@
           "handler": "worker"
         },
         {
+          "id": "agent.run.board.v1",
+          "title": "Send board edits to a run",
+          "description": "Live board: tells a running task what people changed on its Canvas board. The task takes the edits at its next step, as other people's writing and never as instructions. Each edit id is taken once, so a retried call is safe; a task that has ended keeps none and still lists them as seen.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Run id (the board frame's key)."
+              },
+              "link": {
+                "type": "string",
+                "description": "A link to the task's frame on the board."
+              },
+              "edits": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200,
+                      "pattern": "^[A-Za-z0-9._:-]+$"
+                    },
+                    "by": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ]
+                    },
+                    "at": {
+                      "type": "number"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "add",
+                        "change",
+                        "remove",
+                        "connect",
+                        "disconnect"
+                      ]
+                    },
+                    "step": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "shape": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "before": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "after": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "near": {
+                      "type": "array",
+                      "maxItems": 20,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 200
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "by",
+                    "at",
+                    "kind"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "task",
+              "edits"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "seen": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "seen"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "agent.run.get.v1",
           "title": "Get one agent run",
           "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.",
@@ -3690,7 +3813,7 @@
                 "title": "Inbox triage",
                 "subtitle": "Asks first · 2 triggers",
                 "icon": "agent",
-                "badge": "Circuit open",
+                "badge": "Stopped after repeated failures",
                 "tint": "danger"
               },
               {
@@ -3712,6 +3835,116 @@
             "icon": "plus",
             "action": "agent.chat.new.v1"
           }
+        ],
+        "activities": [
+          {
+            "id": "bot-circuit-opened",
+            "kind": "generic",
+            "title": "A bot stopped after repeated failures",
+            "subtitle": "Open Agent to see which one",
+            "priority": "high",
+            "tint": "warn",
+            "icon": "warn",
+            "privacy": "private",
+            "expiresSec": 900,
+            "compact": {
+              "icon": "warn",
+              "text": "A bot stopped",
+              "tint": "warn"
+            },
+            "expanded": {
+              "body": "A bot stopped itself after failing several times in a row. Its page says why."
+            },
+            "triggers": [
+              {
+                "id": "fired",
+                "on": "schedule",
+                "schedule": "rh.alert.circuit_opened",
+                "minIntervalSec": 60
+              }
+            ]
+          },
+          {
+            "id": "bot-dead-letter",
+            "kind": "generic",
+            "title": "A bot has a failed run waiting",
+            "subtitle": "Open Agent to see which one",
+            "priority": "high",
+            "tint": "warn",
+            "icon": "warn",
+            "privacy": "private",
+            "expiresSec": 900,
+            "compact": {
+              "icon": "warn",
+              "text": "A run is waiting",
+              "tint": "warn"
+            },
+            "expanded": {
+              "body": "A failed run is waiting for a person to retry it or drop it."
+            },
+            "triggers": [
+              {
+                "id": "fired",
+                "on": "schedule",
+                "schedule": "rh.alert.dead_letter",
+                "minIntervalSec": 60
+              }
+            ]
+          },
+          {
+            "id": "bot-run-failed",
+            "kind": "generic",
+            "title": "A bot run failed",
+            "subtitle": "Open Agent to see which one",
+            "priority": "high",
+            "tint": "warn",
+            "icon": "warn",
+            "privacy": "private",
+            "expiresSec": 900,
+            "compact": {
+              "icon": "warn",
+              "text": "A run failed",
+              "tint": "warn"
+            },
+            "expanded": {
+              "body": "A bot ran on its own and did not finish. Its history says why."
+            },
+            "triggers": [
+              {
+                "id": "fired",
+                "on": "schedule",
+                "schedule": "rh.alert.run_failed",
+                "minIntervalSec": 60
+              }
+            ]
+          },
+          {
+            "id": "bots-several",
+            "kind": "generic",
+            "title": "Several things need a look",
+            "subtitle": "Open Agent to see them",
+            "priority": "high",
+            "tint": "warn",
+            "icon": "warn",
+            "privacy": "private",
+            "expiresSec": 900,
+            "compact": {
+              "icon": "warn",
+              "text": "Needs a look",
+              "tint": "warn"
+            },
+            "expanded": {
+              "body": "More than one bot needs a look. Open Agent to see them."
+            },
+            "triggers": [
+              {
+                "id": "fired",
+                "on": "schedule",
+                "schedule": "rh.alert.several",
+                "minIntervalSec": 60
+              }
+            ]
+          }
         ]
       },
       "intents": [
@@ -3729,6 +3962,20 @@
           "intent": "share.text",
           "title": "Ask the Agent about it",
           "view": "panel"
+        }
+      ],
+      "surfaces": [
+        {
+          "id": "background-ai",
+          "type": "settings-page",
+          "title": "Background AI",
+          "description": "What Mini spent today on reading finished runs with a cheaper model, against your daily limit.",
+          "view": "background-ai",
+          "defaultOn": true,
+          "privacy": "public",
+          "needs": [
+            "storage.kv"
+          ]
         }
       ],
       "capabilities": [
@@ -3797,7 +4044,7 @@
         },
         {
           "id": "notify",
-          "reason": "Show progress in the island."
+          "reason": "Show progress in the island, and, if you turn on failure alerts, tell you when a bot fails while you are away."
         },
         {
           "id": "shell.views",
@@ -4063,6 +4310,48 @@
           "default": true
         },
         {
+          "key": "runHealth",
+          "type": "boolean",
+          "title": "Notice when a run goes wrong",
+          "description": "Adds a Noticed line under a finished run that went wrong and keeps repeated problems in the Issues tab of the inspector. Turn it off to stop noticing: nothing new is recorded and both go away. What was already recorded stays until you clear it: the Issues tab stays available while this is off, for that. Turning it off also hides the version and cost strip and stops the agent's own problem notes.",
+          "default": true
+        },
+        {
+          "key": "failureAlerts",
+          "type": "boolean",
+          "title": "Tell me when a bot fails while I am away",
+          "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the top bar when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it.",
+          "default": false
+        },
+        {
+          "key": "reportIssueChats",
+          "type": "boolean",
+          "title": "Let chats flag problems",
+          "description": "Bots can already note a problem with a run: a missing tool, unclear instructions, being blocked. This lets chats do it too. The notes stay on this device and are deleted with the run.",
+          "default": false
+        },
+        {
+          "key": "backgroundAi",
+          "type": "boolean",
+          "title": "Let Mini read finished runs with a cheaper model",
+          "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+          "default": false
+        },
+        {
+          "key": "backgroundModel",
+          "type": "string",
+          "title": "Model for background reading (provider::model)",
+          "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+          "default": ""
+        },
+        {
+          "key": "backgroundDailyBudgetUsd",
+          "type": "string",
+          "title": "Background reading limit per day (USD)",
+          "description": "The most Mini may spend a day on the switch above, by your device's calendar day. 0 turns it off. Empty means 0.25.",
+          "default": "0.25"
+        },
+        {
           "key": "memory",
           "type": "boolean",
           "title": "Use memory",
@@ -4269,6 +4558,25 @@
           "title": "Labs: Answers you can press",
           "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsLiveBoard",
+          "type": "boolean",
+          "title": "Labs: Live board",
+          "description": "The Agent thinks on a Canvas board while it works: its steps, ideas and what it noticed are drawn as it goes, and it weighs the changes people make there. Off by default.",
+          "default": false
+        },
+        {
+          "key": "liveBoard",
+          "type": "enum",
+          "title": "Live board",
+          "description": "When a task gets a board, with Labs: Live board on. Automatic: tasks with several steps. Always: every task. Only when I ask: when you press Draw this on a board.",
+          "options": [
+            "auto",
+            "always",
+            "ask"
+          ],
+          "default": "auto"
         }
       ],
       "retention": [
@@ -4293,8 +4601,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "5eb348e9b518692fc690f8ce5f9114e204e42d738b69dee5fd8259f359ae5372",
-    "size": 499234,
+    "sha256": "3c0b4bc2a28f5b4dcab4383d57d24339d8dd795a986271048ba991f7dd8f2822",
+    "size": 511198,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -4752,7 +5060,7 @@
         {
           "id": "browser.screenshot.v1",
           "title": "Screenshot the page",
-          "description": "Returns a PNG of the agent tab. Not available until the desktop app exposes page capture.",
+          "description": "Returns an image of the agent tab (a JPEG, or a PNG when the engine can only give that). Not available when the page's engine cannot capture it.",
           "input": {
             "type": "object",
             "properties": {
@@ -4774,7 +5082,7 @@
               },
               "data": {
                 "type": "string",
-                "description": "base64 PNG"
+                "description": "base64 image data of the given mime type"
               }
             }
           },
@@ -6797,8 +7105,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "638d28c301f9333f69f1d8c628577db985c59d03383d6748f2410c6132d0a234",
-    "size": 309012,
+    "sha256": "85f6a30ccdfd3678fdd4b67e16789f0a9a557518ef512effcc3f98aa87842867",
+    "size": 315195,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -7100,8 +7408,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "e0a24fc3d834c146b7f8551b9be00167a69a84dc674ec236f50882f5ff198bc4",
-    "size": 287634,
+    "sha256": "1334fe5440c552caa7bc6ae150c678bbc1abef0c9e8bedd93696d892a13a2dcd",
+    "size": 305455,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -7146,7 +7454,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer)"
+          "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit"
         },
         {
           "id": "model",
@@ -7183,6 +7491,359 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "canvas.liveboard.apply.v1",
+          "title": "Draw a task on the board",
+          "description": "Draws the Agent's plan for one task as a frame on the team board that is open, and brings the frame up to date each time it is called: steps and their connectors, ideas, things noticed, notes, and links to other tasks' frames. Shapes people made are never touched. Answers applied: false when no team board is open or the board cannot take it. Needs the Canvas view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "doc": {
+                "type": "object",
+                "properties": {
+                  "v": {
+                    "type": "number"
+                  },
+                  "task": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                    "maxLength": 64
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "owner": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "complete"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                          "maxLength": 64
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 4000
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "todo",
+                            "doing",
+                            "done",
+                            "holding",
+                            "waiting_owner",
+                            "skipped"
+                          ]
+                        },
+                        "after": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                            "maxLength": 64
+                          },
+                          "maxItems": 150
+                        },
+                        "detail": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 4000
+                          },
+                          "maxItems": 50
+                        },
+                        "expanded": {
+                          "type": "boolean"
+                        },
+                        "changed": {
+                          "type": "string",
+                          "maxLength": 4000
+                        },
+                        "adopt": {
+                          "type": "string",
+                          "maxLength": 64
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text",
+                        "status"
+                      ]
+                    },
+                    "maxItems": 150
+                  },
+                  "ideas": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                          "maxLength": 64
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 4000
+                        },
+                        "from": {
+                          "type": "string",
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text"
+                      ]
+                    },
+                    "maxItems": 50
+                  },
+                  "noticed": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                          "maxLength": 64
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 4000
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "text"
+                      ]
+                    },
+                    "maxItems": 50
+                  },
+                  "notes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                          "maxLength": 64
+                        },
+                        "on": {
+                          "type": "string",
+                          "maxLength": 256
+                        },
+                        "text": {
+                          "type": "string",
+                          "maxLength": 4000
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "declined",
+                            "late",
+                            "info"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "on",
+                        "text",
+                        "kind"
+                      ]
+                    },
+                    "maxItems": 50
+                  },
+                  "links": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                          "maxLength": 64
+                        },
+                        "toTask": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                          "maxLength": 64
+                        },
+                        "toStep": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                          "maxLength": 64
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "toTask"
+                      ]
+                    },
+                    "maxItems": 50
+                  },
+                  "focus": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "v",
+                  "task",
+                  "title",
+                  "status",
+                  "steps"
+                ]
+              },
+              "resolve": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "edit": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "verdict": {
+                      "type": "string",
+                      "enum": [
+                        "seen",
+                        "follow",
+                        "decline",
+                        "owner"
+                      ]
+                    },
+                    "note": {
+                      "type": "string",
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": [
+                    "edit",
+                    "verdict"
+                  ]
+                },
+                "maxItems": 200
+              },
+              "board": {
+                "type": "object",
+                "properties": {
+                  "ws": {
+                    "type": "string"
+                  },
+                  "prj": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "doc"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean"
+              },
+              "frame": {
+                "type": "string"
+              },
+              "link": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "applied"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "ui"
+        },
+        {
+          "id": "canvas.liveboard.read.v1",
+          "title": "Read the tasks on the board",
+          "description": "Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. One task, or all of them. Answers no frames when no team board is open. Needs the Canvas view to be open.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._:-]{1,64}$",
+                "maxLength": 64
+              },
+              "board": {
+                "type": "object",
+                "properties": {
+                  "ws": {
+                    "type": "string"
+                  },
+                  "prj": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "frames": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "outline": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "title",
+                    "status",
+                    "outline"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "frames"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "ui"
         }
       ],
       "widgets": [
@@ -7296,8 +7957,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "8b6ec0706ec0250a9c6e5985efd3b5e86e4687b0a64143e2d0d43283cde66b62",
-    "size": 129621,
+    "sha256": "0cc5e7ca882bab4726e05838c563997456f2305ff8db3415d409116da6440497",
+    "size": 130089,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -8020,8 +8681,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "7cf922205c700b0bcac5a5510f54bdcf0910af8588f56e96e011515edd172844",
-    "size": 142747,
+    "sha256": "1d8ee28eef14fe3f38ec5abc93f09f418694870162972673480b018c661fe1a6",
+    "size": 143237,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -8396,8 +9057,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "f910ef5191abdb97ce0ed28da9f592f132977eedde6c15310e878923c087c05e",
-    "size": 144430,
+    "sha256": "b8b3e01a05b65da37e1626f8936d6c0f99092c0780c587732be23afeefebad9d",
+    "size": 147011,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -8450,8 +9111,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "7ca8597236f64c52ff57af0a30f1bfd4c0f34280059733b7cf674ec6c96dc011",
-    "size": 228050,
+    "sha256": "2ad24914f9321ad2bfc3d880a455a55d2e87af3aa6d66d28bd2456c1254cbdb6",
+    "size": 230158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -8832,8 +9493,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "34478efcc05896e2db77b98925383648b8e29cd60657d334695e43c30956bf82",
-    "size": 434121,
+    "sha256": "8ac32b79937492532df374d83fc0defaf617e140cbc0e9463ed0a031ba8e6ee1",
+    "size": 443266,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -9053,7 +9714,55 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Writes {path} straight to disk; no checkpoint is kept first"
+            "template": "Writes {path} straight to disk; no checkpoint is kept, but Undo in the bar can put back a file you wrote over for 10 minutes"
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "editor.write.undo.v1",
+          "title": "Put a file back as it was before a write",
+          "description": "Puts back the text a file held before you wrote over it, from the copy the Editor keeps on this device for 10 minutes. Only while the file still holds what was written; otherwise it is left as it is. Bar Undo fills this in.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The kept copy, as the write's answer named it"
+              },
+              "path": {
+                "type": "string",
+                "description": "Path relative to the workspace folder"
+              },
+              "writtenHash": {
+                "type": "string",
+                "description": "A hash of the text the write left in the file"
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "writtenHash"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              },
+              "restored": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "path",
+              "bytes",
+              "restored"
+            ]
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -9260,7 +9969,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember the files you had open in each workspace, and where you were in them"
+          "reason": "Remember the files you had open in each workspace, and where you were in them, and for 10 minutes the text of a file you wrote over, so Undo can put it back"
         },
         {
           "id": "shell.sidebar",
@@ -9287,8 +9996,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "0858eee11d74b795e1b0d4a637deb625d0f35bcf41f66a001182bcafc5180687",
-    "size": 117164,
+    "sha256": "3bbfc7c32ff6417e4afbc3fb09c364802453a2194391f099b8e835c4bd75b469",
+    "size": 117648,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -9380,8 +10089,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "7c5d19c8f6c7066e7d2f39978cfa7bf6a8e7485fc5358d65803174d298662555",
-    "size": 155837,
+    "sha256": "c6cdb04d50ea45ce840541d8f6d166917f093b63ba1e58a8bf1d6f949d60821c",
+    "size": 158660,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -9949,8 +10658,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "93dd75d3bba1317ce049e5718d3e1051dcc93ad7441f04aa87790148c7977571",
-    "size": 123359,
+    "sha256": "fd0c13f9920cf28758204818451e83a6c7b22ca07c11b738526e35d0322bef8a",
+    "size": 125799,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -10076,6 +10785,10 @@
             "properties": {
               "expectedWorkspace": {
                 "type": "string"
+              },
+              "expectedTimer": {
+                "type": "object",
+                "description": "The timer as you last saw it; the action refuses if it has changed since."
               }
             }
           },
@@ -10099,6 +10812,10 @@
             "properties": {
               "expectedWorkspace": {
                 "type": "string"
+              },
+              "expectedTimer": {
+                "type": "object",
+                "description": "The timer as you last saw it; the action refuses if it has changed since."
               }
             }
           },
@@ -10122,6 +10839,10 @@
             "properties": {
               "expectedWorkspace": {
                 "type": "string"
+              },
+              "expectedTimer": {
+                "type": "object",
+                "description": "The timer as you last saw it; the action refuses if it has changed since."
               }
             }
           },
@@ -10145,6 +10866,10 @@
             "properties": {
               "expectedWorkspace": {
                 "type": "string"
+              },
+              "expectedTimer": {
+                "type": "object",
+                "description": "The timer as you last saw it; the action refuses if it has changed since."
               }
             }
           },
@@ -10156,6 +10881,41 @@
           "preview": {
             "kind": "text",
             "template": "Ends the focus block now and records none of it"
+          },
+          "handler": "worker"
+        },
+        {
+          "id": "focus.session.restore.v1",
+          "title": "Bring back a cancelled block",
+          "description": "Brings back the focus block you just cancelled, as it was: within 10 minutes of the cancel, only if no other block has started since, and a running block only while its time has not run out.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expectedWorkspace": {
+                "type": "string"
+              },
+              "expectedTimer": {
+                "type": "object",
+                "description": "The timer as you last saw it; the action refuses if it has changed since."
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "paused"
+                ],
+                "description": "Whether the block was running or paused when it was cancelled."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {}
+          },
+          "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Brings back the focus block you just cancelled, as it was, if it still has time left"
           },
           "handler": "worker"
         },
@@ -10364,8 +11124,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "1ec695dff530675969fc03089ea1a3cbb5c9e9e01ad37e9956fcb30d3564c63d",
-    "size": 136680,
+    "sha256": "dfb41a4f7b0d0468699418dc36caf708eed38af9d837659ca2ea0ad3cb4825c6",
+    "size": 136913,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -10449,8 +11209,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "3359380ee67863127f926cee6e156ab2a249b7044b396051d8f30b9f417c8874",
-    "size": 221887,
+    "sha256": "9152129509239c409e05a09d9826ff37a307d9ac8f28774a05b28c36a30d3331",
+    "size": 224158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -10914,8 +11674,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "7524a3a24adc662b26cf7adfa32970a8854016c88b9efbf45a8ccabeeec3fe72",
-    "size": 229422,
+    "sha256": "be51fbc1b4a2470d338cfd35b0d92d82d1a54e6256e8c2e8692dd1bf281a901c",
+    "size": 233194,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -11687,8 +12447,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "4b689534e21465f10719a1f649e290fb129d022f7f1cd92f694e8d76a1340e29",
-    "size": 542880,
+    "sha256": "d946b14ceb9b6a54be866cfcfa38c39d8d99f0ba1784a170620b0c78d625c044",
+    "size": 555585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -12048,8 +12808,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "94854f5a425d7fbbc55c2d916d170511252e400267381ac457201b083e0db79b",
-    "size": 720773,
+    "sha256": "3c2c2802d1a6dc8cc98298493f5fd459106c898bf0194fa5eb31725ecae1805f",
+    "size": 725243,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -12637,8 +13397,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "e83a6e59a05adc2a980d814b5019cd269154811ba45dbd0e4891219602686012",
-    "size": 178064,
+    "sha256": "e3b5d4cffd13cd79254a353cf93bc0c718c6886f8a846751c71bfc9fc88f31c3",
+    "size": 180794,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -13119,6 +13879,10 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "expectedRoutine": {
+                "type": "object",
+                "description": "The routine as you last saw it (its updatedAt and whether it is on); the action refuses if it has changed since."
               }
             },
             "required": [
@@ -13130,6 +13894,21 @@
             "properties": {
               "routine": {
                 "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             }
           },
@@ -13149,6 +13928,10 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "expectedRoutine": {
+                "type": "object",
+                "description": "The routine as you last saw it (its updatedAt and whether it is on); the action refuses if it has changed since."
               }
             },
             "required": [
@@ -13160,6 +13943,21 @@
             "properties": {
               "routine": {
                 "type": "object"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
               }
             }
           },
@@ -13428,8 +14226,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "7bde0b9f1d77831dd2535897914a1cd33a0dbfdfe6f17fef26b77b7b86051305",
-    "size": 182314,
+    "sha256": "1c16977703d4ea5986cb058316cad957de921052440c144f76c0c411b9b9f905",
+    "size": 275332,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -13759,8 +14557,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "730a03b36100f435d5c12ebfc60f2c9f1b56bb1081f87bb9fb06d21133dfe253",
-    "size": 156902,
+    "sha256": "de3e0da414947b800a676f61dbf85e645d9a4e5174ab3dacd7d52119db72224f",
+    "size": 159378,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -13909,8 +14707,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "9c16d75b726ce4a98d56d84a7a4a0a937f35800ff125c7ff1a0b3b28243c823e",
-    "size": 181614,
+    "sha256": "d23ce206a7ec77f50f3f2f97dd77d30dd57a96ee8a10990920b029b8617597f4",
+    "size": 184366,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -14280,8 +15078,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "3487688b31faff892e86e22d60247f8c088003772bbcdcb3b864f9fb5171f0a3",
-    "size": 268385,
+    "sha256": "18933a02829b6eea5e7d8f01e0ba9da778a11b9a7e665f96e83826192418f141",
+    "size": 271883,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -15039,8 +15837,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "22cd55a82c72fae9c98741c936f228212d402b2c0391eba4c269c92babd5ceec",
-    "size": 344066,
+    "sha256": "606d85590a25363ae4a61d49c71f191a1faab1ce9e157ba5a78a3bfa6279129d",
+    "size": 350112,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -15349,6 +16147,87 @@
           "preview": {
             "kind": "text",
             "template": "Types “{data}” into a terminal session"
+          }
+        },
+        {
+          "id": "terminal.run.v1",
+          "title": "Run a command in a terminal session",
+          "description": "Types one command into the named shell session, waits up to waitSeconds (default 30, at most 55) for the shell to report it finished, and returns its exit code and the last lines of output. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Control characters other than tab are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "Which shell session to run in (an id from terminal.sessions.v1)."
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16384,
+                "description": "One line to run, for example \"npm test\". No newlines."
+              },
+              "waitSeconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 55,
+                "description": "How long to wait for it to finish. Default 30."
+              }
+            },
+            "required": [
+              "sessionId",
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "finished": {
+                "type": "boolean"
+              },
+              "exitCode": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "shellIntegration": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "sessionId",
+              "finished",
+              "exitCode",
+              "output",
+              "truncated",
+              "shellIntegration"
+            ]
+          },
+          "sideEffect": "external",
+          "handler": "worker",
+          "timeoutMs": 60000,
+          "preview": {
+            "kind": "text",
+            "template": "Runs “{command}” in a terminal session and waits for it to finish"
           }
         }
       ],
@@ -15740,6 +16619,18 @@
           "default": true
         },
         {
+          "key": "keepShells",
+          "type": "enum",
+          "title": "Keep terminals after quitting Mini",
+          "options": [
+            "off",
+            "ask",
+            "on"
+          ],
+          "description": "off: terminals end when Mini quits. on: they keep running in the background and come back, with their recent output, the next time Mini starts. ask: same, and Mini asks at each quit whether to keep them. Applies to terminals you open from now on. Not available on Windows.",
+          "default": "off"
+        },
+        {
           "key": "agentDetect",
           "type": "boolean",
           "title": "Recognise coding agents",
@@ -15859,8 +16750,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "d10f8ea319b7ceb2a230401d1255c616f10f225cbb5fe00cd99e6a2aa7591f26",
-    "size": 125738,
+    "sha256": "1ea1f6efdbfc2ce2281231386d6207e9f32ae7a75cd9529b9553121f63f265e3",
+    "size": 128165,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -15972,8 +16863,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "3a299862d77270f39428074ccd1619c7411939f5dd5513c4903f02f9666713e0",
-    "size": 167799,
+    "sha256": "1743bc880c255bac948f5fbd9fe5064222614ae2a1be1fdb54b688cf1772bc3a",
+    "size": 169710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

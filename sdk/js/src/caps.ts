@@ -230,6 +230,10 @@ export interface ToastOptions {
   undo?: { action: string; input?: unknown };
   /** Open one of this app's views when the button is pressed. */
   view?: { viewId?: string; slot?: string; params?: unknown };
+  /** `"error"` draws the toast with the failure icon and colour, as `mini.ui.toastError` does; it can still carry a button. */
+  tone?: "error";
+  /** Also show it as a native notification when no Mini window is focused. The shell applies Do Not Disturb, rate limits and the person's notification settings. */
+  deliver?: boolean;
 }
 export interface Notify {
   /** A toast in the shell (`notify/toast`, CONTRACT § 7). `undo` and `view` make the button do something. */

@@ -8,7 +8,7 @@ import type { ApprovalRequest } from "@mini/types";
 import { inboxOpen } from "../state/inbox";
 import type { ShellApp } from "../api/client";
 import { apps, islands, pendingRequests, reviewRequestId } from "../state/store";
-import { finishedRuns } from "../state/agentAttention";
+import { finishedRuns, openAgentsInbox } from "../state/agentAttention";
 import { FrameInbox } from "./Inbox";
 import { must } from "../testSupport";
 
@@ -126,4 +126,15 @@ it("moves from the tab strip into the rows with ArrowDown and j", () => {
   tab.focus();
   press("j", tab);
   expect(document.activeElement).toBe(rows()[0]);
+});
+
+it("opens on the Agents tab when asked, also while the inbox is showing Team", () => {
+  act(() => { must(panel()).querySelector<HTMLElement>('[role="tab"][aria-selected="false"]')?.click(); });
+  expect(must(panel()).querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Team");
+  act(() => { openAgentsInbox(); });
+  expect(must(panel()).querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Agents · 2");
+  act(() => { inboxOpen.value = false; });
+  act(() => { openAgentsInbox(); });
+  expect(inboxOpen.value).toBe(true);
+  expect(must(panel()).querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Agents · 2");
 });

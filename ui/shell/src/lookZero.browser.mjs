@@ -18,6 +18,8 @@
 //   - Covered: the default look and the nine themes, light and dark; rest, hover and focus (CDP CSS.forcePseudoState, set once
 //     on every node of a state's copy of the gallery); `::placeholder`; the liquid material; forced colours and
 //     `prefers-contrast: more` (Emulation.setEmulatedMedia, with data-contrast="more"); a coarse pointer. Transitions are off.
+//   - One deliberate difference is expected, and only one: the liquid table header's fill, tinted by commit 6ff8a1787 (see
+//     TINT_EXPECTED). It applies only while the base kit has no --mat-rgb, and the gate fails if it is not seen.
 //   - Three mutation checks run on a temporary copy of this tree and each must be reported as a difference, so the gate is
 //     known to be able to fail.
 //
@@ -293,8 +295,20 @@ function drewNothing(ref) {
   return null;
 }
 
-/** The first difference between two collections, or null: cell key, property, both values. */
-function firstDifference(ref, now, partial = false) {
+/**
+ * The one deliberate change this branch makes to the default drawing (commit 6ff8a1787, "tint the glass materials from the
+ * pack's popover surface"): under the liquid material the table header's fill is the chrome material, which is now mixed from
+ * the pack's --mat-rgb. It is expected ONLY while the base kit has no --mat-rgb token (so it ends by itself once the base has
+ * the tint), ONLY for this scenario, row, part and property, and the gate fails if the expected difference is not seen
+ * (a stale entry). Every other difference, in this cell or any other, still fails. Used only for the base comparison: the
+ * mutation checks stay exact.
+ */
+const TINT_EXPECTED = { commit: "6ff8a1787", scenario: "liquid", row: "table", part: "th", prop: "background-color" };
+const tintExpected = (set, cellKey, part, prop) =>
+  set.split("|")[0] === TINT_EXPECTED.scenario && cellKey.split("|")[1] === TINT_EXPECTED.row && part === TINT_EXPECTED.part && prop === TINT_EXPECTED.prop;
+
+/** The first difference between two collections, or null: cell key, property, both values. `expected` (optional) is a predicate for deliberate differences; `seen.count` counts those skipped. */
+function firstDifference(ref, now, partial = false, expected = null, seen = { count: 0 }) {
   for (const [set, refDump] of ref.dumps) {
     const nowDump = now.dumps.get(set);
     if (!nowDump && partial) continue; // a mutation run draws only some sets; the full run must draw them all
@@ -307,7 +321,10 @@ function firstDifference(ref, now, partial = false) {
       for (const [part, a, b] of sides) {
         if (a === null) continue;
         if (!b) return `${set} ${cellKey} ${part}: the part exists at the merge-base and is missing now`;
-        for (const prop of Object.keys(a)) if (a[prop] !== b[prop]) return `${set} ${cellKey} ${part} ${prop}: merge-base ${JSON.stringify(a[prop])}, now ${JSON.stringify(b[prop])}`;
+        for (const prop of Object.keys(a)) if (a[prop] !== b[prop]) {
+          if (expected?.(set, cellKey, part, prop)) { seen.count++; continue; }
+          return `${set} ${cellKey} ${part} ${prop}: merge-base ${JSON.stringify(a[prop])}, now ${JSON.stringify(b[prop])}`;
+        }
       }
     }
   }
@@ -418,8 +435,14 @@ try {
     const now = await collect(browser, BASE, FULL);
     check("both sides list the same themes", JSON.stringify(ref.ids) === JSON.stringify(now.ids) && ref.ids.length === NINE.length, `merge-base ${JSON.stringify(ref.ids)}, now ${JSON.stringify(now.ids)}`);
     check("every row and part draws at the merge-base", empty === null, empty ?? "");
-    const diff = firstDifference(ref, now);
-    check(`the kit gallery draws the same as at ${mergeBase.slice(0, 9)} (${SCENARIOS.length} scenarios, ${NINE.length + 1} looks, light and dark)`, diff === null, diff ?? "");
+    const tintActive = !readFileSync(join(worktree, "ui", "kit", "src", "tokens.css"), "utf8").includes("--mat-rgb");
+    const tintSeen = { count: 0 };
+    const diff = firstDifference(ref, now, false, tintActive ? tintExpected : null, tintSeen);
+    check(`the kit gallery draws the same as at ${mergeBase.slice(0, 9)} (${SCENARIOS.length} scenarios, ${NINE.length + 1} looks, light and dark)${tintActive ? ` apart from the liquid table-header tint of ${TINT_EXPECTED.commit}` : ""}`, diff === null, diff ?? "");
+    if (tintActive) {
+      check(`the expected tint of ${TINT_EXPECTED.commit} is drawn (the exemption is not stale)`, tintSeen.count > 0, "the base has no --mat-rgb but the liquid table header did not change: remove TINT_EXPECTED");
+      if (tintSeen.count > 0) console.log(`note  ${tintSeen.count} liquid table-header fills differ by the tint of ${TINT_EXPECTED.commit}, as expected; nothing else differs`);
+    }
     const pending = ROWS.filter((r) => r.since === "new" && !now.dumps.get("normal|default|light")?.[`rest|${r.key}`]).map((r) => r.key);
     if (pending.length) console.log(`note  cells a later phase adds, not drawn yet: ${pending.join(", ")}`);
   }

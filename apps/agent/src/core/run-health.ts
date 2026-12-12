@@ -1,4 +1,5 @@
 import type { Cost } from "./pricing";
+import type { VersionStamp } from "./run-health-versions";
 import type { Conversation, ErrorClass, Run, RunStatus, Step } from "./types";
 import { DELEGATE_PARALLEL_TOOL, ESCALATE_MODEL } from "./virtual-names";
 
@@ -7,6 +8,12 @@ export type SignalId =
   | "high_tool_error_rate" | "no_progress_loop" | "circuit_opened" | "undelivered_handoff"
   | "unknown_outcome" | "cost_spike" | "slow_run" | "broken_tool_across_runs"
   | "used_fallback_model" | "escalated" | "guard_tripped" | "finished_clean";
+export const SIGNAL_IDS: Record<SignalId, true> = {
+  run_failed: true, stopped_by_limit: true, empty_answer: true, repeated_tool_error: true, retry_storm: true,
+  high_tool_error_rate: true, no_progress_loop: true, circuit_opened: true, undelivered_handoff: true,
+  unknown_outcome: true, cost_spike: true, slow_run: true, broken_tool_across_runs: true,
+  used_fallback_model: true, escalated: true, guard_tripped: true, finished_clean: true,
+};
 export type SignalLevel = "bad" | "info";
 export interface RuleHit { id: SignalId; level: SignalLevel | null; key?: string }
 
@@ -34,7 +41,7 @@ export interface RunFacts {
   guardTripped: boolean;
   origin: "ui" | "worker";
 }
-export interface RunStamp extends RunFacts { signals: RuleHit[]; backfilled?: true }
+export interface RunStamp extends RunFacts, VersionStamp { signals: RuleHit[]; backfilled?: true }
 
 /** Reasons a run stops on a limit (confirmed from the `finish(...)` reasons in loop.ts). */
 export const STOPPED_BY_LIMIT_REASONS: readonly string[] = [
@@ -46,7 +53,41 @@ export const THRESHOLDS = {
   baselineRuns: 5, costMultiple: 3, costFloorUsd: 0.02, slowMultiple: 3, slowFloorMs: 60_000,
   // The next three are this plan's choices; tuned on the Phase 5 printout.
   loopRepeats: 3, errorRateMinTools: 5, errorRate: 0.5,
-  issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200,
+  issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000,
+  // Stage 3: clean runs, all on a bot version other than the one that last hit an Issue, that close it (spec section 4: "after a bot version change plus clean runs").
+  versionCleanRuns: 2,
+  // Stage 3: the most rows one subject keeps in the ring, so a busy chat cannot push a bot's rows out.
+  ringPerSubject: 100, issueMax: 200,
+  // Stage 2 (not rule thresholds; the rule values above are unchanged and untuned): how long Snooze waits.
+  snoozeDays: 7,
+  // Stage 2 timings of the view's own reads (not rule thresholds).
+  sweepDelayMs: 3_000, sweepEveryMs: 600_000, sweepMoreMs: 30_000, noticeRetryMs: [1_000, 4_000], noticeFreshMs: 30_000, bookCacheMs: 5_000, noticeCache: 200,
+  // Stage 2: how many of the newest runs one backfill sweep looks at (was the store's private BACKFILL_LIMIT).
+  sweepRuns: 200,
+  // Stage 2: the most runs one automatic sweep pass stamps; a backlog drains over several passes.
+  sweepBatch: 20,
+  // Stage 2: how often the host schedule of Task 13 wakes the worker-side sweep.
+  sweepEveryMinutes: 30,
+  // Stage 3: how long a run whose stamp could not be written is left alone by the caller that remembers it.
+  stampRetryMs: 3_600_000,
+  // Stage 4: the worker leaves this much of its deadline to the host (the loop uses deadlineAt - 5_000); no look starts inside it.
+  lookMarginMs: 5_000,
+  // Stage 3: a sweep pass makes at most batch x this many stamp attempts, so many failing runs cost a bounded amount of work even where nothing remembers them.
+  sweepTriesPerBatch: 3,
+  // Stage 3, failure alerts (spec section 5): one per kind per bot per 6 h, one per bot per hour, at most 4 an hour per device (the spec says 3-5).
+  alertIssueMs: 21_600_000, alertBotMs: 3_600_000, alertDeviceMax: 4, alertDeviceMs: 3_600_000,
+  // How much alert state is kept: the bot engine keeps at most 200 dead letters (MAX_DEAD_LETTERS).
+  alertDeadLettersKept: 200, alertRunsKept: 10,
+  // Time limits (a look after a run: the stamp's own 2 s, STAMP_BUDGET_MS; a look at every bot in the health sweep).
+  alertBudgetMs: 2_000, alertSweepBudgetMs: 10_000,
+  // Stage 4, report_issue (spec section 7): at most this many per run, and the longest note kept.
+  reportsPerRun: 3, reportNoteChars: 280,
+  // Stage 5, the background model (spec section 8): the daily cap, the price ceiling (input + output USD per 1M tokens), the context floor,
+  // the per-call token limits (judge ~1,500-3,000 in and 300-400 out; diagnose ~6,000 in and 700-1,200 out: the larger bound is used), and the
+  // digest's budgets and the token estimate in UTF-8 bytes a token (this plan's choice, kept under bgJudgeInTokens).
+  bgDailyBudgetUsd: 0.25, bgOverCapMultiple: 2, bgCeilingPerM: 6, bgMinContext: 16_000,
+  bgJudgeInTokens: 3_000, bgJudgeOutTokens: 400, bgDiagnoseInTokens: 6_000, bgDiagnoseOutTokens: 1_200,
+  bgDigestRequestChars: 1_200, bgDigestAnswerChars: 2_400, bgDigestSteps: 40, bgPreviewRuns: 10, bgBytesPerToken: 3,
 } as const;
 
 /** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */
@@ -65,6 +106,10 @@ const DECLARED_ID = /^[a-z][a-z0-9_]{0,31}(?:\.[a-z0-9_]{1,32}){1,4}\.v[0-9]{1,3
 const MCP_ID = /^mcp\.[a-z0-9][a-z0-9_-]{0,31}\.[A-Za-z0-9_-]{1,64}$/;
 const LOOP_TOOLS: ReadonlySet<string> = new Set([ESCALATE_MODEL, DELEGATE_PARALLEL_TOOL]);
 
+/** A tool id of a shape stamps may hold (declared action, MCP tool, loop tool) or "unknown". Anything else is display text and never kept. */
+export const isTrackedToolId = (id: unknown): id is string =>
+  typeof id === "string" && (id === "unknown" || DECLARED_ID.test(id) || MCP_ID.test(id) || LOOP_TOOLS.has(id));
+
 export function subjectOf(conversation: Conversation | undefined): string {
   return conversation?.bot ? `bot:${conversation.id}` : "chats";
 }
@@ -72,7 +117,7 @@ export function subjectOf(conversation: Conversation | undefined): string {
 function toolName(step: Step): string {
   // Never `step.title`: it is display text and can carry the person's words.
   const id = typeof step.action === "string" ? step.action.trim() : "";
-  return DECLARED_ID.test(id) || MCP_ID.test(id) || LOOP_TOOLS.has(id) ? id : "unknown";
+  return isTrackedToolId(id) ? id : "unknown";
 }
 
 function errorsByTool(tools: Step[]): Record<string, number> {
@@ -102,7 +147,8 @@ function loopToolOf(tools: Step[]): string | undefined {
 }
 
 export function factsOf(run: Run, conversation: Conversation | undefined): RunFacts {
-  const steps = run.steps ?? [];
+  // A self-report is counted nowhere: not as work, not as a loop, not in `steps` (Ruling 22).
+  const steps = (run.steps ?? []).filter((s) => s.virtualKind !== "report");
   const tools = steps.filter((s) => s.kind === "tool");
   const attempts = run.attempts ?? [];
   const cost: Cost | undefined = run.cost;

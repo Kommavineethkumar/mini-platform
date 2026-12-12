@@ -49,7 +49,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   /** A personal board's report waiting for the owner's yes: read, posted as shown (perhaps edited), or turned down. */
   heldReport?: (t: Task) => Promise<PersonalHeld | undefined>;
   onPostReport?: (t: Task, text: string, reviewed: PersonalHeld) => void;
-  onDeclineWork?: (t: Task) => void;
+  onDeclineWork?: (t: Task, reviewed?: PersonalHeld) => void;
   /** A task was given to a bot: on a personal board, this device's queue runs it. */
   onBotAssigned?: (t: Task) => void;
   /** Opens another task of this board in the sheet (a blocker). */
@@ -441,7 +441,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                 <span class="k">Bot work</span>
                 <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
                   {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" kind="primary" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
-                  {onDeclineWork && task.work.state === "waiting_owner" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
+                  {onDeclineWork && task.work.state === "waiting_owner" && task.work.wait !== "result" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
                 </span>
                 {heldText !== undefined && task.work.state === "waiting_owner" && task.work.wait === "result" && (
                   <>
@@ -455,6 +455,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                         const text = heldInput.current?.value;
                         if (heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
                       }}>Post report</Button>}
+                      {onDeclineWork && heldReview && <Button size="sm" onClick={() => onDeclineWork(task, heldReview)}>Turn down</Button>}
                     </div>
                   </>
                 )}

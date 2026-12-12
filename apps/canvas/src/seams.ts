@@ -5,6 +5,7 @@
 import { mini, type SeamPlace, type SeamUi } from "@mini/sdk";
 import type { SeamQuote } from "@mini/types/seam";
 import { MAX_TEXT, type Doc, type ShapeId } from "./model";
+import { boxed } from "./spatial";
 import { LINE, wrapLines } from "./textLayout";
 import { wordsLanding } from "./seamWords";
 
@@ -134,7 +135,10 @@ export const QUOTE_STEP = 24;
  */
 export function quoteCorner(doc: Doc, at: { x: number; y: number }): { x: number; y: number } {
   const corners = new Set<string>();
-  for (const s of doc.values()) if (s.kind !== "connector" && s.parent.id === "root") corners.add(`${Math.round(s.x)},${Math.round(s.y)}`);
+  for (const shape of doc.values()) {
+    const s = boxed(shape);
+    if (s?.parent.id === "root") corners.add(`${Math.round(s.x)},${Math.round(s.y)}`);
+  }
   let { x, y } = at;
   for (let i = 0; i < 12 && corners.has(`${Math.round(x)},${Math.round(y)}`); i++) { x += QUOTE_STEP; y += QUOTE_STEP; }
   return { x, y };

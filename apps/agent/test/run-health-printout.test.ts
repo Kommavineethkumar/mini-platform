@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import { PRINTOUT_GATE, buildPrintout } from "../src/core/run-health-printout";
-import { runStampKey } from "../src/core/run-health-store";
+import { ISSUES_KEY, RING_KEY, raiseFloor, runStampKey } from "../src/core/run-health-store";
 import { AgentStore, MemoryKv } from "../src/core/store";
 import { createWorkerPlatform } from "../src/platform/worker";
 import type { Conversation, Run } from "../src/core/types";
@@ -211,6 +211,18 @@ describe("buildPrintout", () => {
 interface KvArgs { key: string; value?: unknown; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }
 
 /** A ctx with just a key-value store behind `storage.kv`, enough for the worker's own store. */
+describe("buildPrintout with the switch off", () => {
+  it("returns the empty printout and writes no stamp, ring or Issue book", async () => {
+    const { kv, store } = await setup();
+    await seed(store, [run("r0", 1000)]);
+    const out = await buildPrintout(store, kv, { now: NOW, off: true });
+    expect(out).toEqual({ generatedAt: 5_000_000, considered: 0, cleanLooking: 0, rules: [], openIssues: [], flagged: [] });
+    expect(await kv.get(runStampKey("r0"))).toBeUndefined();
+    expect(await kv.get(RING_KEY)).toBeUndefined();
+    expect(await kv.get(ISSUES_KEY)).toBeUndefined();
+  });
+});
+
 function kvCtx() {
   const kv = new Map<string, unknown>();
   const ctx = {
@@ -260,5 +272,36 @@ describe("agent.health.printout.v1", () => {
     expect(await considered("x")).toBe(4);
     expect(await considered(undefined)).toBe(4);
     expect(((await worker["agent.health.printout.v1"]({} as never, ctx as never)) as { considered: number }).considered).toBe(4);
+  });
+
+  it("answers nothing and stamps nothing with the switch off, and still stamps with it on", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW());
+    const call = async (settings: Record<string, unknown>) => {
+      const ctx = kvCtx();
+      ctx.settings = settings;
+      const store = new AgentStore(createWorkerPlatform(ctx as never).store);
+      await store.saveConversation(bot());
+      await seed(store, [run("r0", 1000)]);
+      const out = (await worker["agent.health.printout.v1"]({} as never, ctx as never)) as { considered: number };
+      return { considered: out.considered, stamp: await createWorkerPlatform(ctx as never).store.get(runStampKey("r0")) };
+    };
+    const off = await call({ runHealth: false });
+    expect(off.considered).toBe(0);
+    expect(off.stamp).toBeUndefined();
+    const on = await call({});
+    expect(on.considered).toBe(1);
+    expect(on.stamp).toBeDefined();
+  });
+});
+
+describe("buildPrintout and the floor", () => {
+  it("stamps no run that started before a raised floor, and stamps one after it", async () => {
+    const { kv, store } = await setup();
+    await seed(store, [run("before", 1000), run("after", 3000)]);
+    expect(await raiseFloor(kv, 2000)).toBe("raised");
+    await buildPrintout(store, kv, { now: NOW });
+    expect(kv.data.has(runStampKey("before"))).toBe(false);
+    expect(kv.data.has(runStampKey("after"))).toBe(true);
   });
 });

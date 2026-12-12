@@ -1,0 +1,216 @@
+// @vitest-environment happy-dom
+// Pointer input on its own: where a pointer is on the canvas, how often the cursor is sent to teammates, what a
+// press and a double-click start, and that a drag in flight and a running presentation are sent as one.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CanvasRoom } from "../src/collab";
+import type { Doc, Shape, ShapeId } from "../src/model";
+import { createSnapper } from "../src/snap";
+import { Layout, hitTest } from "../src/spatial";
+import type { Mode, Tool } from "../src/tools";
+import { CURSOR_THROTTLE_MS, usePointerInput, type PointerApi, type PointerHost } from "../src/usePointerInput";
+import { HOME } from "../src/useViewport";
+import { rect } from "./fixtures/boards";
+
+const R = "a:1" as ShapeId, F = "a:2" as ShapeId;
+const at = (x: number, y: number, o: Partial<PointerEvent> = {}) =>
+  ({ button: 0, clientX: x + 10, clientY: y + 20, pointerId: 1, shiftKey: false, preventDefault: vi.fn(), ...o }) as unknown as PointerEvent;
+
+let api: PointerApi;
+let host: PointerHost;
+let el: HTMLElement;
+let setPresence: ReturnType<typeof vi.fn>;
+let room: { readOnly: boolean; setPresence: typeof setPresence };
+
+function Probe() { api = usePointerInput(host); return null; }
+const mount = () => act(() => { render(<Probe />, el); });
+const unmount = () => act(() => { render(null, el); });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  // The throttle reads a last-sent time of 0 as "nothing sent yet", so the clock must not start there.
+  vi.advanceTimersByTime(1000);
+  setPresence = vi.fn();
+  room = { readOnly: false, setPresence };
+  const store = new Layout();
+  // A rect at 0..100 and a frame at 300..500, clear of each other.
+  store.update(new Map<ShapeId, Shape>([
+    [R, rect()],
+    [F, { ...rect({ x: 300, y: 300, w: 200, h: 200 }), kind: "frame" } as unknown as Shape],
+  ]) as Doc);
+  const canvas = document.createElement("canvas");
+  canvas.getBoundingClientRect = () => ({ left: 10, top: 20 }) as DOMRect;
+  host = {
+    roomRef: { current: room as unknown as CanvasRoom },
+    store: { current: store },
+    mode: { current: { kind: "idle" } as Mode },
+    vpRef: { current: { ...HOME, x: 0, y: 0, zoom: 1 } },
+    toolRef: { current: "select" as Tool },
+    selRef: { current: [] },
+    snapper: createSnapper(),
+    snapKeys: { current: { mod: false, off: false } } as PointerHost["snapKeys"],
+    fresh: { current: null },
+    spaceDown: { current: false },
+    annotating: { current: { allowed: false, picking: false } },
+    canvasRef: { current: canvas },
+    canvasRect: { current: null },
+    readOnly: false,
+    invalidate: vi.fn(),
+    setViewport: vi.fn(),
+    setSelection: vi.fn((ids: ShapeId[]) => { host.selRef.current = ids; }),
+    setEditing: vi.fn(),
+    setDraft: vi.fn(),
+    setComposeFor: vi.fn(),
+    commit: vi.fn(() => true),
+    create: vi.fn(),
+    moveBy: vi.fn(),
+    resizeTo: vi.fn(),
+    connect: vi.fn(),
+    mind: { carried: (ids: ShapeId[]) => ids, drop: vi.fn(), text: () => null } as unknown as PointerHost["mind"],
+  };
+  el = document.createElement("div");
+  document.body.append(el);
+  mount();
+});
+afterEach(() => { unmount(); el.remove(); vi.useRealTimers(); });
+
+describe("usePointerInput", () => {
+  it("local subtracts the canvas rect", () => {
+    expect(api.local({ clientX: 110, clientY: 70 } as MouseEvent)).toEqual({ x: 100, y: 50 });
+  });
+
+  it("local throws when the canvas is not mounted", () => {
+    host.canvasRef.current = null;
+    host.canvasRect.current = null;
+    expect(() => api.local({ clientX: 0, clientY: 0 } as MouseEvent)).toThrow("The canvas is not mounted.");
+  });
+
+  it("sendCursor sends at once, defers within the throttle, and null clears", () => {
+    expect(CURSOR_THROTTLE_MS).toBe(60);
+    api.sendCursor({ x: 1, y: 2 });
+    expect(setPresence).toHaveBeenLastCalledWith({ cursor: { x: 1, y: 2 } });
+    vi.advanceTimersByTime(10);
+    api.sendCursor({ x: 3, y: 4 });
+    expect(setPresence).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(50);
+    expect(setPresence).toHaveBeenLastCalledWith({ cursor: { x: 3, y: 4 } });
+    api.sendCursor(null);
+    expect(setPresence).toHaveBeenLastCalledWith({ cursor: null });
+  });
+
+  it("only the latest cursor of a throttled burst is sent", () => {
+    api.sendCursor({ x: 1, y: 1 });
+    vi.advanceTimersByTime(10);
+    api.sendCursor({ x: 2, y: 2 });
+    api.sendCursor({ x: 3, y: 3 });
+    vi.advanceTimersByTime(CURSOR_THROTTLE_MS);
+    expect(setPresence).toHaveBeenCalledTimes(2);
+    expect(setPresence).toHaveBeenLastCalledWith({ cursor: { x: 3, y: 3 } });
+  });
+
+  it("a cursor cleared mid-wait is not sent afterwards", () => {
+    api.sendCursor({ x: 1, y: 1 });
+    vi.advanceTimersByTime(10);
+    api.sendCursor({ x: 2, y: 2 });
+    api.sendCursor(null);
+    vi.advanceTimersByTime(CURSOR_THROTTLE_MS * 2);
+    expect(setPresence).toHaveBeenLastCalledWith({ cursor: null });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("unmount clears the cursor timer", () => {
+    api.sendCursor({ x: 1, y: 1 });
+    vi.advanceTimersByTime(10);
+    api.sendCursor({ x: 2, y: 2 });
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("pointerdown on a shape selects it and starts a drag", () => {
+    api.onPointerDown(at(50, 50));
+    expect(host.setSelection).toHaveBeenCalledWith([R]);
+    expect(host.mode.current.kind).toBe("dragging");
+    expect(host.invalidate).toHaveBeenCalled();
+  });
+
+  it("pointerdown on a read-only room starts nothing", () => {
+    room.readOnly = true;
+    host.readOnly = true;
+    api.onPointerDown(at(50, 50));
+    expect(host.mode.current.kind).not.toBe("dragging");
+    expect(host.moveBy).not.toHaveBeenCalled();
+  });
+
+  it("a right-button press is left alone", () => {
+    api.onPointerDown(at(50, 50, { button: 2 }));
+    expect(host.mode.current).toEqual({ kind: "idle" });
+    expect(host.setSelection).not.toHaveBeenCalled();
+  });
+
+  it("while picking a shape to comment on, a press opens the composer and selects nothing", () => {
+    host.annotating.current = { allowed: true, picking: true };
+    const e = at(50, 50);
+    api.onPointerDown(e);
+    expect(host.setComposeFor).toHaveBeenCalledWith(R);
+    expect(e.preventDefault).toHaveBeenCalled();
+    expect(host.setSelection).not.toHaveBeenCalled();
+    expect(host.mode.current).toEqual({ kind: "idle" });
+  });
+
+  it("a move sends the cursor in board coordinates, rounded", () => {
+    host.vpRef.current = { ...host.vpRef.current, x: 100, y: 0, zoom: 2 };
+    api.onPointerMove(at(51, 31));
+    expect(setPresence).toHaveBeenCalledWith({ cursor: { x: 126, y: 16 } });
+  });
+
+  it("a drag moves what is selected, and only as a drag in flight until it is let go", () => {
+    api.onPointerDown(at(50, 50));
+    api.onPointerMove(at(90, 50));
+    const live = setPresence.mock.calls.map((c) => c[0] as { live?: unknown }).filter((p) => "live" in p);
+    expect(live.length).toBeGreaterThan(0);
+    api.dispatch({ type: "up" });
+    expect(host.moveBy).toHaveBeenCalled();
+    expect(host.mode.current).toEqual({ kind: "idle" });
+  });
+
+  it("a presentation is sent with the drag in flight, not instead of it", () => {
+    const present = { slide: 0 } as unknown as Parameters<PointerApi["present"]>[0];
+    api.present(present);
+    const first = setPresence.mock.lastCall?.[0] as { live: unknown };
+    expect(first.live).toBeTruthy();
+    api.present(null);
+    expect(setPresence).toHaveBeenLastCalledWith({ live: null });
+  });
+
+  it("double-click on a rect starts a text edit; on a frame it does not", () => {
+    expect(hitTest(host.store.current, 400, 300, 3)).toBe(F);
+    api.onDblClick(at(400, 300) as unknown as MouseEvent);
+    expect(host.setEditing).not.toHaveBeenCalled();
+    api.onDblClick(at(50, 50) as unknown as MouseEvent);
+    expect(host.setEditing).toHaveBeenCalledWith(R);
+    expect(host.mode.current).toMatchObject({ kind: "editingText", id: R });
+  });
+
+  it("double-click on a read-only board starts nothing", () => {
+    host.readOnly = true;
+    api.onDblClick(at(50, 50) as unknown as MouseEvent);
+    expect(host.setEditing).not.toHaveBeenCalled();
+  });
+
+  it("finishText writes a changed label once and leaves the text edit", () => {
+    api.dispatch({ type: "edit", id: R });
+    api.finishText(R, "hello");
+    expect(host.commit).toHaveBeenCalledWith([{ op: "update", id: R, patch: { text: "hello" } }]);
+    expect(host.setEditing).toHaveBeenLastCalledWith(null);
+    expect(host.mode.current).toEqual({ kind: "idle" });
+  });
+
+  it("finishText with the text unchanged writes nothing", () => {
+    api.dispatch({ type: "edit", id: R });
+    api.finishText(R, "");
+    expect(host.commit).not.toHaveBeenCalled();
+    expect(host.fresh.current).toBeNull();
+  });
+});

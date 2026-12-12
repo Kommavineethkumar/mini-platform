@@ -60,6 +60,8 @@ export interface InputArgs {
  * `settled: false` means the action was issued but its outcome is unknown — it may still complete once the
  * dialog is answered, so it must not be reported as done nor retried blindly. Absent means `true`.
  */
+/** What `capture` answers: `mime` + base64 `data`; older hosts give `png` or `dataUrl` instead. */
+export interface CaptureResult { mime?: string; data?: string; png?: string; dataUrl?: string; width?: number; height?: number; scale?: number }
 export interface Performed { trusted: boolean; navigated?: boolean; settled?: boolean }
 export interface ConsoleEntry { seq: number; level: string; text: string; source?: string; line?: number; ts: number }
 /** X-ray (`origins`): one other origin the page's current document sent requests to. Origins and counts only. */
@@ -155,7 +157,8 @@ export const wv = {
   zoom: (id: string, factor: number) => call("zoom", { id, factor }),
   find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),
   eval: async <T = any>(id: string, script: string): Promise<T> => (await call<{ result: T }>("eval", { id, script })).result,
-  capture: (id: string) => call<{ png?: string; dataUrl?: string }>("capture", { id }),
+  /** The page as an image. Without options the host answers a PNG; `format`/`quality` ask for a smaller JPEG (CONTRACT § 3.1.1). */
+  capture: (id: string, a: { format?: "png" | "jpeg"; quality?: number } = {}) => call<CaptureResult>("capture", { id, ...a }),
   /** Off-screen engines: acknowledge a `webview.frame` so the host sends the next (CONTRACT § 3.6). */
   frameAck: (id: string, seq: number, generation?: number) => call("frameAck", { id, seq, ...(generation !== undefined ? { generation } : {}) }),
   /** Off-screen engines: pointer, wheel, key, text and IME events for the page. */

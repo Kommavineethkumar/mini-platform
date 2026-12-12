@@ -118,7 +118,7 @@ describe("factsOf", () => {
     expect("reason" in factsOf(run(), conv())).toBe(false);
   });
   it("exposes the spec floors", () => {
-    expect(THRESHOLDS).toMatchObject({ repeatedToolError: 3, retryStorm: 3, brokenToolRuns: 3, brokenToolWindow: 5, baselineRuns: 5, costMultiple: 3, costFloorUsd: 0.02, slowMultiple: 3, slowFloorMs: 60_000, issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200 });
+    expect(THRESHOLDS).toMatchObject({ repeatedToolError: 3, retryStorm: 3, brokenToolRuns: 3, brokenToolWindow: 5, baselineRuns: 5, costMultiple: 3, costFloorUsd: 0.02, slowMultiple: 3, slowFloorMs: 60_000, issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, ringPerSubject: 100, issueMax: 200 });
   });
 });
 

@@ -288,7 +288,7 @@ export interface PersonalWork {
    * Moves the task's work from `from` to `to`; false when it was no longer `from` (or the move is not allowed). With `host`, a
    * claim names that driver from `claimed` on, and leaving `claimed` or `running` is that driver's alone.
    */
-  move(id: string, from: WorkState, to: WorkState, extra?: { wait?: TaskWork["wait"]; error?: string; host?: string }): Promise<boolean>;
+  move(id: string, from: WorkState, to: WorkState, extra?: { wait?: TaskWork["wait"]; error?: string; host?: string; expectedWait?: TaskWork["wait"] }): Promise<boolean>;
   /** `host`'s claim goes on (its run is going); false once another driver holds the task, which stops the run. */
   renew(id: string, host: string): Promise<boolean>;
   /** A claim no driver renewed for {@link PERSONAL_RECLAIM_MS} (its device slept or quit): `host` takes it. */
@@ -300,8 +300,8 @@ export interface PersonalWork {
    * the board's tasks sees it before the owner lets it go; it survives a restart.
    */
   held(id: string): Promise<PersonalHeld | undefined>;
-  /** Complete the exact report the owner reviewed, including its comment, in one board write. */
-  postHeld(id: string, body: string, reviewed: PersonalHeld): Promise<boolean>;
+  /** Decide only the exact report the owner reviewed, with any comment in the same board write. */
+  decideHeld(id: string, reviewed: PersonalHeld, decision: "decline" | { body: string }): Promise<boolean>;
   /**
    * Keep a run's report under its claim (`h.host`): only while that claim still runs the task, so a driver whose claim another
    * took never replaces the winner's report. False when the claim is gone.
@@ -527,6 +527,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     move: (id, from, to, extra = {}) => change((s, now) => {
       const t = s.tasks.find((x) => x.id === id);
       if (!t?.work || t.work.state !== from || !workMoveAllowed(from, to)) return false;
+      if (extra.expectedWait !== undefined && (t.work.wait ?? null) !== extra.expectedWait) return false;
       if (extra.host && (from === "claimed" || from === "running") && t.work.host && t.work.host !== extra.host) return false;
       // a claim names its driver; so does a report waiting for its owner (the held report is that run's, `hold`)
       const claim = (to === "claimed" || to === "running") && extra.host ? { host: extra.host, claimedAt: now } : to === "waiting_owner" && extra.wait === "result" && extra.host ? { host: extra.host } : {};
@@ -557,21 +558,25 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       const h = (await store.get<PersonalHeld>(personalHeldKey(ws, id))) ?? undefined;
       return h && typeof h.text === "string" ? h : undefined;
     },
-    postHeld: async (id, body, reviewed) => {
+    decideHeld: async (id, reviewed, decision) => {
       const k = personalHeldKey(ws, id);
-      const posted = await change(async (s, now) => {
+      const decided = await change(async (s, now) => {
         const t = s.tasks.find(x => x.id === id);
-        if (!t || !t.assignee || !myBot(t) || t.work?.state !== "waiting_owner" || t.work.wait !== "result" ||
+        if (!t?.assignee || !myBot(t) || t.work?.state !== "waiting_owner" || t.work.wait !== "result" ||
           (t.work.host ?? undefined) !== reviewed.host || !sameHeld(await store.get<PersonalHeld>(k), reviewed)) return false;
-        t.work = { state: "done" };
         t.updatedAt = now;
+        if (decision === "decline") {
+          t.work = { state: "failed", error: "You turned it down." };
+          return true;
+        }
+        t.work = { state: "done" };
         s.seq += 1;
         const title = reviewed.botTitle.slice(0, 60);
-        s.comments.push({ id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: title, from: t.assignee as BotAddress, fromName: title, body, createdAt: now });
+        s.comments.push({ id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: title, from: t.assignee as BotAddress, fromName: title, body: decision.body, createdAt: now });
         t.commentCount += 1;
         return true;
       });
-      if (posted) {
+      if (decided) {
         // A new run may already be starting. Cleanup must not remove its private report.
         try {
           const cur = await store.get<PersonalHeld>(k);
@@ -580,9 +585,9 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
             else if (store.delete) await store.delete(k);
             else await store.set(k, null);
           }
-        } catch { /* The board already confirms the post; cleanup is best effort. */ }
+        } catch { /* The board already confirms the decision; cleanup is best effort. */ }
       }
-      return posted;
+      return decided;
     },
     hold: async (id, h) => {
       const k = personalHeldKey(ws, id);
@@ -735,14 +740,13 @@ async function runClaimed(board: { api: BoardApi; work: PersonalWork }, t0: Task
 export async function postPersonalHeld(board: { work: PersonalWork }, id: string, text: string, reviewed: PersonalHeld): Promise<boolean> {
   const body = text.trim();
   if (!body || body.length > MAX_PERSONAL_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_PERSONAL_REPORT} characters.`), { code: "invalid_input" });
-  return board.work.postHeld(id, body, reviewed);
+  return board.work.decideHeld(id, reviewed, { body });
 }
 
-/** The owner turns a personal task's work down: it fails, and a held report is dropped. */
-export async function declinePersonalWork(board: { work: PersonalWork }, id: string): Promise<boolean> {
-  const ok = await board.work.move(id, "waiting_owner", "failed", { error: "You turned it down." });
-  if (ok) await board.work.dropHeld(id);
-  return ok;
+/** The owner turns down the waiting step they saw, or the exact report they reviewed. */
+export async function declinePersonalWork(board: { work: PersonalWork }, id: string, wait: TaskWork["wait"], reviewed?: PersonalHeld): Promise<boolean> {
+  if (wait === "result") return reviewed ? board.work.decideHeld(id, reviewed, "decline") : false;
+  return board.work.move(id, "waiting_owner", "failed", { expectedWait: wait ?? null, error: "You turned it down." });
 }
 
 const myBot = (t: Task): string | null => {

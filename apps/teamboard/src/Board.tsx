@@ -313,9 +313,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
     catch (e) { setError(explain(e)); }
     finally { await load(true); }
   }, [local, load]);
-  const declineWork = useCallback(async (t: Task) => {
+  const declineWork = useCallback(async (t: Task, reviewed?: PersonalHeld) => {
     if (!local) return;
-    try { await declinePersonalWork(local, t.id); }
+    try { if (!(await declinePersonalWork(local, t.id, t.work?.wait, reviewed))) mini.ui.toast("That work is no longer current. Reopen the task before turning it down."); }
     catch (e) { setError(explain(e)); }
     finally { await load(true); }
   }, [local, load]);
@@ -1047,7 +1047,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             if (reason) { mini.ui.toast(reason); return; }
             setOpenId(null);
             void applyMove(open.id, column, undefined);
-          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task) => void declineWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}

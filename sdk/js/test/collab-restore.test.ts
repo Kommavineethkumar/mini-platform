@@ -593,6 +593,36 @@ describe("the unfinished re-send mark and refused re-sends", () => {
     third.close();
   });
 
+  it("discarding an entry write keeps an arrangement write with the same id, and the other way round (final review B-2)", async () => {
+    const portal = fakePortal();
+    const kv = fakeKv(teamScope("member").workspaceId);
+    const { h } = member(portal, kv);
+    const first = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await first.update("seed", { title: "so the room's keys exist" });
+    await settle();
+    first.close();
+    const unsentKey = ([...kv.store.keys()].find((k) => k.endsWith("/sent")) ?? "").replace("collab/v1/t/", "collab/v1/u/").replace(/\/sent$/, "");
+    const entry = { id: "x", op: "set", value: { title: "an entry" }, code: "conflict", at: 1 } as const;
+    const arrangement = { id: "x", op: "arr", value: ["x"], code: "conflict", at: 2 } as const;
+    kv.store.set(unsentKey, [entry, arrangement]);
+    const room = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    await vi.waitFor(() => expect(room.unsent()).toHaveLength(2));
+    // A plain id is an entry id, as before.
+    await room.discardUnsent(["x"]);
+    expect(room.unsent()).toEqual([arrangement]);
+    // A write from `unsent()` is matched on what it is: an arrangement key does not take an entry with it.
+    kv.store.set(unsentKey, [entry, arrangement]);
+    room.close();
+    const again = await createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    await settle();
+    await vi.waitFor(() => expect(again.unsent()).toHaveLength(2));
+    await again.discardUnsent(again.unsent().filter((w) => w.op === "arr"));
+    expect(again.unsent()).toEqual([entry]);
+    expect(kv.store.get(unsentKey)).toEqual([entry]);
+    again.close();
+  });
+
   it("merges a refusal that arrives while the room is loading with the unsent writes kept earlier, losing neither", async () => {
     const portal = fakePortal();
     let refuse = false, refusals = 0;

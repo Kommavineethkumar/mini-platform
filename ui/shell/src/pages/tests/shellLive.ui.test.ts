@@ -348,7 +348,7 @@ describe("frame CSS for every platform", () => {
     expect(styles).not.toContain(".shell.desktop.rail .topband");
   });
   it("keeps the band, panes and drawer clear of safe areas and gives fingers bigger targets", () => {
-    expect(styles).toMatch(/\.main \{ top: calc\(48px \+ var\(--safe-top\)\)/);
+    expect(styles).toMatch(/\.main \{ top: calc\(var\(--band-h\) \+ var\(--safe-top\)\)/);
     expect(styles).toMatch(/@media \(max-width: 720px\)[\s\S]*\.tb-layouts \{ display: none; \}/);
     // Finger-sized rows come from the kit's density tokens (32 px under a mouse, --row's 40 under a finger), not a media query.
     for (const sel of [".sb-item", ".sb-loose", ".search-pill"]) expect(sidebar).toMatch(new RegExp(`\\${sel} \\{[^}]*min-height: max\\(32px, var\\(--row, 28px\\)\\)`));

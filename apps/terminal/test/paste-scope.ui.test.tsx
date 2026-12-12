@@ -40,7 +40,8 @@ vi.mock("@mini/sdk", () => ({
     pty: { snapshot: fixture.snapshot, rename: fixture.rename, spawn: fixture.spawn, list: async () => [...fixture.sessions],
       kill: (id: string) => fixture.kill.getMockImplementation()
         ? fixture.kill(id)
-        : Promise.resolve(removeFixtureSession(id)) },
+        : Promise.resolve(removeFixtureSession(id)),
+      keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (key: string) => key === "snippets/v1" ? [{ id: "fixture", name: "Fixture label", text: "fixture text", run: false }] : undefined, set: async () => {}, delete: async () => {} },
     actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast, toastError: fixture.toastError },
     updateSettings: fixture.settings,

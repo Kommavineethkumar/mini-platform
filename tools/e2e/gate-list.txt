@@ -193,6 +193,7 @@ files.e2e.mjs
 island.e2e.mjs
 portal-members.e2e.mjs
 recipes.e2e.mjs
+relay-direct-login.e2e.mjs
 remote.e2e.mjs
 sysmon.e2e.mjs
 teamboard.e2e.mjs

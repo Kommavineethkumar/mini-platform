@@ -55,6 +55,9 @@ import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossi
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings, type FollowUpChoice } from "../core/settings";
+import { liveBoardOptions, requestBoard } from "../core/liveboard";
+import { boardStatus } from "../core/liveboard/view";
+import { boardPane, CANVAS_APP, CONTINUE_TEXT, hasChoice, runLive, type BoardChoice } from "./boardModel";
 import { nightCrewOn } from "../core/nightcrew";
 import { parseSlash, skillAttachment, usable as usableSkills } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
@@ -70,6 +73,9 @@ import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
+import { HealthActions, type NoticeRead } from "./controllerHealth";
+import type { BackgroundActions } from "./controllerBackground";
+import type { IssueChange } from "../core/run-health-issues";
 import { teamScope } from "./workScope";
 import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
@@ -84,7 +90,7 @@ import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
-import type { Address, GitDiff, GitStatus } from "@mini/types";
+import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
 import { createSurfaceWaits } from "./surfaceModel";
@@ -103,7 +109,7 @@ import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
-import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
+import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
@@ -177,7 +183,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -297,6 +303,9 @@ export class Controller {
   /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts), once loaded (`loadBots`). */
   private botsLoaded: BotActions | undefined;
   private botsLoading: Promise<BotActions> | undefined;
+  /** Background AI in the Issues tab (controllerBackground.ts), once loaded (`loadBackground`). */
+  private backgroundLoaded: BackgroundActions | undefined;
+  private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
   private playbooksLoading: Promise<PlaybookActions> | undefined;
@@ -320,6 +329,8 @@ export class Controller {
   /** Bots' work on team boards: the Work page and "Can take work" (`controllerWork.ts`). */
   private work?: ControllerWork;
   private workLoading?: Promise<ControllerWork>;
+  /** Run health: the Noticed read, the Issue list, the person's choices, Clear and the backfill sweep (`controllerHealth.ts`). */
+  private readonly health: HealthActions;
   private disposed = false;
   private memoryRead?: symbol;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -489,8 +500,17 @@ export class Controller {
     let wakeLater = readSettings(mini.settings).labsWakeLater;
     let defaultModel = readSettings(mini.settings).model;
     let stainWas = stainOn(mini.settings);
+    let healthWas = readSettings(mini.settings).runHealth;
     if (stainWas) void this.loadStain();
     mini.on("settings", (v) => {
+      // Run health switched on or off by the person: the view's sweep re-arms (a pass that found it off went quiet) and the
+      // host's own `health.sweep` entry is set or removed now, not at the next bot change. Only a deliberate flip syncs it,
+      // so a chat-only person is never asked for the `schedule` grant by loading the app.
+      if (readSettings(v).runHealth !== healthWas) {
+        healthWas = readSettings(v).runHealth;
+        if (healthWas) this.health.start();
+        void registerBotSchedules(this.mini);
+      }
       // Stain (labs) turned on: read the kept lists again.
       if (stainOn(v) !== stainWas) {
         stainWas = stainOn(v);
@@ -527,6 +547,12 @@ export class Controller {
       labHeard((mini as { room?: unknown }).room);
       mini.on("room", labHeard);
     } catch { /* an older SDK, or outside the shell */ }
+    this.health = new HealthActions({
+      store: this.store, kv: platform.store,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      on: () => readSettings(this.mini.settings).runHealth,
+      isDisposed: () => this.disposed,
+    });
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
@@ -537,6 +563,8 @@ export class Controller {
     const chosenModel = conv?.bot && conv.botModel ? conv.botModel : this.state.model;
     const pm = parseModelKey(chosenModel);
     const cfg = readSettings(this.mini.settings);
+    // Labs (Live board): with the switch on, each run is told the setting (Automatic, Always, Only when I ask); off adds nothing.
+    const liveBoard = liveBoardOptions(cfg);
     const mode = conv?.bot && conv.botMode ? stricterMode(this.state.mode, conv.botMode) : this.state.mode;
     // The chat's rules, pins and plan come from the open copy; a run in another chat reads its own from storage.
     const full = this.state.conv && (!conversationId || this.state.conv.id === conversationId) ? this.state.conv : undefined;
@@ -551,6 +579,7 @@ export class Controller {
       labsGenUi: cfg.labsGenUi,
       // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
       ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
+      ...(liveBoard ? { liveBoard } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
@@ -806,6 +835,7 @@ export class Controller {
     this.scheduler?.stop();
     this.mail?.stop();
     this.work?.stop();
+    this.health.stop();
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
@@ -851,6 +881,7 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs, ready: true });
+    this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
@@ -1593,6 +1624,19 @@ export class Controller {
       return bots;
     }, (e: unknown) => { this.botsLoading = undefined; throw e; });
     return this.botsLoading;
+  }
+  /** The background AI actions, loaded on first use; a failed load is asked again next time. */
+  private loadBackground(): Promise<BackgroundActions> {
+    if (this.backgroundLoaded) return Promise.resolve(this.backgroundLoaded);
+    this.backgroundLoading ??= import("./controllerBackground").then(({ BackgroundActions }) => {
+      const b = new BackgroundActions({
+        mini: this.mini, store: this.store, kv: this.platform.store,
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      });
+      this.backgroundLoaded = b;
+      return b;
+    }, (e: unknown) => { this.backgroundLoading = undefined; throw e; });
+    return this.backgroundLoading;
   }
   /** Run a bot action once the actions are loaded. */
   private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
@@ -2837,11 +2881,15 @@ export class Controller {
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
+    // Labs (Live board): what the person chose for this run (draw it, which board, the task it continues from).
+    const board = this.boardOptions(opts.board ?? this.state.boardChoice);
     // `fromDraft` is set only by the composer for its own box, and every other way of sending (templates, retries, recipes,
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), snapshotInteractionMode: sendMode }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode }, admit);
+    // The composer's board choice was for this message; the next one starts from the setting again.
+    if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);
@@ -4443,6 +4491,81 @@ export class Controller {
     await this.patchConv(id, { memoryOff: off });
   }
 
+  // ---- Labs: Live board (core/liveboard/, ui/boardModel.ts, ui/BoardStrip.tsx) ----
+
+  /** The run options for a person's board choice, or none: the lab is off, or nothing was chosen (the setting decides). */
+  private boardOptions(choice: BoardChoice | undefined) {
+    if (!hasChoice(choice)) return undefined;
+    return liveBoardOptions(readSettings(this.mini.settings), {
+      ...(choice.draw ? { draw: true } : {}),
+      ...(choice.board ? { board: choice.board } : {}),
+      ...(choice.continueFrom ? { continueFrom: choice.continueFrom } : {}),
+    });
+  }
+
+  /** The composer's "Draw this on a board" and the board picker: kept for the next message, then cleared. */
+  setBoardChoice(patch: BoardChoice) {
+    const next: BoardChoice = { ...this.state.boardChoice, ...patch };
+    if (!next.draw) delete next.draw;
+    if (!next.board?.ws) delete next.board;
+    this.set({ boardChoice: hasChoice(next) ? next : undefined });
+  }
+
+  /** "Draw this on a board" (`draw`) or "Close board" (`close`) for a task that is going: taken at its next step. */
+  async askBoard(runId: string, cmd: "draw" | "close"): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run || !runLive(run)) { this.note(cmd === "draw" ? "That task has ended, so it cannot start a board." : "That task has ended; its board is no longer drawn."); return false; }
+    const board = cmd === "draw" ? this.state.boardChoice?.board : undefined;
+    try {
+      await requestBoard(this.platform.store, runId, { cmd, at: Date.now(), ...(board ? { board } : {}) });
+    } catch (e) {
+      this.note(`${cmd === "draw" ? "The board could not be started" : "The board could not be closed"}: ${errMessage(e)}`);
+      return false;
+    }
+    // Asking to draw again lets the pane open once more for this task.
+    if (cmd === "draw") this.boardShown.delete(runId);
+    return true;
+  }
+
+  /** "Continue from this board": a follow-up task that reads the earlier one's frame as it stands and links back to it. */
+  async continueFromBoard(runId: string, text = ""): Promise<boolean> {
+    const run = this.state.runs[runId] ?? (await this.loadRun(runId));
+    if (!run || !boardStatus(run)?.frame) { this.note("That task left nothing on a board to continue from."); return false; }
+    if (this.state.conv?.id !== run.conversationId) await this.open(run.conversationId);
+    const why = this.turnBlocked(run.conversationId);
+    if (why) { this.set({ error: why }); return false; }
+    const board = boardStatus(run)?.board;
+    return (await this.send(text.trim() || CONTINUE_TEXT, { literal: true, attachments: [], how: "queue", board: { continueFrom: runId, draw: true, ...(board ? { board } : {}) } })) === true;
+  }
+
+  /** The tasks whose board pane this view already opened: once each, so closing the pane does not bring it back. */
+  private readonly boardShown = new Set<string>();
+
+  /**
+   * Open the task's board in a pane beside the chat. `auto`: the view's own opening when a board starts, done once for
+   * each task. Returns false when nothing was opened (already opened once, no board, or Canvas is not there); the shell
+   * decides whether the pane really opens and does not answer, so true means it was asked.
+   */
+  openBoard(runId: string, auto = false): boolean {
+    const b = boardStatus(this.state.runs[runId]);
+    if (!b || (auto && (!b.on || b.closed || !b.frame || this.boardShown.has(runId)))) return false;
+    if (auto) this.boardShown.add(runId);
+    // Canvas answering "unavailable" also means its pane is closed, which opening it mends (spec 10.2); only a Canvas
+    // that offers no actions at all is taken as not installed.
+    const absent = this.state.actions.length > 0 && !this.state.actions.some((a) => a.appId === CANVAS_APP);
+    if (absent) {
+      if (!auto) this.note("The board cannot be opened: Canvas is not installed.");
+      return false;
+    }
+    try {
+      this.mini.ui.openView(boardPane(b.link, b.board) as never);
+      return true;
+    } catch {
+      if (!auto) this.note("The board can only be opened inside Mini.");
+      return false; // outside the shell
+    }
+  }
+
   /**
    * Stop the open chat's run. Messages still waiting behind it come back to the composer (their text joined, their
    * attachments as chips) unless it already has text on its way; a bot's stay queued, since its journal holds them.
@@ -5938,6 +6061,21 @@ export class Controller {
     return !!teamScope(this.mini);
   }
 
+  // ---------------------------------------------------------------- run health (controllerHealth.ts)
+  /** Run health is on (the runHealth setting). The marker shows nothing when it is off; the Issues tab says so and keeps its Clear action. */
+  healthOn(): boolean { return this.health.enabled(); }
+  runNotice(run: Run): Promise<NoticeRead> { return this.health.runNotice(run); }
+  loadIssues(): Promise<void> { return this.health.loadIssues(); }
+  changeIssue(fp: string, change: IssueChange): Promise<"changed" | "unchanged" | "failed"> { return this.health.changeIssue(fp, change); }
+  clearHealthData(): Promise<boolean> { return this.health.clearData(); }
+
+  // ---------------------------------------------------------------- background AI (controllerBackground.ts, loaded on first use)
+  // These reject only when the dynamic import fails; callers add `.catch(() => undefined)`.
+  loadBackgroundAi(): Promise<void> { return this.loadBackground().then((b) => b.load()); }
+  chooseBackgroundModel(key: string): Promise<boolean> { return this.loadBackground().then((b) => b.choose(key)); }
+  setBackgroundAi(on: boolean): Promise<"on" | "off" | "needs_model" | "failed"> { return this.loadBackground().then((b) => b.setOn(on)); }
+  previewBackgroundDigest(): Promise<void> { return this.loadBackground().then((b) => b.previewDigest()); }
+
   /** Bot Studio's "Can take work": registered at the portal with whose work it starts on, and saved on the bot. */
   async setBotTakesWork(botId: string, on: boolean, acceptsFrom: AcceptsFrom) {
     const bot = await this.store.getConversation(botId);
@@ -6166,22 +6304,10 @@ export class Controller {
   async newWorktreeThread(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice } = {}): Promise<string | undefined> {
     let setupTask: string | undefined;
     try {
-      const g = this.git();
-      const seed = opts.seed && worktreeSeedOn(this.mini.settings) ? opts.seed : undefined;
-      const listed = await g.branches({}).catch(() => ({ branches: [], current: null }));
-      const branch = opts.branch?.trim() || worktreeBranchName(opts.title || "task", listed.branches.map((b) => b.name));
-      if (!validBranch(branch)) throw new Error(`“${branch}” is not a valid branch name.`);
-      if (listed.branches.some((b) => b.name === branch)) throw new Error(`A branch named ${branch} already exists.`);
-      const base = opts.base?.trim() || listed.current || undefined;
-      const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}), ...(seed?.share.length ? { share: seed.share } : {}), ...(seed?.copy.length ? { copy: seed.copy } : {}) });
       const cur = this.state.conv;
-      const seeded = seed ? readSeeded(added.seeded) : [];
-      const setup = seed?.setupHash ? await this.startWorktreeSetup(added, seed.setupHash) : undefined;
-      setupTask = setup?.taskId;
-      const conv = worktreeConversation(
-        { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now(), ...(seeded.length ? { seeded } : {}), ...(setup ? { setup } : {}) },
-        { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) },
-      );
+      const info = await this.makeWorktree(opts);
+      setupTask = info.setup?.taskId;
+      const conv = worktreeConversation(info, { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) });
       await this.store.saveConversation(conv);
       await this.refreshList();
       await this.open(conv.id);
@@ -6193,6 +6319,99 @@ export class Controller {
       this.set({ error: `Could not make a worktree thread: ${errMessage(e)}` });
       return undefined;
     }
+  }
+
+  /**
+   * Make a branch and its worktree (from `base`, else the branch checked out now), seed it from `seed` when the lab is on,
+   * and start the setup script the person approved. Throws before anything exists if the branch is unusable. The caller
+   * owns what comes back: a setup task it does not keep must be stopped.
+   */
+  private async makeWorktree(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice }): Promise<WorktreeInfo> {
+    const g = this.git();
+    const seed = opts.seed && worktreeSeedOn(this.mini.settings) ? opts.seed : undefined;
+    const listed = await g.branches({}).catch(() => ({ branches: [], current: null }));
+    const branch = opts.branch?.trim() || worktreeBranchName(opts.title || "task", listed.branches.map((b) => b.name));
+    if (!validBranch(branch)) throw new Error(`“${branch}” is not a valid branch name.`);
+    if (listed.branches.some((b) => b.name === branch)) throw new Error(`A branch named ${branch} already exists.`);
+    const base = opts.base?.trim() || listed.current || undefined;
+    const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}), ...(seed?.share.length ? { share: seed.share } : {}), ...(seed?.copy.length ? { copy: seed.copy } : {}) });
+    const seeded = seed ? readSeeded(added.seeded) : [];
+    const setup = seed?.setupHash ? await this.startWorktreeSetup(added, seed.setupHash) : undefined;
+    return { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now(), ...(seeded.length ? { seeded } : {}), ...(setup ? { setup } : {}) };
+  }
+
+  /**
+   * Take the open chat, which works in the shared workspace folder, into a worktree of its own: its next runs work there
+   * and its history stays. Offered when another chat is working in the folder; nothing is made without the person's
+   * click. What `.mini/worktree.json` lists to link and copy (the only way a git-ignored file such as `.env` is brought
+   * over) is applied when Labs: Worktree setup file is on and the file is sound; its setup script is never run from here,
+   * because that needs the approval the dialog asks for. False, with the reason in `error`, when nothing was made.
+   */
+  async moveToWorktree(): Promise<boolean> {
+    const cur = this.state.conv;
+    if (!cur || cur.worktree) return false;
+    if (this.state.sessions[cur.id]?.running) {
+      this.set({ error: "Wait for the run to finish before moving this chat to a worktree." });
+      return false;
+    }
+    // A chat never saved has no stored copy to hold the worktree: say so before a folder is made, not after.
+    if (!this.state.convs.some((x) => x.id === cur.id)) {
+      this.set({ error: UNSAVED_MOVE_NOTE });
+      return false;
+    }
+    try {
+      const plan = await this.worktreeSeedPlan();
+      const info = await this.makeWorktree({ title: cur.title, ...(plan && !plan.problem ? { seed: { share: plan.share, copy: plan.copy } } : {}) });
+      try {
+        await this.patchConv(cur.id, { worktree: info });
+        // A chat that was never saved has no stored copy to update: patchConv then does nothing, and the folder would be orphaned.
+        if (this.state.conv?.id !== cur.id || !this.state.conv.worktree) throw new Error(UNSAVED_MOVE_NOTE);
+      } catch (e) {
+        // The chat does not hold the worktree, so nothing would ever remove it.
+        await this.git().worktreeRemove({ repo: info.repo, path: info.path, deleteBranch: true, force: true }).catch(() => {});
+        throw e;
+      }
+      this.announce();
+      return true;
+    } catch (e) {
+      this.set({ error: `Could not move this chat to a worktree: ${errMessage(e)}` });
+      return false;
+    }
+  }
+
+  /**
+   * Bring a worktree thread's work back: commit what is not committed in the worktree, then merge its branch into the
+   * branch checked out in the main checkout, which must be the branch the worktree was made from. A merge that clashes is
+   * undone by the host and thrown as a conflict naming the files; nothing is half-merged. With `cleanup`, the worktree and
+   * its now-merged branch are removed afterwards by `removeWorktree`, so its safety rules apply; a cleanup that cannot
+   * go ahead does not undo the merge (`removed` is false and `error` says why).
+   */
+  async applyWorktree(convId: string, opts: { message?: string; cleanup?: boolean } = {}): Promise<{ merged: GitMerged; committed: boolean; removed: boolean }> {
+    const conv = this.state.conv?.id === convId ? this.state.conv : this.state.convs.find((x) => x.id === convId);
+    const wt = conv?.worktree;
+    if (!wt) throw new Error("This chat has no worktree.");
+    if (!wt.base) throw new Error("This worktree has no base branch to merge into.");
+    const sharing = this.state.convs.filter((x) => x.worktree?.path === wt.path).map((x) => x.id).concat(convId);
+    if (sharing.some((id) => this.state.sessions[id]?.running)) throw new Error("Wait for the run to finish first.");
+    const g = this.git();
+    const into = (await g.branches({ repo: wt.repo })).current;
+    if (into !== wt.base) throw new Error(into ? `The main checkout is on ${into}, not ${wt.base}. Switch it back to ${wt.base} first.` : `The main checkout is not on a branch. Switch it to ${wt.base} first.`);
+    const files = (await g.status({ repo: wt.path })).files;
+    const pending = files.length > 0;
+    if (pending) {
+      if (files.some((f) => f.conflicted)) throw new Error("The worktree has unresolved conflicts. Resolve them first.");
+      const message = opts.message?.trim() || conv?.title?.trim() || `Work from ${wt.branch}`;
+      // `commit all` leaves new files out, and they are work too: stage every path git reports, then commit that.
+      await g.stage({ repo: wt.path, paths: files.map((f) => f.path) });
+      await g.commit({ repo: wt.path, message });
+    }
+    const merged = await g.merge({ repo: wt.repo, branch: wt.branch }).catch((e: unknown) => {
+      // Git refuses, naming no file, when the main checkout has edits the merge would overwrite: say what to do about it.
+      if (DIRTY_MAIN_REFUSAL.test(errMessage(e))) throw new Error(`The main checkout has uncommitted changes that this merge would overwrite. Commit or stash them in ${wt.repo}, then apply again. Nothing was merged.${pending ? " The worktree's changes are already committed on its branch." : ""}`);
+      throw e;
+    });
+    const removed = opts.cleanup ? await this.removeWorktree(convId, { deleteBranch: true }) : false;
+    return { merged, committed: pending, removed };
   }
 
   /**

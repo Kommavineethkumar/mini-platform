@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { useAppButton } from "./appButton";
+import { politeText, resetAnnouncements } from "../../state/announce";
 import { AppSurfaceMenu } from "../AppSurfaceMenu";
 import { columns, type ShellLayout, type ViewItem } from "../../state/layout";
 import { apps, closeView, focusedId, layout, winW } from "../../state/store";
@@ -59,6 +60,24 @@ it("the context menu offers Open beside, and it does the same", () => {
 
 it("with nothing open the menu has no Open beside (it would be Open)", () => {
   layout.value = { mode: 1, items: [] } as ShellLayout; focusedId.value = null;
+  act(() => render(h(AppSurfaceMenu, { a: app("a"), x: 1, y: 1, onClose: vi.fn() }), root));
+  expect(document.body.textContent).not.toContain("Open beside");
+});
+
+it("Alt-click on an app that is already open focuses its pane, adds none, and says so", async () => {
+  layout.value = { mode: 2, items: [item("a"), item("b")] } as ShellLayout; focusedId.value = "b1";
+  resetAnnouncements();
+  click(mount(app("a")), { altKey: true });
+  await Promise.resolve();
+  expect(politeText.value).toContain("already open");
+  expect(politeText.value).not.toContain("opened to the right");
+  expect(ids()).toEqual(["a", "b"]);
+  expect(layout.value.mode).toBe(2);
+  expect(focusedId.value).toBe("a1");
+});
+
+it("an app already in a pane has no Open beside in its menu", () => {
+  layout.value = { mode: 2, items: [item("a"), item("b")] } as ShellLayout; focusedId.value = "b1";
   act(() => render(h(AppSurfaceMenu, { a: app("a"), x: 1, y: 1, onClose: vi.fn() }), root));
   expect(document.body.textContent).not.toContain("Open beside");
 });

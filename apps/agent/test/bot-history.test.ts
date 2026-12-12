@@ -7,11 +7,13 @@ import {
   type BotVersion,
   appendBotVersion,
   botVersionOf,
+  numberedVersions,
   readBotHistory,
   recordBotVersion,
   restorePatch,
   versionChanges,
   versionChangesLine,
+  versionNumberAt,
   versionDiff,
   versionFacts,
 } from "../src/core/bot-history";
@@ -212,6 +214,69 @@ describe("what Restore writes", () => {
     expect(restorePatch(v, false).botIdentity).toEqual({ tagline: "Old", look: { seed: "s" } });
     // A version with no identity at all still keeps the fact that the bot has a picture.
     expect(restorePatch(version(1), true).botIdentity).toEqual({ look: { picture: true } });
+  });
+});
+
+describe("a version's number", () => {
+  const role = (n: number) => version(n * 10, { botRole: `Role ${n}` });
+  const withN = (v: BotVersion, n?: number): BotVersion => (n === undefined ? v : { ...v, n });
+
+  it("makes the first save v1 and the next v2", () => {
+    const first = appendBotVersion([], role(1));
+    expect(first).toEqual([{ ...role(1), n: 1 }]);
+    const both = appendBotVersion(first, role(2));
+    expect(both.map((v) => v.n)).toEqual([2, 1]);
+  });
+
+  it("numbers a legacy list from the oldest kept, and writes the numbers at the next save", () => {
+    const legacy = [role(3), role(2), role(1)];
+    expect(numberedVersions(legacy).map((v) => v.n)).toEqual([3, 2, 1]);
+    expect(appendBotVersion(legacy, role(4)).map((v) => v.n)).toEqual([4, 3, 2, 1]);
+  });
+
+  it("never reuses a number once old versions roll off", () => {
+    let list: BotVersion[] = [];
+    for (let i = 1; i <= 12; i++) list = appendBotVersion(list, role(i));
+    expect(list).toHaveLength(BOT_HISTORY_MAX);
+    expect(list[0]?.n).toBe(12);
+    expect(list.at(-1)?.n).toBe(3);
+  });
+
+  it("keeps stored numbers and makes them strictly increasing", () => {
+    const list = [withN(role(3), 7), withN(role(2), 7), withN(role(1), 2)];
+    expect(numberedVersions(list).map((v) => v.n)).toEqual([8, 7, 2]);
+  });
+
+  it("counts a missing, non-number or non-integer number as missing", () => {
+    const list = [withN(role(3), 1.5), { ...role(2), n: "4" as unknown as number }, role(1)];
+    expect(numberedVersions(list).map((v) => v.n)).toEqual([3, 2, 1]);
+  });
+
+  it("gives the same bot no new version and no new number", () => {
+    const list = appendBotVersion(appendBotVersion([], role(1)), role(2));
+    expect(appendBotVersion(list, version(999, { botRole: "Role 2" }))).toEqual(list);
+  });
+
+  it("says the number of a kept version, and nothing for one that is not kept", () => {
+    const list = [role(2), role(1)];
+    expect(versionNumberAt(list, 10)).toBe(1);
+    expect(versionNumberAt(list, 20)).toBe(2);
+    expect(versionNumberAt(list, 15)).toBeUndefined();
+  });
+
+  it("numbers the first save's before and after 1 and 2", async () => {
+    const kv = new MemoryKv();
+    const list = await recordBotVersion(kv, "b1", bot({ updatedAt: 40 }), bot({ botRole: "Writer" }), 100);
+    expect(list.map((v) => [v.settings.botRole, v.n])).toEqual([["Writer", 2], ["Researcher", 1]]);
+  });
+
+  it("leaves the number out of what Restore writes, and gives a restore the next number", async () => {
+    const v = { ...role(1), n: 1 };
+    expect(Object.keys(restorePatch(v, false))).not.toContain("n");
+    const kv = new MemoryKv();
+    await recordBotVersion(kv, "b1", bot({ updatedAt: 40 }), bot({ botRole: "Writer" }), 100);
+    const list = await recordBotVersion(kv, "b1", bot({ botRole: "Writer", updatedAt: 100 }), bot({ botRole: "Researcher" }), 200, 40);
+    expect(list[0]).toMatchObject({ n: 3, restoredFrom: 40 });
   });
 });
 

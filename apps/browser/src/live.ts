@@ -59,6 +59,13 @@ export const clearDownloads = (reviewed?: readonly Download[]) => {
 };
 export const cancellingDownloads = signal<string[]>([]);
 
+/** A page that went away takes its downloads with it: rows still "started" for that webview would never finish. */
+export function failDownloadsFor(wvId: string) {
+  if (!downloads.value.some((d) => d.wvId === wvId && d.state === "started")) return;
+  const now = Date.now();
+  downloads.value = downloads.value.map((d) => d.wvId === wvId && d.state === "started" ? { ...d, state: "failed", endedAt: now } : d);
+  void saveDownloadHistory();
+}
 export async function cancelDownload(id: string) {
   const d = downloads.value.find((row) => row.id === id);
   if (!d || d.state !== "started" || cancellingDownloads.value.includes(id)) return;

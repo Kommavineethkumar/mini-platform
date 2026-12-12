@@ -14,7 +14,7 @@
 //! | 6 | a worker, actions or `background` | service |
 //! | 7 | nothing | install error |
 
-use crate::{id_ok, link_id_ok, range_valid, Manifest, MiniError, MiniResult, LINKS_MAX, SLOTS};
+use crate::{id_ok, link_id_ok, range_matches, range_valid, Manifest, MiniError, MiniResult, LINKS_MAX, SLOTS};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -73,6 +73,12 @@ pub struct PackBlock {
     pub theme: Option<Value>,
 }
 
+/// A command id: lowercase letters, digits, `.`, `_` or `-`, starting with a letter or digit, at most 64 characters.
+fn command_id_ok(id: &str) -> bool {
+    let mut c = id.chars();
+    id.len() <= 64 && c.next().is_some_and(|f| f.is_ascii_lowercase() || f.is_ascii_digit()) && c.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+}
+
 /// One `extends` entry (design § 4.1): this package attaches to extension point `point` of the host app `app`, for host
 /// versions in `range` (same grammar as `consumes.range`).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -85,6 +91,17 @@ pub struct Extends {
     #[serde(default)]
     pub range: String,
 }
+
+/// The host app of the extension points the shell declares itself.
+pub const SHELL_HOST_ID: &str = "mini.shell";
+/// The shell's point whose contributions are commands in the command palette, and the version of that point (`extends[].range`
+/// is checked against it).
+pub const PALETTE_COMMANDS_POINT: &str = "palette.commands";
+pub const PALETTE_COMMANDS_VERSION: &str = "1.0.0";
+/// Limits of one `palette.commands` entry (the shell keeps to the same ones: ui/shell/src/state/contributions.ts).
+pub const PALETTE_COMMANDS_MAX: usize = 12;
+pub const COMMAND_TITLE_MAX: usize = 60;
+pub const COMMAND_DESCRIPTION_MAX: usize = 160;
 
 // Messages are shared with `sdk/types/kinds.ts` and the fixture `kinds.cases.json`; do not reword one side only.
 pub const MSG_PLUGIN_SCREEN: &str = "A plugin has no screen of its own. Split it into an app and a plugin.";
@@ -188,6 +205,53 @@ impl Manifest {
             }
             if !range_valid(&e.range) {
                 return Err(MiniError::invalid(format!("extends[{i}].range must be * or comparators with full versions, like ^1.0.0")));
+            }
+            if e.app == SHELL_HOST_ID && e.point == PALETTE_COMMANDS_POINT {
+                if !range_matches(&e.range, PALETTE_COMMANDS_VERSION) {
+                    return Err(MiniError::invalid(format!(
+                        "extends[{i}].range does not include version {PALETTE_COMMANDS_VERSION} of {SHELL_HOST_ID} {PALETTE_COMMANDS_POINT}"
+                    )));
+                }
+                self.validate_palette_commands()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The `contributes["palette.commands"]` list of a package that extends the shell's palette point: every entry is a
+    /// well-formed command naming one of this package's own actions. (The shell drops a bad entry quietly; an install says why.)
+    fn validate_palette_commands(&self) -> MiniResult<()> {
+        let at = format!("contributes[\"{PALETTE_COMMANDS_POINT}\"]");
+        let Some(entries) = self.contributes.as_ref().and_then(|c| c.get(PALETTE_COMMANDS_POINT)).filter(|v| !v.is_null()) else { return Ok(()) };
+        let list = entries.as_array().filter(|l| l.len() <= PALETTE_COMMANDS_MAX);
+        let Some(list) = list else {
+            return Err(MiniError::invalid(format!("{at} must be a list of at most {PALETTE_COMMANDS_MAX} commands")));
+        };
+        let (mut ids, mut actions) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+        for (j, c) in list.iter().enumerate() {
+            let text = |k: &str| c.get(k).and_then(Value::as_str);
+            let title = text("title").map(str::trim).unwrap_or("");
+            let shaped = text("id").is_some_and(command_id_ok)
+                && !title.is_empty()
+                && title.encode_utf16().count() <= COMMAND_TITLE_MAX
+                && !title.contains(['\r', '\n'])
+                && text("action").is_some();
+            if !shaped {
+                return Err(MiniError::invalid(format!(
+                    "{at}[{j}] needs an id like open (lowercase letters, digits, . _ -), a one-line title of at most {COMMAND_TITLE_MAX} characters and an action"
+                )));
+            }
+            let (id, action) = (text("id").unwrap_or(""), text("action").unwrap_or(""));
+            if !self.actions.iter().any(|a| a.id == action) {
+                return Err(MiniError::invalid(format!("{at}[{j}].action {action} is not one of this package's actions")));
+            }
+            if !ids.insert(id) || !actions.insert(action) {
+                return Err(MiniError::invalid(format!("{at}[{j}] repeats an id or an action that an earlier command already has")));
+            }
+            if let Some(d) = c.get("description").filter(|d| !d.is_null()) {
+                if !d.as_str().is_some_and(|d| d.trim().encode_utf16().count() <= COMMAND_DESCRIPTION_MAX) {
+                    return Err(MiniError::invalid(format!("{at}[{j}].description must be text of at most {COMMAND_DESCRIPTION_MAX} characters")));
+                }
             }
         }
         Ok(())

@@ -1,0 +1,70 @@
+// Live board: the two tools the model gets while a board is being drawn. Offered only then, so with the feature off the
+// tool list is what it always was.
+import type { ToolSpec } from "../types";
+import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "../virtual-names";
+import { DRAWABLE } from "./doc";
+import { MAX_DETAIL_LINES, MAX_SIDE_ITEMS, MAX_STEPS, MAX_TEXT } from "./types";
+
+const ID = { type: "string", maxLength: 200 };
+const TEXT = { type: "string", maxLength: MAX_TEXT };
+
+export function boardSpecs(o: { respond: boolean }): ToolSpec[] {
+  const specs: ToolSpec[] = [
+    {
+      name: BOARD_DRAW_TOOL,
+      description:
+        "Draw your thinking on the task's board, where the person and their teammates watch and can edit it. Send only what changes. Steps of your plan or checklist are drawn for you and follow those tools; use this to add steps of your own, expand a step with what you did or found (detail), reorder, mark why a step changed (changed), put the cursor on the step you are on (focus), post an idea beside the flow (ideas), record something outside the task (noticed), or link a step to another task's board (links). Never put secrets on the board.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          title: { type: "string", maxLength: 120 },
+          steps: {
+            type: "array",
+            maxItems: MAX_STEPS,
+            items: {
+              type: "object",
+              properties: {
+                id: { ...ID, description: "An existing step's id to change it, or a new id to add one." },
+                text: TEXT,
+                status: { type: "string", enum: [...DRAWABLE] },
+                after: { type: "array", items: ID, description: "Ids of the steps this one follows. Omit to follow the previous step." },
+                detail: { type: "array", maxItems: MAX_DETAIL_LINES, items: TEXT, description: "Lines shown when the step is expanded: files touched, commands run, what was found." },
+                expanded: { type: "boolean" },
+                changed: { ...TEXT, description: "Why this step changed, shown as a 'Changed because' mark." },
+                remove: { type: "boolean", description: "Remove a step you added (a plan or checklist step is marked skipped instead)." },
+              },
+              required: ["id"],
+            },
+          },
+          order: { type: "array", maxItems: MAX_STEPS, items: ID, description: "Step ids in the order to draw them." },
+          ideas: { type: "array", maxItems: MAX_SIDE_ITEMS, items: { type: "object", properties: { id: ID, text: TEXT, from: { type: "string", maxLength: 80 } }, required: ["text"] } },
+          noticed: { type: "array", maxItems: MAX_SIDE_ITEMS, items: { type: "object", properties: { id: ID, text: TEXT }, required: ["text"] } },
+          links: {
+            type: "array",
+            maxItems: MAX_SIDE_ITEMS,
+            items: { type: "object", properties: { from: ID, toTask: ID, toStep: ID, label: { type: "string", maxLength: 80 } }, required: ["from", "toTask"] },
+          },
+          focus: { ...ID, description: "The step you are working on now." },
+        },
+      },
+    },
+  ];
+  if (o.respond) {
+    specs.push({
+      name: BOARD_RESPOND_TOOL,
+      description:
+        "Answer one edit a person made on the board. Who made it does not decide the answer: judge whether it is the right thing to do for the task. follow: sound and inside the task (then redraw the flow). decline: unsound; give the reason, which is pinned to their edit. owner: sound but outside the task, or hard to undo; the task's owner decides. later: you will answer it at a natural pause (it must be answered before the task finishes and before any step that cannot be undone).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          edit: { ...ID, description: "The edit's id from the board changes block." },
+          verdict: { type: "string", enum: ["follow", "decline", "owner", "later"] },
+          reason: { type: "string", maxLength: 500, description: "Required with decline and owner." },
+          step: { ...ID, description: "With follow, for a shape they added: the step that takes it over. Omit to add it as a new step." },
+        },
+        required: ["edit", "verdict"],
+      },
+    });
+  }
+  return specs;
+}

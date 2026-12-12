@@ -2,11 +2,11 @@ import { costLabel } from "../core/pricing";
 // A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
-import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
-import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
+import type { ActionInfo, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
 import { runSkillStatus, sortedRunSkills, type RunSkillStatus } from "../core/skillUse";
 import { sourceLabel } from "../core/skills";
 import { reviewRequest } from "./askBridge";
@@ -17,9 +17,11 @@ import { HaltedCard } from "./HaltedCard";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
+import { AgentSaid, Noticed } from "./Noticed";
 import { saveRunMessage } from "./composerAdd";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { PlaybookRunPanel } from "./Playbooks";
+import { ERROR_CLASS_WORDS } from "./runHealth";
 import { marksFor } from "./trustMark";
 import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
@@ -84,8 +86,6 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
   );
 }
 
-const ERROR_CLASS: Record<ErrorClass, string> = { transient: "Temporary error", rate_limit: "Rate limited", context_overflow: "Context too long", auth: "Sign-in problem", invalid: "Invalid request", no_progress: "No progress", unknown: "Error" };
-
 /** Each try of the run: its model, how long it took, why it ended, and whether it compacted or fell back. */
 function Attempts({ attempts }: { attempts: RunAttempt[] }) {
   return (
@@ -99,7 +99,7 @@ function Attempts({ attempts }: { attempts: RunAttempt[] }) {
               <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : "going"].filter(Boolean).join(" · ")}</span>
               {a.fallback && <Pill kind="warn">Fallback model</Pill>}
               {a.compacted && <Pill kind="neutral">Compacted first</Pill>}
-              {a.errorClass ? <Pill kind="danger">{ERROR_CLASS[a.errorClass] ?? "Error"}</Pill> : a.endedAt && !a.error ? <Pill kind="ok">OK</Pill> : null}
+              {a.errorClass ? <Pill kind="danger">{ERROR_CLASS_WORDS[a.errorClass] ?? "Error"}</Pill> : a.endedAt && !a.error ? <Pill kind="ok">OK</Pill> : null}
             </div>
             {a.error && <div style={{ color: "var(--danger-ink)", overflowWrap: "anywhere" }}>{a.error}</div>}
           </li>
@@ -355,6 +355,8 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         {run.todo && run.todo.length > 0 && <TodoList items={run.todo} expanded />}
         {run.error && <ErrorNote error={run.error} />}
         {run.status === "stopped" && <HaltedCard run={run} />}
+        <Noticed run={run} c={c} />
+        <AgentSaid run={run} c={c} />
 
         <div>
           {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace marks={marks} /></div>}

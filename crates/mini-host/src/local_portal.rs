@@ -21,6 +21,14 @@ pub struct StartOptions {
     pub data_dir: Option<PathBuf>,
     pub seed_demo: Option<bool>,
 }
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DemoLogin {
+    pub email: String,
+    pub role: String,
+    /// `None` when the account already existed and its password was not changed.
+    pub password: Option<String>,
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -31,13 +39,37 @@ pub struct Status {
     last_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     setup_code: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    demo_accounts: Vec<DemoLogin>,
 }
+const DEMO_HEADER: &str = "Mini portal demo accounts";
+
+/// One line of the `--seed-demo` table: `  email  role  password`. A password of
+/// `(unchanged…` means the account already existed.
+fn parse_demo_line(line: &str) -> Option<DemoLogin> {
+    if !line.starts_with(' ') {
+        return None;
+    }
+    let (email, after) = line.trim().split_once(char::is_whitespace)?;
+    let (role, rest) = after.trim_start().split_once(char::is_whitespace)?;
+    let rest = rest.trim();
+    if !email.contains('@') || role.is_empty() || rest.is_empty() {
+        return None;
+    }
+    Some(DemoLogin {
+        email: email.to_string(),
+        role: role.to_string(),
+        password: if rest.starts_with("(unchanged") { None } else { Some(rest.to_string()) },
+    })
+}
+
 struct Inner {
     child: Option<Child>,
     listen_url: Option<String>,
     data_dir: PathBuf,
     last_error: Option<String>,
     setup_code: Arc<std::sync::Mutex<Option<String>>>,
+    demo_accounts: Arc<std::sync::Mutex<Vec<DemoLogin>>>,
 }
 pub struct LocalPortal {
     inner: Mutex<Inner>,
@@ -70,6 +102,7 @@ impl LocalPortal {
                 data_dir: profile.join(dir),
                 last_error: None,
                 setup_code: Arc::new(std::sync::Mutex::new(None)),
+                demo_accounts: Arc::new(std::sync::Mutex::new(Vec::new())),
             }),
             home,
             profile: profile.to_path_buf(),
@@ -102,6 +135,8 @@ impl LocalPortal {
             pid: inner.child.as_ref().and_then(Child::id),
             last_error: inner.last_error.clone(),
             setup_code,
+            // Passwords are shown once: only the response to `start` carries them.
+            demo_accounts: Vec::new(),
         }
     }
     pub async fn status(&self) -> Status {
@@ -164,7 +199,11 @@ impl LocalPortal {
         let available = std::net::TcpListener::bind(addr)
             .map_err(|_| "listen address is already in use".to_owned())?;
         drop(available);
-        let path = options.data_dir.unwrap_or_else(|| inner.data_dir.clone());
+        // A demo seeds an Acme org, so by default it gets its own data dir and never touches real team data.
+        let wants_demo_dir = options.seed_demo.unwrap_or(false);
+        let path = options.data_dir.unwrap_or_else(|| {
+            if wants_demo_dir { self.profile.join("portal-demo") } else { inner.data_dir.clone() }
+        });
         // Canonicalize the nearest existing ancestor to reject traversal and symlink escapes.
         let root = self
             .home
@@ -217,11 +256,29 @@ impl LocalPortal {
             message
         })?;
         let code_slot = Arc::new(std::sync::Mutex::new(None));
+        let demo_slot: Arc<std::sync::Mutex<Vec<DemoLogin>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
         if let Some(stdout) = child.stdout.take() {
             let slot = Arc::clone(&code_slot);
+            let demo = Arc::clone(&demo_slot);
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stdout).lines();
+                let mut in_demo = false;
                 while let Ok(Some(line)) = lines.next_line().await {
+                    if line.starts_with(DEMO_HEADER) {
+                        in_demo = true;
+                        continue;
+                    }
+                    if in_demo {
+                        match parse_demo_line(&line) {
+                            Some(login) => {
+                                if let Ok(mut g) = demo.lock() {
+                                    g.push(login);
+                                }
+                                continue;
+                            }
+                            None => in_demo = false,
+                        }
+                    }
                     if let Some(rest) = line.trim().strip_prefix("Setup code:") {
                         let code = rest.trim();
                         if !code.is_empty() {
@@ -234,6 +291,7 @@ impl LocalPortal {
             });
         }
         inner.setup_code = code_slot;
+        inner.demo_accounts = Arc::clone(&demo_slot);
         let url = format!("http://{addr}");
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         loop {
@@ -263,14 +321,24 @@ impl LocalPortal {
             .unwrap_or(false);
             if ready && child.try_wait().ok().flatten().is_none() {
                 // Give stdout line reader a brief moment if setup code was printed right before bind.
-                if inner.setup_code.lock().ok().and_then(|g| g.clone()).is_none() {
+                let wants_demo = options.seed_demo.unwrap_or(false);
+                let printed = if wants_demo {
+                    demo_slot.lock().is_ok_and(|g| !g.is_empty())
+                } else {
+                    inner.setup_code.lock().ok().and_then(|g| g.clone()).is_some()
+                };
+                if !printed {
                     tokio::time::sleep(Duration::from_millis(30)).await;
                 }
                 inner.child = Some(child);
                 inner.listen_url = Some(url);
                 inner.data_dir = path;
                 inner.last_error = None;
-                return Ok(Self::snapshot(&mut inner));
+                let mut status = Self::snapshot(&mut inner);
+                if wants_demo {
+                    status.demo_accounts = demo_slot.lock().map(|g| g.clone()).unwrap_or_default();
+                }
+                return Ok(status);
             }
             if tokio::time::Instant::now() >= deadline {
                 let _ = child.kill().await;
@@ -320,4 +388,92 @@ pub fn spawn(state: crate::state::S, mut stop: tokio::sync::watch::Receiver<bool
         }
         portal.stop().await;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_seed_output_parses_into_logins() {
+        use mini_portal::seed::{DemoAccount, DemoCredentials};
+        let creds = DemoCredentials {
+            org_id: "org".into(),
+            accounts: vec![
+                DemoAccount { email: "admin@acme.test".into(), name: "Acme Admin".into(), role: "operator".into(), password: Some("pw-one two".into()) },
+                DemoAccount { email: "sara@acme.test".into(), name: "Sara".into(), role: "approver".into(), password: None },
+            ],
+        };
+        let logins: Vec<DemoLogin> = creds.to_string().lines().filter_map(parse_demo_line).collect();
+        assert_eq!(logins.len(), 2, "header must not parse, every account line must: {creds}");
+        assert_eq!(logins[0], DemoLogin { email: "admin@acme.test".into(), role: "operator".into(), password: Some("pw-one two".into()) });
+        assert_eq!(logins[1].password, None);
+    }
+
+    #[test]
+    fn demo_table_lines_parse_into_logins() {
+        let op = parse_demo_line("  priya@acme.test        operator   a1b2 c3d4").unwrap();
+        assert_eq!(op, DemoLogin { email: "priya@acme.test".into(), role: "operator".into(), password: Some("a1b2 c3d4".into()) });
+        let old = parse_demo_line("  sara@acme.test         approver   (unchanged: account already existed)").unwrap();
+        assert_eq!(old.password, None);
+    }
+
+    #[test]
+    fn other_lines_are_not_demo_rows() {
+        assert!(parse_demo_line("").is_none());
+        assert!(parse_demo_line("Setup code: ABCD-1234").is_none());
+        assert!(parse_demo_line("  no-at-sign operator pw").is_none());
+        assert!(parse_demo_line("  a@b.test operator").is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_demo_start_returns_the_seeded_logins_once() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let dir = tempfile::tempdir_in(&home).unwrap();
+        // A stand-in for `mini portal --seed-demo`: print the table, then answer the health check.
+        let script = dir.path().join("fake-mini");
+        std::fs::write(
+            &script,
+            r#"#!/usr/bin/env python3
+import sys, http.server
+args = sys.argv
+listen = args[args.index("--listen") + 1]
+host, port = listen.rsplit(":", 1)
+if "--seed-demo" in args:
+    print("Mini portal demo accounts (passwords are shown once):", flush=True)
+    print("  admin@acme.test        operator   pw-one", flush=True)
+    print("  priya@acme.test        admin      (unchanged: account already existed)", flush=True)
+    print("", flush=True)
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'{"service":"mini-portal","ok":true}'
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.HTTPServer((host, int(port)), H).serve_forever()
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let portal = LocalPortal::new(dir.path()).with_executable(script);
+        let started = portal
+            .start(StartOptions { listen: Some(format!("127.0.0.1:{port}")), data_dir: None, seed_demo: Some(true) })
+            .await
+            .unwrap();
+        let json = serde_json::to_value(&started).unwrap();
+        assert!(json["dataDir"].as_str().unwrap().ends_with("portal-demo"), "a demo never seeds the real portal dir: {json}");
+        assert_eq!(json["demoAccounts"][0]["email"], "admin@acme.test");
+        assert_eq!(json["demoAccounts"][0]["role"], "operator");
+        assert_eq!(json["demoAccounts"][0]["password"], "pw-one");
+        assert!(json["demoAccounts"][1]["password"].is_null());
+        let later = serde_json::to_value(portal.status().await).unwrap();
+        assert!(later.get("demoAccounts").is_none(), "the passwords are not served again");
+        portal.stop().await;
+    }
 }

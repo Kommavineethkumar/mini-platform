@@ -16,7 +16,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-empty { flex: 1; display: flex; align-items: center; justify-content: center; }
 
 .tb-cols { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-35) var(--sp-4) 18px; display: flex; gap: var(--sp-3); align-items: flex-start; scroll-padding: 16px; }
-.col { width: 272px; flex: 0 1 272px; min-width: 200px; max-height: 100%; display: flex; flex-direction: column; background: var(--wash); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); transition: box-shadow 120ms ease, background-color 120ms ease; }
+.col { width: 272px; flex: 0 1 272px; min-width: 200px; max-height: 100%; display: flex; flex-direction: column; background: var(--wash); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); transition: box-shadow var(--t-swap, 0ms), background-color var(--t-swap, 0ms); }
 .col.over { box-shadow: inset 0 0 0 1.5px var(--progress); background: var(--progress-wash); }
 .col-head { flex: none; display: flex; align-items: center; gap: 7px; padding: var(--sp-2) var(--sp-15) var(--sp-1) var(--sp-25); min-height: 32px; }
 .col-dot { --hue: var(--faint); width: 7px; height: 7px; border-radius: var(--r-round); flex: none; background: var(--hue); }
@@ -36,7 +36,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-cols[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); }
 .drop-line { height: 2px; border-radius: 1px; background: var(--progress); margin: -2px var(--sp-05); flex: none; }
 
-.task { display: flex; flex-direction: column; gap: 7px; width: 100%; box-sizing: border-box; text-align: left; border: 0; border-radius: var(--c-card-r, var(--r-md)); padding: 9px 11px; background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); transition: box-shadow 120ms ease, opacity 120ms ease; flex: none; cursor: default; }
+.task { display: flex; flex-direction: column; gap: 7px; width: 100%; box-sizing: border-box; text-align: left; border: 0; border-radius: var(--c-card-r, var(--r-md)); padding: 9px 11px; background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); transition: box-shadow var(--t-swap, 0ms), opacity 120ms ease; flex: none; cursor: default; }
 .task[draggable="true"] { cursor: grab; }
 .task:hover { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
 .task.sel { box-shadow: 0 0 0 1.5px var(--ink); }
@@ -109,7 +109,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .opt { --hue: #7a8794; display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; font: inherit; font-size: 11.5px; line-height: 1; padding: var(--sp-1) 7px; border-radius: var(--c-chip-r, 5px); white-space: nowrap; flex: none; cursor: default;
   background: color-mix(in srgb, var(--hue) 14%, transparent); color: color-mix(in srgb, var(--hue) 60%, var(--ink)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 22%, transparent); }
 .opt.sm { font-size: var(--fs-meta); padding: 3px var(--sp-15); font-weight: var(--fw-medium); }
-button.opt { cursor: pointer; min-height: var(--hit-sm, 24px); justify-content: center; opacity: .8; transition: opacity 120ms ease, box-shadow 120ms ease; }
+button.opt { cursor: pointer; min-height: var(--hit-sm, 24px); justify-content: center; opacity: .8; transition: opacity 120ms ease, box-shadow var(--t-swap, 0ms); }
 button.opt:hover { opacity: 1; }
 button.opt.on { opacity: 1; font-weight: var(--fw-semibold); background: color-mix(in srgb, var(--hue) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--hue); }
 button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1px; }
@@ -215,7 +215,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .task-wrap { position: relative; flex: none; }
 .task-wrap.dragging .t-run { visibility: hidden; }
 .task-wrap .t-title { padding-right: 22px; }
-.t-run { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); opacity: 0; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
+.t-run { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); opacity: 0; transition: opacity 120ms ease, background-color var(--t-swap, 0ms), color var(--t-swap, 0ms); }
 .task-wrap:hover .t-run, .task-wrap:focus-within .t-run, .t-run:focus-visible { opacity: 1; }
 .t-run:hover { background: var(--hover); color: var(--ink); }
 .t-run:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); outline: none; }

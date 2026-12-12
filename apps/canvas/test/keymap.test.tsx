@@ -1,0 +1,282 @@
+// @vitest-environment happy-dom
+// The board's key map on its own: one row per key the window handler knows, each asserting exactly the one
+// act it calls and no other. This table is the list of every key and what it does.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CanvasRoom } from "../src/collab";
+import { TOOL_ENTRIES } from "../src/kinds";
+import { QUICK_DIR, useBoardKeys, useSnapKeys, useTidyKeys, type KeyActs, type KeyHost } from "../src/keymap";
+import type { Doc, Shape, ShapeId } from "../src/model";
+import { Layout } from "../src/spatial";
+import type { SnapKeys, TidyAction } from "../src/Tidy";
+import type { Mode } from "../src/tools";
+import { rect } from "./fixtures/boards";
+
+const A = "a:1" as ShapeId, B = "a:2" as ShapeId;
+const DRAGGING = { kind: "dragging" } as unknown as Mode;
+
+type ActName = keyof KeyActs;
+let acts: { [K in ActName]: ReturnType<typeof vi.fn> };
+let host: KeyHost;
+let el: HTMLElement;
+let canvas: HTMLCanvasElement;
+let layers: HTMLUListElement;
+let room: { readOnly: boolean };
+let tidied: TidyAction[];
+let snap: { readonly current: SnapKeys };
+
+function Probe() {
+  useBoardKeys(host);
+  useTidyKeys((a) => { tidied.push(a); }, (t) => !t || t === document.body || t === host.canvasRef.current);
+  snap = useSnapKeys();
+  return null;
+}
+
+interface Chord { key: string; code?: string; mod?: boolean; shift?: boolean; alt?: boolean }
+/** Presses a key on `target`, and says whether the page's own handling of it was stopped. */
+const press = (c: Chord, target: EventTarget = canvas, type: "keydown" | "keyup" = "keydown"): boolean => {
+  const e = new KeyboardEvent(type, { key: c.key, code: c.code ?? "", metaKey: !!c.mod, shiftKey: !!c.shift, altKey: !!c.alt, bubbles: true, cancelable: true });
+  target.dispatchEvent(e);
+  return e.defaultPrevented;
+};
+/** Every act called, as `name(args)`, in order. */
+const called = (): string[] =>
+  (Object.keys(acts) as ActName[]).flatMap((name) => acts[name].mock.calls.map((args) => `${name}(${args.filter((a) => !(a instanceof KeyboardEvent)).map((a) => JSON.stringify(a)).join(",")})`));
+/** The same, without the mind map's first look at each key. */
+const did = (): string[] => called().filter((c) => !c.startsWith("mindKey("));
+
+beforeEach(() => {
+  acts = {
+    dispatch: vi.fn(), travel: vi.fn(), removeSelection: vi.fn(), reorderSelection: vi.fn(), nudge: vi.fn(), setTool: vi.fn(),
+    setSelection: vi.fn(), setComposeFor: vi.fn(), quickAdd: vi.fn(), duplicateSelection: vi.fn(), mindKey: vi.fn(() => false),
+  };
+  const store = new Layout();
+  store.update(new Map<ShapeId, Shape>([[A, rect()], [B, rect({ x: 300 })]]) as Doc);
+  el = document.createElement("div");
+  canvas = document.createElement("canvas");
+  canvas.tabIndex = 0;
+  layers = document.createElement("ul");
+  document.body.append(el, canvas, layers);
+  room = { readOnly: false };
+  tidied = [];
+  host = {
+    acts: { current: acts as unknown as KeyActs },
+    mode: { current: { kind: "idle" } as Mode },
+    canvasRef: { current: canvas },
+    layersRef: { current: layers },
+    spaceDown: { current: false },
+    store: { current: store },
+    selRef: { current: [] },
+    roomRef: { current: room as unknown as CanvasRoom },
+    annotating: { current: { allowed: false, picking: false } },
+    tools: TOOL_ENTRIES,
+  };
+  act(() => { render(<Probe />, el); });
+});
+afterEach(() => { act(() => { render(null, el); }); el.remove(); canvas.remove(); layers.remove(); });
+
+describe("the board's keys", () => {
+  it("Space on the canvas holds the pan key until it is let go", () => {
+    expect(press({ key: " " })).toBe(true);
+    expect(host.spaceDown.current).toBe(true);
+    press({ key: " " }, canvas, "keyup");
+    expect(host.spaceDown.current).toBe(false);
+    expect(called()).toEqual([]);
+  });
+
+  it("Escape cancels a gesture in flight", () => {
+    host.mode.current = DRAGGING;
+    press({ key: "Escape" });
+    expect(called()).toEqual(['dispatch({"type":"cancel"})']);
+  });
+
+  it("Escape with nothing in flight clears the selection, on the canvas only", () => {
+    press({ key: "Escape" });
+    expect(called()).toEqual(["setSelection([])"]);
+    const button = document.createElement("button");
+    document.body.append(button);
+    press({ key: "Escape" }, button);
+    expect(called()).toEqual(["setSelection([])"]);
+    button.remove();
+  });
+
+  it.each<[string, Chord, string]>([
+    ["Mod+z", { key: "z", mod: true }, 'travel("undo")'],
+    ["Mod+Shift+z", { key: "Z", mod: true, shift: true }, 'travel("redo")'],
+    ["Mod+y", { key: "y", mod: true }, 'travel("redo")'],
+  ])("%s steps through history, wherever focus is", (_name, chord, expected) => {
+    const button = document.createElement("button");
+    document.body.append(button);
+    expect(press(chord, button)).toBe(true);
+    expect(called()).toEqual([expected]);
+    button.remove();
+  });
+
+  it("no key but Escape acts while a gesture is in flight", () => {
+    host.mode.current = DRAGGING;
+    host.selRef.current = [A];
+    for (const chord of [{ key: "z", mod: true }, { key: "Delete" }, { key: "ArrowLeft" }, { key: "r" }, { key: "a", mod: true }]) press(chord);
+    expect(called()).toEqual([]);
+  });
+
+  it("Mod+a selects everything, in drawn order", () => {
+    expect(press({ key: "a", mod: true })).toBe(true);
+    expect(did()).toEqual([`setSelection(${JSON.stringify([A, B])})`]);
+  });
+
+  it("Mod+d duplicates the selection, when there is one and the board can be written", () => {
+    expect(press({ key: "d", mod: true })).toBe(true);
+    expect(did()).toEqual([]);
+    host.selRef.current = [A];
+    press({ key: "d", mod: true });
+    expect(did()).toEqual(["duplicateSelection()"]);
+    room.readOnly = true;
+    expect(press({ key: "d", mod: true })).toBe(true);
+    expect(did()).toEqual(["duplicateSelection()"]);
+  });
+
+  it.each(Object.entries(QUICK_DIR))("Alt+%s adds a connected shape to the %s of the one selected", (key, dir) => {
+    host.selRef.current = [A];
+    expect(press({ key, alt: true })).toBe(true);
+    expect(did()).toEqual([`quickAdd("${dir}")`]);
+  });
+
+  it("Alt+arrow adds nothing with two selected, or on a read-only board", () => {
+    host.selRef.current = [A, B];
+    press({ key: "ArrowRight", alt: true });
+    host.selRef.current = [A];
+    room.readOnly = true;
+    expect(press({ key: "ArrowRight", alt: true })).toBe(true);
+    expect(did()).toEqual([]);
+  });
+
+  it.each<[string, Chord, string]>([
+    ["ArrowLeft", { key: "ArrowLeft" }, "nudge(-1,0)"],
+    ["ArrowRight", { key: "ArrowRight" }, "nudge(1,0)"],
+    ["ArrowUp", { key: "ArrowUp" }, "nudge(0,-1)"],
+    ["ArrowDown", { key: "ArrowDown" }, "nudge(0,1)"],
+    ["Shift+ArrowUp", { key: "ArrowUp", shift: true }, "nudge(0,-10)"],
+    ["Shift+ArrowRight", { key: "ArrowRight", shift: true }, "nudge(10,0)"],
+    ["Delete", { key: "Delete" }, "removeSelection()"],
+    ["Backspace", { key: "Backspace" }, "removeSelection()"],
+  ])("%s acts on the selection, and on nothing without one", (_name, chord, expected) => {
+    expect(press(chord)).toBe(false);
+    expect(did()).toEqual([]);
+    host.selRef.current = [A];
+    expect(press(chord)).toBe(true);
+    expect(did()).toEqual([expected]);
+  });
+
+  it("] and [ bring the selection to the front and send it to the back", () => {
+    press({ key: "]" });
+    press({ key: "[" });
+    expect(did()).toEqual(['reorderSelection("front")', 'reorderSelection("back")']);
+  });
+
+  it("C opens a comment for the Agent on the one selected shape, and does nothing otherwise", () => {
+    host.selRef.current = [A];
+    press({ key: "c" });
+    expect(did()).toEqual([]);
+    host.annotating.current = { allowed: true, picking: false };
+    host.selRef.current = [A, B];
+    press({ key: "c" });
+    expect(did()).toEqual([]);
+    host.selRef.current = [A];
+    expect(press({ key: "c" })).toBe(true);
+    expect(did()).toEqual([`setComposeFor("${A}")`]);
+  });
+
+  it.each(TOOL_ENTRIES.map((t) => [t.key, t.value] as const))("%s picks the %s tool", (key, value) => {
+    press({ key });
+    expect(did()).toEqual([`setTool("${value}")`]);
+  });
+
+  it("the tool keys are the eleven the toolbar shows, and C is not one of them", () => {
+    expect(TOOL_ENTRIES.map((t) => t.key).join(" ")).toBe("v r o t f d p h y s l");
+  });
+
+  it("a tool key picks nothing on a read-only board, or with Mod or Alt held", () => {
+    press({ key: "r", mod: true });
+    press({ key: "r", alt: true });
+    room.readOnly = true;
+    press({ key: "r" });
+    expect(did()).toEqual([]);
+  });
+
+  it("the layer list has the canvas's keys", () => {
+    const row = document.createElement("li");
+    layers.append(row);
+    host.selRef.current = [A];
+    press({ key: "Delete" }, row);
+    expect(did()).toEqual(["removeSelection()"]);
+  });
+
+  it("keys typed into a field, or pressed on another control, are left alone", () => {
+    host.selRef.current = [A];
+    const field = document.createElement("input"), area = document.createElement("textarea"), button = document.createElement("button");
+    document.body.append(field, area, button);
+    for (const target of [field, area]) {
+      for (const chord of [{ key: " " }, { key: "Escape" }, { key: "z", mod: true }, { key: "Delete" }, { key: "r" }, { key: "a", mod: true }]) {
+        expect(press(chord, target)).toBe(false);
+      }
+    }
+    for (const chord of [{ key: " " }, { key: "Delete" }, { key: "ArrowLeft" }, { key: "r" }, { key: "a", mod: true }]) expect(press(chord, button)).toBe(false);
+    expect(called()).toEqual([]);
+    expect(host.spaceDown.current).toBe(false);
+    field.remove(); area.remove(); button.remove();
+  });
+
+  it("mind-map keys win when a mind node is selected", () => {
+    acts.mindKey.mockReturnValue(true);
+    host.selRef.current = [A];
+    for (const chord of [{ key: "a", mod: true }, { key: "d", mod: true }, { key: "ArrowLeft" }, { key: "Delete" }, { key: "]" }, { key: "c" }, { key: "r" }]) press(chord);
+    expect(did()).toEqual([]);
+    expect(acts.mindKey).toHaveBeenCalledTimes(7);
+  });
+
+  it("undo and Escape are not the mind map's to take", () => {
+    acts.mindKey.mockReturnValue(true);
+    press({ key: "z", mod: true });
+    press({ key: "Escape" });
+    expect(called()).toEqual(['travel("undo")', "setSelection([])"]);
+  });
+});
+
+describe("the tidy keys", () => {
+  it("Alt with a letter aligns, by physical key, when the press is the canvas's", () => {
+    expect(press({ key: "å", code: "KeyA", alt: true })).toBe(true);
+    expect(tidied).toEqual([{ align: "left" }]);
+  });
+
+  it("the same press on another control tidies nothing", () => {
+    const button = document.createElement("button");
+    document.body.append(button);
+    expect(press({ key: "å", code: "KeyA", alt: true }, button)).toBe(false);
+    expect(tidied).toEqual([]);
+    button.remove();
+  });
+
+  it("a tidy chord picks no tool", () => {
+    press({ key: "d", code: "KeyD", alt: true });
+    expect(tidied).toEqual([{ align: "right" }]);
+    expect(did()).toEqual([]);
+  });
+});
+
+describe("the snap keys", () => {
+  it("backtick turns snapping off while held", () => {
+    press({ key: "`" });
+    expect(snap.current.off).toBe(true);
+    press({ key: "`" }, canvas, "keyup");
+    expect(snap.current.off).toBe(false);
+  });
+
+  it("Mod is read from each key press, and a window blur lets everything go", () => {
+    press({ key: "Meta", mod: true });
+    expect(snap.current.mod).toBe(true);
+    press({ key: "`", mod: true });
+    window.dispatchEvent(new Event("blur"));
+    expect(snap.current).toEqual({ mod: false, off: false });
+  });
+});

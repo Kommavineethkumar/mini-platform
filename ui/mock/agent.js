@@ -50,7 +50,7 @@ const DEF = {
   tokenBudget: 1000000, costBudgetUsd: "", modelPrices: "", autoCompact: true,
   memory: true, rememberTasks: true, memoryPersonWide: true, memoryLearnQuietly: true, memoryMaxSavesPerRun: 5,
   memoryEpisodeDays: 30, memoryKeptDays: 90, memoryFactDays: 0, memoryFading: true, memoryForgetWithChat: true,
-  memoryDream: "apply", memoryDreamModel: "", memoryOnePagerTokens: 1200, memoryDigests: true, memoryDigestWeeklyDays: 365,
+  memoryDream: "apply", memoryDreamModel: "", memoryOnePagerTokens: 1200, memoryDigests: true, memoryDigestWeeklyDays: 365, runHealth: true, failureAlerts: false, reportIssueChats: false, backgroundAi: false, backgroundModel: "", backgroundDailyBudgetUsd: "0.25",
 };
 
 /* ───────────── seed: memory, bots, playbooks ───────────── */
@@ -732,6 +732,12 @@ settings.add("Agent", () => [
   ui.setRow("Memory summary size (tokens)", "The one-pager at the top of each prompt", sNum("memoryOnePagerTokens", 200)),
   ui.setRow("Daily and weekly digests", "", sSw("memoryDigests")),
   ui.setRow("Keep weekly digests (days)", "", sNum("memoryDigestWeeklyDays", 7)),
+  ui.setRow("Notice when a run goes wrong", "A Noticed line under a run that went wrong, and repeated problems in the Issues tab", sSw("runHealth")),
+  ui.setRow("Tell me when a bot fails while I am away", "A short top-bar notice; nothing is shown while do-not-disturb is on", sSw("failureAlerts")),
+  ui.setRow("Let chats flag problems", "Bots can already note a problem with a run; this lets chats do it too. The notes stay on this device", sSw("reportIssueChats")),
+  ui.setRow("Let Mini read finished runs with a cheaper model", "Coming with judged signals; nothing is sent to a model yet", sSw("backgroundAi")),
+  ui.setRow("Model for background reading", "provider::model; empty means none chosen", sTxt("backgroundModel", "provider::model")),
+  ui.setRow("Background reading limit per day (USD)", "0 turns it off", sTxt("backgroundDailyBudgetUsd", "0.25", 90)),
 ]);
 
 /* ───────────── the view ───────────── */

@@ -73,7 +73,7 @@ export function segments(body: string): Segment[] {
 export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
   const before = text.slice(0, caret);
   const at = before.lastIndexOf("@");
-  if (at < 0 || (at > 0 && !/\s/.test(before[at - 1]!))) return null;
+  if (at < 0 || (at > 0 && !/\s/.test(before.charAt(at - 1)))) return null;
   const query = before.slice(at + 1);
   return /[\s@{}]/.test(query) || query.length > 40 ? null : { start: at, query };
 }
@@ -108,7 +108,7 @@ export function upsert(list: readonly ChatMessage[], m: ChatMessage): ChatMessag
   const key = rowKey(m);
   const at = list.findIndex((x) => rowKey(x) === key);
   // a late "pending" never hides the stored message that already replaced it
-  if (at >= 0 && !list[at]!.pending && m.pending) return list as ChatMessage[];
+  if (at >= 0 && !list[at]?.pending && m.pending) return list as ChatMessage[];
   const next = at >= 0 ? list.map((x, i) => (i === at ? m : x)) : [...list, m];
   return next.sort((a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || (!a.pending && !b.pending ? a.seq - b.seq : a.at - b.at));
 }

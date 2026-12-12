@@ -5,6 +5,7 @@
 // PUT_BACK_MS one step puts the old settings back. Leaving the page puts a preview back. Nothing here leaves the device
 // except the core settings Mini already saves for these choices.
 import { signal } from "@preact/signals";
+import { recordLabUse } from "./labUse";
 import { applyMotion, applyTextSize, getMotion, getTextSize, setMotion, setTextSize } from "@mini/kit";
 import {
   accentPref, applyAccessAttrs, applyAppearance, choose, colorFilterPref, contrastPref, densityPref, setColorFilter, setContrast,
@@ -146,6 +147,7 @@ export function previewA11y(patch: Partial<A11ySettings>): void {
   const shown = cur?.draft ?? from;
   const draft: A11ySettings = { ...shown, ...patch };
   if (!changedFields(from, draft).length) { if (cur) putBackPreview("asked"); return; }
+  recordLabUse("a11ypreview");
   const before = cur?.before ?? measureNow();
   paintA11y(shown, draft);
   const after = measureNow();

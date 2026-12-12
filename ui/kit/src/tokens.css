@@ -46,9 +46,11 @@
      with NO blur at all: CSS cannot tell whether a blur was actually painted (native page views on macOS sit outside it,
      headless WebKit reports support and draws none), so the tint alone keeps text 4.5:1 over black or white and keeps
      the page behind from reading through (tokens.test.ts). These are the levels the macOS app already used when lifted.
-     All of them turn opaque when transparency is reduced (the end of this file).
+     All of them turn opaque when transparency is reduced (the end of this file). The three are mixed from --mat-rgb (space-
+     separated channels), so a theme pack tints them by setting that one token; the reduced-transparency and Increase-contrast
+     fallbacks set the three tints themselves and so still win, whatever the pack says.
      Use: background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow). */
-  --mat-thin:rgba(250,250,252,.94); --mat-regular:rgba(250,250,252,.96); --mat-chrome:rgba(250,250,252,.97);
+  --mat-rgb:250 250 252; --mat-thin:rgb(var(--mat-rgb) / .94); --mat-regular:rgb(var(--mat-rgb) / .96); --mat-chrome:rgb(var(--mat-rgb) / .97);
   --mat-thin-filter:blur(14px) saturate(1.5); --mat-regular-filter:blur(16px) saturate(1.6); --mat-chrome-filter:blur(12px) saturate(1.3);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.4);
   --float-bg:var(--mat-thin);
@@ -68,7 +70,7 @@
      is written in, the three tones of the generated artwork, and the ring. */
   --bot-l:.9; --bot-c:.05; --bot-ink-l:.35; --bot-ink-c:.09;
   --bot-mid-l:.74; --bot-deep-l:.58; --bot-lite-l:.9; --bot-art-c:.14; --bot-ring-l:.55;
-  --term-bg:#fbfbfb; --term-ink:#1d1d20; --scrim:rgba(255,255,255,.55); --scrim-dark:rgba(20,20,22,.24); --scrim-picker:rgba(20,20,22,.17); --scrim-modal:rgba(20,20,22,.24); --sheet:#ffffff;
+  --term-bg:#fbfbfb; --term-ink:#1d1d20; --scrim:rgba(255,255,255,.55); --scrim-dark:rgba(20,20,22,.24); --scrim-picker:rgba(20,20,22,.17); --scrim-modal:rgba(20,20,22,.24); --scrim-lightbox:rgba(8,10,14,.78); --sheet:#ffffff;
   --mark:#e0306b; --mark-wash:rgba(224,48,107,.08);
   --skel-hi:rgba(255,255,255,.7);
   /* Nightshift, shared across Mini's shell and every mini-app: smoked glass for cards and pills over imagery/surfaces,
@@ -106,7 +108,7 @@
   --pop-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
   --win-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.6),inset 0 1px 0 var(--highlight),0 30px 70px -18px rgba(0,0,0,.85);
   --canvas-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.04);
-  --mat-thin:rgba(20,20,23,.94); --mat-regular:rgba(20,20,23,.96); --mat-chrome:rgba(20,20,23,.97);
+  --mat-rgb:20 20 23; --mat-thin:rgb(var(--mat-rgb) / .94); --mat-regular:rgb(var(--mat-rgb) / .96); --mat-chrome:rgb(var(--mat-rgb) / .97);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.05);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#f5f5f7; --on-ink:#111216;
@@ -120,7 +122,7 @@
   --private:#a98bff; --private-wash:rgba(169,139,255,.13);
   --bot-l:.34; --bot-c:.06; --bot-ink-l:.9; --bot-ink-c:.06;
   --bot-mid-l:.6; --bot-deep-l:.42; --bot-lite-l:.8; --bot-art-c:.14; --bot-ring-l:.72;
-  --term-bg:#0a0a0b; --term-ink:#e6e6ea; --scrim:rgba(0,0,0,.45); --scrim-dark:rgba(0,0,0,.5); --scrim-picker:rgba(0,0,0,.35); --scrim-modal:rgba(0,0,0,.5); --sheet:#141417;
+  --term-bg:#0a0a0b; --term-ink:#e6e6ea; --scrim:rgba(0,0,0,.45); --scrim-dark:rgba(0,0,0,.5); --scrim-picker:rgba(0,0,0,.35); --scrim-modal:rgba(0,0,0,.5); --scrim-lightbox:rgba(8,10,14,.78); --sheet:#141417;
   --mark:#ff5c93; --mark-wash:rgba(255,92,147,.10);
   --skel-hi:rgba(255,255,255,.06);
   --ns-glass:rgba(14,15,13,.78); --ns-glass-pill:rgba(12,14,11,.72); --ns-glass-border:rgba(255,255,255,.105);
@@ -166,7 +168,7 @@
 /* The layers a covering overlay sits on, lowest first. A scrim names its layer here instead of a bare number, so a new
    overlay is placed against the others in one place. Only the scrims are on this scale so far: toasts (60/80), menus (69/70) and the
    kit's own sheets keep literal numbers, so check them when placing something between layers. Scrims over native webviews also call occlude() (shell state/occlusion). */
-:root { --z-sheet-scrim: 44; --z-picker-scrim: 60; --z-lightbox: 3000; --z-modal-scrim: 10050; }
+:root { --z-dialog-scrim: 40; --z-sheet-scrim: 44; --z-picker-scrim: 60; --z-lightbox: 3000; --z-modal-scrim: 10050; }
 /* The lowest an overlay's top edge may be where it reaches the corner under macOS's window buttons (the shell sets data-traffic-room
    on <html> while they are shown, and --traffic-w/--traffic-h in styles.css; trafficZone.ts is the same rule for placed menus). */
 :root { --traffic-clear: 0px; }
@@ -393,7 +395,7 @@ button, input, textarea, select {
 :root[data-contrast="more"] .tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}
 @media (forced-colors:active){.tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
-.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
+.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair-0);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .tbl tbody tr td { transition: background-color var(--dur-fast) var(--ease); }
 .tbl tr:last-child td{border-bottom-color:transparent}
@@ -413,8 +415,10 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: inset 0 1px 0 rgba(255,255,255,.2),0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.14); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
+/* One hover for an icon button: the --fill2 wash and the ink glyph, and none while it is disabled (a control that only looks
+   disabled, aria-disabled, answers neither). The one rule, at the weight the later --fill2 duplicate gave it. */
 .btn:active:not(:disabled), .ib:active:not(:disabled):where(:not([aria-disabled="true"])) { transform: scale(var(--press-scale)); }
-.ib:hover:where(:not(:disabled, [aria-disabled="true"])) { background-color: var(--hover); color: var(--ink); }
+.ib:hover:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--fill2); color: var(--ink); }
 /* IconButton (components.tsx). Its resting ink, its on state and its disabled state are rules, not inline styles, so the hover above
    can darken the icon and a theme frame can recolour the button. On is the selected fill with a hairline, which the hover fill
    (almost the same tint) does not have, so a hovered neighbour is not mistaken for the one that is on. */
@@ -479,13 +483,15 @@ select.inp { cursor: default; }
    drag, the fill of the one under the pointer, and its edge. They are mixed from --sys-accent (not a fixed blue), so they
    follow the user's accent. The fill stays at the 14% tint accent text is verified on (shell state/accentText.ts), so ink
    and accent text keep AA on it. Hover and selection stay on the neutral --hover and --sel: those are not accent-tinted.
-   The edge is held at 85% so a 1.5px ring stays near the 3:1 non-text contrast (WCAG 1.4.11) on a light ground. These resolve
-   --sys-accent on :root, so they follow the user's system accent, not an accent set on a descendant element. */
+   The edge is held at 90%: dropTokens.test.ts measures it at 3:1 or more (WCAG 1.4.11) over the ground, raised and side
+   surfaces for the system accents and every accent the shell offers, light and dark (85% fell to 2.95:1 for dark violet).
+   These resolve --sys-accent on :root, which is where the system and the shell set it, so an accent never differs on a
+   descendant element. */
 /* biome-ignore lint/style/noDescendingSpecificity: these tokens are set nowhere else, so the order against the earlier, more specific theme rules cannot change which one wins */
 :root, .dark {
   --a-drop-rest: color-mix(in srgb, var(--sys-accent) 6%, transparent);
   --a-drop: color-mix(in srgb, var(--sys-accent) 14%, transparent);
-  --a-drop-edge: color-mix(in srgb, var(--sys-accent) 85%, transparent);
+  --a-drop-edge: color-mix(in srgb, var(--sys-accent) 90%, transparent);
 }
 /* Accent as text, and text on the accent (D-07, D-15; WCAG 1.4.3). The accent is chosen as a fill and a mark (3:1), so it
    is not text-safe on its own: dark accents measure 3.99-4.34:1 on the dark grounds, and white on the system blue is 4.03:1.
@@ -547,7 +553,6 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
    ring does not jump. Not the link button (it has no fill), not a button that only looks disabled. */
 .btn.ghost:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--press); }
 .btn:not(.primary, .danger, .ghost, .mini-linkbtn):active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--pill), var(--ink) 8%); }
-.ib:hover:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--fill2); }
 /* Press: a step past the hover fill. Not on a toolbar button that is only aria-disabled, which looks and acts disabled. */
 .ib:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
 /* A raw .chip button takes the same hover and press as the kit Chip (parts/chip.css): the ink at 8% on hover and 14% on press. Apps give
@@ -645,7 +650,7 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-opt-sub { overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- dialogs, sheets, scrims */
-.mini-scrim { position: fixed; inset: 0; z-index: 40; background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
+.mini-scrim { position: fixed; inset: 0; z-index: var(--z-dialog-scrim); background: var(--scrim-dark); animation: mini-fade var(--dur-base) var(--ease); }
 /* --dlg-top: the dialog's top edge; its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
    keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
 .mini-dialog { --dlg-top: max(calc(12 * var(--dvh)), var(--traffic-clear)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
@@ -658,10 +663,10 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 /* One unbroken word (a path, an address, a name without spaces) wraps instead of running under the edge. */
 .mini-dialog :is(.dh .tt, .dh .st, .db), .mini-sheet :is(.dh .tt, .dh .st, .db) { overflow-wrap: break-word; }
 .mini-dialog .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
-.mini-dialog .df, .mini-sheet .df { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px 12px 20px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--wash) 55%, transparent); }
+.mini-dialog .df, .mini-sheet .df { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px 12px 20px; border-top: 1px solid var(--hair-0); background: color-mix(in srgb, var(--wash) 55%, transparent); }
 .mini-sheet { position: absolute; right: 10px; top: 10px; bottom: max(10px, var(--kb)); max-width: calc(100% - 20px); border-radius: var(--c-dlg-r, var(--r-xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   display: flex; flex-direction: column; overflow: hidden; z-index: 30; outline: none; animation: mini-sheet var(--dur-layout) var(--ease); }
-.mini-sheet .dh { display: flex; align-items: flex-start; gap: 10px; padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--hair); }
+.mini-sheet .dh { display: flex; align-items: flex-start; gap: 10px; padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--hair-0); }
 .mini-sheet .db[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
@@ -744,9 +749,9 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-toasts[data-yield] { opacity: 0; visibility: hidden; transition: opacity var(--dur-fast) var(--ease), visibility 0s linear var(--dur-fast); }
 /* A modal dialog is the frontmost thing: toasts go behind it (and behind the palette) instead of lying on its buttons.
    On a narrow or short window a toast and a dialog's footer share the same corner; the toast is back in front as soon
-   as the dialog closes. 40 and 60 are the scrims' own layers (.mini-scrim, the shell's .pal-scrim). */
-:root:has(.mini-dialog) .mini-toasts { z-index: 40; }
-:root:has(.palette):not(:has(.mini-dialog)) .mini-toasts { z-index: 60; }
+   as the dialog closes. --z-dialog-scrim and --z-picker-scrim are the scrims' own layers (.mini-scrim, the shell's .pal-scrim). */
+:root:has(.mini-dialog) .mini-toasts { z-index: var(--z-dialog-scrim); }
+:root:has(.palette):not(:has(.mini-dialog)) .mini-toasts { z-index: var(--z-picker-scrim); }
 .mini-toasts > .mini-toast { position: absolute; right: 0; bottom: 0; width: 100%; pointer-events: auto;
   transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * .05)); opacity: var(--o, 1); transform-origin: bottom center;
   transition: transform var(--dur-layout) var(--ease), opacity var(--dur-base) var(--ease); }

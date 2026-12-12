@@ -5,6 +5,7 @@
 // in a Room, a private tab, Incognito) gives no words at all, only its counts. Pure, tested (test/run-card.test.ts).
 import { roomOfContext, writeRoom } from "./memory/rooms";
 import type { Run } from "./types";
+import { isWorkStep } from "./work-step";
 
 /** The most steps a card carries, and the longest title. */
 export const CARD_STEPS = 12;
@@ -78,7 +79,7 @@ export function runCard(run: Pick<Run, "title" | "status" | "steps" | "context">
   // The current step: the one in progress, else the first not yet done.
   let current = all.findIndex((s) => s.state === "now");
   if (current < 0) current = all.findIndex((s) => s.state === "next" || s.state === "blocked");
-  const tools = (run.steps ?? []).filter((s) => s.kind === "tool");
+  const tools = (run.steps ?? []).filter(isWorkStep);
   const lastAction = [...tools].reverse().find((s) => typeof s.action === "string" && /^[A-Za-z0-9._-]{1,120}$/.test(s.action))?.action;
   const shown = windowed(all, current);
   return {

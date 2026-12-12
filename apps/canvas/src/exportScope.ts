@@ -4,7 +4,7 @@
 // so the PNG (drawn by render.ts) and the SVG (written by exportSvg.ts) are made from one thing and cannot disagree
 // about what is in the picture. Pure, and it only reads: the document it is given is never changed.
 import { shownBounds, type Clip } from "./clip";
-import { attached, descendants, isConnector, withContents, type Doc, type End, type Rect, type Shape, type ShapeId, type Tree } from "./model";
+import { attached, descendants, isConnector, isOpaque, withContents, type Doc, type End, type Rect, type Shape, type ShapeId, type Tree } from "./model";
 import { Layout } from "./spatial";
 import { FRAME_LABEL, type TextMeasure } from "./textLayout";
 import { apply, placementOf } from "./transform";
@@ -35,6 +35,7 @@ export function scopeIds(doc: Doc, tree: Tree, scope: ExportScope): ShapeId[] {
  */
 export function drawnBounds(layout: Layout, id: ShapeId, text: TextMeasure): Rect | undefined {
   const s = layout.doc.get(id), m = layout.transform(id), box = layout.visible(id);
+  if (isOpaque(s)) return undefined; // a kind this build cannot draw is not in any picture
   if (!s || !m || !box || isConnector(s) || s.kind !== "frame") return box;
   const top = -(FRAME_LABEL.gap + FRAME_LABEL.size), right = Math.max(s.w, text.width(s.text || FRAME_LABEL.fallback, FRAME_LABEL.size));
   const clips = layout.clipOf(id);
@@ -71,7 +72,7 @@ export function exportScene(doc: Doc, scope: ExportScope, text: TextMeasure, pad
   let top = 0;
   for (const id of ids) {
     const s = doc.get(id), parent = whole.tree.parents.get(id) ?? "root";
-    if (!s) continue;
+    if (!s || isOpaque(s)) continue; // a placeholder is never exported
     if (parent !== "root" && inScope.has(parent)) { sub.set(id, s); continue; }
     // Lifted out of a frame that is not in the picture: the clipping frames it was under there still cut it.
     const under = whole.under(id, parent);

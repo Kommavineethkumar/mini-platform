@@ -14,6 +14,14 @@
 # The Portal speaks plain HTTP: put a TLS reverse proxy (Caddy, nginx, Traefik) in front of it for anything but a
 # trial, and give it its public address with MINI_PORTAL_PUBLIC_URL so invite links are right.
 # See docs/DISTRIBUTION.md, "Run your own Portal".
+#
+# The same file also builds the Mini host (`mini serve`), the whole Mini without a window, for the "Run Mini on a
+# server" recipe. The default target stays the Portal; ask for the host by name:
+#
+#   docker build -f packaging/docker/Dockerfile --target host -t mini-host .
+#
+# See compose.example.yml for the Portal, the host and a TLS front end together, and docs/DISTRIBUTION.md, "Run Mini
+# on a server".
 
 ARG BIN_SOURCE=build
 # The base of the runtime image. The binary needs a glibc at least as new as the one it was built with, so a binary
@@ -40,8 +48,8 @@ COPY .docker-bin/mini /out/mini
 
 FROM ${BIN_SOURCE} AS bin
 
-# ---- 3. Runtime.
-FROM ${RUNTIME_BASE} AS runtime
+# ---- 3. What the Portal and the host images share: the binary, an unprivileged user and a data volume.
+FROM ${RUNTIME_BASE} AS common
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git openssh-client tini \
  && rm -rf /var/lib/apt/lists/* \
@@ -53,6 +61,18 @@ COPY THIRD_PARTY_NOTICES.md LICENSE NOTICE /usr/share/doc/mini/
 USER mini
 ENV MINI_HOME=/data
 VOLUME ["/data"]
+
+# ---- 4a. The Mini host (`docker build --target host`). The shell is embedded in the binary, so nothing else is
+# copied. The host listens on 127.0.0.1 inside the container; Relay's gateway listens on 127.0.0.1:17411. Nothing is
+# exposed: a TLS proxy in the same network namespace publishes the gateway (see compose.example.yml). Run
+# `mini relay ...` in it with `docker compose exec host mini relay ...`. A passphrase-protected Mini needs
+# MINI_PASSPHRASE_FILE to unlock without a person (see docs/DISTRIBUTION.md).
+FROM common AS host
+ENTRYPOINT ["/usr/bin/tini", "--", "mini", "serve"]
+CMD []
+
+# ---- 4b. The Portal. Last in the file, so it is what a plain `docker build` produces.
+FROM common AS runtime
 EXPOSE 7420
 # A TCP-level GET /portal/v1/health; the slim image has no curl.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

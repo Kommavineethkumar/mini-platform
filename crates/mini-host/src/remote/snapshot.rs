@@ -518,6 +518,8 @@ pub(super) fn build_snapshot_in(
     let requests: Vec<Value> = pending_reqs
         .into_iter()
         .filter(|r| r.expires_at > now)
+        // A phone's own terminal ask can only be answered on the computer, so the phone never lists it with an Allow button.
+        .filter(|r| !(r.app_id.as_deref() == Some(REMOTE_APP_ID) && r.capability.as_deref() == Some(super::pty::ATTACH_CAPABILITY)))
         .map(|r| {
             let mut obj = json!({
                 "id": r.id,

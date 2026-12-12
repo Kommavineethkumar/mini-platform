@@ -20,7 +20,9 @@ const SCRIMS: [file: string, selector: string, colour: string, layer: string][] 
   ["styles.css", ".pal-scrim", "--scrim-picker", "--z-picker-scrim"],
   ["frame/launcher.css", ".lc-scrim", "--scrim-picker", "--z-picker-scrim"],
   ["sidebar.css", ".sb-scrim", "--scrim-modal", "--z-sheet-scrim"],
+  ["frame/tabletRooms.css", ".tr-scrim", "--scrim-dark", "--z-sheet-scrim"],
   ["frame/shareLayout.css", ".sl-modal", "--scrim-modal", "--z-modal-scrim"],
+  ["styles.css", ".lightbox", "--scrim-lightbox", "--z-lightbox"],
 ];
 
 describe("overlay scrims use the kit's tokens", () => {
@@ -39,15 +41,22 @@ describe("overlay scrims use the kit's tokens", () => {
     expect(css("frame/native.css")).not.toMatch(/\.pal-scrim \{[^}]*background/);
   });
 
-  it("the kit defines both scrim colours for light and dark, and the layers once", () => {
+  it("the kit's dialog scrim and the toast stack behind it use the named layers", () => {
     const tokens = readFileSync(KIT, "utf8");
-    for (const name of ["--scrim-picker", "--scrim-modal"]) expect(tokens.split(`${name}:`).length - 1, name).toBe(2);
-    for (const name of ["--z-sheet-scrim", "--z-picker-scrim", "--z-lightbox", "--z-modal-scrim"]) expect(tokens.split(`${name}:`).length - 1, name).toBe(1);
+    expect(rule(tokens, ".mini-scrim")).toContain("z-index: var(--z-dialog-scrim)");
+    expect(tokens).toContain(":root:has(.mini-dialog) .mini-toasts { z-index: var(--z-dialog-scrim); }");
+    expect(tokens).toContain(".mini-toasts { z-index: var(--z-picker-scrim); }");
   });
 
-  it("the layers are ordered: sheet, picker, lightbox, modal", () => {
+  it("the kit defines both scrim colours for light and dark, and the layers once", () => {
+    const tokens = readFileSync(KIT, "utf8");
+    for (const name of ["--scrim-picker", "--scrim-modal", "--scrim-lightbox"]) expect(tokens.split(`${name}:`).length - 1, name).toBe(2);
+    for (const name of ["--z-dialog-scrim", "--z-sheet-scrim", "--z-picker-scrim", "--z-lightbox", "--z-modal-scrim"]) expect(tokens.split(`${name}:`).length - 1, name).toBe(1);
+  });
+
+  it("the layers are ordered: dialog, sheet, picker, lightbox, modal", () => {
     const tokens = readFileSync(KIT, "utf8");
     const z = (n: string) => Number(new RegExp(`${n}:\\s*(\\d+)`).exec(tokens)?.[1]);
-    expect([z("--z-sheet-scrim"), z("--z-picker-scrim"), z("--z-lightbox"), z("--z-modal-scrim")]).toEqual([44, 60, 3000, 10050]);
+    expect([z("--z-dialog-scrim"), z("--z-sheet-scrim"), z("--z-picker-scrim"), z("--z-lightbox"), z("--z-modal-scrim")]).toEqual([40, 44, 60, 3000, 10050]);
   });
 });

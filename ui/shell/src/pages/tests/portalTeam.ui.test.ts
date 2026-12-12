@@ -8,16 +8,17 @@ import { HostError, api } from "../../api/client";
 import { refreshContexts } from "../../state";
 import { Workspaces } from "../settings/Workspaces";
 import { OnboardingPage } from "../onboarding";
+import { clearTeamDrafts } from "../common/TeamWorkspace";
 import { PROGRESS_KEY } from "../onboarding/logic";
 
 type Org = { id: string; name: string; role: string; workspaces: { id: string; name: string }[] };
-interface Server { orgs: Org[]; active: Record<string, string>; down: boolean; taken?: "org" | "workspace"; calls: string[]; email: string; name: string }
+interface Server { orgs: Org[]; active: Record<string, string>; down: boolean; offline?: boolean; gone?: boolean; taken?: "org" | "workspace"; calls: string[]; email: string; name: string }
 
 let root: HTMLDivElement;
 let srv: Server;
 const portalTree = () => ({
   local: [{ id: "local:ws_1", name: "Personal" }],
-  accounts: [{ id: "acc1", portalUrl: "http://127.0.0.1:7420", status: "online", user: { id: "u", email: srv.email, name: srv.name }, orgs: srv.orgs }],
+  accounts: srv.gone ? [] : [{ id: "acc1", portalUrl: "http://127.0.0.1:7420", status: srv.offline ? "offline" : "online", user: { id: "u", email: srv.email, name: srv.name }, orgs: srv.orgs }],
   active: srv.active,
 });
 // What the host sends for the portal's 409 `{"error":{"code":"conflict","message":...}}` (crates/mini-host/src/portal.rs adds `portalStatus`).
@@ -60,6 +61,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   render(null, root); root.remove(); document.body.innerHTML = "";
+  clearTeamDrafts();
   vi.restoreAllMocks(); vi.unstubAllGlobals();
   try { localStorage.removeItem(PROGRESS_KEY); } catch { /* none */ }
 });
@@ -97,6 +99,18 @@ describe("onboarding, managed step", () => {
     expect(field("Team name").value).toBe("Acme");
     expect(field("First workspace").value).toBe("General");
     expect(button("Create team and workspace")).toBeTruthy();
+  });
+
+  it("shows the connected account once, not once for the page and again for the team form", async () => {
+    await openManaged();
+    expect(document.body.textContent?.match(/Connected/g)).toHaveLength(1);
+  });
+
+  it("shows the connected account for a member who cannot create a workspace, whose card has no line of its own", async () => {
+    srv.orgs = [{ id: "org1", name: "Acme", role: "member", workspaces: [] }];
+    await openManaged();
+    expect(text()).toContain("not in a workspace yet");
+    expect(document.body.textContent?.match(/ada@acme\.co\.uk/g)).toHaveLength(1);
   });
 
   it("does not guess a team name from a public mail address", async () => {
@@ -174,6 +188,25 @@ describe("onboarding, managed step", () => {
     expect(srv.orgs[0]).toMatchObject({ name: "Acme Labs", workspaces: [{ name: "Core" }] });
   });
 
+  it("keeps the typed names across the offline card that replaces the form while the portal is unreachable", async () => {
+    await openManaged();
+    await type("Team name", "Acme Labs");
+    await type("First workspace", "Core");
+    srv.offline = true;
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    expect(text()).toContain("Your Portal is offline");
+    expect(() => field("Team name")).toThrow();
+    srv.offline = false;
+    await click(button("Check Portal again"));
+    await settle();
+    expect(field("Team name").value).toBe("Acme Labs");
+    expect(field("First workspace").value).toBe("Core");
+    await click(button("Create team and workspace"));
+    await settle();
+    expect(srv.orgs[0]).toMatchObject({ name: "Acme Labs", workspaces: [{ name: "Core" }] });
+  });
+
   it("resumes when the organisation exists but has no workspace: only the workspace is created", async () => {
     srv.orgs = [{ id: "org1", name: "Acme", role: "owner", workspaces: [] }];
     await openManaged();
@@ -182,6 +215,29 @@ describe("onboarding, managed step", () => {
     await settle();
     expect(srv.calls).toEqual(["POST orgs/org1/workspaces"]);
     expect(srv.orgs).toHaveLength(1);
+  });
+
+  it("keeps the typed workspace name when a half-made team turns the form into the workspace-only form", async () => {
+    srv.taken = "workspace";
+    await openManaged();
+    await type("First workspace", "Core");
+    await click(button("Create team and workspace"));
+    await settle();
+    expect(srv.orgs).toHaveLength(1);
+    expect(() => field("Team name")).toThrow();
+    expect(field("First workspace").value).toBe("Core");
+  });
+
+  it("forgets the typed names when the account is signed out", async () => {
+    await openManaged();
+    await type("Team name", "Acme Labs");
+    srv.gone = true;
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    srv.gone = false;
+    await act(async () => { await refreshContexts(); });
+    await settle();
+    expect(field("Team name").value).toBe("Acme");
   });
 
   it("resumes after a failure between the two writes without making a second organisation", async () => {

@@ -19,7 +19,7 @@ import { accessFor, type Access } from "./access";
 import { evaluatePermissionRules } from "./permissions";
 import { previewServiceFixtureAction, type FixtureActionRef } from "./shared-action-fixture";
 import { sha256Hex } from "./store";
-import type { ActionInfo, KvStore, Mode, PermissionRule, PlanArtifact, PlanStep, PlaybookRef, Run, SideEffect } from "./types";
+import type { ActionInfo, KvStore, Mode, PermissionRule, PlanArtifact, PlanStep, PlaybookRef, Run, SideEffect, Step } from "./types";
 
 // ------------------------------------------------------------------ shapes
 
@@ -305,8 +305,13 @@ export const DEFAULT_OUTCOME = "Leave the result as a draft for review. Do not p
 /** The tool actions a run actually completed (not loop tools, not denied or failed calls), in first-use order. */
 export function usedActions(run: Pick<Run, "steps">): string[] {
   const seen = new Set<string>();
-  for (const s of run.steps) if (s.kind === "tool" && !s.virtual && s.status === "ok" && s.action) seen.add(s.action);
+  for (const s of run.steps) if (isCompletedAppTool(s)) seen.add(s.action);
   return [...seen];
+}
+
+/** A completed app action: not one of the loop's own tools (`virtual`, or `virtualKind` for fan-out, escalation and a self-report). */
+function isCompletedAppTool(s: Step): s is Step & { action: string } {
+  return s.kind === "tool" && !s.virtual && !s.virtualKind && s.status === "ok" && !!s.action;
 }
 
 /**
@@ -716,7 +721,7 @@ export function reviewPlaybookRun(run: Run, pinned: PlaybookRevision, latest?: P
   const sides = new Map(pinned.tools.map((t) => [t.action, t.sideEffect]));
   const planSteps = run.plan?.steps ?? [];
   const done = new Set(planSteps.filter((s) => s.status === "done").map((s) => s.id));
-  const okTools = run.steps.filter((s) => s.kind === "tool" && !s.virtual && s.status === "ok" && s.action).map((s) => s.action!);
+  const okTools = run.steps.filter(isCompletedAppTool).map((s) => s.action);
   return {
     playbook: run.playbook,
     ...(latest && latest.revision > pinned.revision ? { upgradeAvailable: { latest: latest.revision, changes: describeUpgrade(pinned, latest) } } : {}),

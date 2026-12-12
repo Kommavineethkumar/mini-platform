@@ -21,6 +21,10 @@ pub mod net;
 pub mod notify;
 pub mod process;
 pub mod pty;
+#[cfg(unix)]
+pub mod pty_host;
+#[cfg(unix)]
+pub mod pty_remote;
 pub mod pty_stream;
 pub mod shell_integration;
 pub mod speech;

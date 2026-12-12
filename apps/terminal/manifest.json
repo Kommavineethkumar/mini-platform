@@ -86,6 +86,30 @@
       "sideEffect": "local",
       "handler": "worker",
       "preview": { "kind": "text", "template": "Types “{data}” into a terminal session" }
+    },
+    {
+      "id": "terminal.run.v1",
+      "title": "Run a command in a terminal session",
+      "description": "Types one command into the named shell session, waits up to waitSeconds (default 30, at most 55) for the shell to report it finished, and returns its exit code and the last lines of output. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Control characters other than tab are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Which shell session to run in (an id from terminal.sessions.v1)." },
+          "command": { "type": "string", "minLength": 1, "maxLength": 16384, "description": "One line to run, for example \"npm test\". No newlines." },
+          "waitSeconds": { "type": "integer", "minimum": 1, "maximum": 55, "description": "How long to wait for it to finish. Default 30." }
+        },
+        "required": ["sessionId", "command"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": { "ok": { "type": "boolean" }, "sessionId": { "type": "string" }, "finished": { "type": "boolean" }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" }, "shellIntegration": { "type": "boolean" }, "note": { "type": "string" } },
+        "required": ["ok", "sessionId", "finished", "exitCode", "output", "truncated", "shellIntegration"]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 60000,
+      "preview": { "kind": "text", "template": "Runs “{command}” in a terminal session and waits for it to finish" }
     }
   ],
   "topbar": {
@@ -159,6 +183,7 @@
     {"key": "labsCopilot", "type": "boolean", "title": "Labs: Co-pilot terminal", "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.", "default": false},
     {"key": "labsTermDrop", "type": "boolean", "title": "Labs: Drop files to paste paths", "description": "Drop files on a terminal to paste their paths at the prompt, quoted for the shell and separated by spaces. Nothing runs until you press Enter, and the files themselves are never read or sent anywhere. Off by default; also in Settings › Labs.", "default": false},
     {"key": "shellIntegration", "type": "boolean", "title": "Shell integration", "description": "Lets Terminal see where each command starts and ends, so it can mark commands, jump between prompts and notice coding agents. It only adds hooks for zsh, bash and fish while the session runs, and edits none of your files. Sessions that are already open keep what they started with until you reopen them.", "default": true},
+    {"key": "keepShells", "type": "enum", "title": "Keep terminals after quitting Mini", "options": ["off", "ask", "on"], "description": "off: terminals end when Mini quits. on: they keep running in the background and come back, with their recent output, the next time Mini starts. ask: same, and Mini asks at each quit whether to keep them. Applies to terminals you open from now on. Not available on Windows.", "default": "off"},
     {"key": "agentDetect", "type": "boolean", "title": "Recognise coding agents", "description": "Shows when a coding agent such as Claude Code, Codex or Gemini CLI is running in a session and what it is doing, on the tab and in the sidebar. Off: sessions look the way they always have, and nothing is notified.", "default": true},
     {"key": "agentNotifyWaiting", "type": "boolean", "title": "Notify when an agent needs me", "description": "Shows an alert when a coding agent is waiting for your permission or your answer and you are looking elsewhere.", "default": true},
     {"key": "agentNotifyDone", "type": "boolean", "title": "Notify when an agent finishes", "description": "Shows an alert when a coding agent finishes or stops with an error and you are looking elsewhere. Quick replies in the tab in front stay quiet.", "default": true}

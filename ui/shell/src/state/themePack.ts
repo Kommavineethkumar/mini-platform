@@ -112,7 +112,7 @@ const KNOWN = new Set<string>([...REQUIRED, ...OPTIONAL]);
 const OPAQUE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const WITH_ALPHA = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 /** The kit's radii in px (ui/kit/src/tokens.css), which a pack's one `radius` number scales. */
-const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14]];
+const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14], ["3xl", 16]];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const rgbOf = (hex: string): Rgb => { const c = parseColor(hex); if (!c) throw new Error(`${hex} is not a colour`); return c.rgb; };
@@ -411,11 +411,19 @@ const overlays = (p: PackPalette, mode: PackMode): Record<string, string> => inI
 const hairlines = (p: PackPalette, mode: PackMode): Record<string, string> => inInk(p, HAIR_ALPHA[mode]);
 /**
  * The solid surfaces a popover, a pill and a sheet sit on. The kit's own are fixed whites and greys, so under a pack they
- * were a different colour from the pack's raised surface; the opaque fallbacks of the translucent materials read them too.
+ * were a different colour from the pack's raised surface; the opaque fallbacks of the translucent materials read them too,
+ * and the materials' own tint is mixed from the same surface (`matBase`).
  * In dark a popover and a pill sit one step above the raised surface so they still lift.
  */
 const floating = (p: PackPalette, mode: PackMode): Record<string, string> =>
-  ({ pop: mode === "dark" ? p.raised2 : p.raised, pill: mode === "dark" ? p.raised2 : p.raised, sheet: p.raised });
+  ({ pop: mode === "dark" ? p.raised2 : p.raised, pill: mode === "dark" ? p.raised2 : p.raised, sheet: p.raised, ...matBase(p, mode) });
+/**
+ * The colour the three translucent materials (--mat-thin, --mat-regular, --mat-chrome) are mixed from: the popover's solid
+ * surface, as space-separated 0-255 channels. Only this token is set, never the tints: the kit's reduced-transparency and
+ * Increase-contrast fallbacks set the tints themselves and must keep out-ranking a pack, which a pack rule on the tints would not.
+ */
+const matBase = (p: PackPalette, mode: PackMode): Record<string, string> =>
+  ({ "mat-rgb": rgbOf(mode === "dark" ? p.raised2 : p.raised).map((n) => Math.round(n * 255)).join(" ") });
 /** How light or dark the accent is drawn when it is text on this pack's surfaces (kit `--accent-text`; state/accentText.ts). */
 const accentBound = (p: PackPalette, mode: PackMode): Record<string, string> =>
   ({ [mode === "light" ? "accent-text-max" : "accent-text-min"]: String(accentTextBound(mode, Object.values(surfaces(p)), p.accent)) });

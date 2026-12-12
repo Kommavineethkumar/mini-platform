@@ -232,5 +232,15 @@ it("offers Open on the ready screen once the app is in the shell with a view to 
 it("puts a one-line summary of what the app uses above the permission lines", async () => {
   await openReview();
   const summary = document.body.querySelector('[data-testid="capability-summary"]');
-  expect(summary?.textContent).toBe("Uses its own storage, terminal, network.");
+  expect(summary?.textContent).toBe("Asks to use its own storage, terminal, network.");
+});
+
+it("shows the package fingerprint the host computed, and nothing when it sent none", async () => {
+  const sha256 = "ab".repeat(32);
+  review.sha256 = sha256;
+  await openReview();
+  const line = document.body.querySelector<HTMLElement>('[data-testid="package-sha256"]');
+  expect(line?.textContent).toBe("Package fingerprint (SHA-256) abababababababab…");
+  expect(line?.title).toBe(sha256);
+  delete review.sha256;
 });

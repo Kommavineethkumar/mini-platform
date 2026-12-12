@@ -196,7 +196,11 @@ describe("a personal board's queue", () => {
     // turned down instead: the report goes, the work fails
     const u = await board.api.createTask({ title: "Another", assignee: "bot:me/b1" });
     await drivePersonalWork(board, run);
-    expect(await declinePersonalWork(board, u.id)).toBe(true);
+    const declined = await board.work.held(u.id);
+    if (!declined) throw new Error("Missing report to turn down");
+    expect(await declinePersonalWork(board, u.id, "start")).toBe(false);
+    expect(await declinePersonalWork(board, u.id, "result")).toBe(false);
+    expect(await declinePersonalWork(board, u.id, "result", declined)).toBe(true);
     expect((await board.api.task(u.id)).task.work).toMatchObject({ state: "failed" });
     expect(await board.work.held(u.id)).toBeUndefined();
   });
@@ -278,6 +282,49 @@ describe("a personal board's queue", () => {
     expect(await postPersonalHeld(board, task.id, "Fresh third edit.", fresh)).toBe(true);
     expect(await postPersonalHeld(other, task.id, "Again.", fresh)).toBe(false);
     expect((await other.api.task(task.id)).comments).toEqual([expect.objectContaining({ body: "Fresh third edit." })]);
+  });
+
+  it("turns down only the report read by the owner, without dropping a replacement during cleanup", async () => {
+    const kv = casStore();
+    const mine = personalBoard(kv, ctx);
+    const other = personalBoard(kv, ctx);
+    const task = await mine.api.createTask({ title: "Summarise my notes", assignee: "bot:me/b1" });
+    const run = async (): Promise<PersonalRun> => ({ state: "done", text: "Same words.", botTitle: "Scout", results: "ask" });
+    const replace = async (host: string) => {
+      await other.api.updateTask(task.id, { assignee: "user:me" });
+      await other.api.updateTask(task.id, { assignee: "bot:me/b1" });
+      await drivePersonalWork(other, run, { host });
+    };
+    await drivePersonalWork(mine, run, { host: "first" });
+    const original = await mine.work.held(task.id);
+    if (!original) throw new Error("Missing first report");
+    await replace("second");
+    const current = await mine.work.held(task.id);
+    if (!current) throw new Error("Missing second report");
+    expect(await declinePersonalWork(mine, task.id, "result", original)).toBe(false);
+    expect((await other.api.task(task.id)).task.work).toMatchObject({ state: "waiting_owner", wait: "result", host: "second" });
+    expect(await other.work.held(task.id)).toEqual(current);
+
+    const swap = kv.compareExchange;
+    if (!swap) throw new Error("Missing atomic swap");
+    const heldKey = personalHeldKey(ctx.workspace, task.id);
+    kv.compareExchange = async (key, expected, next) => {
+      if (key === heldKey && next === undefined) {
+        kv.compareExchange = swap;
+        await replace("third");
+      }
+      return swap(key, expected, next);
+    };
+    expect(await declinePersonalWork(mine, task.id, "result", current)).toBe(true);
+    expect((await other.api.task(task.id)).task.work).toMatchObject({ state: "waiting_owner", wait: "result", host: "third" });
+    const latest = await other.work.held(task.id);
+    if (!latest) throw new Error("Cleanup removed a replacement report");
+    expect(latest.host).toBe("third");
+    expect(await declinePersonalWork(other, task.id, "result", latest)).toBe(true);
+    expect(await declinePersonalWork(other, task.id, "result", latest)).toBe(false);
+    expect((await other.api.task(task.id)).task.work).toMatchObject({ state: "failed", error: "You turned it down." });
+    expect((await other.api.task(task.id)).comments).toEqual([]);
+    expect(await other.work.held(task.id)).toBeUndefined();
   });
 
   it("is claimed by compare-and-set: two drivers over one store (the view, the worker) never run a task twice", async () => {

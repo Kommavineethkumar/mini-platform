@@ -6,7 +6,7 @@ import { useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { copyPng, downloadPng, downloadSvg, type ExportResult } from "./exportImage";
 import { exportName, type ExportScope } from "./exportScope";
-import { buildTree, type Doc, type ShapeId } from "./model";
+import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
 import { FRAME_LABEL } from "./textLayout";
 
@@ -47,7 +47,7 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
   const now = at ? doc() : null;
   const selected = now ? selection.filter((id) => now.has(id)) : [];
   const frame = now ? frameInFocus(now, selected) : null;
-  const frameName = (frame && now?.get(frame)?.text) || FRAME_LABEL.fallback;
+  const frameName = (frame && textOf(now?.get(frame))) || FRAME_LABEL.fallback;
   const can: Record<ScopeKind, boolean> = { selection: selected.length > 0, frame: frame !== null, board: (now?.size ?? 0) > 0 };
   // What is exported unless the person says otherwise: what they have selected, else everything.
   const kind: ScopeKind = picked && can[picked] ? picked : can.selection ? "selection" : "board";

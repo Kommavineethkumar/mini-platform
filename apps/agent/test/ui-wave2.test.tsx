@@ -49,7 +49,8 @@ function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<strin
   const toasts: string[] = [];
   const invoked: { action: string; input: any }[] = [];
   const mini = {
-    context: { workspace: "test" }, settings: o.settings ?? {},
+    // Run health off unless a test says otherwise: its backfill sweep is a timer of its own, and the timer-count tests here count the view's timers.
+    context: { workspace: "test" }, settings: { runHealth: false, ...o.settings },
     on(ev: string, cb: (v: any) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);

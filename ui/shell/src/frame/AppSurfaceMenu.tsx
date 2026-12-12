@@ -5,7 +5,7 @@
 import { useEffect } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { type ShellApp } from "../api/client";
-import { arrangeApp, arrangeOptionsFor, openApp } from "../state/launcher";
+import { arrangeApp, arrangeOptionsFor, openApp, paneShowing } from "../state/launcher";
 import { columns } from "../state/layout";
 import { layout, openCore, failToast, toast } from "../state/store";
 import { labPair } from "../state/labSignals";
@@ -19,8 +19,9 @@ export function AppSurfaceMenu({ a, x, y, onClose }: { a: ShellApp; x: number; y
   useEffect(() => { wireSurfaces(); }, []);
   const rows = menuRows(surfaces.value.find((s) => s.appId === a.id));
   const flip = (id: string, on: boolean) => { onClose(); void setSurface(a.id, id, { on: !on }).catch((e) => failToast(e)); };
-  // With nothing open "beside" would be plain "Open"; with the window full it replaces the focused pane, and says so.
-  const besideOpt = columns(layout.value).length > 0 ? arrangeOptionsFor(a).find((o) => o.id === "attach-right") : undefined;
+  // With nothing open "beside" would be plain "Open"; with the window full it replaces the focused pane, and says so; an app
+  // already in a pane has nothing to open beside (the first item shows it).
+  const besideOpt = columns(layout.value).length > 0 && !paneShowing(a) ? arrangeOptionsFor(a).find((o) => o.id === "attach-right") : undefined;
   const pairOn = labPair.value;
   const beside = pairOn ? pairChoices(a.id) : [];
   const member = pairOn ? pairMenuFor(a.id) : null;

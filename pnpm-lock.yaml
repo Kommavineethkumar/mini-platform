@@ -611,6 +611,9 @@ importers:
       '@preact/signals':
         specifier: ^2.5.0
         version: 2.11.4(preact@10.29.8)
+      '@xterm/xterm':
+        specifier: ^6.0.0
+        version: 6.0.0
       preact:
         specifier: 10.29.8
         version: 10.29.8

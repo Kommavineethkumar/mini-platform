@@ -193,3 +193,69 @@ describe("run health: manifest retention", () => {
     }
   });
 });
+
+describe("run health: the setting gates stamping", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stamps when the setting is on, unset or the platform has no setting hook", async () => {
+    for (const read of [async () => true, async () => undefined, undefined]) {
+      const p = platform();
+      if (read) Object.assign(p, { runHealthSetting: read });
+      const r = await runTurn(p, { text: "x", options: opts() });
+      expect(await p.store.get(runStampKey(r.run.id))).toBeDefined();
+    }
+  });
+
+  it("records nothing when the setting is off, and the run settles as usual", async () => {
+    const p = platform();
+    Object.assign(p, { runHealthSetting: async () => false });
+    const hooked: string[] = [];
+    const r = await runTurn(p, { text: "x", options: opts({ hooks: { onSettled: ({ run }) => void hooked.push(run.status) } }) });
+    expect(r.run.status).toBe("done");
+    expect(settledEvents(p)).toHaveLength(1);
+    expect(hooked).toEqual(["done"]);
+    expect(healthKeys(p)).toEqual([]);
+  });
+
+  it("a setting that cannot be read stamps nothing and does not disturb the run", async () => {
+    const p = platform();
+    Object.assign(p, {
+      runHealthSetting: async () => {
+        throw new Error("settings offline");
+      },
+    });
+    const r = await runTurn(p, { text: "x", options: opts() });
+    expect(r.run.status).toBe("done");
+    expect(healthKeys(p)).toEqual([]);
+  });
+
+  it("a setting read that never answers does not hold runTurn past the stamp budget", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const p = platform();
+    Object.assign(p, { runHealthSetting: () => new Promise(() => undefined) });
+    let returned = false;
+    const turn = runTurn(p, { text: "x", options: opts() }).then((r) => {
+      returned = true;
+      return r;
+    });
+    await vi.advanceTimersByTimeAsync(1_900);
+    expect(returned).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect((await turn).run.status).toBe("done");
+    expect(healthKeys(p)).toEqual([]);
+  });
+
+  it("is read at each settle: turning it back on stamps the next run", async () => {
+    const p = platform();
+    let on = false;
+    Object.assign(p, { runHealthSetting: async () => on });
+    await runTurn(p, { text: "x", options: opts() });
+    expect(healthKeys(p)).toEqual([]);
+    on = true;
+    p.script = [[text("ok"), done()]];
+    const r = await runTurn(p, { text: "y", options: opts() });
+    expect(await p.store.get(runStampKey(r.run.id))).toBeDefined();
+  });
+});

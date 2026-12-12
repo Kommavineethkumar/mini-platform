@@ -12,6 +12,7 @@ import type { PageProps } from "../common/shell";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
+import { agentInstalled, openAgentToBuild } from "../../state/builderHook";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { offerFromEntry } from "../../state/updatesModel";
 import { labGrow, labLibBlocked, labPoint, labStreet } from "../../state/labs";
@@ -43,7 +44,7 @@ import { BlockWords } from "./BlockWords";
 import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
-import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 type GrowView = "garden" | "list";
 const GROW_VIEW_KEY = "mini.grow.view";
@@ -129,13 +130,13 @@ export function LibraryPage(props: PageProps) {
     if (e.savedAt) { props.toast(`${e.name} can’t be installed while ${sourceLabel(e.source, tree.data)} is offline.`, undefined, "error"); return; }
     getNow(e);
   };
-  const getNow = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined,
+  const getNow = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e),
     ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }) }) });
   const update = (e: RichEntry) => {
     if (catalog.error) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
     if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again.", undefined, "error"); return; }
-    setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, updating: cur,
+    setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, needs: programsOf(e), updating: cur,
       updateOffer: { version: e.version, expectedSource: e.source, expectedSha256: e.sha256 } });
   };
   const openSettings = (id: string) => { setSelected(undefined); props.navigate("library", { appId: id }); };
@@ -213,7 +214,8 @@ export function LibraryPage(props: PageProps) {
   return (
     <Page>
       <Body max={1180}>
-        <PageHead icon="grid" title="Library" sub="Apps you can add to Mini" />
+        <PageHead icon="grid" title="Library" sub="Apps you can add to Mini"
+          right={agentInstalled() ? <Button icon="plus" onClick={() => { openAgentToBuild(); }}>Build with the Agent</Button> : undefined} />
         <div class="lib-bar" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Tabs<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
             { value: "apps", label: "Apps" },
@@ -306,6 +308,7 @@ function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet
   const id = useFieldId("lib");
   // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Get.
   const block = labLibBlocked.value && !dev ? blockLine(e, installedApp) : undefined;
+  const can = canSummary(e);
   return (
     <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} style={{ "--h": appHue(e.packageId) }}>
       <span class="lib-aw" aria-hidden="true" />
@@ -330,6 +333,7 @@ function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet
         </>}
       </div>
       <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
+      {can && <div class="lib-sum muted" data-testid="lib-can">{can}</div>}
       {e.installed && !dev && <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} />}
       {block && <BlockWords id={`${id}-blk`} block={block} />}
       <span style={{ flex: 1 }} />

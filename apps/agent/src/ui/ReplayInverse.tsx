@@ -4,7 +4,7 @@
 // press only checks and says which of the app's actions would run; the second runs it once. When the app's answer names
 // its own way back from that, Undo runs it, again only on a press. The chat and every other step stay as they are.
 import { Button } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InverseOutcome, StepInverse, StepInverseScope } from "../core/replay-inverse";
 import { LEASH_BEFORE } from "../core/replay-leash";
 import { appName, type WorldStep } from "../core/replay-world";
@@ -38,7 +38,13 @@ export function inverseLine(scope: Pick<StepInverse, "appName" | "actionTitle" |
 }
 
 export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conversation; step: WorldStep }) {
-  const [phase, setPhase] = useState<Phase>({ at: "idle" });
+  const [phase, showPhase] = useState<Phase>({ at: "idle" });
+  const current = useRef<Phase>();
+  useLayoutEffect(() => {
+    current.current = phase;
+    return () => { current.current = undefined; };
+  }, []);
+  const setPhase = (next: Phase) => { current.current = next; showPhase(next); };
   const [error, setError] = useState("");
   const opener = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLFieldSetElement>(null);
@@ -56,49 +62,60 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
   const name = appName(step.app);
 
   const close = () => {
+    if (current.current !== phase || phase.at === "doing" || phase.at === "undoing") return;
     setPhase({ at: "idle" });
     setError("");
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
     raf(() => focusIn(opener.current, "Take back this step"));
   };
   const check = async () => {
+    if (current.current !== phase || phase.at !== "idle") return;
     setError("");
-    setPhase({ at: "checking" });
+    const pending = { at: "checking" } as const;
+    setPhase(pending);
     try {
       const r = await c.replayInverseCheck(conv, step.id);
+      if (current.current !== pending) return;
       setPhase(r.ok ? { at: "checked", scope: r.scope } : { at: "refused", reason: r.reason });
     } catch (e) {
+      if (current.current !== pending) return;
       setPhase({ at: "idle" });
       setError(`Mini could not check this step: ${errText(e)}`);
     }
   };
   const confirm = async () => {
-    if (phase.at !== "checked") return;
+    if (current.current !== phase || phase.at !== "checked") return;
     const scope = phase.scope;
     setError("");
-    setPhase({ at: "doing", scope });
+    const pending = { at: "doing", scope } as const;
+    setPhase(pending);
     try {
       const r = await c.replayInverseRun(conv, step.id);
+      if (current.current !== pending) return;
       if (!r.ok) { setPhase({ at: "checked", scope }); setError(r.reason); return; }
       const o = r.outcome;
       if (o.status === "done") setPhase({ at: "done", scope: r.scope, again: o.again, unchanged: o.unchanged });
       else if (o.status === "pending") setPhase({ at: "waiting" });
       else { setPhase({ at: "checked", scope }); setError(o.reason); }
     } catch (e) {
+      if (current.current !== pending) return;
       setPhase({ at: "checked", scope });
       setError(errText(e));
     }
   };
   const undo = async () => {
-    if (phase.at !== "done" || !phase.again) return;
+    if (current.current !== phase || phase.at !== "done" || !phase.again) return;
     const { scope, again, unchanged } = phase;
     setError("");
-    setPhase({ at: "undoing", scope, again, unchanged });
+    const pending = { at: "undoing", scope, again, unchanged } as const;
+    setPhase(pending);
     try {
       const o = await c.replayInverseUndo(conv, scope, again);
+      if (current.current !== pending) return;
       if (o.status === "refused") { setPhase({ at: "done", scope, again, unchanged }); setError(o.reason); return; }
       setPhase({ at: "undone", scope, again, waiting: o.status === "pending" });
     } catch (e) {
+      if (current.current !== pending) return;
       setPhase({ at: "done", scope, again, unchanged });
       setError(errText(e));
     }

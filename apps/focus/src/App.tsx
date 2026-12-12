@@ -99,6 +99,7 @@ export function App() {
   const refreshPresets = useRef<() => void>(() => {});
   const savePresetFlight = useRef<number>();
   const presetNameInput = useRef<HTMLInputElement>(null);
+  const composingPresetAt = useRef<number>();
   const presetMinutesInput = useRef<HTMLInputElement>(null);
   const presetChoiceRevision = useRef(0);
   const [savingPresetAt, setSavingPresetAt] = useState<number>();
@@ -124,6 +125,7 @@ export function App() {
   const confirmedStatus = useRef<Status>();
   const [checkingStatus, setCheckingStatus] = useState(true);
   const startInFlight = useRef<number>();
+  const composingIntentionAt = useRef<number>();
   const [startingAt, setStartingAt] = useState<number>();
   const starting = startingAt === generation.current;
   const controlInFlight = useRef<number>();
@@ -144,11 +146,10 @@ export function App() {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       const at = workspace.current;
       const s = await mini.call<Status>("focus.session.status.v1", {});
-      if (!alive.current || version !== generation.current || at !== workspace.current || at !== mini.context?.workspace) return;
-      if (review === statusRevision.current) {
-        confirmedStatus.current = s;
-        setCheckingStatus(false);
-      }
+      if (!alive.current || version !== generation.current || review !== statusRevision.current ||
+          at !== workspace.current || at !== mini.context?.workspace) return;
+      confirmedStatus.current = s;
+      setCheckingStatus(false);
       const received = Date.now();
       setDeadline(s.status === "active" && s.remainingSeconds > 0 ? received + s.remainingSeconds * 1000 : undefined);
       setSyncedAt(received);
@@ -160,7 +161,7 @@ export function App() {
         }
         return s;
       });
-    } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
+    } catch (e) { if (alive.current && version === generation.current && review === statusRevision.current) setError(errorText(e)); }
   }
   async function loadPresets() {
     const version = generation.current, at = workspace.current;
@@ -176,7 +177,7 @@ export function App() {
   }
   async function savePreset() {
     const version = generation.current;
-    if (presetStatus !== "loaded" || savePresetFlight.current === version ||
+    if (presetStatus !== "loaded" || savePresetFlight.current === version || composingPresetAt.current === version ||
         draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     const submittedName = presetNameInput.current?.value ?? presetTitle;
     const submittedMinutes = presetMinutesInput.current?.value ?? presetMinutes;
@@ -311,7 +312,8 @@ export function App() {
   const minutes = preset?.minutes ?? 25;
   const start = () => {
     const version = generation.current;
-    if (startInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+    if (composingIntentionAt.current === version || startInFlight.current === version ||
+        draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     startInFlight.current = version;
     setStartingAt(version);
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
@@ -400,7 +402,17 @@ export function App() {
         : <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />}
       <label class="intention">
         <span class="sr-only">Intention (optional)</span>
-        <input value={title} placeholder="Task or intention (optional)" readOnly={starting} onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
+        <input value={title} placeholder="Task or intention (optional)" readOnly={starting}
+          onInput={e => updateDraft({ title: e.currentTarget.value })}
+          onCompositionStart={() => {
+            if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) composingIntentionAt.current = generation.current;
+          }}
+          onCompositionEnd={e => {
+            if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+            composingIntentionAt.current = undefined;
+            updateDraft({ title: e.currentTarget.value });
+          }}
+          onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
       {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
         {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }}>
@@ -411,7 +423,17 @@ export function App() {
       <details class="custom">
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
-          <label>Name<input ref={presetNameInput} value={presetTitle} readOnly={savingPreset} onInput={e => updateDraft({ presetTitle: e.currentTarget.value })} placeholder="e.g. Writing" /></label>
+          <label>Name<input ref={presetNameInput} value={presetTitle} readOnly={savingPreset}
+            onInput={e => updateDraft({ presetTitle: e.currentTarget.value })}
+            onCompositionStart={() => {
+              if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) composingPresetAt.current = generation.current;
+            }}
+            onCompositionEnd={e => {
+              if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+              composingPresetAt.current = undefined;
+              updateDraft({ presetTitle: e.currentTarget.value });
+            }}
+            placeholder="e.g. Writing" /></label>
           <label class="mins">Minutes<input ref={presetMinutesInput} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => updateDraft({ presetMinutes: e.currentTarget.value })} /></label>
           <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
         </div>

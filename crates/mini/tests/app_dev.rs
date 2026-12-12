@@ -146,3 +146,88 @@ fn a_host_that_is_not_in_developer_mode_ends_the_command_with_its_reason() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("Start the host with --dev"));
     assert!(out.stdout.is_empty());
 }
+
+/// Runs `mini app dev --build` over a build command that, like `pnpm build --watch`, is a shell with a long-lived child (the
+/// shell does not `exec`). Returns the process, its output reader, the events up to the first build line and the child's pid.
+#[cfg(unix)]
+fn dev_with_a_watcher_child(app: &tempfile::TempDir, profile: &tempfile::TempDir) -> (std::process::Child, BufReader<std::process::ChildStdout>, Vec<Value>, i32) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mini"))
+        .args(["app", "dev", "--json", "--build", "sleep 600 & echo $!; wait", "--profile"])
+        .arg(profile.path())
+        .arg(app.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut events = Vec::new();
+    while !(events.iter().any(|e: &Value| e["event"] == "linked") && events.iter().any(|e: &Value| e["event"] == "build")) {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        events.push(serde_json::from_str(&line).unwrap());
+    }
+    let pid = events
+        .iter()
+        .find(|e| e["event"] == "build")
+        .and_then(|e| e["line"].as_str()?.parse().ok())
+        .expect("a build event with the child's pid");
+    (child, reader, events, pid)
+}
+
+#[cfg(unix)]
+fn alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[cfg(unix)]
+fn wait_until_gone(pid: i32) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while alive(pid) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!alive(pid), "the build's child {pid} is still running");
+}
+
+#[cfg(unix)]
+fn wait_for_exit(child: &mut std::process::Child, why: &str) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("{why}");
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn build_output_is_reported_beside_the_links_and_ending_the_watch_ends_the_whole_build() {
+    let (profile, server) = host(1, "200 OK", json!({ "ok": true }));
+    let app = app_folder();
+    let (mut child, reader, events, pid) = dev_with_a_watcher_child(&app, &profile);
+    server.join().unwrap();
+    assert!(events.iter().any(|e| e["event"] == "linked"));
+    assert!(alive(pid));
+    // Ending the watch must take the build and the process it started with it: closing the output ends Mini.
+    drop(reader);
+    std::fs::write(app.path().join("index.html"), "<p>changed, and longer</p>").unwrap();
+    wait_for_exit(&mut child, "mini app dev kept running after its output was closed");
+    wait_until_gone(pid);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stop_signal_takes_the_build_and_its_child_with_it() {
+    let (profile, server) = host(1, "200 OK", json!({ "ok": true }));
+    let app = app_folder();
+    let (mut child, _reader, _events, pid) = dev_with_a_watcher_child(&app, &profile);
+    server.join().unwrap();
+    // SAFETY: plain signal to a process this test started.
+    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    wait_for_exit(&mut child, "mini app dev ignored SIGTERM");
+    wait_until_gone(pid);
+}

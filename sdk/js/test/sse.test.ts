@@ -52,4 +52,18 @@ describe("sseEvents", () => {
     for await (const _ of sseEvents(stream)) break;
     expect(cancelled).toBe(true);
   });
+  it("cancels the reader on abort when a read is parked, without waiting for the source's cancel to settle", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull: () => new Promise<void>(() => undefined),
+      cancel() { cancelled = true; return new Promise<void>(() => undefined); },
+    });
+    const ac = new AbortController();
+    const it = sseEvents(stream, ac.signal);
+    const next = it.next().then(() => "ended", (e) => `threw:${(e as Error).name}`);
+    await new Promise((r) => setTimeout(r, 10));
+    ac.abort();
+    expect(await Promise.race([next, new Promise((r) => setTimeout(() => r("hung"), 500))])).toMatch(/^threw:/);
+    expect(cancelled).toBe(true);
+  });
 });

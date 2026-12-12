@@ -4,6 +4,7 @@ pub(crate) mod credentials;
 mod devices;
 pub mod dns;
 pub mod link;
+mod login;
 pub(crate) mod gateway;
 mod power;
 pub mod provisioning;
@@ -24,7 +25,7 @@ use axum::{
     routing::{delete, get, post},
     Json, Router,
 };
-use config::Config;
+use config::{direct_origin, Config};
 use mini_contract::ErrorCode;
 use serde_json::{json, Value};
 use std::{
@@ -48,6 +49,8 @@ pub struct Relay {
     /// Wakes the status loop ([`spawn`]): the relay started or stopped, or its tunnel's phase or address moved.
     changed: Arc<tokio::sync::Notify>,
     sessions: Mutex<sessions::Sessions>,
+    /// Wrong sign-in answers, counted for the whole host.
+    login_throttle: login::Throttle,
     cancel: tokio::sync::watch::Sender<()>,
     credentials: Arc<credentials::Credentials>,
     awake: Mutex<Option<power::KeepAwake>>,
@@ -87,6 +90,7 @@ impl Relay {
             starting: AtomicBool::new(false),
             changed: Default::default(),
             sessions: Default::default(),
+            login_throttle: Default::default(),
             cancel: tokio::sync::watch::channel(()).0,
             registry: Arc::new(registry::Registry::new(credentials.clone(), store)),
             registry_mode: Mutex::new("quick".into()),
@@ -112,8 +116,38 @@ impl Drop for Starting<'_> {
     }
 }
 
+/// How the gateway is reached: through a tunnel Mini starts, or (direct mode) at the deployer's own https origin.
+enum Transport {
+    Tunnel(TunnelManager),
+    Direct(String),
+}
+
+impl Transport {
+    fn tunnel(&self) -> Option<&TunnelManager> {
+        match self {
+            Self::Tunnel(tunnel) => Some(tunnel),
+            Self::Direct(_) => None,
+        }
+    }
+
+    /// A direct gateway is up for as long as it runs: there is no connector to wait for.
+    fn is_up(&self) -> bool {
+        self.tunnel().is_none_or(|t| t.status().0.is_up())
+    }
+
+    fn public_url(&self) -> Option<String> {
+        match self {
+            Self::Tunnel(tunnel) => {
+                let (phase, url) = tunnel.status();
+                phase.is_up().then_some(url).flatten()
+            }
+            Self::Direct(origin) => Some(origin.clone()),
+        }
+    }
+}
+
 struct Runtime {
-    tunnel: TunnelManager,
+    transport: Transport,
     gateway: JoinHandle<()>,
     _provisioning: Option<provisioning::ProvisioningProxy>,
     port: u16,
@@ -152,10 +186,7 @@ impl Relay {
         if let Some(url) = self.url_override.lock().unwrap().clone() {
             return Some(url);
         }
-        self.runtime.lock().unwrap().as_ref().and_then(|r| {
-            let (phase, url) = r.tunnel.status();
-            phase.is_up().then_some(url).flatten()
-        })
+        self.runtime.lock().unwrap().as_ref().and_then(|r| r.transport.public_url())
     }
 
     /// The loopback port the gateway listens on while the relay runs: the link dials it for WebSocket streams, so
@@ -171,7 +202,16 @@ impl Relay {
     fn snapshot(&self, state: &S) -> anyhow::Result<Value> {
         let config = self.config(state)?;
         let runtime = self.runtime.lock().unwrap();
-        let tunnel = runtime.as_ref().map(|r| r.tunnel.snapshot());
+        let tunnel = runtime
+            .as_ref()
+            .and_then(|r| r.transport.tunnel())
+            .map(|t| t.snapshot());
+        let direct = runtime
+            .as_ref()
+            .and_then(|r| match &r.transport {
+                Transport::Direct(origin) => Some(origin.clone()),
+                Transport::Tunnel(_) => None,
+            });
         let error = self
             .error
             .lock()
@@ -182,6 +222,8 @@ impl Relay {
             "starting"
         } else if error.is_some() {
             "error"
+        } else if direct.is_some() {
+            "running"
         } else {
             match tunnel.as_ref().map(|s| s.phase) {
                 Some(TunnelPhase::Running) => "running",
@@ -191,7 +233,7 @@ impl Relay {
             }
         };
         Ok(json!({"config":config,"status": {
-            "state":phase,"url":tunnel.as_ref().and_then(|s| s.public_url.clone()),"error":error,
+            "state":phase,"url":tunnel.as_ref().and_then(|s| s.public_url.clone()).or(direct),"error":error,
             "logs":tunnel.as_ref().map(|s| s.logs.clone()).unwrap_or_default(),
             "tokenConfigured":!self.token.lock().unwrap().is_empty(),
             "originPort":runtime.as_ref().map(|r| r.port).unwrap_or(config.origin_port),
@@ -218,12 +260,12 @@ impl Relay {
         state: &S,
         mut cancelled: tokio::sync::watch::Receiver<()>,
     ) -> anyhow::Result<()> {
-        if self.runtime.lock().unwrap().as_ref().is_some_and(|r| r.tunnel.status().0.is_up()) {
+        if self.runtime.lock().unwrap().as_ref().is_some_and(|r| r.transport.is_up()) {
             return Ok(());
         }
-        // A named connector can restart at the same public origin without replacing devices.
+        // A named connector or a direct address can restart at the same public origin without replacing devices.
         // Quick connectors receive a different hostname and must pair again.
-        self.stop_runtime_locked(state, self.config(state)?.mode != "named")
+        self.stop_runtime_locked(state, self.config(state)?.mode == "quick")
             .await;
         self.starting.store(true, Ordering::Relaxed);
         self.changed.notify_one();
@@ -250,6 +292,9 @@ impl Relay {
     async fn prepare(&self, state: &S) -> anyhow::Result<Runtime> {
         let config = self.config(state)?;
         config.validate()?;
+        if config.mode == "direct" {
+            return self.prepare_direct(state, &config).await;
+        }
         let mode = if config.mode == "quick" {
             TunnelMode::Quick
         } else {
@@ -263,10 +308,7 @@ impl Relay {
                 public_url: format!("https://{}", config.public_hostname.to_ascii_lowercase()),
             }
         };
-        anyhow::ensure!(
-            config.origin_port != state.port(),
-            "Relay gateway must use a separate port from Mini."
-        );
+        ensure_separate_port(state, &config)?;
         let binary = tunnel::ensure_cloudflared(&state.profile, None).await?;
         let mut edge_addrs = Vec::new();
         let mut provisioning = None;
@@ -294,21 +336,7 @@ impl Relay {
                 provisioning = Some(provisioning::ProvisioningProxy::start(ips).await?);
             }
         }
-        let listener =
-            tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, config.origin_port))
-                .await
-                .map_err(|e| {
-                    anyhow::anyhow!("Cannot bind relay gateway port {}: {e}", config.origin_port)
-                })?;
-        let port = listener.local_addr()?.port();
-        let host = self
-            .router
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("Mini host is not ready."))?;
-        // Everything behind gateway::guard, plus the JSON RPC socket that dispatches into the same guarded router.
-        let app = rpc::router(state.clone(), host);
+        let (listener, port, app) = self.bind_gateway(state, &config).await?;
         let protocol = match config.tunnel_protocol.as_str() {
             "quic" => TunnelProtocol::Quic,
             "http2" => TunnelProtocol::Http2,
@@ -325,22 +353,48 @@ impl Relay {
         })
         .await?;
         tunnel.notify_status(self.changed.clone());
-        let gateway = tokio::spawn(async move {
-            if let Err(e) = axum::serve(
-                listener,
-                app.into_make_service_with_connect_info::<SocketAddr>(),
-            )
-            .await
-            {
-                tracing::warn!(error = %e, "relay gateway stopped");
-            }
-        });
         Ok(Runtime {
-            tunnel,
-            gateway,
+            transport: Transport::Tunnel(tunnel),
+            gateway: serve_gateway(listener, app),
             _provisioning: provisioning,
             port,
         })
+    }
+
+    /// Direct mode: no connector, DNS or sandbox. Only the loopback gateway starts; the deployer's own reverse proxy
+    /// forwards to it and the guard compares Host and Origin with the configured address.
+    async fn prepare_direct(&self, state: &S, config: &Config) -> anyhow::Result<Runtime> {
+        let origin = direct_origin(&config.public_url)?;
+        ensure_separate_port(state, config)?;
+        let (listener, port, app) = self.bind_gateway(state, config).await?;
+        Ok(Runtime {
+            transport: Transport::Direct(origin),
+            gateway: serve_gateway(listener, app),
+            _provisioning: None,
+            port,
+        })
+    }
+
+    async fn bind_gateway(
+        &self,
+        state: &S,
+        config: &Config,
+    ) -> anyhow::Result<(tokio::net::TcpListener, u16, Router)> {
+        let listener =
+            tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, config.origin_port))
+                .await
+                .map_err(|e| {
+                    anyhow::anyhow!("Cannot bind relay gateway port {}: {e}", config.origin_port)
+                })?;
+        let port = listener.local_addr()?.port();
+        let host = self
+            .router
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Mini host is not ready."))?;
+        // Everything behind gateway::guard, plus the JSON RPC socket that dispatches into the same guarded router.
+        Ok((listener, port, rpc::router(state.clone(), host)))
     }
 
     pub async fn stop(&self, state: &S) {
@@ -358,7 +412,9 @@ impl Relay {
         let runtime = self.runtime.lock().unwrap().take();
         if let Some(mut runtime) = runtime {
             runtime.gateway.abort();
-            let _ = runtime.tunnel.stop().await;
+            if let Transport::Tunnel(tunnel) = &mut runtime.transport {
+                let _ = tunnel.stop().await;
+            }
         }
         if revoke {
             self.sessions.lock().unwrap().clear(state);
@@ -373,7 +429,8 @@ impl Relay {
         if !self.registry.enabled() {
             return;
         }
-        let status = self.runtime.lock().unwrap().as_ref().map(|r| r.tunnel.status());
+        // A direct address is the deployer's own, never published to the persistent-link registry.
+        let status = self.runtime.lock().unwrap().as_ref().and_then(|r| r.transport.tunnel()).map(|t| t.status());
         let settling = self.starting.load(Ordering::Relaxed)
             || status.as_ref().is_some_and(|(phase, _)| matches!(phase, TunnelPhase::Starting | TunnelPhase::Reconnecting));
         let online = status.and_then(|(phase, url)| (phase == TunnelPhase::Running).then_some(url).flatten());
@@ -388,7 +445,7 @@ impl Relay {
 
     fn sync_awake(&self, state: &S) {
         let runtime = self.runtime.lock().unwrap();
-        let active = self.starting.load(Ordering::Relaxed) || runtime.as_ref().is_some_and(|r| r.tunnel.status().0.is_up());
+        let active = self.starting.load(Ordering::Relaxed) || runtime.as_ref().is_some_and(|r| r.transport.is_up());
         // The config is a database read: only an active relay, never the idle 250 ms tick, needs it.
         let enabled = active && self.config(state).is_ok_and(|c| c.prevent_sleep);
         let mut awake = self.awake.lock().unwrap();
@@ -461,6 +518,27 @@ pub(crate) fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
     });
 }
 
+fn ensure_separate_port(state: &S, config: &Config) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        config.origin_port != state.port(),
+        "Relay gateway must use a separate port from Mini."
+    );
+    Ok(())
+}
+
+fn serve_gateway(listener: tokio::net::TcpListener, app: Router) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        {
+            tracing::warn!(error = %e, "relay gateway stopped");
+        }
+    })
+}
+
 fn dns_engine(config: &Config) -> anyhow::Result<dns::DnsEngine> {
     let mut dns = dns::DnsConfig {
         protocol: serde_json::from_value(json!(config.dns_protocol))?,
@@ -523,14 +601,10 @@ async fn update(
             return Err(failure("Invalid tunnel token."));
         }
     }
-    let changed = s
-        .relay
-        .config(&s)
-        .map_err(failure)?
-        .connection_changed(&config)
-        || token.is_some();
-    let restart = changed
-        && s.relay.runtime.lock().unwrap().as_ref().is_some_and(|r| r.tunnel.status().0.is_up());
+    let old = s.relay.config(&s).map_err(failure)?;
+    let changed = old.connection_changed(&config) || token.is_some();
+    let restart = (old.transport_changed(&config) || token.is_some())
+        && s.relay.runtime.lock().unwrap().as_ref().is_some_and(|r| r.transport.is_up());
     if let Some(t) = token {
         let credentials = s.relay.credentials.clone();
         let store = s.store.clone();

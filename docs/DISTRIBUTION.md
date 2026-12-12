@@ -107,3 +107,104 @@ People and bots in different organizations can exchange mail and direct messages
 * **The signing key** is made on first start in the data folder (`federation-keys.json`, readable by the portal's user only). Back it up with the database. `mini portal federation-key --rotate --data DIR` starts a new key and keeps the old one published, so signatures made before the rotation still verify; `--revoke <id>` stops publishing a key that may have leaked (peers refuse it within the hour). Restart the portal afterwards.
 * **Outgoing requests** go only to public addresses: the portal refuses a peer that resolves to a loopback, private or link-local address (cloud metadata included), follows no redirects and uses no proxy. Let it make outbound HTTPS connections. Behind your own proxy, set `MINI_PORTAL_TRUST_PROXY=1` so the inbox's per-caller limit sees each peer's address rather than the proxy's. `--federation-insecure-local` lifts these limits for tests on one machine; the portal refuses it unless `--listen` is a loopback address. Never use it on a reachable server.
 * Undeliverable mail is retried for 5 days (1 minute, doubling to 1 hour); after that, or when the other side refuses it, the sender sees "Not delivered" in the conversation. The inbox is rate limited per portal and per sender; `MINI_PORTAL_RATE_LIMIT=off` turns that off with the other limits.
+
+## Run Mini on a server
+
+`mini serve` runs the whole Mini on a server without a window. Behind your own HTTPS address and the Portal's accounts, people open it in a browser and sign in with their Mini account's email and password. Before this, a deployed Mini showed only the small remote-control page. The pieces: an accounts server (the Portal above), the Mini host, and a reverse proxy that you run and that holds the certificate. Relay's gateway listens on `127.0.0.1:17411` only; never publish that port directly, and never change it to listen on another address.
+
+1. **Run the accounts server.** Follow "Run your own Portal" above (systemd or Docker). Register the operator with the setup code. The host connects to this Portal's public address, such as `https://accounts.example.com`.
+2. **Create the passphrase file, before the first start.** A server has no OS keystore, so a fresh Mini starts locked and the sign-in page says "Mini is locked" until the host can read a passphrase from a file. Create it first. It holds one line, the passphrase, readable only by the service. The first line makes the `mini` user and group that the service runs as and the file belongs to:
+
+   ```sh
+   sudo useradd --system --home-dir /var/lib/mini-host --shell /usr/sbin/nologin mini
+   sudo install -d -m 750 -o root -g mini /etc/mini
+   sudo install -m 640 -o root -g mini /dev/stdin /etc/mini/passphrase
+   ```
+
+   Type the passphrase, then press Ctrl-D. (With `MINI_KEYSTORE=keyfile` the key is kept in a plain file in the data folder instead, unencrypted beside the data. That is weaker; the passphrase file is the way to run a server.) For Docker, see "Starting unattended" below.
+3. **Start the host.** Use a headless build of the same version as the Portal (`scripts/build.sh --headless`), or the `host` stage of the Docker image.
+   * systemd: install `packaging/systemd/mini-host.service` like the Portal's unit (it runs `mini serve` as the `mini` user from step 2, data in `/var/lib/mini-host`), then `sudo systemctl enable --now mini-host`.
+   * Docker: `docker build -f packaging/docker/Dockerfile --target host -t mini-host .`, or use the compose example below. The data is the volume `/data` (`MINI_HOME`).
+   * By hand: `mini serve [--port N] [--profile DIR]`. The profile folder defaults to `$MINI_HOME`. There is no separate data-folder flag.
+
+   The `mini relay` commands below talk to the running host through its profile folder, so run them as the same user with the same `MINI_HOME` (or `--profile DIR`). With the unit above: `sudo -u mini env MINI_HOME=/var/lib/mini-host mini relay ...`. With compose: `docker compose -f packaging/docker/compose.example.yml exec host mini relay ...`.
+4. **Start Relay in direct mode.** Give it the public HTTPS address people will type:
+
+   ```sh
+   mini relay start --direct https://mini.example.com --auto
+   ```
+
+   This saves the address as the Relay connection and starts Relay. No tunnel and no `cloudflared` are involved. `--auto` starts Relay again whenever the host starts. The address must be `https://host` or `https://host:port`, with no path (see "HTTPS only" below).
+5. **Put the proxy in front.** Your proxy terminates TLS for that hostname and forwards to `127.0.0.1:17411`. With Caddy:
+
+   ```
+   mini.example.com {
+       reverse_proxy 127.0.0.1:17411 {
+           flush_interval -1
+       }
+   }
+   ```
+
+   `flush_interval -1` sends event streams on as they arrive. Caddy passes the `Host` header and WebSockets through by default. For nginx, see "The Host header" below.
+6. **Connect the host to the accounts server.** The host has no command for this; it is done in Mini's own screens. Make a pairing link on the server and open it in a browser:
+
+   ```sh
+   mini relay pair
+   ```
+
+   The link opens the full Mini in the browser and works for 5 minutes, once. There, go to Settings > Accounts > Connect a portal and sign in to the accounts server with the operator's email and password.
+7. **Open the address and sign in.** Open `https://mini.example.com` in a new browser window and enter that account's email and password. If the host is connected to more than one account, pick the one that signs in under Sign-in account on the Relay page, or add `--account <id>` to the `mini relay start --direct ...` command from step 4. With exactly one connected account, nothing more is needed.
+
+Connecting a second account or disconnecting one is refused from a browser session. Do it on the server: `mini accounts list` shows each connected account's id, then `mini accounts disconnect <id>` removes it (run both as the service user with the same `MINI_HOME`, like `mini relay`). Changing the sign-in account signs out every browser session and forgets remembered devices.
+
+A compose example with the Portal, the host and Caddy is in `packaging/docker/compose.example.yml` and `packaging/docker/Caddyfile.example`. Replace the two placeholder hostnames (`accounts.example.com`, `mini.example.com`) in both files. Caddy shares the host container's network namespace, because the gateway listens on loopback only; that is why ports 80 and 443 are published on the `host` service. After `docker compose -f packaging/docker/compose.example.yml up -d --build`, continue with steps 4, 6 and 7. Create `packaging/docker/secrets/mini_passphrase.txt` before the `up` command, or it fails (see "Starting unattended").
+
+### HTTPS only
+
+Direct mode accepts an `https://` address only, and the browser sign-in refuses plain `http://`. The login cookie is `Secure` and carries the `__Host-` prefix, so browsers store it only for an HTTPS site; over `http://` nobody could stay signed in, and a password would cross the network in the clear. Terminate TLS at your proxy and give Mini the `https://` address. Mini rejects an address with a path, query, fragment or login in it (`https://mini.example.com/app` is refused).
+
+### The Host header
+
+The gateway refuses any request whose `Host` header is not exactly the host in the address you gave it, including the port when it is not 443. So the proxy must forward the `Host` header it received, unchanged. Caddy does this without extra lines. For nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name mini.example.com;
+    # ssl_certificate and ssl_certificate_key here
+
+    location / {
+        proxy_pass http://127.0.0.1:17411;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;            # use $http_host instead if the public address has a port, such as :8443
+        proxy_buffering off;                    # event streams must not be buffered
+        proxy_set_header Upgrade $http_upgrade; # WebSockets
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+With a public address like `https://mini.example.com:8443`, the browser sends `Host: mini.example.com:8443`; `$host` drops the port, so use `$http_host` there. A wrong `Host` is answered with 403.
+
+### Starting unattended
+
+If Mini protects its data with a passphrase, a headless host starts locked and does not prompt. On a server, which has no OS keystore, this is always the case, so the passphrase file is required, not optional. While it is locked it cannot sign anyone in: the sign-in page says "Mini is locked." To unlock without a person, point `MINI_PASSPHRASE_FILE` at a file whose one line is the passphrase. The host reads that file to unlock itself.
+
+* systemd: `mini-host.service` already sets `Environment=MINI_PASSPHRASE_FILE=/etc/mini/passphrase`; the file must exist before the first start (step 2). Make the file owned by root and readable by the service's group only: `sudo install -d -m 750 -o root -g mini /etc/mini`, then a file `/etc/mini/passphrase` with owner `root`, group `mini` and mode `640`.
+* Docker: the compose example reads it from a Docker secret at `/run/secrets/mini_passphrase`. `docker compose up` fails if `packaging/docker/secrets/mini_passphrase.txt` does not exist. Create it before the `up` command, keep it out of version control, and make it readable by uid 10001: `install -d packaging/docker/secrets && printf 'your passphrase\n' > packaging/docker/secrets/mini_passphrase.txt && sudo chown 10001 packaging/docker/secrets/mini_passphrase.txt && chmod 400 packaging/docker/secrets/mini_passphrase.txt`.
+
+Anyone who can read that file can unlock the Mini's data, so treat it like the data itself.
+
+### Wrong passwords
+
+Wrong answers are counted by the host, across all addresses together (only one account can sign in, and behind a proxy every request seems to come from the proxy). After five wrong answers, the next attempt must wait 30 seconds; each further wrong answer doubles the wait (60, 120, 240, 480 seconds) up to 15 minutes. During a wait the page shows the time left (the server answers 429). A correct password resets the count. Each failure and each lockout is written to the host's log.
+
+Pairing links, remembered devices and sessions that are already signed in are not affected by the count. That also means someone who keeps guessing can keep you out of the password form. If you are locked out, run `mini relay pair` on the server (see step 6); a pairing link is never throttled. Open it, and you are in with a full session. There is no reset command.
+
+### What a browser does not get
+
+The browser shows the same Mini; some things belong to the machine and are not there:
+
+* the tray icon, global keyboard shortcuts, window tiling and the native file picker;
+* embedded web pages show the existing preview frame;
+* notifications are off by default on a headless host.

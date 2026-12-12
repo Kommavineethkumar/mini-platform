@@ -55,6 +55,8 @@ import { lassoSelection } from "../state/lasso";
 import { attachStage, shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { actionSource } from "./palette/actionSource";
+import { commandFor, pluginCommands } from "../state/contributions";
+import { addOnReadFailed, READ_RETRY_MS, refreshAddOnHosts } from "../state/addOnLoad";
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
@@ -218,7 +220,9 @@ export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   const needs = (appId: string) => needsComputerApp(appId);
   for (const a of offeredHere(actions, (x) => x.appId, needs, phone)) {
     const source = actionSource(a.appId, apps.value);
-    out.push({ id: `action:${a.id}`, kind: "action", title: a.title, sub: source ? `${source} · ${a.id}` : a.id, keywords: [a.description ?? "", a.appName ?? "", source ?? ""].filter(Boolean), icon: "zap", data: a });
+    const named = commandFor(a.appId, a.id);
+    const unread = addOnReadFailed.peek().has(a.appId);
+    out.push({ id: `action:${a.id}`, kind: "action", title: named?.title ?? a.title, sub: [source ? `${source} · ${a.id}` : a.id, unread ? "its commands could not be read" : ""].filter(Boolean).join(" · "), keywords: [named?.description ?? a.description ?? "", a.appName ?? "", source ?? "", ...(named ? [a.title] : [])].filter(Boolean), icon: "zap", data: a });
   }
   for (const a of offeredHere(launcherApps.value, (x) => x.id, needs, phone)) {
     out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
@@ -606,8 +610,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
   useEffect(loadFull, [catalogVersion.value, actionKey]);
 
+  // Plugins name commands for the palette in their manifests; the slim app rows leave those out, so read them once per version.
+  useEffect(() => {
+    void refreshAddOnHosts(apps.value, (id) => api.app(id));
+    // A failed read is retried once its wait is over, even if no app changes meanwhile.
+    if (!addOnReadFailed.value.size) return;
+    const t = setTimeout(() => { void refreshAddOnHosts(apps.value, (id) => api.app(id)); }, READ_RETRY_MS + 50);
+    return () => clearTimeout(t);
+  }, [apps.value, addOnReadFailed.value]);
   const phone = phoneMode.value;
-  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, phone]);
+  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);
@@ -1016,7 +1028,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const go = (asked: boolean) => {
       close();
       if (standalone) { dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload, ...(asked ? { asked: true } : {}) }); return; }
-      void runAction(a, payload, asked ? { asked: true } : {});
+      void runAction(a, payload, asked ? { asked: true, viaBar: true } : { viaBar: true });
     };
     // An action that sends data out or deletes asks once first, as it does from its own row (SRC-06).
     if (isRisky(a) && cur) { const act = a; setAsk({ itemId: cur.id, sentence: riskSentence(act), label: `Run ${act.title}`, danger: act.sideEffect === "destructive", go: () => go(true) }); return; }
@@ -1054,7 +1066,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (plan.kind === "confirm") { setConfirm({ itemId: opts.pastedId ?? `action:${a.id}`, action: a, input: payload }); return; }
     close();
     if (standalone) dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload });
-    else void runAction(a, payload);
+    else void runAction(a, payload, { viaBar: true });
   };
   /** A slim row (no input schema) was picked before the host's full list arrived: wait for that list, then run its full row. */
   const runOnceFull = async (a: ActionInfo, opts: { fromList?: boolean }) => {
@@ -1073,7 +1085,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!c) return;
     close();
     if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input, asked: true }); return; }
-    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true } : { asked: true });
+    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true } : { asked: true, viaBar: true });
     // A pasted line that ran: Mini points at the control on screen that runs the same action (PastedHand.tsx). It only shows.
     if (isPastedRow(c.itemId)) {
       const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
@@ -1089,7 +1101,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const from = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect?.() ?? null;
     const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
     close();
-    if (!performPasted(run, () => runAction(c.action, c.input, { asked: true }), from)) toast("The button is no longer on screen, so the pasted line did not run.", { icon: "info" });
+    if (!performPasted(run, () => runAction(c.action, c.input, { asked: true, viaBar: true }), from)) toast("The button is no longer on screen, so the pasted line did not run.", { icon: "info" });
   };
   /** The bar's one undo, on the person's press (Return, a click, ⌘Z or the detail's button). One that deletes or sends
    *  waits for the confirm step's own press, as any such action in the bar does; the rest run now. */
@@ -1321,7 +1333,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         }
         close();
         if (standalone) dispatchPalettePayload({ kind: "action", actionId: d.action.id, title: d.action.title, input: d.input, ...(opts.asked ? { asked: true } : {}) });
-        else void runAction(d.action, d.input, opts.asked ? { asked: true } : {});
+        else void runAction(d.action, d.input, opts.asked ? { asked: true, viaBar: true } : { viaBar: true });
         return;
       }
     }
@@ -1606,7 +1618,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             <div class="muted" style={{ fontSize: textPx(12.5) }}>{ans.action.title} answered this in {ans.appName}. Kept in this window for 30 minutes at most and never saved.</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button kind="primary" size="sm" icon="copy" onClick={() => run(cur)}>Copy the answer</Button>
-              {now && again && <Button size="sm" icon="history" onClick={() => { close(); void runAction(now, again); }}>Ask again</Button>}
+              {now && again && <Button size="sm" icon="history" onClick={() => { close(); void runAction(now, again, { viaBar: true }); }}>Ask again</Button>}
               <Button size="sm" label={`Forget the answer from ${ans.action.title}`} onClick={() => { forgetBarAnswer(ans.id); setSaid("Forgot that answer."); input.current?.focus(); }}>Forget</Button>
             </div>
           </div>

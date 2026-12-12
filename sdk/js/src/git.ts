@@ -1,6 +1,6 @@
 // Typed helpers over `host.git` (crates/mini-caps/src/git.rs). Reading ops work with `mode: "r"`; the rest need "rw".
 import type {
-  GitHunkOptions, GitBranch, GitCommit, GitDiff, GitDiffOptions, GitStatus, GitWorktree, GitWorktreeAddOptions, GitWorktreeAdded, GitWorktreeRemoveOptions,
+  GitHunkOptions, GitBranch, GitCommit, GitDiff, GitDiffOptions, GitStatus, GitWorktree, GitWorktreeAddOptions, GitWorktreeAdded, GitWorktreeRemoveOptions, GitMergeOptions, GitMerged,
 } from "@mini/types";
 import type { CapCaller } from "./caps";
 
@@ -23,6 +23,8 @@ export interface Git {
   commit(opts: Repo & { message: string; all?: boolean; paths?: string[]; allowEmpty?: boolean }): Promise<GitCommit>;
   worktreeAdd(opts: GitWorktreeAddOptions): Promise<GitWorktreeAdded>;
   worktreeRemove(opts: GitWorktreeRemoveOptions): Promise<{ removed: boolean; path: string; branch?: string; branchDeleted: boolean }>;
+  /** Merge a local branch into the one checked out in `repo`. A merge that clashes is undone and throws a conflict naming the files. */
+  merge(opts: GitMergeOptions): Promise<GitMerged>;
 }
 
 export const makeGit = (c: CapCaller): Git => ({
@@ -40,4 +42,5 @@ export const makeGit = (c: CapCaller): Git => ({
   async commit(o) { const r = await c.cap<{ commit: GitCommit }>("host.git", "commit", o); return r.commit; },
   worktreeAdd: (o) => c.cap("host.git", "worktreeAdd", o),
   worktreeRemove: (o) => c.cap("host.git", "worktreeRemove", o),
+  merge: (o) => c.cap("host.git", "merge", o),
 });

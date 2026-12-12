@@ -56,6 +56,45 @@ export function isTrueFirstRun(a: { savedPanes: number; seen: boolean; hasRecent
   return a.savedPanes === 0 && !a.seen && !a.hasRecents;
 }
 
+/** `?firstrun=1` on the shell's address shows the first-run choice again for a demo or a screenshot, whatever this profile has seen. Saved panes still win. */
+export function firstRunForced(search: string): boolean {
+  return new URLSearchParams(search).get("firstrun") === "1";
+}
+
+/**
+ * How an empty pane names a closed view of an installed app: the view's own title after the app's name, so two views of
+ * one app tell apart, and the app's name alone when the view carries none. Null when the app or the view is gone.
+ */
+export function recentViewName(app: { name: string; views: readonly { id: string; title?: string }[] } | undefined, viewId: string): string | null {
+  if (!app) return null;
+  const view = app.views.find((v) => v.id === viewId);
+  if (!view) return null;
+  return view.title && view.title !== app.name ? `${app.name} · ${view.title}` : app.name;
+}
+
+export interface EmptyRecent { appId: string; viewId: string; params?: unknown; name: string }
+
+/**
+ * What an empty pane offers to bring back: recently closed views that can still be named (`nameOf` says null for an app
+ * that is gone) and are not already open, newest first.
+ */
+export function emptyPaneRecents(
+  recents: readonly { appId: string; viewId: string; params?: unknown }[],
+  open: readonly { appId: string; viewId: string }[],
+  nameOf: (appId: string, viewId: string) => string | null,
+  limit = 3,
+): EmptyRecent[] {
+  const out: EmptyRecent[] = [];
+  for (const r of recents) {
+    if (open.some((o) => o.appId === r.appId && o.viewId === r.viewId)) continue;
+    const name = nameOf(r.appId, r.viewId);
+    if (!name) continue;
+    out.push({ ...r, name });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 export interface FirstRunChoice { appId: string; name: string }
 const FIRST_RUN_ORDER = ["browser", "editor", "agent"] as const;
 
@@ -67,6 +106,11 @@ export function firstRunChoices(apps: readonly { id: string; name: string }[]): 
     if (a) out.push({ appId: a.id, name: a.name });
   }
   return out;
+}
+
+/** The Agent among the choices, when it can be opened: where a true first run lands. */
+export function firstRunAgent(offer: readonly FirstRunChoice[]): FirstRunChoice | undefined {
+  return offer.find((c) => c.appId.split(".").pop() === "agent");
 }
 
 /** Sentence for a saved layout that was just applied. */

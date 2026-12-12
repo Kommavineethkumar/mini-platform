@@ -25,10 +25,11 @@ it.each(["typing", "choosing a teammate"])("sends exactly what is in the Canvas 
     input.dispatchEvent(new Event("input", { bubbles: true }));
   };
   await act(() => type(edit === "typing" ? "Old wording" : "Ready for @Rev"));
-  const submit = [...root.querySelectorAll("button")].find(b => b.textContent === "Send")!;
+  const submit = [...root.querySelectorAll("button")].find(b => b.textContent === "Send");
+  if (!submit) throw new Error("no Send button");
   await act(() => {
     if (edit === "typing") type("Revised wording");
-    else root.querySelector('[role="option"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    else root.querySelector('[role="option"]')?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     submit.click();
     submit.click();
   });
@@ -244,4 +245,25 @@ it("keeps Canvas room chat open when Escape repeats after dismissing mentions", 
   expect(send).not.toHaveBeenCalled();
   await act(() => { pressEscape(); });
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("fades the message log at the edge that hides messages", async () => {
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(600);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [], dismissRefusal: async () => true, me: "user:usr_me",
+    names: {}, unread: 0, send: async () => undefined,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  document.body.append(root);
+  await act(() => render(<ChatPanel chat={chat} peers={[]} onClose={() => {}} />, root));
+  const log = root.querySelector<HTMLElement>('[role="log"] > ol');
+  if (!log) throw new Error("the message log is missing");
+  expect(log.classList.contains("mini-scroll-fade")).toBe(true);
+  // The log sits at the bottom after mount (scrollTop is not clamped by happy-dom), so the edge above is the hidden one.
+  log.scrollTop = 250;
+  await act(async () => { log.dispatchEvent(new Event("scroll")); });
+  expect(log.dataset.more).toBe("both");
+  vi.restoreAllMocks();
 });

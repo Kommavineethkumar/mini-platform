@@ -44,6 +44,7 @@ import { selectionSeamPlace } from "../state/seamQuote";
 import { BROWSER_APP } from "../state/layoutEditSites";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
+import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings } from "./settingsPush";
 import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
 import { tailWatched } from "../state/pointerTailStore";
@@ -123,7 +124,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const ref = useRef<HTMLIFrameElement>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [err, setErr] = useState("");
-  const [attempt, setAttempt] = useState(0);
+  // Reload by the user (Reload / Try again) plus reloads the host asked for when `mini app dev` linked this app again.
+  const [retried, setAttempt] = useState(0);
+  const attempt = retried + (appReloads.value[app.id] ?? 0);
+  useEffect(() => { wireAppReloads(); }, []);
   // The app's page threw after it loaded (`app.error`, sent by the SDK runtime). While it still shows something it gets a quiet
   // notice over the page, which stays; a page left blank gets the error state. Dismissing the notice silences the page until it is reloaded.
   const [fault, setFault] = useState<{ blank: boolean; message: string; again?: boolean } | null>(null);

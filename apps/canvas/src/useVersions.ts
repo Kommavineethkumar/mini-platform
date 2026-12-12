@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import type { CanvasRoom } from "./collab";
 import { newReply, noteId, type Author, type Note, type ThreadId } from "./feedback";
-import type { Doc, DocOp, ShapeId, Tree } from "./model";
+import { isBox, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
 import {
   AGENT_ASK, VERSIONS_ROOM, frameLabel, miniAuthor, newVersion, parseProposal, receiptText, roomFits, validVersion,
   versionId, versionLabel, versionOps, type Brief, type Proposal, type Version, type VersionId,
@@ -122,7 +122,7 @@ export interface PlaceDeps {
 /** Place a draft: the frame beside the original, its record, then the receipts. Returns the new frame or why it could not. */
 export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; receipts: number; problem?: string } | { problem: string }> {
   const old = d.doc.get(d.proposal.frame);
-  if (old?.kind !== "frame") return { problem: "The frame this version answers was removed." };
+  if (!isBox(old) || old.kind !== "frame") return { problem: "The frame this version answers was removed." };
   if (!roomFits(d.count, d.proposal.shapes.length + 1)) return { problem: "This canvas is too full to hold another version. Delete some shapes first." };
   const label = versionLabel(frameLabel(old), d.round + 1);
   const made = versionOps(d.doc, d.tree, d.proposal, label, d.nextId);

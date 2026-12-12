@@ -5,6 +5,7 @@
 //! one real-time control plane for `dev.mini.remote` (dock Touch Bar, detached window, and paired
 //! mobile clients over direct links or a Portal Relay).
 
+mod pty;
 #[path = "relay/remote_access.rs"]
 mod remote_access;
 mod snapshot;
@@ -180,6 +181,7 @@ pub struct Hub {
     shell: Mutex<Option<ShellMirror>>,
     relay_shells: Mutex<HashMap<String, RelayShellEntry>>,
     pairing: Mutex<Option<ActivePairing>>,
+    terminals: pty::Attachments,
     pairing_generation: AtomicU64,
     change_notify: Arc<Notify>,
     sse_tx: broadcast::Sender<String>,
@@ -203,6 +205,7 @@ impl Default for Hub {
             shell: Mutex::new(None),
             relay_shells: Mutex::new(HashMap::new()),
             pairing: Mutex::new(None),
+            terminals: pty::Attachments::default(),
             pairing_generation: AtomicU64::new(0),
             change_notify: Arc::new(Notify::new()),
             sse_tx,
@@ -485,6 +488,10 @@ pub async fn execute_remote_command_for(
                 .map_err(|_| err(ErrorCode::InvalidInput, "Invalid request decision."))?;
             let note = cmd.get("note").and_then(Value::as_str).map(String::from);
             let answer = cmd.get("answer").cloned();
+            // A phone asking to see a terminal is not the one to let itself in: that answer is given on the computer.
+            if via_paired && pty::is_attach_request(state, request_id) {
+                return Err(forbidden("Allow this on your computer."));
+            }
             // A paired phone decides as the phone (or its lock screen): Allow once or Don't allow only (spec 5.11, S7).
             // The command line decides as the command line, as on `/api/v1/requests/{id}/decide`: this route is no way round it.
             let via = if via_paired {
@@ -1619,6 +1626,10 @@ fn direct_router(state: S) -> Router {
             "/api/v1/remote/client/{session}/events",
             get(http_direct_events),
         )
+        .route("/api/v1/remote/client/{session}/terminal/attach", post(pty::http_attach))
+        .route("/api/v1/remote/client/{session}/terminal/{attach}", delete(pty::http_cancel))
+        .route("/api/v1/remote/client/{session}/terminal/{attach}/stream", get(pty::http_stream))
+        .route("/api/v1/remote/client/{session}/terminal/{attach}/input", post(pty::http_input))
         .route("/remote/{session}", get(http_direct_ui_index))
         .route("/remote/{session}/", get(http_direct_ui_index))
         .route("/remote/{session}/{*path}", get(http_direct_ui_path))
@@ -2168,6 +2179,23 @@ async fn http_direct_command(
     Ok(Json(out))
 }
 
+/// Whether a phone still holds access: `Ok(expires_at)` while it does, otherwise why it lost it, in the phone's terms:
+/// sharing ended on the computer (`"stopped"`), this phone was removed (`"revoked"`), or its own access timed out
+/// (`"expired"`).
+fn device_standing(state: &S, session_id: &str, token_hash: &str) -> Result<i64, &'static str> {
+    let guard = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+    let p = guard.as_ref().filter(|p| p.session_id == session_id).ok_or("stopped")?;
+    let d = p
+        .direct_devices
+        .iter()
+        .find(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
+        .ok_or("revoked")?;
+    if d.expires_at <= now_ms() {
+        return Err("expired");
+    }
+    Ok(d.expires_at)
+}
+
 async fn http_direct_events(
     State(s): State<S>,
     Path(session_id): Path<String>,
@@ -2201,16 +2229,11 @@ async fn http_direct_events(
             // Why the phone lost access, in the phone's terms: sharing ended on the computer ("stopped"), this phone
             // was removed ("revoked"), or its own access timed out ("expired"). `None` means it is still paired, until
             // `expires_at`.
-            let (ended, expires_at): (Option<&'static [u8]>, i64) = {
-                let guard = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
-                match guard.as_ref().filter(|p| p.session_id == sid2) {
-                    None => (Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"stopped\"}\n\n"), 0),
-                    Some(p) => match p.direct_devices.iter().find(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes())) {
-                        None => (Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n"), 0),
-                        Some(d) if d.expires_at <= now_ms() => (Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n"), 0),
-                        Some(d) => (None, d.expires_at),
-                    },
-                }
+            let (ended, expires_at): (Option<&'static [u8]>, i64) = match device_standing(&s2, &sid2, &token_hash) {
+                Ok(expires_at) => (None, expires_at),
+                Err("stopped") => (Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"stopped\"}\n\n"), 0),
+                Err("expired") => (Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n"), 0),
+                Err(_) => (Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n"), 0),
             };
             if let Some(event) = ended {
                 let _ = tx.send(axum::body::Bytes::from_static(event)).await;
@@ -3251,12 +3274,24 @@ mod tests {
     async fn paired_host(
         dir: &std::path::Path,
     ) -> (crate::Host, watch::Sender<bool>, String, HeaderMap) {
-        let host = crate::HostBuilder::new(dir.join("host"))
+        paired_host_with(dir, None, None, &[]).await
+    }
+
+    /// [`paired_host`] with a terminal backend and a pairing scope (default `full`) naming `apps` for `selected_apps`.
+    pub(super) async fn paired_host_with(
+        dir: &std::path::Path,
+        pty: Option<Arc<dyn crate::PtyApi>>,
+        scope: Option<&str>,
+        apps: &[&str],
+    ) -> (crate::Host, watch::Sender<bool>, String, HeaderMap) {
+        let mut builder = crate::HostBuilder::new(dir.join("host"))
             .memory_keystore()
             .port(0)
-            .ui_dir(None)
-            .build()
-            .unwrap();
+            .ui_dir(None);
+        if let Some(pty) = pty {
+            builder = builder.pty(pty);
+        }
+        let host = builder.build().unwrap();
         let (stop_tx, stop_rx) = watch::channel(false);
         spawn(host.state.clone(), stop_rx);
         let caller = crate::auth::resolve(&host.state, host.shell_token())
@@ -3268,6 +3303,8 @@ mod tests {
                 mode: Some("direct".into()),
                 public_host_url: Some("http://phone-test.example".into()),
                 device_ttl_minutes: Some(60),
+                scope: scope.map(Into::into),
+                selected_apps: apps.iter().map(|a| a.to_string()).collect(),
                 ..Default::default()
             }),
         )

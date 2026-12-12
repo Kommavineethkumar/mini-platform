@@ -155,10 +155,14 @@ An Issue opens when a soft `bad` signal occurs in 2 of the scope's last 5 runs, 
 
 - **Default: off** as a plain Agent setting (author's call; see Calls made). A plain setting avoids the cross-lane `ui/shell/src/state/labs.ts` change; a Labs row (precedents `labsNightCrew`, `labsWakeLater`, `manifest.json:3407,3435`, `labs.ts:801-848`) is the alternative. Graduate to default-on after one release if false-alarm data is clean.
 - **Channel:** the island "needs" state, so host do-not-disturb and native rules apply. Path: `loop.ts:1141-1143` (`island` helper), `loop.ts:1567`, `platform/worker.ts:149-150` into `ctx.cap("notify","island",...)`. The island is the only built-in default push; a circuit opening and dead letters emit nothing today. User command hooks (`hook-config.ts`, Stop/Notification) are a separate opt-in channel and never see those events. First-party notifications are not exempt: under DND (`dnd.enabled/until`) or system DND only `urgent` passes, and island text here is not urgent, so DND wins (`docs/CONTRACT.md:804,835`). Native banners are off by default, limited to 6 an hour per app, and show a neutral `glance` line unless Show details is on. User hooks are not exempt either; they simply never see these events.
+- Amended 2026-12-12 (stage 4): the channel is a declared top-bar activity (`topbar.activities`, priority `high`, never `urgent`) fired through a disabled `rh.alert.*` schedule entry (`schedule/run`, then the entry is removed), not the island "needs" path named above. Why: the host's do-not-disturb gate covers declared activities and native banners (`delivery.rs`, `proactive.rs`) and does not cover `notify/*`, so the island path would not have been silent. A drop under do-not-disturb is still not retried or queued.
 - **Triggers (deterministic only):** circuit opened; dead letter exhausted; an unattended run failed. Never judged hits. Never foreground chats.
 - **Throttle:** one per issue per 6 h; one per bot per hour; at most 3-5 per hour per device; coalesced into "N things need a look".
+- Amended 2026-12-12 (stage 4): the per-issue, per-bot and per-device limits are unchanged; "coalesced into 'N things need a look'" becomes: several things at once are one alert reading "Several things need a look", because a schedule event carries only `{ id, status, at }` and a declared text cannot hold a count.
 - **Text:** closed templates, no run text.
+- Amended 2026-12-12 (stage 4): the text is closed templates, no run text, and no bot name and no count until the host lets a worker pass event data (CR RH4).
 - **Consent text:** the manifest `notify` reason, "Show progress in the island." (`manifest.json:3123-3125`), must be widened to cover this.
+  - Amended 2026-12-12 (stage 4): the `notify` reason was widened in stage 3 (manifest 1.15.0; Amended 2026-12-12 (stage 5): 1.17.0 is the first release over origin/main that carries it) to "Show progress in the island, and, if you turn on failure alerts, tell you when a bot fails while you are away." The alert itself is a declared top-bar activity and does not use `notify`; `notify` is auto-granted (`AUTO_GRANTED` in `crates/mini-contract/src/lib.rs`), so the 1.17.0 bump delivers the new manifest content and does not re-prompt consent.
 
 ### 6. Version and cost stamps
 
@@ -178,6 +182,8 @@ No global cheap model exists today. Related, but not it: `memoryDreamModel` (`me
 3. Otherwise none, and the layer stays rule-only. Never fall back to the chat's own model. Exclude `local_agent`.
 An explicit Ollama model counts $0 against the cap.
 
+Amended 2026-12-12 (stage 5): auto-pick only proposes. Spending needs the stored `backgroundModel`; an explicit id offered by two providers is refused as ambiguous. Per-call upper bounds use the larger figure of each range above (judge 3,000 in and 400 out; Diagnose 6,000 in and 1,200 out), and these bounds, the digest budgets and the byte-per-token estimate live in `THRESHOLDS` (`bg*` keys in `core/run-health.ts`).
+
 **Cap.** `backgroundDailyBudgetUsd`, default $0.25 (0 = off). Reserve-then-settle through atomic KV in a shared day ledger. A typed `BgCapReached` ends the call with "skipped". A manual Diagnose may go to 2× the cap after an explicit "Run anyway for about $0.01".
 
 **Per-call limits.** Judge ~1,500-3,000 tokens in, 300-400 out. Diagnose ~6,000 in, 700-1,200 out.
@@ -186,11 +192,13 @@ An explicit Ollama model counts $0 against the cap.
 
 **Visible spend.** "Background AI today: $x of $y" in Settings and the Issues header. Every spending button says "Uses <model> · about $0.003".
 
+Amended 2026-12-12 (stage 5): the line is on the Issues tab's header row and in a read-only Settings entry (Apps, Background AI: a `settings-page` surface, because the host does not let a surface token save settings). The switch, the model choice and the preview are in the Issues tab.
+
 **Not done here.** The host has task-keyed routing (`core:models/routing`) but the agent never sends `task`; adopting it needs a shell `ROUTING_TASKS` row and a `task` field on `CompleteRequest`, filed as a change request. The org gateway meter (`docs/PORTAL_API.md:1051-1058`, table `org_gateway_usage` keyed by org/workspace/user/day) has no purpose, run or signal dimension, so background spend cannot be read back from the portal, and the local ledger is the source of truth. Compaction uses the run's model and bot drafting uses the caller's model unpriced; both stay as they are.
 
 ### 9. Judged and custom signals
 
-Judged presets: task_incomplete, unsupported_claim, ignored_instruction, needless_refusal, looping, user_frustrated. Plus up to 5 custom yes/no questions per person (≤200 chars). One call per run covers all of them. It runs on finished runs with ≥2 steps or tool-using chats, at most 20-40 calls a day, queued and run outside the settle hook. Hits need confidence ≥0.7, are capped at severity 2, never alert, never go to the portal, and show as "Mini thinks…" with the model name and a "Not right" button (3 presses mute that signal in that scope).
+Judged presets: task_incomplete, unsupported_claim, ignored_instruction, needless_refusal, looping, user_frustrated. Plus up to 5 custom yes/no questions per person (≤200 chars). One call per run covers all of them. It runs on finished runs with ≥2 steps or tool-using chats, at most 20-40 calls a day (Amended 2026-12-12 (stage 5): this limit is stage 7a's to build, and 7a adds a `v: 2` ledger for it; stage 5's per-day ledger counts money only), queued and run outside the settle hook. Hits need confidence ≥0.7, are capped at severity 2, never alert, never go to the portal, and show as "Mini thinks…" with the model name and a "Not right" button (3 presses mute that signal in that scope).
 
 ### 10. Dry-run of an edit (bots)
 
@@ -223,7 +231,12 @@ User-triggered, shows a cost estimate, uses the background model. For a **bot**,
 | Run health (rule signals, Noticed marker, Issues) | on | chats and bots; a kill setting plus "Clear run health data" |
 | Let Mini read finished runs with a cheaper model | **off** | judged, custom, Diagnose; has "Preview a digest" |
 | Failure alerts | **off** | circuit, dead letter, unattended failure |
+| Let chats report problems (reportIssueChats) | **off** | chats only; bots have report_issue whenever Run health is on |
 | Share health counts with my team | **off** | portal only; also needs org policy |
+
+Amended 2026-12-12 (stage 4): this is the fifth switch; Run health off also turns off report_issue for everyone, the "The agent said..." display and the version and cost strip.
+
+Amended 2026-12-12 (stage 5): the settings behind the "Let Mini read finished runs with a cheaper model" row are `backgroundAi` (the switch, off by default), `backgroundModel` (the model id, empty until chosen) and `backgroundDailyBudgetUsd` (a string, `0` meaning off). Stage 5 builds the resolver, the cap, the spend line and the preview, but the switch has no effect until stages 7a/7b add the first background call. A call also needs the person's confirmation of the model with its price (`bg:consent`, written by the Issues tab's consent step: a model typed in Settings is not used until then; Call 16).
 
 Rule signals are on by default so chat users get them without a Labs flag. The one spend switch is what makes rollback simple: turning it off stops all model calls.
 
@@ -300,6 +313,7 @@ Three disagreeing health vocabularies today (`ui/bots/Fleet.tsx` `fleetTone` :20
  Island:  "Daily digest bot paused after 3 failures."   (closed text, no run content)
  Island:  "3 things need a look."
 ```
+Alerts, if on (texts as amended in section 5: no bot name and no count, "Several things need a look").
 Edit flow: "Check this change" shows an estimate, then:
 ```
  5 past inputs     before   after
@@ -405,9 +419,10 @@ Each is the author's call, reason given, and easy to overturn.
 18. **Re-run `git diff` on `core/store.ts` and `core/resume.ts` before each stage that touches nearby code.** If a phase ever has to edit either file, it stops and waits for the owner's commit. Reason: makes the "no wait" call (item 5) safe.
 19. **Step 0 dead-code cleanup applies to a file over 300 lines only when a phase restructures it.** Additive lines, imports and declaration-merging additions are not treated as refactors, so you may waive them. Strict reading, if you prefer it: a cleanup commit before the first edit of `loop.ts`, `types.ts`, `controller.ts`, `controllerBots.ts`, `BotStudio.tsx`, `Inspector.tsx`, `ui/RunView.tsx`, `ui/parts.tsx` and `ui/bot.ts`. `http.rs` needs only a one-line route. Reason: the owner's rule says "structural refactor".
 20. **Issue state is independent of the 200-entry bot ledger.** Evidence links degrade to "run no longer kept". Open Issues with no new run for 30 days auto-resolve as "aged out". Resolved, muted, snoozed and ignored Issues are dropped 30 days after last seen. Reason: the ledger ages out far faster than a problem is worth forgetting.
-21. **A bot Diagnose digest includes the bot's current `instructions` text** (needed to write a find/replace patch). "Preview a digest" shows the exact payload. Reason: a patch cannot be written blind.
+21. **A bot Diagnose digest includes the bot's current `instructions` text** (needed to write a find/replace patch). "Preview a digest" shows the exact payload. Reason: a patch cannot be written blind. Amended 2026-12-12 (stage 5): stage 5 previews the digest object only; the judge's prompt and schema (7a) and the bot-instructions digest (7b) are added to the preview when those stages ship.
 22. **`report_issue` is on for bots by default and off for chats** (research §5.3 and §6).
 23. **Alerts: DND is not retried or queued.** The OS banner text is `glance` level unless Show details is on. Reason: matches `CONTRACT.md:804,835`, where the island "needs" state is skipped under DND unless `urgent`, and the island text here is not urgent.
+    Amended 2026-12-12 (stage 4): the channel is the declared top-bar activity, whose `high` priority is what lets do-not-disturb win; a do-not-disturb drop is still not retried or queued.
 
 ## Left to the builder
 
@@ -416,7 +431,7 @@ Each is the author's call, reason given, and easy to overturn.
 - Where the Issues view lives (an Inspector tab versus Settings), and the `InspectorTab` union change (in dirty `controller.ts`).
 - Exact thresholds, tuned against the stage 1 printout.
 - Exact wording of every closed template and digest prompt.
-- The `AgentSettings`/`readSettings` fields (`core/settings.ts`) and manifest `settings` entries.
+- The `AgentSettings`/`readSettings` fields (`core/settings.ts`) and manifest `settings` entries. Amended 2026-12-12 (stage 5): the background fields are named `backgroundAi`, `backgroundModel` and `backgroundDailyBudgetUsd`.
 - Portal module names, migration numbers, route paths within the pattern above.
 
 ## Open questions only the owner can answer

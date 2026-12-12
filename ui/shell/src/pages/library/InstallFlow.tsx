@@ -14,7 +14,7 @@ import { labTouch } from "../../state/labs";
 import { appById } from "../../state/store";
 import { openApp } from "../../state/launcher";
 import { noteUpdated } from "../../state/updates";
-import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, takenBy, type ReviewLine } from "./logic";
+import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, sourceText, takenBy, type ReviewLine } from "./logic";
 import { reviewCells, type ReviewCells } from "./reviewCells";
 import { addedLines, confirmCopy } from "./installSteps";
 import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
@@ -27,6 +27,8 @@ export interface InstallTarget {
   icon?: string;
   category?: string;
   appId?: string;
+  /** Programs the listing says the app runs on this computer; checked when the flow opens. */
+  needs?: string[];
   /** Set when updating: the install keeps its scope and new permissions are marked. */
   updating?: ShellApp;
   updateOffer?: { version: string; expectedSource?: string; expectedSha256?: string };
@@ -164,8 +166,33 @@ export function InstallFlow(props: {
           ))}
         </div>
       )}
+      {!target.updating && <NeedsNote names={target.needs} />}
       <ErrorNote error={act.error} />
     </Dialog>
+  );
+}
+
+/**
+ * The programs the app runs on this computer (`needs` in its listing) and which of them the host found. Information only: it
+ * never blocks an install, and when the host cannot say it just lists them.
+ */
+export function NeedsNote({ names }: { names: string[] | undefined }) {
+  const [found, setFound] = useState<Record<string, boolean> | undefined>();
+  const key = names?.join(",") ?? "";
+  useEffect(() => {
+    setFound(undefined);
+    if (!key) return;
+    let live = true;
+    api.programsOnPath(key.split(",")).then((r) => { if (live) setFound(r.programs); }, () => undefined);
+    return () => { live = false; };
+  }, [key]);
+  if (!names?.length) return null;
+  const missing = found ? names.filter((n) => !found[n]) : [];
+  return (
+    <p role="status" data-testid="install-needs" style={{ margin: 0, fontSize: textPx(12.5), color: missing.length ? "var(--warn-ink)" : undefined }} class={missing.length ? undefined : "muted"}>
+      {`Runs ${names.join(", ")} on this computer. `}
+      {!found ? null : missing.length ? `Not found: ${missing.join(", ")}. Install ${missing.length === 1 ? "it" : "them"} first, or this app will not work.` : "Found on this computer."}
+    </p>
   );
 }
 
@@ -314,12 +341,15 @@ export function ReviewDialog(props: {
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
         </div>
       </div>
+      {review.source && <div class="muted" data-testid="install-source" style={{ fontSize: textPx(12) }}>Comes from {sourceText(review.source)}.</div>}
+      {review.sha256 && <div class="muted mono" data-testid="package-sha256" title={review.sha256} style={{ fontSize: textPx(11.5), userSelect: "text" }}>Package fingerprint (SHA-256) {review.sha256.slice(0, 16)}…</div>}
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
       {lines.length > 0 && (
         <p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>
           {capabilitySummary(lines.map((l) => ({ ...(l.constraints as object), id: l.id, reason: l.reason ?? "" })))}
         </p>
       )}
+      <NeedsNote names={props.target.needs} />
       {lab ? <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
         <div>
           <div class="cap">Permissions</div>

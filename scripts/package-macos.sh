@@ -123,6 +123,7 @@ plutil -lint "$app/Contents/Info.plist" >/dev/null
 # The binary's own version must match the bundle, or an update check would disagree with About.
 if exe_version=$("$app/Contents/MacOS/mini" --version 2>/dev/null); then
   [ "$exe_version" = "mini $version" ] || die "binary says '$exe_version' but Cargo says $version"
+  check_pty_host "$app/Contents/MacOS/mini"
 fi
 
 # ---------------------------------------------------------------- 3. sign

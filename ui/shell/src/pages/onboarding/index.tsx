@@ -117,7 +117,7 @@ export function OnboardingPage(props: PageProps) {
   const [connectedAccount, setConnectedAccount] = useState(saved?.connectedAccount);
   const [joinedDestination, setJoinedDestination] = useState(saved?.joinedDestination);
   const [quickNote, setQuickNote] = useState<string | undefined>();
-  const [portal, setPortal] = useState<{ initialPortal: string; setupCode?: string }>();
+  const [portal, setPortal] = useState<{ initialPortal: string; setupCode?: string; email?: string; password?: string }>();
   const dir = useRef<1 | -1>(1);
   useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name, ...(start !== "me" && connectedAccount ? { connectedAccount, joinedDestination } : {}) }); }, [start, step, picked, express, name, connectedAccount, joinedDestination]);
   const go = (s: Step, d: 1 | -1) => { dir.current = d; setStep(s); };
@@ -221,7 +221,7 @@ export function OnboardingPage(props: PageProps) {
             {step === "account" && <Account {...ctx} {...(start === "portal" ? portal : undefined)} onConnected={(id, destination) => { setConnectedAccount(id); setJoinedDestination(destination); }} />}
             {step === "managed" && <Managed {...ctx} accountId={connectedAccount} joinedDestination={joinedDestination}
               onChoose={(id, dest) => { setConnectedAccount(id); setJoinedDestination(dest); }} />}
-            {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode) => { setPortal({ initialPortal, setupCode }); next(); }} />}
+            {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode, login) => { setPortal((prev) => ({ initialPortal, setupCode, ...(login ?? (prev && prev.initialPortal === initialPortal ? { email: prev.email, password: prev.password } : undefined)) })); next(); }} />}
             {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} />}
           </div>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
@@ -743,7 +743,7 @@ function PasteInvite({ version, onPaste }: { version: () => number; onPaste: (te
   return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Button kind="" icon="copy" onClick={() => void click()}>Paste invite link</Button>{note && <span role="status" class="muted">{note}</span>}</div>;
 }
 
-function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnected(id: string, destination?: JoinedDestination): void }) {
+function Account(c: Ctx & { initialPortal?: string; setupCode?: string; email?: string; password?: string; onConnected(id: string, destination?: JoinedDestination): void }) {
   const [busyAfter, setBusyAfter] = useState(false);
   const [opening, setOpening] = useState(false);
   const live = useRef(true);
@@ -757,7 +757,7 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnec
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
   const before = (contextsSignal.value?.accounts ?? []).map((a) => a.id);
-  const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
+  const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, email: c.email ?? "", password: c.password ?? "", mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
     if (!live.current) return;
     setBusyAfter(true);
     try {
@@ -952,7 +952,8 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
       {!acct ? <Empty icon="org" title="No organisation connected" sub="Go back and connect a portal first." />
         : (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>
+            {/* The team form carries its own connected line; the member's "ask an owner" card does not. */}
+            {(!gap || (gap.kind === "no-workspace" && !gap.canCreate)) && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>}
             {gap && <TeamWorkspace gap={gap} />}
             {openedDestination && <p>Workspace in use: <strong>{openedDestination.label}</strong></p>}
             {!activeWorkspace && !!org?.workspaces.length && <p>Available workspaces: {org.workspaces.map((w) => w.name).join(", ")}</p>}
@@ -987,7 +988,7 @@ function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
 }
 
 // ------------------------------------------------------------------ team portal: 1 click on this computer, or the command for a server
-export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onConnect: (portalUrl: string, setupCode?: string) => void }) {
+export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onConnect: (portalUrl: string, setupCode?: string, login?: { email: string; password?: string }) => void }) {
   const [location, setLocation] = useState(c.initialLocation ?? "local");
   const [listen, setListen] = useState(DEFAULT_LISTEN);
   const local = useLoad(() => api.localPortal(), []);
@@ -995,18 +996,24 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
   const running = local.data?.running;
   const listenIp = listen.trim().replace(/:\d+$/, "");
   const problem = listenProblem(listen) ?? (isLoopbackIp(listenIp) ? undefined : "Use a loopback IP address, such as 127.0.0.1 or [::1].");
-  const connect = async () => {
+  const connect = async (seedDemo = false) => {
     // The account form collects the server address. A local listener is never its default.
     if (location === "server") { c.onConnect(""); return; }
-    const st = running ? local.data : await act.run(() => api.localPortalStart({ listen: listen.trim(), seedDemo: false }));
+    const st = running ? local.data : await act.run(() => api.localPortalStart({ listen: listen.trim(), seedDemo }));
     if (!st) return;
-    if (st.running) c.onConnect(portalUrlOf(st, listen), st.setupCode ?? undefined);
+    if (st.running) {
+      // A demo start has no setup code: sign in as the seeded operator, whose password is shown only once.
+      const op = seedDemo ? st.demoAccounts?.find((a) => a.role === "operator") : undefined;
+      if (op && !op.password) c.toast(`The demo account ${op.email} already exists, and its password is not shown again. Remove the demo portal data to start fresh.`);
+      c.onConnect(portalUrlOf(st, listen), st.setupCode ?? undefined, op ? { email: op.email, password: op.password ?? undefined } : undefined);
+    }
     else act.setError(st.lastError || "The portal did not start. Check the address and try again.");
   };
   const localBusy = location === "local" && (local.loading || act.busy);
   return (
     <Frame title="Set up a team portal" sub="Choose where to keep your team’s accounts, shared workspaces and app catalog." left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back} disabled={act.busy}>Back</Button>
+        {location === "local" && !running && <Button kind="ghost" onClick={() => void connect(true)} disabled={localBusy || !!problem}>Try with demo data</Button>}
         <Button kind="primary" onClick={() => void connect()} disabled={localBusy || (location === "local" && !running && !!problem)}>
           {location === "server" ? "Enter portal address" : act.busy ? "Starting…" : running ? "Connect to portal" : "Start local portal"}
           <Icon name="right" size={13} />

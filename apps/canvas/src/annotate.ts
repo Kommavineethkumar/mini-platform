@@ -2,7 +2,8 @@
 // waits in a private numbered queue, or rides along as context in the Agent's chat. The pure rules live here: which key
 // does what, what a shape is called, the words and the hand-off params the Agent gets (apps/agent/src/core/launch.ts),
 // and the queue kept in this person's `storage.kv`, never in the board's shared rooms. The view is AnnotateLayer.tsx.
-import { KIND_NAME, SHAPE_KINDS, isShapeId, type Rect, type Shape, type ShapeId, type ShapeKind } from "./model";
+import { kindName } from "./kinds";
+import { SHAPE_KINDS, isShapeId, textOf, type KnownShape, type Rect, type ShapeId, type ShapeKind } from "./model";
 
 /** The Canvas app's own Labs switch (manifest setting `labsAnnotate`): only an explicit `true` turns it on. */
 export const annotateLab = (settings: unknown): boolean =>
@@ -29,16 +30,21 @@ const NOUN: Record<ShapeKind, string> = {
   rect: "rectangle", ellipse: "ellipse", text: "text", frame: "frame", diamond: "diamond", pill: "pill", hexagon: "hexagon",
   cylinder: "cylinder", sticky: "sticky note", connector: "connector",
 };
+/** The noun for a kind; a kind this build does not know is just "shape". */
+const nounOf = (kind: string): string => (Object.hasOwn(NOUN, kind) ? NOUN[kind as ShapeKind] : "shape");
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 
-/** What a comment calls its shape: its own text, else a frame's name, else its kind. */
-export function shapeLabel(s: Pick<Shape, "kind" | "text">, frameName?: string): string {
-  const own = oneLine(s.text ?? "");
+/**
+ * What a comment calls its shape: its own text, else a frame's name, else its kind. A kind this build does not know has
+ * no text it can vouch for, so it is called by its kind.
+ */
+export function shapeLabel(s: { kind: string; text?: unknown }, frameName?: string): string {
+  const own = oneLine(textOf(s) ?? "");
   if (own) return clip(own, MAX_LABEL);
   if (s.kind === "frame" && frameName?.trim()) return clip(oneLine(frameName), MAX_LABEL);
-  return KIND_NAME[s.kind];
+  return kindName(s.kind);
 }
 
 /**
@@ -47,8 +53,8 @@ export function shapeLabel(s: Pick<Shape, "kind" | "text">, frameName?: string):
  */
 export interface Target { shape: ShapeId; label: string; kind: ShapeKind; rect: Rect; text?: string; frame?: string }
 
-export function target(id: ShapeId, s: Pick<Shape, "kind" | "text">, bounds: Rect, frameName?: string, inFrame?: string): Target {
-  const text = s.text?.trim() ? s.text.trim().slice(0, MAX_ANNOTATION) : undefined;
+export function target(id: ShapeId, s: Pick<KnownShape, "kind" | "text">, bounds: Rect, frameName?: string, inFrame?: string): Target {
+  const text = textOf(s)?.trim().slice(0, MAX_ANNOTATION) || undefined;
   const frame = inFrame?.trim() ? clip(oneLine(inFrame), MAX_LABEL) : undefined;
   return {
     shape: id, label: shapeLabel(s, frameName), kind: s.kind,
@@ -59,15 +65,15 @@ export function target(id: ShapeId, s: Pick<Shape, "kind" | "text">, bounds: Rec
 
 /** "the "Event heading" text", "Frame 2", "a rectangle": the shape as a sentence names it. */
 export function targetPhrase(t: Pick<Target, "label" | "kind">): string {
-  if (t.label === KIND_NAME[t.kind]) return `${t.kind === "ellipse" ? "an" : "a"} ${NOUN[t.kind]}`;
+  if (t.label === kindName(t.kind)) return `${t.kind === "ellipse" ? "an" : "a"} ${nounOf(t.kind)}`;
   if (t.kind === "frame" && /^Frame \d+$/.test(t.label)) return t.label;
-  return `the "${t.label}" ${NOUN[t.kind]}`;
+  return `the "${t.label}" ${nounOf(t.kind)}`;
 }
 
 /** The shape's details for the Agent: what it is, where, how big, the frame it sits in, and the text it holds. */
 export function shapeDetails(t: Target): string {
   const { x, y, w, h } = t.rect;
-  const lines = [`${KIND_NAME[t.kind]} "${t.label}" at x ${x}, y ${y}, ${w} × ${h} (canvas units)`];
+  const lines = [`${kindName(t.kind)} "${t.label}" at x ${x}, y ${y}, ${w} × ${h} (canvas units)`];
   if (t.frame) lines.push(`In ${t.frame}`);
   if (t.text) lines.push(`Text: ${t.text}`);
   return lines.join("\n");

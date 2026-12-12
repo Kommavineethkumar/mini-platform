@@ -2,6 +2,7 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
+import { noteFrameAsk } from "./frameTiming";
 import { labKind, labPhoneShell, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
 import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
 import { phoneModeFor } from "./phoneShell";
@@ -50,7 +51,7 @@ import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
-import { firstRunChoices, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
+import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
@@ -192,6 +193,8 @@ export const resumeStripEnabled = signal<boolean>(ls.get("mini.resumeStrip", tru
 export const resumeInfo = signal<ResumeInfo | null>(null);
 /** True on the very first run (nothing saved, nothing opened before): the Browser / Editor / Agent choice shows instead of an app. */
 export const firstRunChoice = signal(false);
+/** The first run opened the Agent itself: the frame moves keyboard focus into it once, then clears this. */
+export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
@@ -756,7 +759,12 @@ function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | nul
   scheduleSave();
 }
 
-export function focusView(id: string) { if (focusedId.value !== id && findItem(layout.value, id)) focusedId.value = id; }
+export function focusView(id: string) {
+  const it = focusedId.value !== id ? findItem(layout.value, id) : null;
+  if (!it) return;
+  if (it.appId !== CORE) noteFrameAsk(it.id);
+  focusedId.value = id;
+}
 
 const SLOT_PREF: Slot[] = ["pane", "dock", "sidebar-panel", "full-page", "window"];
 
@@ -899,6 +907,7 @@ export function openView(req: OpenRequest): string | null {
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
+  if (req.appId !== CORE) noteFrameAsk(r.id);
   commit(r.layout, r.closed, r.id);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;
@@ -1660,11 +1669,19 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
     else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
-      if (!firstRunHandled && !rsid && firstRunOffer.value.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
+      const trueFirst = !firstRunHandled && !rsid && firstRunOffer.value.length > 0 && (firstRunForced(location.search) || isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 }));
+      const agent = trueFirst && !firstRunForced(location.search) ? launchable.value.find((a) => a.id === firstRunAgent(firstRunOffer.value)?.appId) : undefined;
+      // The first thing a new person sees is the Agent with its message box focused (it says itself when no model is set up yet);
+      // the numbered choice stays for a host without the Agent, and for `?firstrun=1`.
+      const first = agent ?? launchable.value[0];
+      const v = first?.manifest.views[0];
+      // The panes block below records the first run as seen once this pane is in the layout.
+      if (agent) {
+        firstRunFocusAgent.value = true;
+      } else if (trueFirst) {
         firstRunChoice.value = true;
-      } else {
-        const first = launchable.value[0];
-        const v = first?.manifest.views[0];
+      }
+      if (!trueFirst || agent) {
         if (first && v) l = lOpen(l, { appId: first.id, viewId: v.id, slot: v.slots.includes("pane") ? "pane" : v.default ?? "pane" }).layout;
       }
     }
@@ -1856,6 +1873,7 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       toast(text, {
         action: label,
+        ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
         // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
         ...(from ? { source: { app: from } } : {}),
         ...(undo?.action ? { undo: true } : {}),

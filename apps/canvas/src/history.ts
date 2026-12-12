@@ -12,7 +12,7 @@
 // entries nothing depends on, and rewrite the oldest moment as a fresh snapshot when its chain holds more than it needs.
 // Pure: the room and the clock are useBoardHistory.tsx.
 import { between } from "./fractional";
-import { buildTree, isConnector, validShape, withContents, type Doc, type DocOp, type End, type Shape, type ShapeId } from "./model";
+import { buildTree, isConnector, isOpaque, validShape, withContents, type Doc, type DocOp, type End, type Shape, type ShapeId } from "./model";
 import { Layout } from "./spatial";
 import { apply, placementOf } from "./transform";
 
@@ -550,6 +550,8 @@ export function copyOps(live: Doc, past: Doc, picked: readonly ShapeId[], newId:
       ops.push({ op: "create", id: to, shape: { ...s, parent: where, from: end(s.from), to: end(s.to) } });
       continue;
     }
+    // A kind this build does not know comes along whole: only where it hangs changes, never a field it stores.
+    if (isOpaque(s)) { ops.push({ op: "create", id: to, shape: { ...s, parent: where } }); continue; }
     const m = layout.transform(id);
     const at = inside || !m ? { x: s.x, y: s.y, rot: s.rot } : placementOf(m, s.w, s.h);
     ops.push({ op: "create", id: to, shape: { ...s, parent: where, x: Math.round(at.x), y: Math.round(at.y), rot: at.rot } });

@@ -112,13 +112,21 @@ describe("botProfile", () => {
     expect(profile({ botHealth: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 } }).doing).toEqual(["Ready", "1 run so far: 1 finished, 0 failed."]);
   });
 
-  it("says how many runs failed in a row, and why it stopped itself", () => {
+  it("says how many runs failed in a row, and that it stopped itself", () => {
     const failing = profile({ lastStatus: "error", botHealth: { consecutiveFailures: 3, totalRuns: 5, successRuns: 2, failedRuns: 3 } });
-    expect(failing.doing).toContain("The last 3 runs failed.");
+    expect(failing.doing).toContain("3 failures in a row.");
+    expect(failing.doing).not.toContain("The last 3 runs failed.");
     const stopped = profile({ lastStatus: "error", botHealth: { consecutiveFailures: 5, circuitOpen: true, circuitReason: "5 failures in a row", totalRuns: 5, successRuns: 0, failedRuns: 5 } });
     expect(stopped.doing[0]).toBe("Stopped after repeated failures");
-    expect(stopped.doing).toContain("It stopped itself: 5 failures in a row.");
-    expect(profile({ botHealth: { consecutiveFailures: 1, totalRuns: 2, successRuns: 1, failedRuns: 1 } }).doing).toContain("The last run failed.");
+    expect(stopped.doing).toContain("5 failures in a row.");
+    expect(stopped.doing.some((l) => l.includes("It stopped itself"))).toBe(false);
+    const secret = profile({ lastStatus: "error", botHealth: { consecutiveFailures: 5, circuitOpen: true, circuitReason: "SECRET-REASON-TEXT", totalRuns: 5, successRuns: 0, failedRuns: 5 } });
+    expect(secret.doing.some((l) => l.includes("SECRET-REASON-TEXT"))).toBe(false);
+    const one = profile({ botHealth: { consecutiveFailures: 1, totalRuns: 2, successRuns: 1, failedRuns: 1 } }).doing;
+    expect(one).toContain("1 failure in a row.");
+    expect(one).not.toContain("The last run failed.");
+    const noCount = profile({ botHealth: { consecutiveFailures: 0, circuitOpen: true, totalRuns: 2, successRuns: 2, failedRuns: 0 } }).doing;
+    expect(noCount.some((l) => l.includes("in a row"))).toBe(false);
   });
 
   it("does not count a health record that has no runs", () => {

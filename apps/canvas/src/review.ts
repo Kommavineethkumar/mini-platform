@@ -4,7 +4,8 @@
 //
 // Everything here is pure: what an Inspect edit may write, which frame holds a shape, and where comment markers sit.
 // Edits go through the canvas room like any other change, so they are undoable and everyone on the board sees them live.
-import { KIND_NAME, MAX_TEXT, FILLS, hasField, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type ShapeKind, type Tree } from "./model";
+import { kindName } from "./kinds";
+import { KIND_NAME, MAX_TEXT, FILLS, hasField, type BoxShape, type Connector, type DocOp, type Doc, type Fill, type Line, type Shape, type ShapeId, type ShapeKind, type Tree, textOf } from "./model";
 import type { FrameTally, ThreadView } from "./feedback";
 
 /** The Canvas app's own Labs switch (manifest setting `labsReviewRound`, off by default; also in Settings › Labs). */
@@ -17,10 +18,10 @@ export const FILL_LABEL: Record<Fill, string> = {
 };
 
 /** A shape as a person would name it: its kind, and for text its first line. */
-export function shapeName(s: Pick<Shape, "kind" | "text"> | undefined): string {
+export function shapeName(s: { kind: string; text?: unknown } | undefined): string {
   if (!s) return "a removed shape";
-  const line = s.kind === "text" ? (s.text?.trim().split("\n")[0] ?? "").slice(0, 40) : "";
-  return line ? `Text: ${line}` : KIND_LABEL[s.kind];
+  const line = s.kind === "text" ? (textOf(s)?.trim().split("\n")[0] ?? "").slice(0, 40) : "";
+  return line ? `Text: ${line}` : kindName(s.kind);
 }
 
 // ------------------------------------------------------------------ Inspect
