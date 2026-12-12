@@ -13,6 +13,11 @@ import type { MemoryItem } from "../src/core/memory/types";
 import { filterActions } from "../src/core/tools";
 import { AGENT_APP_ID, type ActionInfo } from "../src/core/types";
 
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
+
 const NOW = Date.now();
 const NOTES = { kind: "app" as const, appId: "dev.mini.notes" };
 
@@ -85,6 +90,7 @@ function assertItem(it: KeptItem, sources: Set<string>) {
     expect(typeof v).toBe("string");
     expect(v.length, k).toBeLessThanOrEqual(max);
     // plain text: one line, no control characters (Notes shows it as text, so "<b>" is just the characters)
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what a reply may not hold
     expect(v, k).not.toMatch(/[\u0000-\u001f\u007f\u2028\u2029]/);
   }
   expect(it.title.length).toBeGreaterThan(0);
@@ -262,10 +268,10 @@ describe("agent.kept.list.v1 for Notes' view", () => {
     const byId = Object.fromEntries(out.items.map((i) => [i.id, i]));
     expect(byId.m_long0001.title.length).toBe(KEPT_LIMITS.title);
     expect(byId.m_long0001.title.endsWith("…")).toBe(true);
-    expect(byId.m_epis0002.snippet!.length).toBeLessThanOrEqual(KEPT_LIMITS.snippet);
+    expect(byId.m_epis0002.snippet?.length).toBeLessThanOrEqual(KEPT_LIMITS.snippet);
     expect(byId.m_sekr0001.title).not.toContain("sk-ant-api03");
     expect(byId["../../etc"]).toBeUndefined();
-    expect(byId["profile:x"].snippet!.length).toBe(KEPT_LIMITS.snippet);
+    expect(byId["profile:x"].snippet?.length).toBe(KEPT_LIMITS.snippet);
     expect(Object.keys(byId).some((k) => k.startsWith("profile:yyy"))).toBe(false); // an id over 128 is left out, never cut
     expect(oneLine("a b\u0007c", 10)).toBe("a b c");
   });
@@ -422,7 +428,7 @@ describe("agent.kept.item.v1 (kept.items 1.1) for Notes' detail", () => {
     kv.set("mem2.p.p1", { v: 2, log: [], items: [note("m_long0001", long, { scope: "project", scopeId: "p1", author: "agent", uses: 6, lastUsedAt: NOW - 60_000, pinned: true, source: { kind: "run", at: NOW - 5_000, chatId: "c9", web: ["docs.example.com"] }, chats: ["c9"] })] });
     kv.set("conv:c9", { id: "c9", title: "Fix the\nbuild script", history: [] });
     const { ctx, calls } = ctxOf({ kv, person, context: { workspace: "w1", project: "p1" } });
-    const row = (await list({ source: "memory", query: "release train" }, ctx)).items[0]!;
+    const row = must((await list({ source: "memory", query: "release train" }, ctx)).items[0], "the release train row");
     expect(row.title.length).toBe(KEPT_LIMITS.title);
     const d = await detail({ source: "memory", id: "m_long0001" }, ctx);
     expect(d.item).toEqual(row);
@@ -512,7 +518,7 @@ describe("opening a row in the Agent", () => {
     };
     const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "w1" }, theme: "light" } as never);
     c.watchHandoffs();
-    listener!({ name: "view.params", args: { params: { memory: "m_fact0001", prefill: "not taken", send: true } } });
+    must(listener, "the command listener")({ name: "view.params", args: { params: { memory: "m_fact0001", prefill: "not taken", send: true } } });
     await new Promise((r) => setTimeout(r, 20));
     expect(c.state.memory).toMatchObject({ open: true, loading: false, focus: "m_fact0001" });
     expect(c.state.memory.items.map((i) => i.id)).toContain("m_fact0001");
@@ -520,7 +526,7 @@ describe("opening a row in the Agent", () => {
     c.closeMemory();
     expect(c.state.memory.focus).toBeUndefined();
     // a bad id opens nothing
-    listener!({ name: "view.params", args: { params: { memory: "../../x" } } });
+    must(listener, "the command listener")({ name: "view.params", args: { params: { memory: "../../x" } } });
     await new Promise((r) => setTimeout(r, 20));
     expect(c.state.memory.open).toBe(false);
     // and the direct call checks it too

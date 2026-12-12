@@ -161,7 +161,7 @@ const KNOWN_APPS: Record<string, string> = {
   "dev.mini.browser": "the Browser", "dev.mini.reader": "the Reader", "dev.mini.editor": "the Editor", "dev.mini.agent": "the Agent", "dev.mini.terminal": "the Terminal", "dev.mini.voice": "Voice",
 };
 /** The app as the citation names it ("via Browser"). */
-export const appLabel = (c: Capture): string => c.app || (c.fromApp && KNOWN_APPS[c.fromApp] ? KNOWN_APPS[c.fromApp]!.replace(/^the /, "") : "");
+export const appLabel = (c: Capture): string => c.app || (c.fromApp && KNOWN_APPS[c.fromApp]?.replace(/^the /, "")) || "";
 
 /** The line under the title: "From the Browser · github.com". Empty when neither is known. */
 export function sourceLine(c: Capture): string {

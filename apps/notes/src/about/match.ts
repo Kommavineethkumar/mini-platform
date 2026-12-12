@@ -352,14 +352,32 @@ export function subjectView(s: AboutSubject): NonNullable<AboutAnswer["subject"]
 }
 
 /**
- * `notes.about.v1`: the sections for whatever `input` names, reading the library through `scan`, which hands over the
- * stored notes a batch at a time. Nothing named, or nothing usable: no subject and no sections, and nothing is read.
+ * Words every note in a section of `subject` has in its text, for Notes' search index (`storage.docs`, which finds the
+ * notes whose text holds a word, any case): the index's candidates are then every note that could belong, and the
+ * sections are made from them alone. Null when a note can belong without its text naming the subject, and the library
+ * is read whole instead.
+ *
+ * - A document: a note cites it only by writing its whole path (`citesPath`), so every piece of the path is in the text.
+ * - A web page: no. A clip kept from a Browser tab names its page in `source.page`, which is not part of the text (the
+ *   citation under it can be edited away), so text alone would miss it.
+ * - A chat: no. A note it made or that cites it says so in `madeBy` and `source`, never in the text.
  */
-export async function aboutLookup(input: unknown, scan: (each: (values: unknown[]) => void) => Promise<void>): Promise<AboutAnswer> {
+export function aboutTerms(subject: AboutSubject): string[] | null {
+  if (subject.kind !== "document") return null;
+  const pieces = subject.path.toLowerCase().split(/[^!-~]+/).filter(Boolean);
+  return pieces.length ? pieces : null;
+}
+
+/**
+ * `notes.about.v1`: the sections for whatever `input` names, reading the library through `scan`, which hands over the
+ * stored notes a batch at a time (only the notes that could belong, when it can tell: `aboutTerms`). Nothing named, or
+ * nothing usable: no subject and no sections, and nothing is read.
+ */
+export async function aboutLookup(input: unknown, scan: (each: (values: unknown[]) => void, subject: AboutSubject) => Promise<void>): Promise<AboutAnswer> {
   const subject = aboutSubject(input);
   if (!subject) return { subject: null, sections: [] };
   const collector = aboutCollector(subject);
-  await scan((values) => collector.offer(values));
+  await scan((values) => collector.offer(values), subject);
   return { subject: subjectView(subject), sections: collector.sections() };
 }
 

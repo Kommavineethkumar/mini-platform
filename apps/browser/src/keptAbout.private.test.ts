@@ -96,9 +96,9 @@ describe("an open panel follows the tab in front", () => {
     later();
     expect(follows()).toEqual([]); // the same page: nothing to say
     // The tab moves on, through a redirect: one message, for where it landed.
-    front("TAB-ID-MARKER", [{ ...tabs.value.tabs[0]!, url: "https://public.example/redirect" }, ...tabs.value.tabs.slice(1)]);
+    front("TAB-ID-MARKER", [{ ...tabs.value.tabs[0], url: "https://public.example/redirect" }, ...tabs.value.tabs.slice(1)]);
     vi.advanceTimersByTime(100);
-    front("TAB-ID-MARKER", [{ ...tabs.value.tabs[0]!, url: "https://public.example/next#top", title: "Next" }, ...tabs.value.tabs.slice(1)]);
+    front("TAB-ID-MARKER", [{ ...tabs.value.tabs[0], url: "https://public.example/next#top", title: "Next" }, ...tabs.value.tabs.slice(1)]);
     later();
     expect(follows()).toEqual([{ app: "dev.mini.notes", view: "about", slot: "sidebar-panel", params: { url: "https://public.example/next", title: "Next" }, ifOpen: true }]);
     // Another tab in front that is not on the web: nothing.
@@ -123,7 +123,7 @@ describe("an open panel follows the tab in front", () => {
   it("does nothing before the person opened the panel from here", () => {
     vi.useFakeTimers();
     front("TAB-ID-MARKER");
-    front("TAB-ID-MARKER", [{ ...tabs.value.tabs[0]!, url: "https://public.example/other" }, ...tabs.value.tabs.slice(1)]);
+    front("TAB-ID-MARKER", [{ ...tabs.value.tabs[0], url: "https://public.example/other" }, ...tabs.value.tabs.slice(1)]);
     later();
     expect(openView).not.toHaveBeenCalled();
   });

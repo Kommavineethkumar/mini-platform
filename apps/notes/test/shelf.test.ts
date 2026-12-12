@@ -4,7 +4,13 @@ import { describe, expect, it } from "vitest";
 import type { KeptItem, KeptProvider } from "@mini/sdk/kept";
 import { badgeFilters, findKept, groupByScope, railGroups, reasonWords, shelfItemParam, shelfParam } from "../src/shelf/model";
 import { pageOf, SHELF_PAGE, SHELF_PAGE_GROUPED } from "../src/shelf/useShelf";
-import { clientFor, replying } from "./kept-contract";
+import { createKeptClient } from "../src/kept/client";
+import { clientFor, fakeHost, replying } from "./kept-contract";
+
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
 
 const agentP: KeptProvider = { appId: "dev.mini.agent", appName: "Agent", list: "agent.kept.list.v1", about: "agent.kept.about.v1", item: "agent.kept.item.v1" };
 const browserP: KeptProvider = { appId: "dev.mini.browser", appName: "Browser", list: "browser.kept.list.v1" };
@@ -41,7 +47,7 @@ describe("the rail", () => {
       ["Browser", ["Bookmarks:3"]],
     ]);
     // an icon that is not the kit's is a plain box
-    expect(g[4]!.entries[0]!.icon).toBe("box");
+    expect(g[4]?.entries[0]?.icon).toBe("box");
     expect(findKept(g, { appId: "dev.mini.agent", source: "memory" })?.label).toBe("Memory");
     expect(findKept(g, { appId: "dev.mini.agent", source: "nope" })).toBeUndefined();
     expect(findKept(g, null)).toBeUndefined();
@@ -49,7 +55,7 @@ describe("the rail", () => {
   it("an app that did not answer, or named no source, has no entry; a kind in use is offered even with none", () => {
     const g = railGroups([], "transcript", [{ provider: agentP, sources: null }, { provider: browserP, sources: [] }]);
     expect(g.map((x) => x.id)).toEqual(["all", "written", "captured"]);
-    expect(g[2]!.entries.map((e) => e.label)).toEqual(["Clips", "Transcripts"]);
+    expect(g[2]?.entries.map((e) => e.label)).toEqual(["Clips", "Transcripts"]);
   });
 });
 
@@ -82,17 +88,89 @@ describe("the client's item call (kept.items 1.1)", () => {
     const { client, host } = clientFor([replying({ appId: "dev.mini.agent", appName: "Agent", ns: "agent" }, { list: { sources: [], items: [] }, item: ITEM })]);
     const [p] = await client.providers();
     expect(p?.item).toBe("agent.kept.item.v1");
-    expect(await client.item(p!, "memory", "m_1")).toEqual({ ok: true, value: ITEM });
+    expect(await client.item(must(p, "the Agent"), "memory", "m_1")).toEqual({ ok: true, value: ITEM });
     expect(host.calls.at(-1)).toEqual({ action: "agent.kept.item.v1", input: { source: "memory", id: "m_1" } });
     // an answer about another row than the one asked is no row
-    expect(await client.item(p!, "memory", "m_2")).toEqual({ ok: true, value: { item: null } });
+    expect(await client.item(must(p, "the Agent"), "memory", "m_2")).toEqual({ ok: true, value: { item: null } });
   });
   it("an app without the action is absent; a rule that asks holds it; nonsense is malformed", async () => {
     const plain = clientFor([replying({ appId: "dev.mini.browser", appName: "Browser", ns: "browser" }, { list: { sources: [], items: [] } })]);
-    expect(await plain.client.item((await plain.client.providers())[0]!, "bookmarks", "b_1")).toEqual({ ok: false, reason: "absent" });
+    expect(await plain.client.item(must((await plain.client.providers())[0], "the Browser"), "bookmarks", "b_1")).toEqual({ ok: false, reason: "absent" });
     const held = clientFor([replying({ appId: "dev.mini.agent", appName: "Agent", ns: "agent" }, { list: { sources: [], items: [] }, item: ITEM }, { rule: "ask" })]);
-    expect(await held.client.item((await held.client.providers())[0]!, "memory", "m_1")).toEqual({ ok: false, reason: "held" });
+    expect(await held.client.item(must((await held.client.providers())[0], "the Agent"), "memory", "m_1")).toEqual({ ok: false, reason: "held" });
     const bad = clientFor([replying({ appId: "dev.mini.agent", appName: "Agent", ns: "agent" }, { list: { sources: [], items: [] }, item: "nonsense" })]);
-    expect(await bad.client.item((await bad.client.providers())[0]!, "memory", "m_1")).toEqual({ ok: false, reason: "malformed" });
+    expect(await bad.client.item(must((await bad.client.providers())[0], "the Agent"), "memory", "m_1")).toEqual({ ok: false, reason: "malformed" });
+  });
+});
+
+describe("which entries the rail holds (one rule for Notes' own and every app's)", () => {
+  const agentSources = [{ id: "memory", label: "Memory", count: 0, private: true }, { id: "skills", label: "Skills", count: 0 }, { id: "plans", label: "Plans" }];
+  const labels = (g: ReturnType<typeof railGroups>) => g.map((x) => [x.id, x.entries.map((e) => `${e.label}:${e.count ?? "-"}`)]);
+  it("Notes and Clips always, with 0; any other entry only while it holds something or has no count; an app with none left has no group", () => {
+    expect(labels(railGroups([], null, [{ provider: agentP, sources: agentSources }, { provider: browserP, sources: [{ id: "bookmarks", label: "Bookmarks", count: 0 }] }]))).toEqual([
+      ["all", ["All notes:0"]],
+      ["written", ["Notes:0"]],
+      ["captured", ["Clips:0"]],
+      ["app:dev.mini.agent", ["Plans:-"]],
+    ]);
+  });
+  it("the entry in view stays whatever its count, so what is shown is never missing from the rail", () => {
+    const g = railGroups([], null, [{ provider: agentP, sources: agentSources }], { appId: "dev.mini.agent", source: "skills" });
+    expect(labels(g).at(-1)).toEqual(["app:dev.mini.agent", ["Skills:0", "Plans:-"]]);
+    expect(findKept(g, { appId: "dev.mini.agent", source: "skills" })?.count).toBe(0);
+  });
+  it("while Notes' own list is not loaded, its entries carry no number rather than a 0 that is not true", () => {
+    expect(labels(railGroups(null, null, []))).toEqual([["all", ["All notes:-"]], ["written", ["Notes:-"]], ["captured", ["Clips:-"]]]);
+  });
+});
+
+describe("the client asks again", () => {
+  const LIST = { sources: [{ id: "memory", label: "Memory", count: 1 }], items: [row("m_1")], total: 1 };
+  const agentApp = { appId: "dev.mini.agent", appName: "Agent", ns: "agent" };
+  const asks = (host: { calls: { action: string }[] }) => host.calls.filter((c) => c.action === "agent.kept.list.v1").length;
+  it("an answer is reused for a while; refresh drops it (all, by age, or one app's), and Refresh lets a held app be asked", async () => {
+    let t = 1_000;
+    const { client, host } = clientFor([replying(agentApp, { list: LIST }), replying({ appId: "dev.mini.browser", appName: "Browser", ns: "browser" }, { list: { sources: [], items: [] } })], { now: () => t });
+    const [agent, browser] = await client.providers().then((ps) => [must(ps.find((p) => p.appId === "dev.mini.agent"), "the Agent"), must(ps.find((p) => p.appId === "dev.mini.browser"), "the Browser")]);
+    await client.list(agent, { source: "memory" });
+    await client.list(agent, { source: "memory" });
+    expect(asks(host)).toBe(1);
+    t += 5_000;
+    client.refresh({ olderThan: 10_000 }); // younger than that: kept
+    await client.list(agent, { source: "memory" });
+    expect(asks(host)).toBe(1);
+    client.refresh({ appId: "dev.mini.browser" }); // another app's: kept
+    await client.list(agent, { source: "memory" });
+    expect(asks(host)).toBe(1);
+    client.refresh({ appId: "dev.mini.agent" });
+    await client.list(agent, { source: "memory" });
+    expect(asks(host)).toBe(2);
+    await client.list(browser, {});
+    const browserAsks = host.calls.length;
+    client.refresh();
+    await client.list(browser, {});
+    expect(host.calls.length).toBe(browserAsks + 1);
+  });
+  it("an app that asked the person is left alone, gets one more try on the way back (once), and is asked again on Refresh", async () => {
+    let rule: "ask" | undefined = "ask";
+    const host = fakeHost([{ ...agentApp, list: () => LIST, get rule() { return rule; } } as never]);
+    const client = createKeptClient({ ...host.deps, timeoutMs: 100 });
+    const [agent] = await client.providers();
+    expect(await client.list(must(agent, "the Agent"), { source: "memory" })).toEqual({ ok: false, reason: "held" });
+    expect(await client.list(must(agent, "the Agent"), { source: "memory" })).toEqual({ ok: false, reason: "held" });
+    expect(asks(host)).toBe(1);
+    // Still waiting: the one more try asks once, and is held again.
+    expect(client.retryHeld()).toBe(true);
+    expect((await client.list(must(agent, "the Agent"), { source: "memory" })).ok).toBe(false);
+    expect(asks(host)).toBe(2);
+    // The person said yes in Requests since; coming back again gives no further automatic try.
+    rule = undefined;
+    expect(client.retryHeld()).toBe(false);
+    expect(await client.list(must(agent, "the Agent"), { source: "memory" })).toEqual({ ok: false, reason: "held" });
+    expect(asks(host)).toBe(2);
+    // Refresh is the person's own press: it asks.
+    client.refresh({ held: true });
+    expect((await client.list(must(agent, "the Agent"), { source: "memory" })).ok).toBe(true);
+    expect(asks(host)).toBe(3);
   });
 });

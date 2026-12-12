@@ -2,7 +2,7 @@
 // cursor, or a quiet word on why there are none. A private source (the Agent's memory) is grouped by where each note
 // applies, with a filter by kind, as the Agent's Memory sheet shows it. Rows open their detail; the detail opens the app.
 import { useMemo, useRef, useState } from "preact/hooks";
-import { Button, Chip, Empty, Field, Icon, Skeleton, ago, useDelayed } from "@mini/kit";
+import { Button, Chip, Empty, Field, Icon, IconButton, Skeleton, ago, useDelayed } from "@mini/kit";
 import type { KeptItem } from "@mini/sdk/kept";
 import { badgeFilters, groupByScope, keptIn, reasonWords, sameKey, type RailEntry } from "./model";
 import { PRIVATE_WORDS, walkRows } from "./ShelfRail";
@@ -19,6 +19,8 @@ export function ShelfListHead({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
         <span class="t">{entry.label}</span>
         {entry.private && <span class="lock" role="img" aria-label={PRIVATE_WORDS} title={PRIVATE_WORDS}><Icon name="lock" size={12} /></span>}
         {entry.count !== undefined && <span class="n">{entry.count}</span>}
+        <span class="grow" />
+        <IconButton icon="refresh" label={`Refresh ${entry.label} from ${app}`} onClick={shelf.refresh} />
       </div>
       <div class="shelf-where">{entry.private ? `Kept in ${app}. Only you can read this; organization admins cannot.` : `${keptIn(app, false)}. Opens there.`}</div>
       <div class="grow">
@@ -44,6 +46,9 @@ function KeptRow({ item, selected, showBadge, onPick }: { item: KeptItem; select
     </button>
   );
 }
+
+/** Under the kind filter while the app has more rows than are loaded: the filter and its counts cover the loaded ones only. */
+export const loadedWords = (n: number): string => `Kinds count the ${n} loaded so far. Show more to count the rest.`;
 
 /** Inside the scrolling region: the rows, by group for a private source, or what stands in for them. */
 export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
@@ -76,13 +81,16 @@ export function ShelfItems({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
   }
   const row = (i: KeptItem) => <KeptRow key={i.id} item={i} selected={shelf.selected === i.id} showBadge={!grouped} onPick={pick} />;
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the row buttons inside; those buttons stay the keyboard path
     <div ref={ref} class={grouped ? "shelf-rows grouped" : "shelf-rows"} onKeyDown={(e) => walkRows(e, ref.current, "button.kept-row")}>
       {grouped && badges.length > 1 && (
+        // biome-ignore lint/a11y/useSemanticElements: a row of filter chips, not a form; a fieldset brings a form's box and disabled semantics
         <div class="tags kinds" role="group" aria-label="Filter by kind">
           <Chip pressed={active === null} onClick={() => setBadge(null)}>All</Chip>
           {badges.map((b) => <Chip key={b.badge} pressed={active === b.badge} count={b.count} onClick={() => setBadge(active === b.badge ? null : b.badge)}>{b.badge}</Chip>)}
         </div>
       )}
+      {grouped && badges.length > 1 && rows.next && <p class="shelf-count kinds-note">{loadedWords(items.length)}</p>}
       {grouped
         ? groupByScope(shown).map((g) => (
             <section key={g.label || "-"} aria-label={g.label || entry.label}>

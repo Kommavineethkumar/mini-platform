@@ -116,3 +116,55 @@ describe("a note jotted about the subject", () => {
     expect(clip.note.source).toEqual({ appId: "dev.mini.browser", id: "tab_1", page: README });
   });
 });
+
+describe("notes.about.v1 with Notes' search index", () => {
+  /** fakeCtx behind a host with a warm index: `storage.docs/search` answers the keys whose text holds the term, any case. */
+  function indexed() {
+    const f = fakeCtx();
+    const base = f.ctx.cap.bind(f.ctx);
+    const searched: string[] = [];
+    f.ctx.cap = (async (capability: string, op: string, args: Parameters<typeof base>[2]) => {
+      if (capability === "storage.docs" && op === "search") {
+        const term = String((args as { term?: unknown } | undefined)?.term ?? "");
+        searched.push(term);
+        f.calls.push({ capability, op, args });
+        return { keys: [...f.store.entries()].filter(([k, v]) => k.startsWith(KEY_PREFIX) && String((v as Note).text).toLowerCase().includes(term)).map(([k]) => k).sort() };
+      }
+      return base(capability, op, args);
+    }) as typeof f.ctx.cap;
+    return { ...f, searched };
+  }
+  const put = (store: Map<string, unknown>, id: string, text: string, o: Partial<Note> = {}) => store.set(KEY_PREFIX + id, { id, text, pinned: false, createdAt: 1, updatedAt: 1, ...o } satisfies Note);
+
+  it("a document is looked up through the index: only the notes that could cite it are read, with the same answer as a full read", async () => {
+    const { ctx, store, calls, searched } = indexed();
+    const path = "/home/ada/Papers/Ring Buffers.pdf";
+    put(store, "n_a", `Read\n${path}, page 3`, { updatedAt: 3 });
+    put(store, "n_b", "Lower case /home/ada/papers/ring buffers.pdf is another file", { updatedAt: 2 });
+    put(store, "n_c", `Longer ${path}.bak is another document`, { updatedAt: 4 });
+    put(store, "n_d", `Gone\n${path}`, { updatedAt: 5, trashedAt: 6 });
+    for (let i = 0; i < 80; i++) put(store, `n_x${i}`, `Other ${i}`);
+    calls.length = 0;
+    const answer = await about(ctx, { path });
+    expect(searched).toEqual(["/home/ada/papers/ring"]);
+    expect(answer.sections.map((s) => [s.id, s.notes.map((n) => n.id)])).toEqual([["cites", ["n_a"]]]);
+    // Read: the candidates only (n_a, n_b, n_c, n_d), never the whole library.
+    const read = calls.filter((c) => c.capability === "storage.kv").flatMap((c) => c.args.keys ?? (c.args.key ? [c.args.key] : ["*"]));
+    expect([...new Set(read)].sort()).toEqual(["note:n_a", "note:n_b", "note:n_c", "note:n_d"]);
+    expect(calls.some((c) => c.op === "list" || c.op === "getPrefix")).toBe(false);
+    // The same answer as a host without the index.
+    const plain = fakeCtx();
+    for (const [k, v] of store) plain.store.set(k, v);
+    expect(await about(plain.ctx, { path })).toEqual(answer);
+  });
+
+  it("a page or a chat still reads the library whole: a clip names its page outside its text", async () => {
+    const { ctx, store, searched } = indexed();
+    put(store, "n_clip", "Saved without its address", { kind: "clip", source: { appId: "dev.mini.browser", id: "tab_1", page: README } });
+    const answer = await about(ctx, { url: README });
+    expect(searched).toEqual([]);
+    expect(answer.sections.map((s) => [s.id, s.notes.map((n) => n.id)])).toEqual([["clips", ["n_clip"]]]);
+    await about(ctx, { chatId: "c_1" });
+    expect(searched).toEqual([]);
+  });
+});

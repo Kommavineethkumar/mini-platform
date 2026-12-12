@@ -30,7 +30,7 @@
     {
       "id": "reader.library.list.v1",
       "title": "List recent PDFs",
-      "description": "The PDFs opened in the Reader, newest first, with the page where the person stopped.",
+      "description": "The PDFs opened in the Reader, newest first, with the page where the person stopped. For the Reader itself and the person; another app or an agent run gets an empty list.",
       "input": {
         "type": "object",
         "properties": {

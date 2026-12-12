@@ -478,6 +478,11 @@ pub struct ViewDef {
     /// another program) may open this view. Off unless the view says so (CONTRACT § 5, "Links from outside Mini").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside_links: bool,
+    /// Not offered on its own in the command palette: a view that only makes sense opened by an app with params (a
+    /// sheet another app opens, a panel about the thing beside it). It still opens through `openView`, intents and
+    /// links. Off unless the view says so (CONTRACT § 5).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlisted: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1777,6 +1782,18 @@ mod tests {
         assert!(v.outside_links);
         assert_eq!(serde_json::to_value(&v).unwrap()["outsideLinks"], true);
         assert!(serde_json::from_value::<ViewDef>(serde_json::json!({"id": "main", "title": "Canvas", "outsideLinks": "yes"})).is_err());
+    }
+
+    /// CONTRACT § 5: a view is listed in the palette unless it says `unlisted`, which round-trips and is absent when off.
+    #[test]
+    fn view_unlisted_is_off_by_default_and_round_trips() {
+        let m = sample();
+        assert!(!m.views[0].unlisted);
+        assert!(serde_json::to_value(&m.views[0]).unwrap().get("unlisted").is_none());
+        let v: ViewDef = serde_json::from_value(serde_json::json!({"id": "about", "title": "Kept about this", "slots": ["sidebar-panel"], "unlisted": true})).unwrap();
+        assert!(v.unlisted);
+        assert_eq!(serde_json::to_value(&v).unwrap()["unlisted"], true);
+        assert!(serde_json::from_value::<ViewDef>(serde_json::json!({"id": "about", "title": "Kept about this", "unlisted": "yes"})).is_err());
     }
 
     /// CONTRACT § 3 "Action previews": a valid preview is kept and round-trips (also flat in `ActionInfo`); an invalid one,

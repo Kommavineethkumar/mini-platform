@@ -9,6 +9,11 @@ import manifest from "../manifest.json";
 import worker from "./worker";
 import { KEPT_LIMITS, MAX_READS, entryParam, openEntry, pageKey, plain, readsDocuments, safeEntryPath } from "./kept";
 
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
+
 const NOTES = { kind: "app", appId: "dev.mini.notes" };
 const CONTEXT = { account: "acct_1", org: "acct_1/org_9", workspace: "acct_1/ws_1", project: "acct_1/prj_1" };
 const T = 1_700_000_000_000;
@@ -214,7 +219,7 @@ describe("portal.kept.list.v1", () => {
     expect(p1.items).toHaveLength(3);
     expect(p1.nextCursor).toBe("3");
     const p2 = await list({ limit: 3, cursor: p1.nextCursor }, f.ctx);
-    expect(p2.items[0]!.title).toBe("Travel policy");
+    expect(p2.items[0]?.title).toBe("Travel policy");
     const last = await list({ limit: 3, cursor: "6" }, f.ctx);
     expect(last.items).toHaveLength(2);
     expect(last.nextCursor).toBeUndefined();
@@ -233,9 +238,9 @@ describe("portal.kept.list.v1", () => {
     const f = ctxOf({ search });
     const out = await list({ query: "  release " }, f.ctx);
     expect(out.items.map((i) => [i.title, i.source])).toEqual([["How we release", "team"], ["Handbook", "org"], ["Apollo brief", "project"]]);
-    expect(out.items[0]!.snippet).toBe("How we release Trains We cut a release train every #1 Tuesday.");
-    expect(out.items[1]!.snippet).toBeUndefined();
-    expect(out.items[2]!.snippet!.length).toBe(KEPT_LIMITS.snippet);
+    expect(out.items[0]?.snippet).toBe("How we release Trains We cut a release train every #1 Tuesday.");
+    expect(must(out.items[1], "the second row").snippet).toBeUndefined();
+    expect(out.items[2]?.snippet?.length).toBe(KEPT_LIMITS.snippet);
     expect(paths(f.calls)).toContain("orgs/org_9/knowledge/search?q=release&limit=50");
     // Counts in sources stay those of the whole shelf.
     expect(out.sources.map((s) => s.count)).toEqual([3, 3, 2]);
@@ -259,10 +264,10 @@ describe("portal.kept.list.v1", () => {
     expect(titles).not.toContain("Escape");
     expect(titles).not.toContain("Absolute");
     expect(titles).not.toContain("Not under org");
-    const deep = out.items.find((i) => i.title === "Deep")!;
+    const deep = must(out.items.find((i) => i.title === "Deep"), "the deep row");
     expect(deep.id).toMatch(/^k-[0-9a-f]{16}$/);
     expect(deep.open.params?.entry).toBe(`org/${"d/".repeat(70)}deep.md`);
-    const huge = out.items.find((i) => i.title.startsWith("xxx"))!;
+    const huge = must(out.items.find((i) => i.title.startsWith("xxx")), "the long row");
     expect(huge.title.length).toBe(KEPT_LIMITS.title);
     expect(huge.badge).toBe("Note");
     expect(huge.updatedAt).toBeUndefined();
@@ -289,7 +294,7 @@ describe("portal.kept.about.v1", () => {
     const out = await about({ subject: { kind: "page", url: "https://Docs.Example.com/apollo#top", title: "Apollo" } }, f.ctx);
     expect(out.sections).toHaveLength(1);
     expect(out.sections[0]).toMatchObject({ id: "links", label: "Documents that link to this page", total: 1 });
-    expect(out.sections[0]!.items[0]).toMatchObject({ title: "Spec link", source: "project", badge: "Link", open: { view: "main", params: { section: "knowledge", entry: "workspaces/eng/projects/apollo/spec.md" } } });
+    expect(out.sections[0]?.items[0]).toMatchObject({ title: "Spec link", source: "project", badge: "Link", open: { view: "main", params: { section: "knowledge", entry: "workspaces/eng/projects/apollo/spec.md" } } });
   });
 
   it("another page, a document, a chat or nonsense: no sections", async () => {
@@ -303,8 +308,8 @@ describe("portal.kept.about.v1", () => {
     const table = portal();
     table[`orgs/org_9/knowledge/tree?path=${encodeURIComponent("workspaces/eng/runbooks")}`] = tree("workspaces/eng/runbooks", [], [1, 2, 3].map((n) => head(`workspaces/eng/runbooks/l${n}.md`, `Link ${n}`, { kind: "link", url: "https://docs.example.com/apollo", updatedAt: T - n })));
     const out = await about({ subject: { kind: "page", url: "https://docs.example.com/apollo" }, limit: 2 }, ctxOf({ table }).ctx);
-    expect(out.sections[0]!.total).toBe(4);
-    expect(out.sections[0]!.items.map((i) => i.title)).toEqual(["Link 1", "Link 2"]);
+    expect(out.sections[0]?.total).toBe(4);
+    expect(out.sections[0]?.items.map((i) => i.title)).toEqual(["Link 1", "Link 2"]);
     await expect(worker["portal.kept.about.v1"]({ subject: { kind: "page", url: "https://x.example" }, limit: 51 } as never, ctxOf().ctx)).rejects.toMatchObject({ code: "invalid_input" });
   });
 });

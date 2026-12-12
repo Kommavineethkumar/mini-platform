@@ -162,9 +162,9 @@ interface PageRow { url: string; title: string; highlights: Highlight[]; updated
 
 /** Bookmarks that may leave the Browser: a plain http(s) address, an id within the limit, not made in a private tab. */
 export function bookmarkRows(state: BookmarksState | null | undefined): Row[] {
-  const folders = new Map((Array.isArray(state?.folders) ? state!.folders : []).map((f) => [f?.id, f?.name]));
+  const folders = new Map((Array.isArray(state?.folders) ? state.folders : []).map((f) => [f?.id, f?.name]));
   const rows: Row[] = [];
-  for (const b of Array.isArray(state?.items) ? state!.items : []) {
+  for (const b of Array.isArray(state?.items) ? state.items : []) {
     const row = bookmarkRow(b, folders);
     if (row) rows.push(row);
   }
@@ -261,7 +261,7 @@ const newestFirst = (a: Row, b: Row) => b.at - a.at || (a.item.id < b.item.id ? 
 /** The sources: Bookmarks always; Highlights only when they may be shown and there is at least one page. */
 export function keptSources(bookmarks: Row[], highlights: Row[] | null): KeptSource[] {
   const out: KeptSource[] = [{ id: "bookmarks", label: "Bookmarks", icon: "bookmark", count: bookmarks.length }];
-  if (highlights && highlights.length) out.push({ id: "highlights", label: "Highlights", icon: "reader", count: highlights.length });
+  if (highlights?.length) out.push({ id: "highlights", label: "Highlights", icon: "reader", count: highlights.length });
   return out;
 }
 
@@ -316,6 +316,6 @@ export const cursorAt = (offset: number) => `k1.${offset.toString(36)}`;
 export function offsetOf(cursor: string): number | null {
   const m = /^k1\.([0-9a-z]{1,8})$/.exec(cursor);
   if (!m) return null;
-  const n = parseInt(m[1]!, 36);
+  const n = parseInt(m[1] ?? "", 36);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }

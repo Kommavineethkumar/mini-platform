@@ -5,7 +5,7 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
 import { basename, requirePdfPath } from "./policy";
-import { EMPTY_LIST, keptAbout, keptList, readsLibrary } from "./kept";
+import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type ReaderActions = {
@@ -128,7 +128,9 @@ async function library(ctx: WorkerCtx, max?: number): Promise<DocRecord[]> {
 }
 
 export default defineWorker<ReaderActions>({
+  /** The Reader's own recents: for the Reader, the person and Mini; anyone else hears an empty library (kept.ts `listsLibrary`). */
   async "reader.library.list.v1"(input, ctx) {
+    if (!listsLibrary(ctx.actor as never, ctx.task)) return { documents: [] };
     const max = limit(input?.limit, 20, MAX_RECENT);
     return { documents: await library(ctx, max) };
   },

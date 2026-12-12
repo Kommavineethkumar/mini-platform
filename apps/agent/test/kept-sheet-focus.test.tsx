@@ -8,6 +8,11 @@ import type { MemoryItem } from "../src/core/memory";
 import type { Controller, UiState } from "../src/ui/controller";
 import { MemorySheet } from "../src/ui/MemorySheet";
 
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
+
 const T0 = Date.now() - 86_400_000;
 const item = (o: Partial<MemoryItem>): MemoryItem => ({
   id: "m", type: "fact", text: "", scope: "workspace", author: "person", source: { kind: "sheet", at: T0 },
@@ -60,7 +65,7 @@ describe("the way from the Memory sheet into Notes", () => {
     await act(() => render(ui("m_how"), root));
     const b = [...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === "Open in Notes");
     expect(b).toBeTruthy();
-    await act(() => { b!.click(); });
+    await act(() => { must(b, "Open in Notes").click(); });
     expect(openInNotes).toHaveBeenCalledWith("m_how");
     // nothing about the sheet changed: its own buttons are all still here
     expect([...root.querySelectorAll("button")].some((x) => x.textContent?.trim() === "Export")).toBe(true);

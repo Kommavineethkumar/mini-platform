@@ -45,8 +45,18 @@ const id = (p: string) => `${p}_${Date.now().toString(36)}${Math.random().toStri
 const KEPT_HIGHLIGHT_APPS = new Set(["dev.mini.notes", "dev.mini.browser"]);
 
 /**
+ * Whether a bookmark made in a private tab (`Bookmark.private`) may be listed to this caller: only to the person and to the
+ * Browser itself, with no agent run behind the call. An agent, a guest agent, another app (Notes included) and Mini's own
+ * background calls get the other bookmarks only, as `kept.items` never hands them out (core/kept.ts).
+ */
+function seesPrivateBookmarks(ctx: Ctx): boolean {
+  const a = ctx.actor;
+  return !ctx.task && (a?.kind === "user" || (a?.kind === "app" && a.appId === "dev.mini.browser"));
+}
+
+/**
  * `kept.items`: the stored highlights, or undefined when they may not be shown. Bookmarks go to every caller
- * `browser.bookmarks.list.v1` answers (it does not look at the caller). Highlight text is new: no other action hands it out,
+ * `browser.bookmarks.list.v1` answers, never one made in a private tab (it gives those only to the person). Highlight text is new: no other action hands it out,
  * so it goes only with Labs' Gathered highlights on, and only to the person or to Notes, never to an agent run, a guest
  * agent or another app.
  */
@@ -176,9 +186,10 @@ export default {
   async "browser.bookmarks.list.v1"(_input: unknown, ctx: Ctx) {
     const b = (await get<BookmarksState>(ctx, KV.bookmarks)) ?? emptyBookmarks();
     const names = new Map(b.folders.map((f) => [f.id, f.name]));
+    const mine = seesPrivateBookmarks(ctx);
     return {
       folders: b.folders.map((f) => f.name),
-      bookmarks: b.items.map((x) => ({ id: x.id, url: x.url, title: x.title, folder: x.folder ? names.get(x.folder) ?? null : null, addedAt: x.addedAt })),
+      bookmarks: b.items.filter((x) => mine || !x.private).map((x) => ({ id: x.id, url: x.url, title: x.title, folder: x.folder ? names.get(x.folder) ?? null : null, addedAt: x.addedAt })),
     };
   },
 

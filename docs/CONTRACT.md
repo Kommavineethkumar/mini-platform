@@ -1474,6 +1474,7 @@ The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (C
 - **Hidden frames stay alive,** up to `core.frames.keepAlive` (default 6) app frames beyond the visible ones. The least recently used hidden frame is discarded after the app has been sent `lifecycle {state: "discarding"}` and been given 300 ms to save.
 - **States:** apps get `lifecycle {state: "active"|"hidden"|"discarding"}` (in addition to `visibility`).
 - **Opening from a link clicked outside Mini:** a view sets `"outsideLinks": true` in its manifest ViewDef (§ 5, "Links from outside Mini"). Absent means no.
+- **Left out of the palette:** a view that only makes sense opened by an app with params (Notes' "Save to Notes" sheet and "Kept about this" panel) sets `"unlisted": true` in its manifest ViewDef; the command palette does not offer it as a view of its own. It still opens through `openView`, intents and links. Absent means listed (change request `palette-PL1`).
 - **Opting out:** a view can set `"keepAlive": true` in its manifest ViewDef (Terminal, Voice, a running Agent) so it is never discarded.
 - **Hidden frames stay quiet:** they should stop timers and animations. The shell also throttles them by marking the iframe `inert`.
 

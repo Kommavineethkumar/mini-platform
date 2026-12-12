@@ -84,7 +84,7 @@ const invalid = (message: string) => Object.assign(new Error(message), { code: "
 
 /** One line of plain text within `max`: control characters and runs of space become one space; a cut ends in "…". */
 export function oneLine(raw: unknown, max: number): string {
-  // eslint-disable-next-line no-control-regex
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this turns into spaces
   const t = String(raw ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 }
@@ -367,7 +367,7 @@ function plainText(raw: unknown, max: number): string {
   const t = redactSecrets(String(raw ?? "")).text
     .replace(/\r\n?|[\u2028\u2029]/g, "\n")
     .split("\n")
-    // eslint-disable-next-line no-control-regex
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this turns into spaces
     .map((l) => l.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim())
     .join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;

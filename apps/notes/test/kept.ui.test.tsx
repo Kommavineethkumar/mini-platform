@@ -171,3 +171,32 @@ describe("nothing of another app's is kept", () => {
     setItem.mockRestore();
   });
 });
+
+describe("an app that asked the person (a rule says ask)", () => {
+  it("is asked once, then once more when the panel is back (the person may have said yes in Requests since), and no more", async () => {
+    let rule: "ask" | undefined = "ask";
+    const host2 = fakeHost([{ ...agent(), get rule() { return rule; } } as FakeProvider]);
+    state.client = createKeptClient({ ...host2.deps, timeoutMs: 200 });
+    const abouts = () => host2.calls.filter((c) => c.action === "agent.kept.about.v1").length;
+    await mount();
+    await wait(20);
+    expect(abouts()).toBe(1);
+    expect(text(".about-app-head")).toEqual([]);
+    // Coming back while the request still waits: asked once more, and left alone after that.
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await wait(20);
+    expect(abouts()).toBe(2);
+    await act(async () => { state.listeners.get("visibility")?.(true); });
+    await wait(20);
+    expect(abouts()).toBe(2);
+    render(null, host);
+    // A fresh view: asked once, the person says yes, and the way back shows the app's rows.
+    state.client = createKeptClient({ ...host2.deps, timeoutMs: 200 });
+    await mount();
+    await wait(20);
+    rule = undefined;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await wait(20);
+    expect(text(".about-app-head")).toEqual(["Agent"]);
+  });
+});

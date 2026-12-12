@@ -9,32 +9,36 @@ import { act } from "preact/test-utils";
 import { createKeptClient, type KeptClient } from "../src/kept/client";
 import { fakeHost, type FakeProvider } from "./kept-contract";
 
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value == null) throw new Error(`expected ${what}`);
+  return value;
+}
 type Row = { id: string; text: string; title: string; pinned: boolean; kind?: string; createdAt: number; updatedAt: number };
-const note = (id: string, text: string, updatedAt: number, kind?: string): Row => ({ id, text, title: text.split("\n")[0]!, pinned: false, ...(kind ? { kind } : {}), createdAt: 1, updatedAt });
+const note = (id: string, text: string, updatedAt: number, kind?: string): Row => ({ id, text, title: text.split("\n")[0] ?? "", pinned: false, ...(kind ? { kind } : {}), createdAt: 1, updatedAt });
 const LIBRARY = [note("n_1", "Plan\nthe plan", 5_000), note("n_2", "Article\nsaved", 4_000, "clip"), note("n_3", "Standup\nspoken", 3_000, "transcript")];
 
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
-  search: vi.fn(async (_q: string, _k?: string) => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
+  search: vi.fn(async (_q: string, _k?: string) => [] as unknown[]),
   create: vi.fn(), update: vi.fn(), remove: vi.fn(), restore: vi.fn(),
-  trash: vi.fn(async () => [] as any[]),
-  revisions: vi.fn(async () => [] as any[]),
+  trash: vi.fn(async () => [] as unknown[]),
+  revisions: vi.fn(async () => [] as unknown[]),
   restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), params: {} as Record<string, unknown>, slot: "pane", width: 1100, client: null as KeptClient | null }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>(), params: {} as Record<string, unknown>, slot: "pane", width: 1100, client: null as KeptClient | null }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("../src/kept/host", () => ({ keptClient: () => sdk.client }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, get slot() { return sdk.slot; } },
-    on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
+    on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
   },
 }));
 import { mini } from "@mini/sdk";
 import { App } from "../src/App";
 
-globalThis.ResizeObserver = class { constructor(private cb: (e: unknown[]) => void) {} observe() { this.cb([{ contentRect: { width: sdk.width } }]); } disconnect() {} unobserve() {} } as any;
+globalThis.ResizeObserver = class { constructor(private cb: (e: unknown[]) => void) {} observe() { this.cb([{ contentRect: { width: sdk.width } }]); } disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
 // ---- the fake apps: the Agent (memory, private, with the item action; skills) and the Browser (bookmarks, no item action)
 const MEMORY = [
@@ -43,21 +47,25 @@ const MEMORY = [
   { id: "m_fact", source: "memory", title: "The staging server is called Orion", badge: "Fact", scope: "This project", updatedAt: Date.now() - 180_000, open: { view: "main", params: { memory: "m_fact" } } },
 ];
 const SOURCES = [{ id: "memory", label: "Memory", icon: "note", count: MEMORY.length, private: true }, { id: "skills", label: "Skills", icon: "wand", count: 0 }];
-const agentList = (input: any) => {
+/** What the fake apps read from a call's input. */
+type FakeInput = { query?: string; source?: string; cursor?: string; limit?: number; id?: string } | undefined;
+const agentList = (raw: unknown) => {
+  const input = raw as FakeInput;
   const words = String(input?.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const pool = (input?.source === "skills" ? [] : MEMORY).filter((m) => words.every((w) => m.title.toLowerCase().includes(w)));
   const at = Number(input?.cursor ?? 0), n = input?.limit ?? 50;
   return { sources: SOURCES, items: pool.slice(at, at + n), total: pool.length, ...(at + n < pool.length ? { nextCursor: String(at + n) } : {}) };
 };
 const BOOKMARKS = Array.from({ length: 7 }, (_, i) => ({ id: `b_${i}`, source: "bookmarks", title: `Bookmark ${i}`, snippet: `site${i}.example`, open: { view: "main", params: { url: `https://site${i}.example/` } } }));
-const browserList = (input: any) => {
+const browserList = (raw: unknown) => {
+  const input = raw as FakeInput;
   const at = Number(input?.cursor ?? 0), n = input?.limit ?? 50;
   return { sources: [{ id: "bookmarks", label: "Bookmarks", icon: "bookmark", count: BOOKMARKS.length }], items: BOOKMARKS.slice(at, at + n), total: BOOKMARKS.length, ...(at + n < BOOKMARKS.length ? { nextCursor: String(at + n) } : {}) };
 };
 const agent = (x: Partial<FakeProvider> = {}): FakeProvider => ({
   appId: "dev.mini.agent", appName: "Agent", ns: "agent", list: agentList,
-  item: (input: any) => {
-    const m = MEMORY.find((r) => r.id === input?.id);
+  item: (raw: unknown) => {
+    const m = MEMORY.find((r) => r.id === (raw as FakeInput)?.id);
     return m ? { item: m, text: m.id === "m_long" ? "Use pnpm through corepack in this repo; never call npm directly.\nscripts/build.sh enables corepack." : m.title, facts: [{ label: "Kind", value: m.badge }, { label: "Written by", value: "You" }, { label: "Used", value: "6 times" }] } : { item: null };
   },
   ...x,
@@ -92,7 +100,7 @@ describe("the rail beside the list", () => {
     await mount();
     expect(rail()).toBeTruthy();
     expect(texts(".rail-cap")).toEqual(["Written", "Captured", "Agent", "Browser"]);
-    expect(texts(".rail-row")).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "Memory3", "Skills0", "Bookmarks7"]);
+    expect(texts(".rail-row")).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "Memory3", "Bookmarks7"]);
     expect(entry(MEM)?.querySelector(".lock")?.getAttribute("aria-label")).toBe("Only you can see this");
     expect(entry("kept:dev.mini.browser/bookmarks")?.querySelector(".lock")).toBeNull();
     expect(entry("all")?.getAttribute("aria-current")).toBe("page");
@@ -121,10 +129,10 @@ describe("the rail beside the list", () => {
 
   it("arrow keys walk the rail", async () => {
     await mount();
-    entry("all")!.focus();
-    await act(async () => { entry("all")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    must(entry("all"), "All notes").focus();
+    await act(async () => { must(entry("all"), "All notes").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
     expect(document.activeElement).toBe(entry("kind:note"));
-    await act(async () => { entry("kind:note")!.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+    await act(async () => { must(entry("kind:note"), "Notes").dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
     expect(document.activeElement).toBe(entry("kept:dev.mini.browser/bookmarks"));
   });
 });
@@ -144,7 +152,7 @@ describe("the Agent's memory inside Notes", () => {
     await click(keptRow("Use pnpm through corepack in this repo; never call npm…"));
     await wait(20);
     expect(host.calls.some((c) => c.action === "agent.kept.item.v1" && JSON.stringify(c.input) === JSON.stringify({ source: "memory", id: "m_long" }))).toBe(true);
-    const d = root.querySelector(".shelf-detail")!;
+    const d = must(root.querySelector(".shelf-detail"), "the detail");
     expect(d.querySelector(".shelf-text")?.textContent).toBe("Use pnpm through corepack in this repo; never call npm directly.\nscripts/build.sh enables corepack.");
     expect(d.querySelector("h1")).toBeNull(); // the cut title is the text's start: the text takes its place
     expect([...d.querySelectorAll(".shelf-facts .fact")].map((f) => f.textContent)).toEqual(["KindHow-to", "Written byYou", "Used6 times"]);
@@ -159,7 +167,7 @@ describe("the Agent's memory inside Notes", () => {
   it("searching asks the Agent with the words typed; no answer is shown for words no longer in the box", async () => {
     await mount();
     await click(entry(MEM));
-    const box = root.querySelector<HTMLInputElement>(".shelf-list-head input")!;
+    const box = must(root.querySelector<HTMLInputElement>(".shelf-list-head input"), "the search box");
     await act(async () => { box.value = "orion"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     await wait(300);
     expect(host.calls.filter((c) => c.action === "agent.kept.list.v1").at(-1)?.input).toMatchObject({ source: "memory", query: "orion" });
@@ -196,7 +204,7 @@ describe("another app's source, as the list", () => {
     // 7 bookmarks, a first page of 50: one page. Ask for small pages to see "Show more".
     expect(texts(".kept-row .title")).toHaveLength(7);
     await click(keptRow("Bookmark 2"));
-    const d = root.querySelector(".shelf-detail")!;
+    const d = must(root.querySelector(".shelf-detail"), "the detail");
     expect(d.querySelector("h1")?.textContent).toBe("Bookmark 2");
     expect(d.querySelector(".shelf-text")?.textContent).toBe("site2.example");
     expect(host.calls.some((c) => c.action === "browser.kept.item.v1")).toBe(false);
@@ -205,7 +213,7 @@ describe("another app's source, as the list", () => {
   });
 
   it("Show more passes the cursor the app gave", async () => {
-    use([agent(), browser({ list: (input: any) => browserList({ ...input, limit: 3 }) })]);
+    use([agent(), browser({ list: (input: unknown) => browserList({ ...(input as object), limit: 3 }) })]);
     await mount();
     await click(entry("kept:dev.mini.browser/bookmarks"));
     expect(texts(".kept-row .title")).toEqual(["Bookmark 0", "Bookmark 1", "Bookmark 2"]);
@@ -231,7 +239,11 @@ describe("another app's source, as the list", () => {
     use([agent()]);
     const invoke = host.deps.invoke;
     let asks = 0;
-    host.deps.invoke = async (action, input) => ((input as { source?: string })?.source === "memory" ? (asks++, { status: "pending", request: "r", expiresAt: 0, invocation: "i" }) : invoke(action, input));
+    host.deps.invoke = async (action, input) => {
+      if ((input as { source?: string })?.source !== "memory") return invoke(action, input);
+      asks++;
+      return { status: "pending", request: "r", expiresAt: 0, invocation: "i" };
+    };
     sdk.client = createKeptClient({ ...host.deps, timeoutMs: 150 });
     await mount();
     await click(entry(MEM));
@@ -289,11 +301,11 @@ describe("where there is no room for the rail", () => {
       sdk.width = w; sdk.slot = slot;
       await mount();
       expect(rail()).toBeNull();
-      const picker = root.querySelector<HTMLButtonElement>(".shelf-picker button")!;
+      const picker = must(root.querySelector<HTMLButtonElement>(".shelf-picker button"), "the picker");
       expect(picker.getAttribute("aria-label")).toBe("Showing All notes. Choose what to show");
       await click(picker);
       const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
-      expect(items.map((i) => i.textContent?.replace(/\s+/g, " ").trim())).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "MemoryOnly you3", "Skills0", "Bookmarks7"]);
+      expect(items.map((i) => i.textContent?.replace(/\s+/g, " ").trim())).toEqual(["All notes3", "Notes1", "Clips1", "Transcripts1", "MemoryOnly you3", "Bookmarks7"]);
       await click(items.find((i) => i.textContent?.startsWith("Memory")));
       expect(texts(".kept-row .title")).toHaveLength(3);
       expect(root.querySelector(".shelf-picker button")?.getAttribute("aria-label")).toBe("Showing Agent · Memory. Choose what to show");
@@ -311,5 +323,80 @@ describe("where there is no room for the rail", () => {
     sdk.width = 400; sdk.slot = "sidebar-panel";
     await mount();
     expect(root.querySelector(".shelf-picker")).toBeNull();
+  });
+});
+
+describe("the rail and a source stay fresh without asking too often", () => {
+  const listAsks = (ns: string) => host.calls.filter((c) => c.action === `${ns}.kept.list.v1`).length;
+  const focus = async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); await tick(); await wait(20); };
+  const shown = async () => { await act(async () => { sdk.listeners.get("visibility")?.(true); }); await tick(); await wait(20); };
+  let now = Date.now();
+  // The client reads the clock it was made with: make it again once the clock is the test's.
+  beforeEach(() => { now = Date.now(); vi.spyOn(Date, "now").mockImplementation(() => now); use([agent(), browser()]); });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("coming back looks again (counts and the rows in view), but not more often than the client's memo would answer anyway", async () => {
+    await mount();
+    await click(entry("kept:dev.mini.browser/bookmarks"));
+    const first = listAsks("browser");
+    await focus();
+    expect(listAsks("browser")).toBe(first); // a moment later: nothing is asked
+    BOOKMARKS.push({ id: "b_new", source: "bookmarks", title: "Bookmark new", snippet: "new.example", open: { view: "main", params: { url: "https://new.example/" } } });
+    try {
+      now += 20_000;
+      await focus();
+      expect(listAsks("browser")).toBeGreaterThan(first);
+      expect(texts(`.rail-row[data-entry="kept:dev.mini.browser/bookmarks"] .rail-count`)).toEqual(["8"]);
+      expect(texts(".kept-row .title")).toContain("Bookmark new");
+      // The pane shown again (`visibility`) counts as coming back too, with the same pause.
+      const after = listAsks("browser");
+      await shown();
+      expect(listAsks("browser")).toBe(after);
+    } finally { BOOKMARKS.pop(); }
+  });
+
+  it("back from a row opened in its app, that app is asked again at once; Refresh asks every app at once", async () => {
+    await mount();
+    await click(entry("kept:dev.mini.browser/bookmarks"));
+    await click(keptRow("Bookmark 2"));
+    await click(button("Open in Browser"));
+    const before = listAsks("browser"), agentBefore = listAsks("agent");
+    await focus();
+    expect(listAsks("browser")).toBeGreaterThan(before);
+    expect(listAsks("agent")).toBe(agentBefore); // the Agent's answers are young: its memo answers
+    const b = listAsks("browser"), a = listAsks("agent");
+    await click(button("Refresh what other apps keep"));
+    await wait(20);
+    expect(listAsks("browser")).toBeGreaterThan(b);
+    expect(listAsks("agent")).toBeGreaterThan(a);
+    // The source's own Refresh, in its head, does the same.
+    const c = listAsks("browser");
+    await click(button("Refresh Bookmarks from Browser"));
+    await wait(20);
+    expect(listAsks("browser")).toBeGreaterThan(c);
+  });
+
+  it("a source waiting for the person's yes in Requests is tried once more when the view is back, and shows once allowed", async () => {
+    let asking = true;
+    const invoke = host.deps.invoke;
+    host.deps.invoke = async (action, input) => (asking && (input as { source?: string })?.source === "memory" ? { status: "pending", request: "r", expiresAt: 0, invocation: "i" } : invoke(action, input));
+    sdk.client = createKeptClient({ ...host.deps, timeoutMs: 150 });
+    await mount();
+    await click(entry(MEM));
+    await wait(20);
+    expect(texts(".list .mini-empty .et")).toEqual(["Waiting for your answer"]);
+    asking = false; // the person said yes in Requests
+    await focus();
+    expect(texts(".kept-row .title")).toHaveLength(3);
+  });
+
+  it("the kind filter of a source with more rows than loaded says its counts cover the loaded ones", async () => {
+    use([agent({ list: (input: unknown) => ({ ...agentList({ ...(input as object), limit: 2 }) }) })]);
+    await mount();
+    await click(entry(MEM));
+    expect(texts(".kinds-note")).toEqual(["Kinds count the 2 loaded so far. Show more to count the rest."]);
+    await click(button("Show more"));
+    await wait(20);
+    expect(root.querySelector(".kinds-note")).toBeNull();
   });
 });
