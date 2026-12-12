@@ -17038,3 +17038,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep original numeric labels, including gaps, in semantic display and extracted text. Do not change existing citation IDs or bullet and ordinary list behavior.
 
 **Verification:** The old mock renumbered steps 4, 5 and 8. Fifty focused checks and full Reader TypeScript passed, including unchanged citation IDs. No actual PDF or native app was used.
+
+## Prompt 1982: Retire a Team Board template confirmation if its scope is no longer allowed
+
+**Status:** Verified on main (e3405d35e). Not deployed.
+
+**Prompt:** If organization-wide scope becomes unavailable during review, block the old confirmation. Ask for a new, permitted target, and do not carry over task moves or resets the operator previously reviewed for the old scope.
+
+**Verification:** The old mock submitted an organization-wide request after the allowed scope changed. Ten focused tests and strict Team Board TypeScript passed; no live access or backend test.
