@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { endPopupFroms, MAX_POPUP_FROMS, notePopupIn, popupFromLine, popupMarkLabel, popupMarkShort, popupMarkShows, popupNote } from "./askPopup";
+import { endPopupFroms, MAX_POPUP_FROMS, notePopupIn, popupFromLine, popupMarkLabel, popupMarkShort, popupMarkShows, popupNote, popupOpenedLine, popupOpenerHolds, popupOpenerRequest, popupsOpenedFrom } from "./askPopup";
 
 const used = (name: string) => ({ kind: "element" as const, name });
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
@@ -88,5 +88,41 @@ describe("the pop-up's mark in the address (round fifty-four)", () => {
   it("falls back to the address when nothing was found, and says so", () => {
     expect(popupMarkLabel({ opener: "news.example" }))
       .toBe("A pop-up from news.example. Mini couldn't tell which part of the page opened it. Opens site information.");
+  });
+});
+
+describe("the mark on the control that opened a pop-up (round fifty-seven)", () => {
+  const base = { opener: "news.example", agent: false, private: false };
+  const opener = { id: "t1", url: "https://news.example/story" };
+
+  it("keeps the opener tab and its address with the entry, only when both are known", () => {
+    const one = must(notePopupIn([], { ...base, tabId: "t2", anchor: used("Directions"), url: "https://maps.example/r", openerTabId: "t1", openerUrl: opener.url }, 1)[0]);
+    expect(one).toMatchObject({ openerTabId: "t1", openerUrl: opener.url });
+    const none = must(notePopupIn([], { ...base, tabId: "t2", anchor: null, url: "https://maps.example/r", openerTabId: "t1" }, 1)[0]);
+    expect(none.openerTabId).toBeUndefined();
+  });
+
+  it("lists the pop-ups opened from this tab while it is on the same page, never on a private tab", () => {
+    let list = notePopupIn([], { ...base, tabId: "t2", anchor: used("Directions"), url: "https://maps.example/r", openerTabId: "t1", openerUrl: opener.url }, 1);
+    list = notePopupIn(list, { ...base, tabId: "t3", anchor: null, url: "https://ads.example/", openerTabId: "t1", openerUrl: opener.url }, 2);
+    list = notePopupIn(list, { ...base, tabId: "t4", anchor: null, url: "https://ads.example/", openerTabId: "t9", openerUrl: opener.url }, 3);
+    expect(popupsOpenedFrom(list, opener).map((p) => p.tabId)).toEqual(["t2", "t3"]);
+    expect(popupsOpenedFrom(list, { ...opener, url: "https://news.example/other" })).toEqual([]);
+    expect(popupsOpenedFrom(list, { ...opener, private: true })).toEqual([]);
+  });
+
+  it("holds while its pop-up is open and the opener is on the page it was drawn on", () => {
+    const list = notePopupIn([], { ...base, tabId: "t2", anchor: used("Directions"), url: "https://maps.example/r", openerTabId: "t1", openerUrl: opener.url }, 1);
+    const m = { popupTabId: "t2", openerTabId: "t1", openerUrl: opener.url };
+    expect(popupOpenerHolds(list, m)).toBe(true);
+    expect(popupOpenerHolds([], m)).toBe(false);
+    expect(popupOpenerHolds(list, { ...m, openerUrl: "https://news.example/other" })).toBe(false);
+    expect(popupOpenerRequest("t2")).toBe("popup:t2");
+  });
+
+  it("words the opener's line with who used what, or says Mini couldn't tell", () => {
+    expect(popupOpenedLine({ origin: "https://www.maps.example", from: { kind: "control", name: "Directions" } })).toBe("maps.example, opened when you used “Directions”");
+    expect(popupOpenedLine({ origin: "https://maps.example", from: { kind: "control", name: "Checkout", agent: true } })).toBe("maps.example, opened when the agent used “Checkout”");
+    expect(popupOpenedLine({ origin: "https://ads.example" })).toBe("ads.example. Mini couldn't tell which part of the page opened it.");
   });
 });
