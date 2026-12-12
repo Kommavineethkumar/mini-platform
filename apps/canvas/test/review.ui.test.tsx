@@ -80,6 +80,28 @@ describe("Inspect", () => {
     expect(el.textContent).toContain("Select a shape to edit it here");
   });
 
+  it("does not edit a shape or open its comments from stale Inspect controls after Close", async () => {
+    const note = newThread(F, ME, "Fixture thread", 1, R);
+    const onOpenComments = vi.fn();
+    const { el, writes, props } = mount({ onOpenComments,
+      threads: [{ id:"t:aaaaaaaaaaaa" as ThreadId, value:note, replies:[], orphan:false }] });
+    const width = input(el, "Width in pixels");
+    await typeIn(width, "245");
+    width.focus();
+    const close = el.querySelector<HTMLButtonElement>('button[aria-label="Close Inspect"]');
+    const reply = [...el.querySelectorAll("button")].find(b => b.textContent === "Reply in Comments");
+    if (!close || !reply) throw new Error("Missing Inspect controls");
+    await act(async () => { close.click(); width.blur(); reply.click(); });
+    expect(writes).toEqual([]);
+    expect(onOpenComments).not.toHaveBeenCalled();
+    await act(() => render(null, el));
+    await act(() => render(<ReviewPanel {...props} />, el));
+    const fresh = input(el, "Width in pixels");
+    await typeIn(fresh, "255");
+    await key(fresh, "Enter");
+    expect(writes).toEqual([[{ op:"update", id:R, patch:{ w:255 } }]]);
+  });
+
   it("writes a typed width once on Enter, not again on the blur that follows", async () => {
     const { el, writes } = mount();
     const w = input(el, "Width in pixels") as HTMLInputElement;
