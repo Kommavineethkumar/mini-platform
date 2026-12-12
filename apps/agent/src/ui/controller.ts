@@ -986,9 +986,14 @@ export class Controller {
         model = d ? modelKey(d) : "";
       }
       this.set({ models, modelProviders, model, modelsLoaded: true, modelsError: undefined });
-    } catch (e) {
-      if (current()) this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: errMessage(e) });
+    } catch {
+      if (current()) this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: "Could not check available models." });
     }
+  }
+
+  private unavailableModelMessage(): string {
+    if (!this.state.modelsLoaded) return "Mini is still checking available models.";
+    return this.state.modelsError ? "Could not check available models. Retry the model check." : "Add a model in Settings › Models first.";
   }
 
   private windowsLearning = false;
@@ -2793,7 +2798,7 @@ export class Controller {
       }
     }
     if (!this.state.models.length) {
-      this.set({ error: "Add a model in Settings › Models first." });
+      this.set({ error: this.unavailableModelMessage() });
       return;
     }
     // The chat, its session and its chips are the ones open now: reading a skill or saving to a bot's journal can take a
@@ -3066,7 +3071,7 @@ export class Controller {
     const st = this.state.conv.lastStatus;
     if (st === "running" || st === "waiting") return "This chat is still working somewhere else. Wait for it to finish.";
     if (this.state.failedSend) return "Resolve the unsent message first.";
-    if (!this.state.models.length) return "Add a model in Settings › Models first.";
+    if (!this.state.models.length) return this.unavailableModelMessage();
     return undefined;
   }
 
@@ -3189,7 +3194,7 @@ export class Controller {
       return;
     }
     if (!this.state.models.length) {
-      this.set({ error: "Add a model in Settings › Models first." });
+      this.set({ error: this.unavailableModelMessage() });
       return;
     }
     this.set({ compacting: true, error: undefined, info: undefined });
@@ -3332,7 +3337,7 @@ export class Controller {
    * Nothing is saved or added to the chat.
    */
   async askAside(question: string, o: { signal?: AbortSignal; onText?: (text: string) => void } = {}): Promise<SideAnswer> {
-    if (!this.state.model) return { ok: false, error: "Add a model in Settings › Models first." };
+    if (this.state.modelsError || !this.state.model) return { ok: false, error: this.unavailableModelMessage() };
     const pm = parseModelKey(this.state.model);
     const transcript = sideTranscript(this.state.conv?.items ?? [], this.state.runs);
     return askAside((req, signal) => this.platform.complete(req, signal), { provider: pm.provider, model: pm.model, transcript, question, ...o });
@@ -3344,7 +3349,7 @@ export class Controller {
     const say = (error: string | undefined, notice?: string) => this.set({ memory: { ...this.state.memory, tidying: false, error, notice, undo: undefined } });
     if (!cfg.memory) return say("Memory is off in the Agent's settings.");
     if (cfg.memoryConfig.dream === "off") return say("Tidying is off in the Agent's settings.");
-    if (!this.state.model) return say("Add a model in Settings › Models first.");
+    if (this.state.modelsError || !this.state.model) return say(this.unavailableModelMessage());
     // The chat's provider; `memoryDreamModel`, when set, replaces the model inside the pass.
     const pm = parseModelKey(this.state.model);
     this.set({ memory: { ...this.state.memory, tidying: true, error: undefined, notice: undefined } });

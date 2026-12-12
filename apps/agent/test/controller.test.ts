@@ -2811,6 +2811,19 @@ describe("Sending before the model list arrives", () => {
     c.dispose();
   });
 
+  it("distinguishes a failed model check from an empty list without exposing diagnostics", async () => {
+    const { c, mini, requests } = fresh();
+    mini.model.models = async () => { throw new Error("Fixture internal connection details"); };
+    try {
+      c.saveDraft(undefined,"Stay here");
+      await c.send("Stay here",{ fromDraft:true });
+      expect(c.state.error).toBe("Could not check available models. Retry the model check.");
+      expect(c.state.modelsError).not.toContain("Fixture internal");
+      expect(await c.draftOf(undefined)).toBe("Stay here");
+      expect(requests).toEqual([]);
+    } finally { await c.dispose(); }
+  });
+
   it("still says so when the list arrives empty", async () => {
     const { c, requests, done } = await make({ models: false });
     await c.send("hello");
