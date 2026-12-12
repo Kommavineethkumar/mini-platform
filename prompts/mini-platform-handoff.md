@@ -16850,3 +16850,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Reserve binary preview for the Host’s genuine UTF-8 decode refusal. Return other read failures to the existing Retry control for the same file.
 
 **Verification:** The actual worker-backed preview wrongly claimed the timed-out file was binary before the fix. Retry opened the same synthetic file; all 130 focused tests and Files TypeScript passed.
+
+## Prompt 1959: Keep a new Team Board Inbox draft after an older channel leave completes
+
+**Status:** Verified on main (03c84ff33). Not deployed.
+
+**Prompt:** Refresh the channel list when a leave confirms, but clear the conversation only if it is still the conversation that was left. Keep a newer conversation and its unsent draft untouched.
+
+**Verification:** The mounted test reproduced loss of the newer composer. After the latest Kit and SDK recheck, 56 focused tests and strict TypeScript passed; two live opt-ins were skipped.
