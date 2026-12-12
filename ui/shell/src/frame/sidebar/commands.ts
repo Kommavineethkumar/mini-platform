@@ -43,8 +43,12 @@ function placePaneOf(e: SbEntry, mainView: string | undefined) {
 }
 
 let hn = 0;
-/** Send a sidebar command for `e`. Resolves with the app's answer, or null when nobody answered. */
-export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<string, unknown> = {}): Promise<unknown> {
+/**
+ * Send a sidebar command for `e`. Resolves with the app's answer, or null when nobody answered. `into` (activate only) names a
+ * pane of the row's app to show it in (Kin's "Open beside" with two rows of one app): only that pane's frame is asked, so the
+ * row never lands in the other pane of the app instead; a row whose own view is on screen still goes there.
+ */
+export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<string, unknown> = {}, into?: string): Promise<unknown> {
   const app = appById.value.get(e.appId);
   if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
   const mainView = app.manifest.views[0]?.id;
@@ -53,6 +57,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
 
   const owner = layout.value.items.find((i) => i.id === e.ownerInstance && i.appId === e.appId
     && (i.slot === "dock" || columns(layout.value).slice(0, layout.value.mode).some((c) => c.id === i.id)) && frameById(i.id));
+  const target = !owner && cmd === "activate" && into ? layout.value.items.find((i) => i.id === into && i.appId === e.appId) : undefined;
   // Activating: show the app's main view (open it if needed, focus it otherwise). Going back to a place from a row's menu
   // ("Back to …", "Back to where you were") shows it too, so the place opens where the person can see it and never in a
   // hidden frame (a pinned note's place is in Notes' main view). Another place on a pinned page ("Back to Bulk API, halfway
@@ -64,7 +69,7 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     // Gravity, with Pins as places: a place with no owning pane opens in the pane that already shows it, else the focused pane
     // when it is the app's (state/gravityPlacePane.ts), not always the app's first pane.
     const placed = !owner && labGravity.value && placeOf(e) ? placePaneOf(e, mainView) : undefined;
-    const main = owner ?? placed ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
+    const main = owner ?? target ?? placed ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
     if (main) focusView(main.id);
     else {
@@ -78,7 +83,8 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   const args = { id: e.id, ...extra };
   const tried = new Set<string>();
   for (;;) {
-    const next = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) }).find((f) => !tried.has(f.ctx.itemId));
+    const next = orderFrames(locate(e.appId), { mainView: owner?.viewId ?? mainView, preferredInstance: owner?.id ?? (focused.value?.appId === e.appId ? focused.value.id : undefined) })
+      .find((f) => !tried.has(f.ctx.itemId) && (!target || f.ctx.itemId === target.id));
     if (!next) break;
     tried.add(next.ctx.itemId);
     if (!(await waitReady(next.ctx, 8000))) continue;

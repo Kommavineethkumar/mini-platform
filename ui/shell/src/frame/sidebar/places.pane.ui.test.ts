@@ -149,3 +149,18 @@ describe("what a pane says it shows", () => {
     expect(placePanes.value.get("a")).toEqual({ appId: N, id: "q" });
   });
 });
+
+describe("a row asked into one pane (Kin's Open beside, two rows of one app)", () => {
+  it("is shown in the pane named, though another Notes pane is focused or says it shows that note", async () => {
+    right.say({ type: "gravity.place", row: "q" });
+    await sidebarCommand(note("q"), "activate", {}, "notes-l");
+    expect(focusedId.value).toBe("notes-l");
+    expect(heard).toEqual(["notes-l:activate"]);
+  });
+
+  it("asks no other pane when the one named has no frame, so the row never lands in the other pane", async () => {
+    regs.shift()?.unregister(); // the left pane's frame
+    expect(await sidebarCommand(note("q"), "activate", {}, "notes-l")).toBeNull();
+    expect(heard).toEqual([]);
+  });
+});
