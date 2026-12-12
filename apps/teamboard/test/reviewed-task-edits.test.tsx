@@ -8,6 +8,7 @@ import { coverageHostFixture } from "./coverage-host-fixture";
 import { render } from "preact";
 import { afterEach, expect, it, vi } from "vitest";
 import { TaskSheet } from "../src/TaskSheet";
+import { RevisedPlanDecision } from "../src/RevisedPlanDecision";
 import type { BoardData, Task } from "../src/core";
 import { boardApi, type PortalClient } from "../src/portal";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
@@ -93,6 +94,32 @@ async function show(request: PortalClient["request"], options: { personal?: bool
     onClose={() => {}} onSaved={saved} onCommented={() => {}} onDeleted={options.onDeleted ?? (() => {})} />, root); });
   return saved;
 }
+
+it("does not record a cancelled revised plan decision and sends the current feedback on a fresh review", async () => {
+  const original = { id: "original", digest: first, output: "Original plan" };
+  const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
+    version: 2 as const, publishedAt: 1, supportsRevisionDecision: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const decide = vi.fn(async (input?: Parameters<Parameters<typeof RevisedPlanDecision>[0]["decide"]>[0]) => input ?? null);
+  await act(() => render(<RevisedPlanDecision scope={scope} original={original} plan={plan} current={() => true} decide={decide} />, root));
+  await vi.waitFor(() => expect(button("Review revised plan sign-off")?.disabled).toBe(false));
+  await click("Review revised plan sign-off");
+  await act(async () => {
+    must(button("Cancel revised decision")).click();
+    must(button("Confirm revised plan sign-off")).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(decide).toHaveBeenCalledTimes(1);
+  expect(sdk.values.size).toBe(0);
+  await click("Request changes to revised plan");
+  const field = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Revised plan feedback"]'));
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("An earlier reason."));
+  await act(async () => { type("Keep the verification note."); must(button("Confirm revised plan changes")).click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Changes requested on the revised text plan."));
+  expect(decide.mock.calls).toEqual([[undefined], [{decision: "changes-requested", feedback: "Keep the verification note."}]]);
+  expect(sdk.values.size).toBe(0);
+});
 
 it("reviews current shared deletion and refuses a teammate change without falling back", async () => {
   let reviewedDeletion = first, commentCount = 1, title = "Exact shared task";
