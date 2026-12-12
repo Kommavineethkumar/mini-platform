@@ -158,8 +158,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && i.lassoRegion) m.push({ id: "menu:lassoRegion", label: "Lasso a region…", icon: "window" });
   m.push({ id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" });
   if (i.web) {
-    for (let j = 0; j < PAGE_ACTIONS.length; j++) {
-      const [id, icon, label] = PAGE_ACTIONS[j]!;
+    for (const [id, icon, label] of PAGE_ACTIONS) {
       m.push({ id: `page:${id}`, label, icon });
     }
   }
@@ -169,8 +168,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   }
   if (i.canSnooze) {
     m.push({ id: "s3", kind: "sep" }, { id: "t1", kind: "title", label: "Snooze this tab" });
-    for (let j = 0; j < SNOOZE.length; j++) {
-      const [id, label] = SNOOZE[j]!;
+    for (const [id, label] of SNOOZE) {
       m.push({ id: `snooze:${id}`, label, icon: "clock" });
     }
   }
@@ -178,7 +176,8 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
     m.push({ id: "s4", kind: "sep" }, { id: "t2", kind: "title", label: `Snoozed (${i.snoozed.length})` });
     const lim = Math.min(6, i.snoozed.length);
     for (let j = 0; j < lim; j++) {
-      const t = i.snoozed[j]!;
+      const t = i.snoozed[j];
+      if (!t) continue;
       m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
     }
   }

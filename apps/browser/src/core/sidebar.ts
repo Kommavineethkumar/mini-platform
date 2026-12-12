@@ -164,10 +164,7 @@ function tabMapOf(tabs: readonly Tab[]): Map<string, Tab> {
   let m = stateIndexCache.get(tabs);
   if (!m) {
     m = new Map();
-    for (let i = 0; i < tabs.length; i++) {
-      const t = tabs[i]!;
-      m.set(t.id, t);
-    }
+    for (const t of tabs) m.set(t.id, t);
     stateIndexCache.set(tabs, m);
   }
   return m;
@@ -177,10 +174,7 @@ function groupMapOf(groups: readonly Group[]): Map<string, Group> {
   let m = groupIndexCache.get(groups);
   if (!m) {
     m = new Map();
-    for (let i = 0; i < groups.length; i++) {
-      const g = groups[i]!;
-      m.set(g.id, g);
-    }
+    for (const g of groups) m.set(g.id, g);
     groupIndexCache.set(groups, m);
   }
   return m;
@@ -368,8 +362,7 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix
 /** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
 export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   let hasPeek = false;
-  for (let i = 0; i < s.tabs.length; i++) {
-    const t = s.tabs[i]!;
+  for (const t of s.tabs) {
     if (t.peek) {
       hasPeek = true;
       if (t.id === env.activeId) env = { ...env, activeId: t.parentId };
@@ -386,22 +379,23 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   }
   const ix: StateIndex = { tabs: tabMapOf(tabs), groups: groupMapOf(s.groups) };
   const entries = new Array<SidebarEntry>(tabs.length);
-  for (let i = 0; i < tabs.length; i++) {
-    entries[i] = cachedTabToEntry(tabs[i]!, s, i, env, ix);
+  const withThumb: number[] | undefined = env.thumbs ? [] : undefined;
+  let index = 0;
+  for (const tab of tabs) {
+    const entry = cachedTabToEntry(tab, s, index, env, ix);
+    entries[index] = entry;
+    if (env.thumbs?.[entry.id]) withThumb?.push(index);
+    index++;
   }
   let budget = MAX_THUMBS_BYTES;
-  if (env.thumbs) {
-    const withThumb: number[] = [];
-    for (let i = 0; i < entries.length; i++) {
-      if (env.thumbs[entries[i]!.id]) withThumb.push(i);
-    }
+  if (env.thumbs && withThumb) {
     if (withThumb.length > 1) {
-      withThumb.sort((a, b) => (entries[b]!.lastActiveAt ?? 0) - (entries[a]!.lastActiveAt ?? 0));
+      withThumb.sort((a, b) => (entries[b]?.lastActiveAt ?? 0) - (entries[a]?.lastActiveAt ?? 0));
     }
-    for (let i = 0; i < withThumb.length; i++) {
-      const idx = withThumb[i]!;
-      const e = entries[idx]!;
-      const tab = tabs[idx]!;
+    for (const idx of withThumb) {
+      const e = entries[idx];
+      const tab = tabs[idx];
+      if (!e || !tab) continue;
       const th = env.thumbs[e.id];
       if (!th || tab.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
       budget -= th.length;

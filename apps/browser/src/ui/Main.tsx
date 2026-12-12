@@ -248,8 +248,7 @@ export function Main() {
       } else {
         const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
         let openCount = 0;
-        for (let i = 0; i < s.tabs.length; i++) {
-          const x = s.tabs[i]!;
+        for (const x of s.tabs) {
           if (!x.private && !x.snoozedUntil) openCount++;
         }
         a = t.private ? "Private tab" : titleOf(t);
