@@ -31,10 +31,14 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
 }) {
   const [state,setState] = useState<"idle" | "loading" | "absent" | "error" | AssignedAgentReviewPlan>("idle");
   const [decision,setDecision] = useState<Decision>("busy");
-  const [feedback,setFeedback] = useState("");
+  const [feedback,showFeedback] = useState("");
+  const currentFeedback = useRef("");
+  const setFeedback = (value: string) => { currentFeedback.current = value; showFeedback(value); };
   const [revision,setRevision] = useState<"loading" | "absent" | "error" | PublishedAgentRevision>();
   const [successor,setSuccessor] = useState<"loading" | "absent" | "error" | PublishedAgentSuccessor>();
-  const [editing,setEditing] = useState(false);
+  const [editing,showEditing] = useState<symbol>();
+  const exactEdit = useRef<symbol>();
+  const setEditing = (value?: symbol) => { exactEdit.current = value; showEditing(value); };
   const live = useRef(true);
   const lock = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; },[]);
@@ -95,8 +99,9 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
       (action !== "check" && decision !== "missing") || decision === "signed" || decision === "changes") return;
     const plan = state;
     const oldDecision = decision;
-    const note = planFeedback(feedback);
-    if (action === "changes" && (!note || !plan.supportsChangeRequests || !editing)) return;
+    const note = planFeedback(currentFeedback.current);
+    if (action === "sign" && exactEdit.current) return;
+    if (action === "changes" && (!note || !plan.supportsChangeRequests || !editing || editing !== exactEdit.current)) return;
     lock.current = true;
     setDecision("busy");
     try {
@@ -178,11 +183,11 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
       {decision === "missing" && !editing && <Button onClick={() => void actOnPlan("sign")}>Sign off on text plan</Button>}
       {decision === "missing" && state.supportsChangeRequests && (editing ? <>
         <label>Feedback for the plan author <textarea value={feedback} aria-label="Plan change feedback"
-          onInput={event => setFeedback(event.currentTarget.value)} /></label>
+          onInput={event => { if (!lock.current && editing === exactEdit.current) setFeedback(event.currentTarget.value); }} /></label>
         <p class="gate-p">The author of this plan can read your feedback. This does not move the card or rerun the Agent.</p>
         <Button disabled={!planFeedback(feedback)} onClick={() => void actOnPlan("changes")}>Confirm change request</Button>
-        <Button onClick={() => { setEditing(false); setFeedback(""); }}>Cancel change request</Button>
-      </> : <Button onClick={() => setEditing(true)}>Request changes to text plan</Button>)}
+        <Button onClick={() => { if (!lock.current && editing === exactEdit.current) { setEditing(); setFeedback(""); } }}>Cancel change request</Button>
+      </> : <Button onClick={() => { if (!lock.current && !exactEdit.current) setEditing(Symbol()); }}>Request changes to text plan</Button>)}
       {decision !== "signed" && decision !== "changes" && <Button disabled={decision === "busy"}
         onClick={() => void actOnPlan("check")}>{decision === "changes_uncertain" ? "Check plan change receipt" : "Check plan sign-off"}</Button>}
       {decision === "busy" && <p class="gate-p" role="status">Checking the plan sign-off…</p>}
