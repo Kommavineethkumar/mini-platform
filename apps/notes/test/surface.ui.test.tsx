@@ -78,6 +78,28 @@ describe("One surface in Notes", () => {
     expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: "n_1", where: "Notes", params: { noteId: "n_1" } }, text: PLAN.text, to: "dev.mini.canvas" }]);
   });
 
+  it("does not place a note on a canvas if the feature turns off before the draft saves", async () => {
+    await state({ on: true, objects: [] });
+    let finish!: (note: typeof PLAN) => void;
+    apiMocks.update.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const edited = "Plan\nnew notes";
+    await act(() => {
+      textarea().value = edited;
+      textarea().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
+    expect(apiMocks.update).toHaveBeenCalledWith(PLAN.id, { text: edited }, "local:ws_1");
+    await state({ on: false, objects: [] });
+    await act(async () => { finish({ ...PLAN, text: edited }); });
+    await tick();
+    expect(sent("surface.put")).toEqual([]);
+    expect(textarea().value).toBe(edited);
+    await state({ on: true, objects: [] });
+    await act(async () => { need(button(/Put on a canvas/), "Put on a canvas").click(); });
+    await tick();
+    expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: PLAN.id, where: "Notes", params: { noteId: PLAN.id } }, text: edited, to: "dev.mini.canvas" }]);
+  });
+
   it("a linked note says where else it lives and opens it there", async () => {
     await state(linked(PLAN.text));
     expect(host.querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas");

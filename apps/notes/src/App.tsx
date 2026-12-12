@@ -1076,7 +1076,7 @@ export function App() {
     if (!sf || open.kind !== "note") return;
     const no = surfaceNow();
     if (no) { announce(no); return; }
-    if (!await flush()) return;
+    if (!await flush() || !surfRef.current.on) return;
     const text = draftRef.current;
     if (tooLongForSticky(text)) { announce(TOO_LONG); mini.ui.toast(TOO_LONG); return; }
     // a note that is already linked keeps what it last agreed on with the object; only a new link starts over

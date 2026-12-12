@@ -423,7 +423,7 @@ describe("a ready-made bot", () => {
     expect(c.state.conv?.id).toBe(made[0]);
   });
 
-  it("asks before it replaces a bot with the same name, and Cancel changes nothing", async () => {
+  it.each(["Replace it", "Keep both"])("rejects an old %s action after Cancel in a bot name conflict", async (action) => {
     const { c, made } = await flow();
     await act(async () => { await c.createBot(first.title, "Mine", "My own instructions"); });
     const mine = bots(c)[0].id;
@@ -434,7 +434,11 @@ describe("a ready-made bot", () => {
     const ask = one('[role="alertdialog"]');
     expect(ask?.textContent).toContain(first.title);
     expect([...(ask?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(["Replace it", "Keep both", "Cancel"]);
-    await click(button("Cancel"));
+    const stale = button(action);
+    const cancel = button("Cancel");
+    if (!stale || !cancel) throw new Error("Missing bot conflict controls");
+    await act(() => { cancel.click(); stale.click(); });
+    await settle(60);
     expect(one('[role="alertdialog"]')).toBeNull();
     expect(made).toEqual([]);
     expect(await c.store.getConversation(mine)).toMatchObject({ botRole: "Mine", botInstructions: "My own instructions" });
