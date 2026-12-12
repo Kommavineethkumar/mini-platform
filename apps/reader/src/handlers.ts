@@ -26,6 +26,13 @@ export interface Ui {
 
 const intOr = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : fallback);
 
+/** A page number the agent named, refused with the page count when the PDF has no such page, so a citation or a jump is
+ *  never quietly moved to a different page. */
+function pageIn(page: number, total: number): number {
+  if (!Number.isInteger(page) || page < 1 || page > total) throw new Error(`This PDF has ${total} page${total === 1 ? "" : "s"}; page ${page} is not one of them. Give a page from 1 to ${total}.`);
+  return page;
+}
+
 export function makeHandlers(session: SessionLike, ui: Ui) {
   /** The document an action is about: the one named by `path` (opened first if need be) or the open one. */
   async function target(path: unknown, page?: number): Promise<DocState> {
@@ -51,8 +58,8 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
 
   return {
     async "reader.open.v1"(input: { path?: string; page?: number }) {
-      const s = await target(input?.path, intOr(input?.page, 1));
-      if (input?.page) session.goto(intOr(input.page, 1));
+      const s = await target(input?.path, 1);
+      if (input?.page !== undefined) session.goto(pageIn(input.page, s.pages));
       const model = await session.ensureModel();
       return { ...meta(s), page: session.state.page, author: s.author || null, hasText: !!model, textChars: model?.textLength ?? 0, minutes: model ? readingMinutes(model.textLength) : null, outlineEntries: session.state.outline.length };
     },
@@ -72,7 +79,10 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
 
     async "reader.text.v1"(input: { path?: string; fromPage?: number; toPage?: number; maxChars?: number }) {
       const { s, model } = await modelFor(input?.path);
-      const slice = textSlice(model, intOr(input?.fromPage, 1), intOr(input?.toPage, model.pages.length), intOr(input?.maxChars, 20_000));
+      const from = input?.fromPage === undefined ? 1 : pageIn(input.fromPage, model.pages.length);
+      const to = input?.toPage === undefined ? model.pages.length : pageIn(input.toPage, model.pages.length);
+      if (to < from) throw new Error(`\`toPage\` (${to}) comes before \`fromPage\` (${from}). Give a range that runs forward.`);
+      const slice = textSlice(model, from, to, intOr(input?.maxChars, 20_000));
       return { ...meta(s), ...slice };
     },
 
@@ -92,12 +102,13 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
     async "reader.cite.v1"(input: { path?: string; page: number; quote?: string }) {
       const { s, model } = await modelFor(input?.path);
       if (typeof input?.page !== "number") throw new Error("`page` is required.");
-      return { ...meta(s), ...citation(s.title, model, input.page, input.quote), open: s.path ? { app: "dev.mini.reader", view: "main", params: { path: s.path, page: Math.min(Math.max(1, Math.floor(input.page)), s.pages) } } : null };
+      const page = pageIn(input.page, model.pages.length);
+      return { ...meta(s), ...citation(s.title, model, page, input.quote), open: s.path ? { app: "dev.mini.reader", view: "main", params: { path: s.path, page } } : null };
     },
 
     async "reader.goto.v1"(input: { path?: string; page?: number; blockId?: string }) {
       const s = await target(input?.path);
-      let page = intOr(input?.page, 0);
+      let page = input?.page === undefined ? 0 : pageIn(input.page, s.pages);
       if (typeof input?.blockId === "string" && input.blockId) {
         const model = await session.ensureModel();
         const block = model?.blocks.find((b) => b.id === input.blockId);
