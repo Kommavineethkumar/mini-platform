@@ -788,6 +788,25 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     await vi.waitFor(() => expect(statusText()).not.toContain("Renamed"));
   });
 
+  it("waits for final composed text before saving a blurred bookmark rename", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'), "field");
+    await act(() => { field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await typeIn(field, "こう");
+    await act(() => { field.blur(); });
+    await flush();
+    expect(saved().items[0].title).toBe("Ferry timetable");
+    expect(field.isConnected).toBe(true);
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      field.value = "航路";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("航路"));
+    expect(field.isConnected).toBe(false);
+  });
+
   it("Escape leaves the name as it was and writes nothing", async () => {
     await seed();
     const write = vi.spyOn(mini.kv, "set");

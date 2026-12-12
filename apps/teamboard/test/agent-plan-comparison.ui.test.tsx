@@ -71,3 +71,23 @@ it("does not take focus from elsewhere when returning to the window clears the c
   expect(button("Compare versions 2 and 3")).toBeDefined();
   expect(document.activeElement).toBe(other);
 });
+
+it("ignores a retry from the comparison just closed and still allows an explicit reopen", async () => {
+  const load = vi.fn<() => Promise<readonly [string, string]>>()
+    .mockRejectedValueOnce(new Error("Fixture cannot confirm these plans"))
+    .mockResolvedValue(["Original plan", "Replacement plan"]);
+  await act(() => render(<AgentPlanComparison from={2} to={3} current={() => true} load={load} />, root));
+  await click("Compare versions 2 and 3");
+  await vi.waitFor(() => expect(button("Retry comparison")).toBeDefined());
+  const oldRetry = button("Retry comparison")!;
+  await act(() => {
+    button("Close plan comparison")!.click();
+    oldRetry.click();
+  });
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(button("Compare versions 2 and 3")).toBeDefined();
+  expect(root.textContent).not.toContain("Replacement plan");
+  await click("Compare versions 2 and 3");
+  await vi.waitFor(() => expect(root.textContent).toContain("Replacement plan"));
+  expect(load).toHaveBeenCalledTimes(2);
+});

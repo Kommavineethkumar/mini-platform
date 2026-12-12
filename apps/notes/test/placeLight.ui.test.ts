@@ -2,6 +2,7 @@
 // Gravity, Pins as places in Notes: the light itself (placeLight.ts), on a hand-made text box and preview.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { gravityLab } from "../src/gravityFront";
+import { readSpotPosition, showSpot } from "../src/placeView";
 import { endPlaceLight, lightPlace, PLACE_LIT_FADE_MS, PLACE_LIT_MS } from "../src/placeLight";
 
 const TEXT = "Title\n\n## Bulk\nFirst line.\nSecond line.\n\nLast part.";
@@ -79,5 +80,37 @@ describe("going back to a note's place lights its paragraph", () => {
     ta.getBoundingClientRect = () => ({ left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} }) as DOMRect;
     expect(lightPlace(TEXT, pos, pos, ta, null, caretTop)).toBe(false);
     expect(box()).toBeNull();
+  });
+});
+
+describe("remembering a point in a Notes preview", () => {
+  const NOTE = "Start here.\n\nThe paragraph I want to return to.";
+  const rect = (top: number) => ({ top } as DOMRect);
+  const paragraphs = () => {
+    preview.innerHTML = '<p data-block-line="0">Start here.</p><p data-block-line="2">The paragraph I want to return to.</p>';
+    return preview.querySelectorAll("p");
+  };
+
+  it("remembers the paragraph at the top of a scrolled note without headings", () => {
+    const [first, current] = paragraphs();
+    preview.scrollTop = 100;
+    preview.getBoundingClientRect = () => rect(100);
+    first!.getBoundingClientRect = () => rect(0);
+    current!.getBoundingClientRect = () => rect(105);
+    const offset = NOTE.indexOf("The paragraph");
+    expect(readSpotPosition(NOTE, null, preview)).toEqual({ pos: offset, end: offset, view: true });
+  });
+
+  it("restores a saved paragraph in the preview itself, not the top or the app's outer frame", () => {
+    const [first, current] = paragraphs();
+    preview.scrollTop = 20;
+    preview.getBoundingClientRect = () => rect(100);
+    first!.getBoundingClientRect = () => rect(80);
+    current!.getBoundingClientRect = () => rect(230);
+    current!.scrollIntoView = vi.fn();
+    const offset = NOTE.indexOf("The paragraph");
+    showSpot(NOTE, offset, offset, null, preview);
+    expect(preview.scrollTop).toBe(150);
+    expect(current!.scrollIntoView).not.toHaveBeenCalled();
   });
 });

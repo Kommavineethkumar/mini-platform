@@ -128,18 +128,29 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
 }
 
 function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
-  const [review, setReview] = useState<GoalModelReview>();
+  const [review, paintReview] = useState<GoalModelReview>();
+  const currentReview = useRef<GoalModelReview>();
   const changePending = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => () => { mounted.current = false; currentReview.current = undefined; }, []);
+  const setReview = (next?: GoalModelReview) => {
+    currentReview.current = next;
+    paintReview(next);
+  };
   const reviewChange = async () => {
-    if (changePending.current) return;
+    if (!mounted.current || currentReview.current || changePending.current) return;
     changePending.current = true;
-    try { setReview(await c.previewGoalModelChange()); } catch (e) { c.set({ error: errText(e) }); }
+    try {
+      const next = await c.previewGoalModelChange();
+      if (mounted.current) setReview(next);
+    } catch (e) { if (mounted.current) c.set({ error: errText(e) }); }
     finally { changePending.current = false; }
   };
+  const cancelChange = () => { if (currentReview.current === review) setReview(); };
   const confirmChange = () => {
-    if (!review || changePending.current) return;
+    if (!review || currentReview.current !== review || changePending.current) return;
     changePending.current = true;
-    setReview(undefined);
+    setReview();
     void c.goalCommand("resume", review).finally(() => { changePending.current = false; });
   };
   const kind = goal.status === "complete" ? "ok" : goal.status === "blocked" ? "danger" : goal.status === "active" ? "agent" : "neutral";
@@ -175,8 +186,8 @@ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
         </>}
         <Button size="sm" kind="ghost" onClick={() => void c.goalCommand("clear")}>Clear</Button>
       </div>
-      {review && <Dialog title="Review goal model change" onClose={() => setReview(undefined)}
-        footer={<><Button onClick={() => setReview(undefined)}>Cancel</Button><Button kind="primary" onClick={confirmChange}>Resume with reviewed model</Button></>}>
+      {review && <Dialog title="Review goal model change" onClose={cancelChange}
+        footer={<><Button onClick={cancelChange}>Cancel</Button><Button kind="primary" onClick={confirmChange}>Resume with reviewed model</Button></>}>
         <p>Previous: {review.fromLabel}</p>
         <p>Next: {review.toLabel}</p>
         <p>The first turn is read-only, keeps this goal's limits and won't fall back to another model. Billing isn't verified here.</p>

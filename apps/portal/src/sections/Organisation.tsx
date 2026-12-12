@@ -22,6 +22,7 @@ export function Organisation() {
   const [draft, paintDraft] = useState({ name: savedName, color: savedColor, logo: savedLogo });
   const currentDraft = useRef(draft);
   const writing = useRef(false);
+  const composingName = useRef(false);
   const [busy, wrap] = useBusy();
   const setDraft = (next: typeof draft) => { currentDraft.current = next; paintDraft(next); };
   const edit = (next: Partial<typeof draft>) => {
@@ -36,7 +37,7 @@ export function Organisation() {
   const logoBad = logoProblem(logo);
   const save = async () => {
     const next = currentDraft.current;
-    if (!editable || writing.current || !dirty(next) || !next.name.trim() || badColor(next.color) || logoProblem(next.logo)) return;
+    if (!editable || writing.current || composingName.current || !dirty(next) || !next.name.trim() || badColor(next.color) || logoProblem(next.logo)) return;
     writing.current = true;
     try {
       await wrap(() => run({ done: "Organisation saved" }, () => api.patchOrg(org, {
@@ -51,7 +52,9 @@ export function Organisation() {
       {!editable && <Note icon="lock">Only owners and admins can change the organisation.</Note>}
       <div class="portal-orggrid">
         <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 560 }}>
-          <Field label="Name" value={name} disabled={!editable || busy} onInput={name => edit({ name })} error={!name.trim() ? "An organisation needs a name." : undefined} />
+          <Field label="Name" value={name} disabled={!editable || busy} onInput={name => edit({ name })}
+            onCompositionStart={() => { composingName.current = true; }}
+            onCompositionEnd={name => { composingName.current = false; edit({ name }); }} error={!name.trim() ? "An organisation needs a name." : undefined} />
           <div>
             <div class="lbl">Colour</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
