@@ -12,9 +12,10 @@ export const frameRefusedOn = computed(() => settings.value.labsFrameRefused ===
 /** Per tab: the address a site refused to be shown in a frame. Memory only. */
 export const refusedFrames = signal<Readonly<Record<string, string>>>({});
 
-/** Read the address inside a frame; null when it can't be read (another site's page). */
-export function readFrameHref(frame: HTMLIFrameElement | undefined): string | null {
-  try { return frame?.contentWindow?.location.href ?? null; } catch { return null; }
+/** In Mini's opaque sandbox, WebKit reports even a caught document probe as a blocked frame access. */
+export function readFrameDocument(frame: HTMLIFrameElement | undefined): Document | null {
+  if (!frame || window.origin === "null") return null;
+  try { return frame.contentDocument; } catch { return null; }
 }
 
 /** After a frame loads: note or clear a refusal for that tab. `src` is what the frame was asked to show. */
