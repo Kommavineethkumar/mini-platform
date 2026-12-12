@@ -1,0 +1,295 @@
+// Embed the built shell (`ui/shell/dist`), local app packages (`packages/*.minipkg` + `catalog.json`),
+// and `third-party-licenses.json` in this small leaf crate so JS/UI/app rebuilds never recompile
+// `mini-host` (130k+ LOC) or `mini-desktop`.
+//
+// Staleness: emits `cargo:rerun-if-changed` for every directory AND every file recursively under
+// `MINI_SHELL_DIST` and `MINI_LOCAL_PACKAGES`, so in-place file edits inside subdirectories always
+// trigger a rebuild (directory-only directives miss nested in-place updates).
+//
+// Speed & disk:
+// - `.minipkg` files are synced into `OUT_DIR/packages` via hardlinks (falling back to copy across
+//   filesystems), using 0 extra bytes on disk and <1ms for unchanged packages.
+// - Shell files are gzipped using a content-addressed cache under `OUT_DIR/shell-gz-cache` so
+//   unchanged assets are never re-compressed. Release builds keep `Compression::best()` (preserving
+//   the <=25 MiB binary budget); non-release builds use `Compression::fast()`.
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let is_release = std::env::var("PROFILE").as_deref() == Ok("release");
+
+    let mut packages = String::new();
+    for (key, relative) in [("MINI_SHELL_DIST", "../../ui/shell/dist"), ("MINI_LOCAL_PACKAGES", "../../packages")] {
+        println!("cargo:rerun-if-env-changed={key}");
+        let path = std::env::var(key).unwrap_or_else(|_| format!("{manifest_dir}/{relative}"));
+        let root = Path::new(&path);
+        println!("cargo:rerun-if-changed={path}");
+        if key == "MINI_SHELL_DIST" {
+            println!("cargo:rustc-env={key}={path}");
+            let files = shell_files(root);
+            println!("cargo:rustc-env=MINI_SHELL_BUILD_ID={}", shell_build_id(&files));
+            write_shell_table(&files, &out_dir, is_release);
+        }
+        if key == "MINI_LOCAL_PACKAGES" {
+            let catalog = root.join("catalog.json");
+            println!("cargo:rerun-if-changed={}", catalog.display());
+            println!("cargo:rustc-env={key}={}", stage_packages(root, &out_dir).display());
+            packages = path;
+        }
+    }
+
+    let out = out_dir.join("catalog.json");
+    write_if_changed(&out, &embedded_catalog(Path::new(&packages), &out_dir));
+    println!("cargo:rustc-env=MINI_LOCAL_CATALOG={}", out.display());
+
+    let licences = format!("{manifest_dir}/../../third-party-licenses.json");
+    println!("cargo:rerun-if-changed={licences}");
+    let json = std::fs::read(&licences).expect("read third-party-licenses.json");
+    let lic_gz = gzip_cached(&json, &out_dir, is_release);
+    write_if_changed(&out_dir.join("third-party-licenses.json.gz"), &lic_gz);
+}
+
+/// Syncs just the `*.minipkg` files into `OUT_DIR/packages`, which is what `LOCAL_PACKAGES` embeds.
+/// Uses hardlinks when possible (0 extra disk space, instant) and removes stale staged packages.
+fn stage_packages(packages: &Path, out_dir: &Path) -> PathBuf {
+    let staged = out_dir.join("packages");
+    std::fs::create_dir_all(&staged).expect("create OUT_DIR/packages");
+
+    let mut active = HashSet::new();
+    let mut entries: Vec<_> = std::fs::read_dir(packages).into_iter().flatten().flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if !path.extension().is_some_and(|e| e == "minipkg") {
+            continue;
+        }
+        println!("cargo:rerun-if-changed={}", path.display());
+        let name = entry.file_name();
+        let dest = staged.join(&name);
+        active.insert(name);
+        if same_file_meta(&path, &dest) {
+            continue;
+        }
+        let _ = std::fs::remove_file(&dest);
+        if std::fs::hard_link(&path, &dest).is_err() {
+            std::fs::copy(&path, &dest).expect("stage a package for embedding");
+        }
+    }
+
+    for entry in std::fs::read_dir(&staged).into_iter().flatten().flatten() {
+        if !active.contains(&entry.file_name()) {
+            let p = entry.path();
+            if p.is_dir() {
+                let _ = std::fs::remove_dir_all(&p);
+            } else {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+    }
+    staged
+}
+
+fn same_file_meta(src: &Path, dst: &Path) -> bool {
+    let (Ok(a), Ok(b)) = (std::fs::metadata(src), std::fs::metadata(dst)) else {
+        return false;
+    };
+    if a.len() != b.len() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if a.dev() == b.dev() && a.ino() == b.ino() {
+            return true;
+        }
+    }
+    a.modified().ok() == b.modified().ok() && a.modified().is_ok()
+}
+
+/// Every file under `dist` with its bytes and precomputed SHA-256 hex (computed once), in sorted
+/// relative-path order. Also emits `cargo:rerun-if-changed` for every subdirectory and file.
+fn shell_files(dist: &Path) -> Vec<(String, Vec<u8>, String)> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>, String)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            println!("cargo:rerun-if-changed={}", path.display());
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                let raw = std::fs::read(&path).expect("read a shell file");
+                let raw_hash = hex::encode(Sha256::digest(&raw));
+                out.push((rel, raw, raw_hash));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(dist, dist, &mut files);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files
+}
+
+/// SHA-256 of the shell: every file in sorted relative-path order, each as `path bytes, 0x00, file bytes, 0x00`.
+fn shell_build_id(files: &[(String, Vec<u8>, String)]) -> String {
+    let mut hash = Sha256::new();
+    for (rel, bytes, _) in files {
+        hash.update(rel.as_bytes());
+        hash.update([0u8]);
+        hash.update(bytes);
+        hash.update([0u8]);
+    }
+    hex::encode(hash.finalize())
+}
+
+/// Writes each shell file to `OUT_DIR/shell/{n}` (gzip, or the file itself when gzip would not be smaller) and
+/// `OUT_DIR/shell_files.rs`, the `SHELL` table. Sorted by path.
+fn write_shell_table(files: &[(String, Vec<u8>, String)], out_dir: &Path, is_release: bool) {
+    let dir = out_dir.join("shell");
+    std::fs::create_dir_all(&dir).expect("create OUT_DIR/shell");
+    let mut active_cache_keys = HashSet::new();
+    let mut table = format!("pub static SHELL: [ShellFile; {}] = [\n", files.len());
+    for (n, (rel, raw, raw_hash)) in files.iter().enumerate() {
+        let gz = gzip_cached_with_hash(raw, raw_hash, out_dir, is_release, Some(&mut active_cache_keys));
+        let gzipped = gz.len() < raw.len();
+        let stored = dir.join(n.to_string());
+        write_if_changed(&stored, if gzipped { &gz } else { raw });
+        let etag = format!("\"{}\"", &raw_hash[..16]);
+        let len = raw.len();
+        writeln!(
+            table,
+            "    ShellFile {{ path: {rel:?}, etag: {etag:?}, len: {len}, gzip: {gzipped}, stored: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/shell/{n}\")), plain: OnceLock::new() }},"
+        )
+        .unwrap();
+    }
+    table.push_str("];\n");
+    write_if_changed(&out_dir.join("shell_files.rs"), table.as_bytes());
+
+    // Remove leftover numbered files if the shell shrank.
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if let Some(idx) = entry.file_name().to_str().and_then(|s| s.parse::<usize>().ok()) {
+            if idx >= files.len() {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    // Keep the gzip cache bounded to only currently embedded assets.
+    let cache_dir = out_dir.join("shell-gz-cache");
+    if let Ok(entries) = std::fs::read_dir(&cache_dir) {
+        let mut stale_keys: HashMap<String, PathBuf> = HashMap::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !active_cache_keys.contains(&name) {
+                stale_keys.insert(name, entry.path());
+            }
+        }
+        // Only prune once the cache has accumulated extra entries so license cache stays warm too.
+        if stale_keys.len() > 16 {
+            for (_, p) in stale_keys {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+}
+
+/// `packages/catalog.json` as the host embeds it, without whitespace (empty when there is none).
+/// Warns when `packages/*.minipkg` does not match the committed catalog checksums; caches per-package
+/// SHA-256 by `(size, mtime_nanos)` under `OUT_DIR/pkg-sha-cache.json` to avoid re-hashing 8 MB on every run.
+fn embedded_catalog(packages: &Path, out_dir: &Path) -> Vec<u8> {
+    let Ok(committed) = std::fs::read(packages.join("catalog.json")) else { return Vec::new() };
+    let Ok(entries) = serde_json::from_slice::<Vec<serde_json::Value>>(&committed) else { return committed };
+    let cache_path = out_dir.join("pkg-sha-cache.json");
+    let prev_cache: HashMap<String, (u64, u128, String)> = std::fs::read(&cache_path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let mut next_cache: HashMap<String, (u64, u128, String)> = HashMap::new();
+    let mut stale = Vec::new();
+    for entry in &entries {
+        let Some(id) = entry["packageId"].as_str() else { continue };
+        let pkg_path = packages.join(format!("{id}.minipkg"));
+        let Ok(meta) = std::fs::metadata(&pkg_path) else { continue };
+        let len = meta.len();
+        let mtime = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        let sha = match prev_cache.get(id) {
+            Some((c_len, c_mtime, c_sha)) if *c_len == len && *c_mtime == mtime && mtime != 0 => c_sha.clone(),
+            _ => {
+                let Ok(bytes) = std::fs::read(&pkg_path) else { continue };
+                hex::encode(Sha256::digest(&bytes))
+            }
+        };
+        next_cache.insert(id.to_string(), (len, mtime, sha.clone()));
+        if entry["sha256"].as_str() != Some(sha.as_str()) {
+            stale.push(id.to_string());
+        }
+    }
+    if next_cache != prev_cache {
+        if let Ok(bytes) = serde_json::to_vec(&next_cache) {
+            let _ = std::fs::write(&cache_path, bytes);
+        }
+    }
+    if !stale.is_empty() {
+        println!(
+            "cargo:warning=packages/catalog.json does not describe the packages built in packages/ ({}); this build refuses \
+             to install them from the bundled catalogue. Run `pnpm build:apps` (or `node tools/pack-apps.mjs`) to pack them \
+             together.",
+            stale.join(", ")
+        );
+    }
+    serde_json::to_vec(&entries).expect("serialise the catalog")
+}
+
+fn write_if_changed(path: &Path, data: &[u8]) {
+    if let Ok(existing) = std::fs::read(path) {
+        if existing == data {
+            return;
+        }
+    }
+    std::fs::write(path, data).expect("write generated build asset");
+}
+
+fn gzip_cached(data: &[u8], out_dir: &Path, is_release: bool) -> Vec<u8> {
+    let hash = hex::encode(Sha256::digest(data));
+    gzip_cached_with_hash(data, &hash, out_dir, is_release, None)
+}
+
+fn gzip_cached_with_hash(
+    data: &[u8],
+    raw_hash: &str,
+    out_dir: &Path,
+    is_release: bool,
+    active: Option<&mut HashSet<String>>,
+) -> Vec<u8> {
+    let tag = if is_release { "best" } else { "fast" };
+    let key = format!("{raw_hash}-{tag}.gz");
+    if let Some(set) = active {
+        set.insert(key.clone());
+    }
+    let cache_dir = out_dir.join("shell-gz-cache");
+    let cache_path = cache_dir.join(&key);
+    if let Ok(cached) = std::fs::read(&cache_path) {
+        return cached;
+    }
+    let gz = gzip(data, is_release);
+    let _ = std::fs::create_dir_all(&cache_dir);
+    let _ = std::fs::write(&cache_path, &gz);
+    gz
+}
+
+/// `data` as an RFC 1952 gzip member through flate2. Deterministic header (mtime 0, no filename, OS 255).
+fn gzip(data: &[u8], is_release: bool) -> Vec<u8> {
+    use std::io::Write as _;
+    let level = if is_release { flate2::Compression::best() } else { flate2::Compression::fast() };
+    let mut gz = flate2::GzBuilder::new().mtime(0).operating_system(255).write(Vec::new(), level);
+    gz.write_all(data).expect("gzip in memory");
+    gz.finish().expect("gzip in memory")
+}

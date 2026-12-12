@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "crates/mini-assets",
   "crates/mini-contract",
   "crates/mini-trust",
 
@@ -22,6 +23,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+mini-assets = { path = "crates/mini-assets" }
 mini-contract = { path = "crates/mini-contract" }
 mini-store = { path = "crates/mini-store" }
 mini-caps = { path = "crates/mini-caps" }
@@ -114,7 +116,11 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev]
-debug = 1
+debug = 0
+strip = "debuginfo"
+split-debuginfo = "off"
 
 [profile.dev.package."*"]
-opt-level = 1
+opt-level = "s"
+debug = 0
+strip = "debuginfo"
