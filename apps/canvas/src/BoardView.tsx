@@ -181,6 +181,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   const {
     annotPinsRef, annotateKey, annotateSentKey, annotating, canAnnotate, canComment, canPutHere, canvasRef, cap, chat, chatDraftKey, chatMod, chatOpen, chipAnchors, commentOnFrame, commenting, commit, composeFor, composeRequest, count, describeShape, diagram, dispatch, door, doorwayOn, draft, draftWorkspace, editShape, editing, error, feedback, feedbackMod, feedbackOpen, finishText, fit, focus, frameName, frameNo, fs, hasSel, historyLen, kv, layersOpen, layersRef, liveboard, me, mermaid, mind, moved, nav, nextVersionPanel, onDblClick, onPointerDown, onPointerMove, onWheel, onlySelected, openThreads, order, palette, past, pictureOf, pinName, pinnedNow, pins, pinsRef, placePins, putInNotes, readOnly, removeSelection, reorderSelection, request, reviewFrame, reviewMod, reviewOn, reviewOpen, retryOpen, room, rs, said, sayDone, selectedLink, selectedSticky, selection, sendCursor, separateSticky, setChatOpen, setCommenting, setComposeFor, setDraft, setFeedbackOpen, setLayersOpen, setReviewOpen, setSelection, setToast, setTool, setWorkshopOpen, shapeExists, stageRef, status, store, surf, surfaceApi, tagBots, team, tidy, toast, togglePin, tool, travel, views, vp, workshop, workshopMod, workshopOpen, ws, zoomBy,
   } = p;
+  const unavailable = rs.status === "closed" || rs.status === "access-removed";
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -202,8 +203,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           <IconButton icon="plus" label="Zoom in" onClick={() => zoomBy(1.25)} />
           <IconButton icon="layers" label="Layers" pressed={layersOpen} onClick={() => setLayersOpen(!layersOpen)} />
           {!readOnly && <Button size="sm" kind="ghost" icon="plus" label="New mind map" onClick={mind.start}>Mind map</Button>}
-          <ExportMenu doc={() => store.current.doc} selection={selection} say={sayDone} onCopyMermaid={mermaid.copy}
-            palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />
+          {!unavailable && <ExportMenu doc={() => store.current.doc} selection={selection} say={sayDone} onCopyMermaid={mermaid.copy}
+            palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
           {placeBoard(room) && kv && <IconButton icon="pin" label="Pin this board" title={pinnedNow ? "Unpin this board" : "Pin this board to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
         </span>
         <span class="group">
@@ -261,9 +262,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       )}
       <div class="main">
         <div ref={stageRef} class="stage" data-mini-region="off">
-          <canvas ref={canvasRef} tabIndex={0} role="img" aria-label={`Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
+          <canvas ref={canvasRef} hidden={unavailable} style={unavailable ? { display: "none" } : undefined} tabIndex={unavailable ? -1 : 0} role="img" aria-label={unavailable ? undefined : `Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { dispatch({ type: "up" }); if (canvasRef.current) canvasRef.current.style.cursor = ""; }} onPointerCancel={() => { dispatch({ type: "cancel" }); if (canvasRef.current) canvasRef.current.style.cursor = ""; }}
             onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
+          {unavailable ? <p class="hint" role="status">This canvas is no longer available.</p> : <>
           {doorwayOn ? door.items.map((it) => {
             const p = it.peer, cx = p.cursor?.x, cy = p.cursor?.y;
             return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
@@ -305,8 +307,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           )}
           {room && rs.status === "loading" && <div class="hint"><Spinner /> Loading the canvas</div>}
           {room && rs.status !== "loading" && !count && <div class="hint">{readOnly ? "Nothing on this canvas yet." : "Pick a tool and drag on the canvas to draw."}</div>}
+          </>}
         </div>
-        {layersOpen && (
+        {!unavailable && layersOpen && (
           <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
             {[...order].reverse().map((id) => {
               const s = store.current.doc.get(id);
