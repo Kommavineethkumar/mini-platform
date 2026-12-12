@@ -42,6 +42,7 @@ const copied = vi.hoisted(() => ({ texts: [] as string[], ok: true }));
 vi.mock("../clipboard", () => ({ copyText: async (t: string) => { copied.texts.push(t); return copied.ok; } }));
 const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote, xrayThreadsOn } = await import("./XraySection");
 const { xrayKept } = await import("../xrayKeepState");
+const { watchKept } = await import("../xrayWatchKept");
 const mocked = (await import("../xrayCuts")) as unknown as { cuts: { value: unknown }; everywhere: { value: unknown } };
 
 let root: HTMLElement;
@@ -52,7 +53,7 @@ const o = (origin: string, count: number, kinds = ["script"]) => ({ origin, coun
 /** The element, or a failure that says it wasn't there. */
 function found<T>(el: T | null | undefined): T { if (el == null) throw new Error("element not found"); return el; }
 
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); network.mockReset().mockRejectedValue({ code: "unsupported" }); });
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); network.mockReset().mockRejectedValue({ code: "unsupported" }); watchKept.value = {}; });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("X-ray in site information", () => {
@@ -576,6 +577,7 @@ describe("X-ray in site information", () => {
 
 describe("X-ray Watch in site information", () => {
   const watchBtn = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Watch");
+  const clearBtn = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Clear");
   const tick = async (ms = 2000) => { await act(async () => { vi.advanceTimersByTime(ms); }); await settle(); };
   const read = (since: number, list: ReturnType<typeof o>[]) => ({ top: "https://news.test", other: 0, since, complete: true, origins: list });
   beforeEach(() => { vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] }); });
@@ -600,10 +602,68 @@ describe("X-ray Watch in site information", () => {
     expect(cutState.noted.at(-1)?.[0]).toBe("wv_1");
     await act(async () => { found(watchBtn()).click(); });
     expect(root.textContent).not.toContain("Watching:");
-    expect(root.querySelector(".xray-grew")).toBeNull();
+    expect(found(root.querySelector(".xray-watched")).textContent, "what it saw stays once it stops").toBe("Watched for 2 seconds: 1 new site and 8 more requests.");
+    expect(rows(), "the marks stay with it").toEqual(["ads.test · scripts+69", "cdn.test · scripts2", "chat.test · scriptsnew 0:022"]);
     expect(found(root.querySelector(".xray")).getAttribute("aria-live")).toBe("polite");
     await tick(10_000);
     expect(origins).toHaveBeenCalledTimes(2);
+    await act(async () => { found(clearBtn()).click(); });
+    expect(root.querySelector(".xray-watched")).toBeNull();
+    expect(root.querySelector(".xray-grew")).toBeNull();
+    expect(root.querySelector(".xray-new")).toBeNull();
+    expect(watchKept.value).toEqual({});
+    expect(origins, "Clear reads nothing").toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps what a watch saw when site information closes, shows it again for the same page, and drops it on a new load", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); });
+    await settle();
+    await act(async () => { found(watchBtn()).click(); });
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 4), o("https://chat.test", 1)]));
+    await tick(4000);
+    await act(async () => { render(null, root); });
+    expect(Object.keys(watchKept.value)).toEqual(["t1"]);
+    expect(found(watchKept.value.t1).wvId).toBe("wv_1");
+    const calls = origins.mock.calls.length;
+    await tick(10_000);
+    expect(origins.mock.calls.length, "nothing reads after it closes").toBe(calls);
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); });
+    await settle();
+    expect(found(root.querySelector(".xray-watched")).textContent).toBe("Watched for 4 seconds: 1 new site and 2 more requests.");
+    expect(found(watchBtn()).getAttribute("aria-pressed"), "kept, not watching").toBe("false");
+    expect([...root.querySelectorAll(".xray-list .xray-new")].map((el) => el.textContent)).toEqual(["new 0:02"]);
+    await act(async () => { render(null, root); });
+    origins.mockResolvedValue(read(9, [o("https://ads.test", 1)]));
+    await act(async () => { render(h(XraySection, { wvId: "wv_1", tabId: "t1" }), root); });
+    await settle();
+    expect(root.querySelector(".xray-watched"), "a new page load drops it").toBeNull();
+    expect(watchKept.value).toEqual({});
+  });
+
+  it("keeps what it saw after ten minutes or a failed read, keeps nothing before the first read, and a new watch starts clean", async () => {
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 3)]));
+    await show();
+    await act(async () => { found(watchBtn()).click(); });
+    await act(async () => { found(watchBtn()).click(); });
+    expect(root.querySelector(".xray-watched"), "stopped before any read").toBeNull();
+    expect(watchKept.value).toEqual({});
+    await act(async () => { found(watchBtn()).click(); });
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 5)]));
+    await tick();
+    await tick(10 * 60_000);
+    expect(root.textContent).toContain("Stopped watching after 10 minutes.");
+    expect(found(root.querySelector(".xray-watched")).textContent).toBe("Watched for 10 minutes: 2 more requests.");
+    await act(async () => { found(watchBtn()).click(); });
+    expect(root.querySelector(".xray-watched"), "Watch again starts clean").toBeNull();
+    expect(watchKept.value).toEqual({});
+    expect(root.textContent).toContain("Watching: nothing new since you started.");
+    origins.mockResolvedValue(read(5, [o("https://ads.test", 5), o("https://chat.test", 1)]));
+    await tick();
+    origins.mockRejectedValue(new Error("gone"));
+    await tick();
+    expect(root.textContent).toContain("Couldn't keep counting just now, so watching stopped.");
+    expect(found(root.querySelector(".xray-watched")).textContent).toBe("Watched for 4 seconds: 1 new site and 1 more request.");
   });
 
   it("stops reading when site information closes", async () => {
@@ -685,6 +745,12 @@ describe("X-ray Watch in site information", () => {
     await act(async () => { found(watchBtn()).click(); });
     await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
     await settle();
-    expect(found(copied.texts.at(-1)), "no watch part once it stops").not.toContain("Watching");
+    const after = found(copied.texts.at(-1));
+    expect(after, "once it stops, the report says what it saw").not.toContain("Watching,");
+    expect(after).toContain("Watched, for 2 seconds since the page loaded again, then stopped\n1 new site and 1 more request while watching.\nNew sites, in the order they turned up:\n- chat.test: about 2 seconds in, 1 request\n");
+    await act(async () => { found(clearBtn()).click(); });
+    await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+    await settle();
+    expect(found(copied.texts.at(-1)), "nothing of it after Clear").not.toContain("Watched");
   });
 });

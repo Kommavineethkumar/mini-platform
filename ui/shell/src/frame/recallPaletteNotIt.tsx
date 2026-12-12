@@ -17,9 +17,13 @@
 //
 // Round sixty-five: that Not it is now also kept on this device by the thing's fingerprint (state/recallThingNotIt.ts), the
 // way a layout's is, so the thing ranks lower in later searches, never left out.
+//
+// Take back (state/recallTakeBack.ts): a row said Not it in an earlier search says so, and its detail has Take back beside
+// Not it. The press takes that mark off this device, so the row ranks as before; nothing else changes.
 import { signal } from "@preact/signals";
 import { Button } from "@mini/kit";
-import { noteNotIt, noteThingNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
+import { layoutNotItMark, noteNotIt, noteThingNotIt, notItMarks, recallAppName, recallRecord, setLayoutNotItMark, setThingNotItMark, thingNotItMark } from "../state/layoutRecallStore";
+import { TAKE_BACK, takeBackLabel, takenBackLine } from "../state/recallTakeBack";
 import { TYPED_NOT_IT_SAID, typedNotItLine, typedNotItLoosening } from "../state/recallTypedNotIt";
 import { TYPED_THING_NOT_IT_SAID, typedThingNotItLine, typedThingNotItLoosening } from "../state/recallTypedThingNotIt";
 import { recallRowForget } from "./recallCommands";
@@ -55,12 +59,33 @@ export function notItFromPalette(t: { sig: string }, query: string): string {
   return TYPED_NOT_IT_SAID;
 }
 
-/** The selected row's Not it, in its detail. */
-export function RecallNotItButton({ target, onNotIt }: { target: { name: string }; onNotIt: () => void }) {
+/** The person's Take back on a typed layout row said Not it before: the mark comes off this device. The line to say, or null. */
+export function takeBackFromPalette(t: { sig: string; name: string }): string | null {
+  if (!layoutNotItMark(t.sig)) return null;
+  setLayoutNotItMark(t.sig, undefined);
+  return takenBackLine(t.name);
+}
+/** The same for a typed "Open again" row, by the sketch's key. */
+export function takeBackThingFromPalette(t: { key: string; name: string }): string | null {
+  if (!thingNotItMark(t.key)) return null;
+  setThingNotItMark(t.key, undefined);
+  return takenBackLine(t.name);
+}
+
+/** Take back, beside Not it, on a row said Not it in an earlier search. */
+function TakeBack({ name, onTakeBack }: { name: string; onTakeBack?: () => void }) {
+  if (!onTakeBack) return null;
+  return <Button size="sm" kind="ghost" onClick={onTakeBack} label={takeBackLabel(name)}>{TAKE_BACK}</Button>;
+}
+
+/** The selected row's Not it, in its detail, with Take back when it was said Not it before. */
+export function RecallNotItButton({ target, onNotIt, onTakeBack }: { target: { sig: string; name: string }; onNotIt: () => void; onTakeBack?: () => void }) {
+  const marked = !!layoutNotItMark(target.sig);
   return (
     <div class="rcl-loosen pal-recall-forget pal-recall-notit">
       <Button size="sm" onClick={onNotIt} label={`Not it: ${target.name}`} title="Not it (Delete at the end of the field)">Not it</Button>
-      <span class="muted">Hides it for this search. It ranks lower next time.</span>
+      {marked && <TakeBack name={target.name} onTakeBack={onTakeBack} />}
+      <span class="muted">{marked ? "You said Not it before, so it ranks lower. Take back lets it rank as before." : "Hides it for this search. It ranks lower next time."}</span>
     </div>
   );
 }
@@ -91,12 +116,14 @@ export function thingNotItFromPalette(t: { key: string }, query: string): string
   return TYPED_THING_NOT_IT_SAID;
 }
 
-/** The selected "Open again" row's Not it, in its detail. */
-export function RecallThingNotItButton({ target, onNotIt }: { target: { name: string }; onNotIt: () => void }) {
+/** The selected "Open again" row's Not it, in its detail, with Take back when it was said Not it before. */
+export function RecallThingNotItButton({ target, onNotIt, onTakeBack }: { target: { key: string; name: string }; onNotIt: () => void; onTakeBack?: () => void }) {
+  const marked = !!thingNotItMark(target.key);
   return (
     <div class="rcl-loosen pal-recall-forget pal-recall-notit">
       <Button size="sm" onClick={onNotIt} label={`Not it: ${target.name}`} title="Not it (Delete at the end of the field)">Not it</Button>
-      <span class="muted">Hides it for this search. It ranks lower next time.</span>
+      {marked && <TakeBack name={target.name} onTakeBack={onTakeBack} />}
+      <span class="muted">{marked ? "You said Not it before, so it ranks lower. Take back lets it rank as before." : "Hides it for this search. It ranks lower next time."}</span>
     </div>
   );
 }

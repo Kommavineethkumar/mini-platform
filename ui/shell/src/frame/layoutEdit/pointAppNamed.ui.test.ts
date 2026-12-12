@@ -36,10 +36,12 @@ describe("Voice's and System Monitor's named rows in the pointing panel", () => 
     for (const k of SYSMON_ROWS) expect(appControlKind(SYSMON, byKey(sysmon, k)), k).toBeUndefined();
   });
 
-  it("with pointlive on, change nothing of Voice's in place: every row it names is a guard, text or a number", () => {
+  it("with pointlive on, change only Voice's speaking rate in place: every other row it names is a guard, text or a number", () => {
     labPointLive.value = true;
     const voice = settingsOf("voice");
-    expect(VOICE_ROWS.filter((k) => appControlKind(VOICE, byKey(voice, k)))).toEqual([]);
+    // Speaking rate is a number Voice holds to 0.5 to 2 (pointAppControls.ts NUMBER_RANGES): it steps.
+    expect(VOICE_ROWS.filter((k) => appControlKind(VOICE, byKey(voice, k)))).toEqual(["rate"]);
+    expect(appControlKind(VOICE, byKey(voice, "rate"))).toBe("number");
     // When it listens, when it sends and what it says aloud are held as guards; so is a line about the agent.
     for (const k of ["wake", "autoSend", "afterReply", "noiseGate", "speakReplies", "narrate"]) expect(heldReason(VOICE, byKey(voice, k)), k).toBe("guard");
   });

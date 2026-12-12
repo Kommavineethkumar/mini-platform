@@ -67,8 +67,8 @@ it.each(["name", "command"] as const)("keeps unfinished Terminal snippet %s priv
   const onSave = vi.fn(), onPick = vi.fn();
   try {
     await act(() => render(<SnippetPicker snippets={[]} ended={false} draft="Fixture command" onSave={onSave} onPick={onPick} onClose={() => {}} />, root));
-    const form = root.querySelector("form")!, name = form.querySelector("input.inp") as HTMLInputElement;
-    const field = fieldName === "name" ? name : form.querySelector("textarea")!;
+    const form = root.querySelector("form") as HTMLFormElement, name = form.querySelector("input.inp") as HTMLInputElement;
+    const field = fieldName === "name" ? name : form.querySelector("textarea") as HTMLTextAreaElement;
     await act(() => { name.value = "Fixture name"; name.dispatchEvent(new Event("input", { bubbles: true })); });
     const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await act(() => {

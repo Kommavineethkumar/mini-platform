@@ -198,24 +198,42 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   );
 }
 
-export function RunView({ c, runId }: { c: Controller; runId?: string }) {
+export function RunView(props: { c: Controller; runId?: string }) {
+  return <RunDetails key={props.runId} {...props} />;
+}
+
+function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const s = useCtl(c);
   const [run, setRun] = useState<Run | null | undefined>(undefined);
+  const [readFailed, setReadFailed] = useState(false);
+  const retryRead = useRef<() => void>(() => {});
   // What was loaded is kept with the run (or chat) it was loaded for, so one run's page never shows another's.
   const [activity, setActivity] = useState<{ of: string; events: ActivityEvent[] } | null>(null);
+  const [activityFailed, setActivityFailed] = useState(false);
+  const retryActivity = useRef<() => void>(() => {});
   const [triggers, setTriggers] = useState<{ of: string; list: RunStarterContext["triggers"] } | null>(null);
 
   useEffect(() => {
     if (!runId) return;
-    let alive = true;
+    let alive = true, reading = false, failed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
     const load = async () => {
+      if (!alive || reading) return;
+      reading = true;
       clearTimeout(timer);
       timer = undefined;
-      const own = Object.values(c.state.sessions).some((session) => session.running && session.runId === runId);
-      const r = (own ? c.state.runs[runId] : undefined) ?? (await c.store.getRun(runId).catch(() => undefined));
+      let r: Run | null | undefined;
+      try {
+        const own = Object.values(c.state.sessions).some((session) => session.running && session.runId === runId);
+        r = (own ? c.state.runs[runId] : undefined) ?? (await c.store.getRun(runId));
+      } catch {
+        if (alive) { failed = true; setReadFailed(true); }
+        return;
+      } finally { reading = false; }
       if (!alive) return;
+      failed = false;
+      setReadFailed(false);
       setRun(r ?? null);
       if (r) {
         try {
@@ -229,17 +247,20 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
       const live = r && (r.status === "running" || r.status === "waiting");
       if (live && !hidden()) timer = setTimeout(load, 1000);
     };
+    const retry = () => { if (failed) void load(); };
+    retryRead.current = retry;
     void load();
-    const back = () => { if (alive && !hidden() && !timer) void load(); };
+    const back = () => { if (alive && !failed && !hidden() && !timer) void load(); };
     document.addEventListener("visibilitychange", back);
     window.addEventListener("focus", back);
     return () => {
       alive = false;
+      if (retryRead.current === retry) retryRead.current = () => {};
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", back);
       window.removeEventListener("focus", back);
     };
-  }, [runId, runId ? s.runs[runId]?.status : undefined]);
+  }, [c, runId, runId ? s.runs[runId]?.status : undefined]);
 
   // An action taken in this window (a change set applied or reverted) lands on the controller's copy of the run; show it
   // here too, since a finished run is not polled.
@@ -249,14 +270,29 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   }, [kept]);
 
   useEffect(() => {
-    if (!runId) return;
-    let alive = true;
-    c.mini.activity
-      .list({ actor: `agent:${runId}`, limit: 100 })
-      .then((evs) => { if (alive) setActivity({ of: runId, events: evs.filter((e) => !e.task || e.task === runId) }); })
-      .catch(() => { if (alive) setActivity(null); });
-    return () => { alive = false; };
-  }, [runId, run?.status, run?.steps.length]);
+    if (!runId || run?.id !== runId) return;
+    let alive = true, reading = false, failed = false;
+    const load = async () => {
+      if (!alive || reading) return;
+      reading = true;
+      try {
+        const events = await c.mini.activity.list({ actor: `agent:${runId}`, limit: 100 });
+        if (!alive) return;
+        failed = false;
+        setActivityFailed(false);
+        setActivity({ of: runId, events: events.filter(e => !e.task || e.task === runId) });
+      } catch {
+        if (alive) { failed = true; setActivityFailed(true); setActivity(null); }
+      } finally { reading = false; }
+    };
+    const retry = () => { if (failed) void load(); };
+    retryActivity.current = retry;
+    void load();
+    return () => {
+      alive = false;
+      if (retryActivity.current === retry) retryActivity.current = () => {};
+    };
+  }, [c, runId, run?.id, run?.status, run?.steps.length]);
   const events = activity && activity.of === runId ? activity.events : [];
 
   // A run that one of the bot's triggers started names that trigger, so the bot's triggers are read (only then).
@@ -271,6 +307,10 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   }, [triggersOf]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
+  if (readFailed) return <div style={{ padding: "var(--sp-6)" }}>
+    <ErrorNote error="Could not read this run. Checking again will not restart it." />
+    <Button size="sm" onClick={() => retryRead.current()}>Retry run details</Button>
+  </div>;
   if (run === undefined || (run && run.id !== runId)) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
   if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
@@ -422,6 +462,10 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             {receipt.map(([k, v]) => <Fragment key={k}><dt class="muted">{k}</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{v}</dd></Fragment>)}
           </dl>
         )}
+        {activityFailed && <div>
+          <p class="muted" role="status">Could not load this run’s activity.</p>
+          <Button size="sm" onClick={() => retryActivity.current()}>Retry run activity</Button>
+        </div>}
         {events.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             {events.slice(0, 8).map((e) => (

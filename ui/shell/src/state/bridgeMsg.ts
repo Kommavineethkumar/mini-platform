@@ -15,6 +15,7 @@ import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface";
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, parseSeamPlace, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage, parsePointPartsMessage, parseShellKeyPoint, type PointFocusedMessage, type PointHoldMessage, type PointPartMessage, type PointPartsMessage, type ShellKeyPoint } from "@mini/types/pointParts";
+import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
@@ -110,6 +111,7 @@ export type AppMessage =
   | { type: "kin.open"; tabId: string; ref: string }
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
+  | BarFillShownMessage
   /** Phone as a remote hand (labs): what a remote click would reach, answering the shell's `hand.at` (`@mini/types/remoteHand`, CONTRACT § 5). */
   | HandTargetMessage
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
@@ -375,6 +377,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parseGravitySpots(d);
     case "bar.preview.shown": // the bar knows the pane: the app drew (or did not draw) the dry run the bar asked for; only shown
       return parseBarPreviewShown(d);
+    case "bar.fill.shown": // the bar knows the pane: values for the bar's empty form fields, from what the pane shows; only put in the form
+      return parseBarFillShown(d);
     case "hand.target": // Phone as a remote hand (labs): what is at the point the shell asked about; the shell decides on it
       return parseHandTargetMessage(d);
     case "hand.done": // Phone as a remote hand (labs): what the press the shell let go did

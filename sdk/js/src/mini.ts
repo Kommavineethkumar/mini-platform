@@ -1172,8 +1172,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     glass: makeGlass({ post: (panels) => bridge?.post("glass.panels", { panels }), getDocument: () => getEnv().document }),
     /** Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". */
     point: { parts: (map) => pointRt.parts(map) } satisfies MiniPoint,
-    /** Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`. Optional. CONTRACT § 5, "A dry run in the pane". */
-    bar: { onPreview: (h) => barRt.onPreview(h) } satisfies MiniBar,
+    /** Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`, and fill
+     *  the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => values)`. Optional. CONTRACT § 5, "A dry run in the pane"
+     *  and "Filled in from the pane". */
+    bar: { onPreview: (h) => barRt.onPreview(h), onFill: (h) => barRt.onFill(h) } satisfies MiniBar,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */

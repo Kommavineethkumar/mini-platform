@@ -23,6 +23,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const draft = useRef({ title, manager });
+  const composingTitle = useRef(false);
   const saving = useRef(false);
   const closed = useRef(false);
   const leave = (action: () => void) => {
@@ -42,7 +43,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
   const tooLong = title.trim().length > TITLE_MAX;
 
   const save = async () => {
-    if (closed.current || saving.current || !mayTitle) return;
+    if (closed.current || saving.current || composingTitle.current || !mayTitle) return;
     const { title, manager } = draft.current;
     if (title.trim().length > TITLE_MAX) return;
     const body = changes(title, manager);
@@ -62,6 +63,12 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
     }
   };
 
+  const editTitle = (value: string) => {
+    if (closed.current || saving.current) return;
+    draft.current.title = value;
+    setTitle(value);
+    setError(null);
+  };
   const close = () => leave(onClose);
   const link = (p: Person) => <button type="button" class="portal-linkbtn" onClick={() => leave(() => onOpen(p))}>{p.name}</button>;
   return (
@@ -87,7 +94,10 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
       </Section>
       {mayTitle && (
         <Section title={self && !s.isAdmin ? "Your title" : "Role in the company"}>
-          <Field label="Title" value={title} onInput={(v) => { draft.current.title = v; setTitle(v); setError(null); }} placeholder="For example Staff engineer" onEnter={save}
+          <Field label="Title" value={title} onInput={editTitle}
+            onCompositionStart={() => { if (!closed.current && !saving.current) composingTitle.current = true; }}
+            onCompositionEnd={value => { editTitle(value); composingTitle.current = false; }}
+            placeholder="For example Staff engineer" onEnter={save}
             error={tooLong ? `A title is at most ${TITLE_MAX} characters.` : undefined} />
           {mayManager && (
             <Select label="Manager" value={manager} onChange={(v) => { draft.current.manager = v; setManager(v); setError(null); }}

@@ -123,8 +123,17 @@ export function App() {
   const [searchResult, setSearchResult] = useState<{ key: string; rows?: { path: string; kind: string; size: number; snippet?: string }[]; truncated?: boolean; error?: string }>();
   const [filter, setFilter] = useState<Filter>("all");
   const [recent, setRecent] = useState<string[]>([]);
+  type RecentRead = { kind: "loading" | "ready" | "error"; workspace?: string };
+  const [recentRead, paintRecentRead] = useState<RecentRead>({ kind: "loading" });
+  const recentReadNow = useRef(recentRead);
+  const setRecentRead = (next: RecentRead) => { recentReadNow.current = next; paintRecentRead(next); };
   const [bookmarks, setBookmarks] = useState<string[]>([]);
   const bookmarkFlight = useRef(false);
+  type BookmarkRead = { kind: "loading" } | { kind: "ready"; workspace?: string } | { kind: "error"; workspace?: string; unconfirmed?: boolean };
+  const [bookmarkRead, paintBookmarkRead] = useState<BookmarkRead>({ kind: "loading" });
+  const bookmarkReadNow = useRef(bookmarkRead);
+  const setBookmarkRead = (next: BookmarkRead) => { bookmarkReadNow.current = next; paintBookmarkRead(next); };
+  const bookmarkReading = useRef<{ workspace?: string }>();
   const [bookmarkPending, setBookmarkPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
@@ -286,6 +295,39 @@ export function App() {
   // few seconds while it is visible: once a folder is chosen (Settings › Workspaces), the tree loads without a reload.
   const showingNoFolder = !!noFolder;
   const mounted = useRef(true);
+  const loadRecent = async () => {
+    const workspace = mini.context?.workspace;
+    const read: RecentRead = { kind: "loading", workspace };
+    setRecentRead(read);
+    const current = () => mounted.current && recentReadNow.current === read && workspace === mini.context?.workspace;
+    try {
+      const reply = await api.recent();
+      if (!current()) return;
+      const saved = (reply.items ?? []).flatMap(item => {
+        const id = (item as { id?: unknown } | null)?.id;
+        return typeof id === "string" ? [id] : [];
+      });
+      setRecent(paths => [...new Set([...paths, ...saved])].slice(0, 50));
+      setRecentRead({ kind: "ready", workspace });
+    } catch { if (current()) setRecentRead({ kind: "error", workspace }); }
+  };
+  const loadBookmarks = async () => {
+    const workspace = mini.context?.workspace;
+    if (!mounted.current || (bookmarkReading.current && bookmarkReading.current.workspace === workspace)) return;
+    const read = { workspace };
+    bookmarkReading.current = read;
+    const current = () => mounted.current && bookmarkReading.current === read && workspace === mini.context?.workspace;
+    setBookmarkRead({ kind: "loading" });
+    try {
+      const result = await api.bookmarks();
+      if (!current()) return;
+      if (!Array.isArray(result.bookmarks)) { setBookmarkRead({ kind: "error", workspace }); return; }
+      setBookmarks(result.bookmarks);
+      setBookmarkRead({ kind: "ready", workspace });
+    } catch {
+      if (current()) setBookmarkRead({ kind: "error", workspace });
+    } finally { if (bookmarkReading.current === read) bookmarkReading.current = undefined; }
+  };
   useEffect(() => () => { mounted.current = false; }, []);
   // Another program changing the folder on screen shows here without a refresh. Unsaved edits are never disturbed: a listing
   // is not read over them, the next navigation reads it fresh anyway.
@@ -350,8 +392,17 @@ export function App() {
     if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
     else void loadFolder("").then(openFirstFile);
     if (initial?.checkpoints) void loadCheckpointList(initialFile || undefined);
-    void api.recent().then((r) => setRecent((r.items ?? []).map((i: any) => i.id))).catch(() => {});
-    void api.bookmarks().then((r) => setBookmarks(r.bookmarks)).catch(() => {});
+    void loadRecent();
+    let bookmarkWorkspace = mini.context?.workspace;
+    void loadBookmarks();
+    const offBookmarkContext = mini.on("context", () => {
+      if (bookmarkWorkspace === mini.context?.workspace) return;
+      bookmarkWorkspace = mini.context?.workspace;
+      setBookmarks([]);
+      setRecent([]);
+      void loadBookmarks();
+      void loadRecent();
+    });
     const ro = new ResizeObserver(([entry]) => {
       const next = (entry?.contentRect.width ?? 1000) < 620;
       setIsNarrowWidth((prev) => (prev === next ? prev : next));
@@ -369,13 +420,15 @@ export function App() {
       }
       if (next?.checkpoints) { setCheckpointOpen(true); void loadCheckpointList(typeof next.path === "string" ? next.path : undefined); }
     });
-    return () => { folderRequest.current++; ro.disconnect(); offFind(); offNewCheckpoint(); offCheckpoints(); offParams(); };
+    return () => { folderRequest.current++; ro.disconnect(); offBookmarkContext(); offFind(); offNewCheckpoint(); offCheckpoints(); offParams(); };
   }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
   // A content search reads up to 2000 files in the worker and cannot be stopped once it started, so one runs at a time:
   // a query that settles while a scan runs waits, only the latest waiting one runs next, and a superseded scan's
   // results or error are dropped.
   const searching = !!query.trim();
+  const showingRecent = !searching && filter === "recent";
+  const recentUnavailable = recentRead.kind === "error" && recentRead.workspace === mini.context?.workspace;
   const searchKey = JSON.stringify([query, path]);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const result = !busy && !searchComposing && searchResult?.key === searchKey ? searchResult : undefined;
@@ -716,15 +769,21 @@ export function App() {
     mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   const toggleBookmark = async () => {
-    if (bookmarkFlight.current) return;
+    const current = bookmarkReadNow.current;
+    if (bookmarkFlight.current || current.kind !== "ready" || current.workspace !== mini.context?.workspace) return;
     bookmarkFlight.current = true;
     setBookmarkPending(true);
     const workspace = mini.context?.workspace;
     try {
       const result = bookmarks.includes(path) ? await api.removeBookmark(path) : await api.addBookmark(path);
-      if (workspace === mini.context?.workspace) setBookmarks(result.bookmarks);
+      if (!mounted.current || workspace !== mini.context?.workspace) return;
+      if (!Array.isArray(result?.bookmarks)) throw new Error("Files did not return a bookmark list.");
+      setBookmarks(result.bookmarks);
     } catch (e) {
-      if (workspace === mini.context?.workspace) setError(explain(e));
+      if (!mounted.current || workspace !== mini.context?.workspace) return;
+      const status = (e as { status?: number } | null)?.status;
+      if (!status || status === 408 || status >= 500) setBookmarkRead({ kind: "error", workspace, unconfirmed: true });
+      else setError(explain(e));
     } finally {
       bookmarkFlight.current = false;
       setBookmarkPending(false);
@@ -813,7 +872,7 @@ export function App() {
     </main>;
   }
   const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending} onClick={() => void toggleBookmark()} /></>;
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending || bookmarkRead.kind !== "ready" || bookmarkRead.workspace !== mini.context?.workspace} onClick={() => void toggleBookmark()} /></>;
   const crumbs = <><IconButton icon="left" label="Go to parent folder" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
   const count = <span class="location-count">{shown.length} items</span>;
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
@@ -829,6 +888,15 @@ export function App() {
           onCompositionEnd={(e) => { composingSearch.current = false; setSearchComposing(false); setQuery(e.currentTarget.value); }}
           onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><Kbd>⌘P</Kbd></label>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</Chip>)}</div>
+        {bookmarkRead.kind === "error" && bookmarkRead.workspace === mini.context?.workspace && <Banner tone="warn">
+          {bookmarkRead.unconfirmed ? "Bookmark change not confirmed. Check the saved list before changing it again." : "Saved folder bookmarks could not be loaded."} <Button size="sm" onClick={() => { if (bookmarkReadNow.current.kind === "error") void loadBookmarks(); }}>Retry bookmarks</Button>
+        </Banner>}
+        {showingRecent && recentUnavailable && <Banner tone="warn">
+          Saved recent files could not be loaded. <Button size="sm" onClick={() => {
+            const read = recentReadNow.current;
+            if (read.kind === "error" && read.workspace === mini.context?.workspace) void loadRecent();
+          }}>Retry recent files</Button>
+        </Banner>}
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
           {dryMark?.ghost && dryMark.name && <div class="file-row dry-ghost" aria-hidden="true" data-dry-row="new"><span class={`ficon tone-${fileTone({ kind: "file", name: dryMark.name })}`}><Icon name={fileIcon({ kind: "file", name: dryMark.name })} size={14}/></span><span class="file-name">{dryMark.name}</span><span class="row-meta">New</span></div>}
@@ -842,7 +910,8 @@ export function App() {
             </button>;
           })}
           {searching && !result && <p class="muted" role="status">{searchComposing ? "Finish typing to search." : "Searching files…"}</p>}
-          {!shown.length && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
+          {showingRecent && recentRead.kind === "loading" && <p class="muted" role="status">Checking saved recent files…</p>}
+          {!shown.length && (!showingRecent || recentRead.kind === "ready") && (!searching || result?.rows !== undefined) && <EmptyPanel size="compact" fill icon="folder" title={searching ? (result?.truncated ? "No matches in the files checked" : "No matches") : filter === "blocked" ? "No blocked paths here" : showingRecent ? "No recent files in this folder" : "Folder is empty"} body={searching ? (result?.truncated ? undefined : "Try a shorter name or phrase.") : "Files in this workspace directory will appear here."} />}
         </div>}
         {searching && result?.truncated && <p class="muted" role="status">Search was incomplete. Try searching a smaller folder.</p>}
         {searching && result?.error && <div class="error-note">

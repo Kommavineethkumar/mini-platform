@@ -26,7 +26,7 @@ const KNOWN = {
   "collab.scope": true, "collab.scope.get": true, "collab.local": true, "collab.status": true, "collab.mode": true, announce: true, "app.error": true,
   "toolbar.state": true, "toolbar.omnibox": true, "shell.key": true, "shell.hyper": true, "shell.keys": true, "shell.labkey": true, "shell.chords": true, "shell.glide": true, "shell.dismiss": true, "calls.show": true, "calls.open": true, "calls.tile": true, "shell.chrome": true, "shell.busy": true, "shell.swipes": true, "shell.swipe": true, "ink.watch": true, "ink.stroke": true, "tail.watch": true, "tail.at": true,
   "point.at": true, "point.end": true, "point.part": true, "point.list": true, "point.parts": true, "point.hold": true, "point.held": true, "point.focus": true, "point.focused": true,
-  "bar.preview": true, "bar.preview.end": true, "bar.preview.shown": true,
+  "bar.preview": true, "bar.preview.end": true, "bar.preview.shown": true, "bar.fill": true, "bar.fill.shown": true,
   "hand.at": true, "hand.press": true, "hand.target": true, "hand.done": true,
   "layoutEdit.apply": true, "layoutEdit.enter": true, "layoutEdit.mode": true, "layoutEdit.scope": true, "layoutEdit.overrides": true,
   "layoutEdit.patch": true, "layoutEdit.select": true, "layoutEdit.exit": true,

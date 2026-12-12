@@ -25,10 +25,13 @@
 // Round sixty-five, Not it remembered (state/recallThingNotIt.ts): Not it here also keeps a mark on this device, by the
 // thing's fingerprint, so the thing ranks lower in later sketches and typed searches ("You said Not it before." on its
 // line), never left out. Forget layout history clears the marks; forgetting the thing drops its mark, and Undo puts it back.
+//
+// Take back (state/recallTakeBack.ts): Undo right after a Not it shows the thing again with its mark as it was; a thing said
+// Not it in an earlier search has Take back (or T), which takes the mark off this device, with Undo while the sketch is open.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import { RECALL_WHEN_CHIPS, recallChoices, recallWhen, type RecallEntry } from "../state/layoutRecall";
-import { forgetRecalledThing, keepRecallTitles, noteThingNotIt, recallAppName, recallRecord, thingNotItMarks, unforgetRecalledThing, type ForgottenThing } from "../state/layoutRecallStore";
+import { forgetRecalledThing, keepRecallTitles, noteThingNotIt, recallAppName, recallRecord, setThingNotItMark, thingNotItMark, thingNotItMarks, unforgetRecalledThing, type ForgottenThing } from "../state/layoutRecallStore";
 import { forgotThingLine, keepsThing } from "../state/recallForgetThing";
 import { paneLabel, viewsOf } from "../state/recallMatch";
 import {
@@ -36,6 +39,7 @@ import {
   notItLoosening, seedSketch, sketchClueName, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchPlaces, sketchRecall, weakestSketchClue, whenChip,
   type Sketch, type SketchCell, type SketchHit, type SketchKind, type SketchLoosening, type SketchPlaceChoice,
 } from "../state/recallSketch";
+import { TAKE_BACK, isTakeBackKey, takeBackLabel, takenBackLine, undoLabel, undoLine, type NotItChange } from "../state/recallTakeBack";
 import { SKETCH_THING_NOT_IT_SAID, THING_NOT_IT_BEFORE } from "../state/recallThingNotIt";
 import { whoChoices, whoLabel } from "../state/recallWho";
 import { sketchWhy, withWhy } from "../state/recallWhy";
@@ -117,7 +121,11 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
 
   const appName = (id: string) => choices.apps.find((a) => a.id === id)?.name ?? id;
   // Not it said on things in earlier searches: they rank lower here. Read again after a Forget or its Undo.
-  const marks = useMemo(() => thingNotItMarks(now), [now, record]);
+  // `markRev` reads them again after a Not it, a Take back or its Undo (state/recallTakeBack.ts).
+  const [markRev, setMarkRev] = useState(0);
+  const marks = useMemo(() => thingNotItMarks(now), [now, record, markRev]);
+  // The last Not it or Take back pressed here, so Undo can set the mark back while the sketch is open.
+  const [change, setChange] = useState<NotItChange | null>(null);
   const results = useMemo(() => sketchRecall(record, sketch, now, { limit: SKETCH_ROWS, appName: recallAppName, hidden, notIt: marks }), [record, sketch, now, hidden, marks]);
   const cur = results[Math.min(active, results.length - 1)];
   const anyClue = sketchHasClue(sketch);
@@ -168,10 +176,36 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
   const clueName = (k: string) => sketchClueName(sketch, k, appName);
 
   const notIt = (h: SketchHit) => {
+    const before = thingNotItMark(h.key, now);
     noteThingNotIt(h.key);
     setHidden((x) => new Set([...x, h.key]));
     setNotItOn(sketch);
+    setChange({ key: h.key, name: h.label, said: "noted", ...(before ? { before } : {}) });
+    setMarkRev((n) => n + 1);
     setNote(SKETCH_THING_NOT_IT_SAID);
+    list.current?.focus({ preventScroll: true });
+  };
+  // Take back a Not it said in an earlier search: the mark comes off this device and the thing ranks as before.
+  const takeBack = (h: SketchHit) => {
+    const before = thingNotItMark(h.key, now);
+    if (!before) return;
+    setThingNotItMark(h.key, undefined, now);
+    setChange({ key: h.key, name: h.label, said: "taken back", before });
+    setMarkRev((n) => n + 1);
+    setNote(takenBackLine(h.label));
+    list.current?.focus({ preventScroll: true });
+  };
+  // Undo the last Not it (it shows again, its mark as it was) or the last Take back (the mark is back).
+  const undoChange = () => {
+    if (!change) return;
+    setThingNotItMark(change.key, change.before, now);
+    if (change.said === "noted") {
+      setHidden((x) => new Set([...x].filter((k) => k !== change.key)));
+      setNotItOn(null);
+    }
+    setNote(undoLine(change));
+    setChange(null);
+    setMarkRev((n) => n + 1);
     list.current?.focus({ preventScroll: true });
   };
   const loosen = useMemo(() => (!results.length && anyClue && record.entries.length ? weakestSketchClue(record, sketch, now, { appName: recallAppName, hidden }) : null),
@@ -207,6 +241,7 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
   const forget = (h: SketchHit) => {
     const f = forgetRecalledThing(h.entry.id, h.index);
     if (!f) { setNote(`${h.label} is no longer in your layout history.`); return; }
+    setChange(null);
     setRecord(recallRecord(now));
     setForgot({ f, label: h.label });
     setNote(forgotThingLine(h.label, recallAppName(h.view.appId, h.view.app), f.before.length));
@@ -235,6 +270,7 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
     else if (e.key === "Enter" && cur) { e.preventDefault(); open(cur, e.shiftKey); }
     else if ((e.key === "Delete" || e.key === "Backspace") && e.shiftKey && cur) { e.preventDefault(); if (keepsThing(cur.view)) forget(cur); }
     else if ((e.key === "Delete" || e.key === "Backspace") && cur) { e.preventDefault(); notIt(cur); }
+    else if (isTakeBackKey(e) && cur?.notIt) { e.preventDefault(); takeBack(cur); }
   };
 
   const things = (n: number) => `${n} thing${n === 1 ? "" : "s"}`;
@@ -321,6 +357,14 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
           <Button size="sm" kind="ghost" onClick={putBack} label={`Put ${q(loosened.name)} back`}>Put it back</Button>
         </div>
       )}
+      {change && (
+        <div class="rcl-loosened">
+          <div class="rcl-takeback rsk-takeback">
+            <span class="muted">{change.said === "noted" ? "Pressed it by mistake? Undo shows it again." : "Undo puts your Not it back."}</span>
+            <Button size="sm" kind="ghost" onClick={undoChange} label={undoLabel(change)}>Undo</Button>
+          </div>
+        </div>
+      )}
       <div class="rcl-list" ref={list} role="listbox" aria-label="Things that fit the sketch" tabIndex={0} onKeyDown={onListKey as never}
         aria-activedescendant={cur ? `rsk-opt-${cur.entry.id}-${cur.index}` : undefined}>
         {results.map((h, i) => {
@@ -342,6 +386,7 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
               <span class="rcl-fit" role="img" aria-label={`${pc} percent fit`}><i style={{ width: `${pc}%` }} /></span>
               <span class="rcl-acts">
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); open(h, true); }} aria-label={`Open here, in place of the pane you are in: ${h.label}`}>Open here</button>
+                {h.notIt ? <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); takeBack(h); }} aria-label={takeBackLabel(h.label)}>{TAKE_BACK}</button> : null}
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(h); }} aria-label={`Not it: ${h.label}`}>Not it</button>
                 {keepsThing(h.view) && <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); forget(h); }} aria-label={`Forget this thing: ${h.label}`}>Forget</button>}
                 {selected && <Kbd>↵</Kbd>}
@@ -361,7 +406,7 @@ export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, not
       </div>
       <div class="rcl-foot">
         <span><Kbd>←→↓</Kbd> screen</span><span><Kbd>space</Kbd> place</span><span><Kbd>⌫</Kbd> clear</span><span><Kbd>S</Kbd> sure or maybe</span>
-        <span><Kbd>↑↓</Kbd> things</span><span><Kbd>↵</Kbd> open beside</span><span><Kbd>⇧↵</Kbd> open here</span><span><Kbd>⇧⌫</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
+        <span><Kbd>↑↓</Kbd> things</span><span><Kbd>↵</Kbd> open beside</span><span><Kbd>⇧↵</Kbd> open here</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>⇧⌫</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
     </>
   );

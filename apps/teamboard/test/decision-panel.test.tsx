@@ -281,7 +281,7 @@ it("checks Team Board work review history before accepting a record action", asy
   const a = api({ taskDecisions: get });
   await act(() => render(h(WorkDecisionsPanel, { task: workA, api: a as never, tasks: [decision, workA], canEdit: true }), host));
   await vi.waitFor(() => expect(text()).toContain("Synthetic work review unavailable"));
-  const selector = host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]')!;
+  const selector = host.querySelector('select[aria-label="Decision this work was reviewed under"]') as HTMLSelectElement;
   await act(() => { selector.value = "dec"; selector.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(btn("Record review")?.disabled).toBe(true);
   await act(() => btn("Record review")?.click());

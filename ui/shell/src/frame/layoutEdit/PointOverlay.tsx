@@ -17,7 +17,7 @@ import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
 import { appPartFrom, changePartSetting, closePart, leavePointing, openAppSettings, openPart, openSetting, openedFrom, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
-import { appControlKind, appPartValues, changeAppPartSetting, controlValue, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, type AppControlKind } from "./pointAppControls";
+import { appControlKind, appPartValues, appValueOf, changeAppPartSetting, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, numberRange, stepNumber, valueWords, type AppControlKind, type AppValue, type NumberRange } from "./pointAppControls";
 import { labPointLive } from "../../state/labSignals";
 import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, frameListsSeen, settingsOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
 import "./point.css";
@@ -313,7 +313,7 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   useEffect(() => {
     if (!defs) return;
     const titles = settings.map((s) => s.title).join(", ");
-    const here = anyKind ? (settings.length > 1 ? " Its switches and lists change here at once." : " It changes here at once.") : "";
+    const here = anyKind ? (settings.length > 1 ? " Its plain choices change here at once." : " It changes here at once.") : "";
     announce(`${fp.part.label} settings. In ${app} settings${settings.length ? `, ${titles}` : `, under ${where}`}.${here}`, { key: "point" });
   }, [fp.part.id, !!defs]);
   useLayoutEffect(() => {
@@ -332,9 +332,9 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
         {settings.length
           ? settings.map((s, i) => {
             const kind = kinds[i];
-            if (kind && loaded && vals) return <AppControlRow key={s.key} appId={fp.appId} app={app} s={s} kind={kind} value={controlValue(s, vals.values[s.key])} busy={vals.saving !== null} />;
+            if (kind && loaded && vals) return <AppControlRow key={s.key} appId={fp.appId} app={app} s={s} kind={kind} value={appValueOf(fp.appId, s, vals.values[s.key])} busy={vals.saving !== null} />;
             // With changes in place on, a plain choice that still only opens the app's settings says why (the Agent's, a lab, a guard).
-            const plain = s.type === "boolean" || (s.type === "enum" && (s.options?.length ?? 0) >= 2);
+            const plain = s.type === "boolean" || (s.type === "enum" && (s.options?.length ?? 0) >= 2) || (s.type === "number" && !!numberRange(fp.appId, s.key));
             const held = plain && labPointLive.value ? heldReason(fp.appId, s) : undefined;
             return (
               <button key={s.key} type="button" class="pt-link" data-point-setting={s.key} onClick={() => open(s.key)}>
@@ -356,9 +356,11 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   );
 }
 
-/** An app's setting that changes in place: a switch, or the list its settings page shows (same words, the option as written). */
-function AppControlRow({ appId, app, s, kind, value, busy }: { appId: string; app: string; s: AppSettingInfo; kind: AppControlKind; value: boolean | string; busy: boolean }) {
-  const pick = (v: boolean | string) => { void changeAppPartSetting(appId, app, s, v); };
+/** An app's setting that changes in place: a switch, the list its settings page shows (same words, the option as written), or a number. */
+function AppControlRow({ appId, app, s, kind, value, busy }: { appId: string; app: string; s: AppSettingInfo; kind: AppControlKind; value: AppValue; busy: boolean }) {
+  const pick = (v: AppValue) => { void changeAppPartSetting(appId, app, s, v); };
+  const range = kind === "number" ? numberRange(appId, s.key) : undefined;
+  if (range && typeof value === "number") return <AppNumberRow s={s} range={range} value={value} busy={busy} pick={pick} />;
   if (kind === "switch") {
     return (
       <div class="pt-row pt-row-sw" data-point-setting={s.key}>
@@ -373,6 +375,38 @@ function AppControlRow({ appId, app, s, kind, value, busy }: { appId: string; ap
       <div class="pt-ctl">
         <Select<string> ariaLabel={s.title} value={String(value)} disabled={busy} onChange={pick} options={(s.options ?? []).map((o) => ({ value: o, label: o }))} />
       </div>
+    </div>
+  );
+}
+
+/**
+ * An app's number with a range Mini knows (pointAppControls.ts NUMBER_RANGES): a button each way, one step a press, never past the
+ * app's own bounds. A button at a bound, or while the app saves, says it is unavailable but keeps the focus, so the panel never loses
+ * it to the app's frame. Arrow keys on either button step too.
+ */
+function AppNumberRow({ s, range, value, busy, pick }: { s: AppSettingInfo; range: NumberRange; value: number; busy: boolean; pick: (v: AppValue) => void }) {
+  const down = stepNumber(range, value, -1), up = stepNumber(range, value, 1);
+  const go = (to: number) => { if (!busy && to !== value) pick(to); };
+  const onKey = (e: KeyboardEvent) => {
+    const dir = e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -1 : 0;
+    if (!dir) return;
+    e.preventDefault();
+    e.stopPropagation();
+    go(dir > 0 ? up : down);
+  };
+  const off = (to: number) => busy || to === value;
+  return (
+    <div class="pt-row pt-row-sw" data-point-setting={s.key}>
+      <div class="pt-row-t" aria-hidden="true"><span class="pt-title">{s.title}</span>{s.description && <span class="pt-sub">{s.description}</span>}</div>
+      <fieldset class="pt-num" aria-label={s.title}>
+        <button type="button" class="btn sm" data-point-step="down" aria-label={`Decrease ${s.title}`} aria-disabled={off(down) ? "true" : undefined} onClick={() => go(down)} onKeyDown={onKey}>
+          <Icon name="minus" size={12} />
+        </button>
+        <output class="pt-num-v">{valueWords(value)}</output>
+        <button type="button" class="btn sm" data-point-step="up" aria-label={`Increase ${s.title}`} aria-disabled={off(up) ? "true" : undefined} onClick={() => go(up)} onKeyDown={onKey}>
+          <Icon name="plus" size={12} />
+        </button>
+      </fieldset>
     </div>
   );
 }

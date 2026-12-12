@@ -114,6 +114,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
   const [reading, setReading] = useState(false);
   const [fileName, setFileName] = useState("");
   const fileRead = useRef(0);
+  const composingName = useRef<number>();
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [busy, wrap] = useBusy();
   const importing = useRef(false);
@@ -150,7 +151,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
     onClose();
   };
   const submit = async () => {
-    if (importing.current || reading || !picked || picked.read !== fileRead.current) return;
+    if (importing.current || reading || !picked || picked.read !== fileRead.current || composingName.current === picked.read) return;
     const selected = currentOptions.current;
     const reviewedMap = identityMap(picked.bundle.manifest.identities, selected.choice);
     if (!reviewedMap || !selected.workspaceId) return;
@@ -177,7 +178,15 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
           <>
             <Section title={`From: ${bundle.manifest.source.projectName}`} sub={countsText(bundle.manifest.counts)}>{null}</Section>
             <Select label="Into workspace" disabled={busy} value={workspaceId} options={workspaces.map((w) => ({ value: w.id, label: w.name }))} onChange={value => { if (!importing.current) editOptions(prev => ({ ...prev, workspaceId: value })); }} />
-            <Field label="Name here (optional)" disabled={busy} value={name} onInput={value => { if (!importing.current) editOptions(prev => ({ ...prev, name: value })); }} placeholder={bundle.manifest.source.projectName} />
+            <Field label="Name here (optional)" disabled={busy} value={name}
+              onInput={value => { if (!importing.current) editOptions(prev => ({ ...prev, name: value })); }}
+              onCompositionStart={() => { if (!importing.current && picked?.read === fileRead.current) composingName.current = picked.read; }}
+              onCompositionEnd={value => {
+                if (importing.current || picked?.read !== fileRead.current || composingName.current !== picked.read) return;
+                editOptions(prev => ({ ...prev, name: value }));
+                composingName.current = undefined;
+              }}
+              placeholder={bundle.manifest.source.projectName} />
             <Section title="Who is who here" sub="Source access never carries over. Leave someone behind and their assignments are reported, not applied.">
               {ids.map((i) => (
                 <Select key={i.sourceUserId} label={`${i.name} (${usedAsText(i.usedAs)})`} disabled={busy} value={choice[i.sourceUserId] === undefined ? "" : choice[i.sourceUserId] ?? "-"}

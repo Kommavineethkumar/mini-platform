@@ -995,6 +995,11 @@ export type BridgeMessage =
   | { mini: 1; type: "bar.preview"; seq: number; action: string; input: Record<string, string | number | boolean> }
   | { mini: 1; type: "bar.preview.end"; seq: number }
   | { mini: 1; type: "bar.preview.shown"; seq: number; shown: boolean; label?: string }
+  // The bar knows the pane, filled in from the pane (labs `bar`; `./barFill`, CONTRACT § 5 "Filled in from the pane"): shell → app
+  // `bar.fill` asks which of the bar's empty form fields the pane can fill; app → shell `bar.fill.shown` answers with values the
+  // person then sees in the form. Nothing runs, is stored or is sent for it. Optional both ways.
+  | { mini: 1; type: "bar.fill"; seq: number; action: string; fields: string[] }
+  | { mini: 1; type: "bar.fill.shown"; seq: number; values: Record<string, string | number>; labels?: Record<string, string> }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
   // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.

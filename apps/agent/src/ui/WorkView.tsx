@@ -397,13 +397,36 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   const roster = s.convs.filter(x => x.bot);
   const botIds = roster.map(x => x.id).sort();
   const rosterKey = JSON.stringify(roster.map(b => [b.id, b.title]).sort());
-  useEffect(() => { void c.loadWork().catch(() => undefined); }, [c, rosterKey]);
+  const [opening, setOpening] = useState<{ failed: boolean; checking: boolean }>({ failed: false, checking: false });
+  const checkWork = useRef<() => void>(() => {});
+  useEffect(() => {
+    let live = true, flight = false;
+    const load = async () => {
+      if (!live || flight) return;
+      flight = true;
+      setOpening(previous => ({ ...previous, checking: true }));
+      try {
+        await c.loadWork();
+        if (live) setOpening({ checking: false, failed: false });
+      } catch {
+        if (live) setOpening({ checking: false, failed: true });
+      } finally { flight = false; }
+    };
+    checkWork.current = () => void load();
+    void load();
+    return () => { live = false; checkWork.current = () => {}; };
+  }, [c, rosterKey]);
   const work = s.work;
   const rows = work?.bots.filter(b => botIds.includes(b.id)) ?? [];
   const scheduled = <ScheduledRunsList key={JSON.stringify(botIds)} c={c} bots={botIds.length} />;
   // Making a bot is offered wherever the page is empty for want of one.
   const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
   const noBots = !s.convs.some((x) => x.bot);
+  if (opening.failed) return <div class="ag-scroll"><div class="ag-mail">
+    {scheduled}
+    <p role="alert">Could not open Agent Work. Checking again will not move any assignment.</p>
+    <Button size="sm" disabled={opening.checking} onClick={() => checkWork.current()}>Retry Agent Work</Button>
+  </div></div>;
   if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
   if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
   if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
