@@ -21,7 +21,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   recipe: Recipe; routine?: RoutineRow; presetInputs?: Record<string, string>; actions: ActionInfo[]; installed: Set<string>; onClose: () => void; onSaved: () => void;
 }) {
   const sug: ScheduleForm = routine?.schedule ?? recipe.suggested ?? { kind: "weekdays", at: "08:30" };
-  const [label, setLabel] = useState(routine?.label ?? recipe.title);
+  const [label, paintLabel] = useState(routine?.label ?? recipe.title);
+  const currentLabel = useRef(label);
+  const composingName = useRef(false);
+  const setLabel = (text: string) => { currentLabel.current = text; paintLabel(text); };
   const [kind, setKind] = useState<Kind>(sug.kind === "minutes" || sug.kind === "hours" ? "interval" : sug.kind);
   const [every, setEvery] = useState(String(sug.every ?? 30));
   const [unit, setUnit] = useState<"minutes" | "hours">(sug.kind === "hours" ? "hours" : "minutes");
@@ -37,7 +40,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [botEvent, setBotEvent] = useState(routine?.botTrigger?.event ?? ROUTINE_EVENT);
   const [botSend, setBotSend] = useState<string[]>(() => Object.keys(routine?.botTrigger?.payload ?? {}).filter((k) => routine?.botTrigger?.payload?.[k] === `{{${k}}}`));
   const [allow, setAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
-  const [values, setValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
+  const [values, paintValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
+  const currentValues = useRef(values);
+  const composingInputs = useRef(new Set<string>());
+  const setValues = (next: Record<string, string>) => { currentValues.current = next; paintValues(next); };
   const [busy, setBusy] = useState<"save" | "remove" | null>(null);
   const mutating = useRef(false);
   const active = useRef(true);
@@ -69,12 +75,13 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   }, [actions, recipe]);
 
   const save = async (andRun = false) => {
-    if (!active.current || mutating.current) return;
+    if (!active.current || mutating.current || composingName.current || composingInputs.current.size > 0) return;
     setError(null);
-    if (!label.trim()) { setError("Give the routine a name."); return; }
+    const name = currentLabel.current.trim();
+    if (!name) { setError("Give the routine a name."); return; }
     if (formError) { setError(formError); return; }
     let inputs: Record<string, string>;
-    try { inputs = resolveInputs(recipe, values); } catch (e) { setError((e as Error).message); return; }
+    try { inputs = resolveInputs(recipe, currentValues.current); } catch (e) { setError((e as Error).message); return; }
     const now = Date.now();
     let botTrigger: BotRef | undefined;
     if (bot.id) {
@@ -86,7 +93,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
     const r: Routine = {
       id: saved?.id ?? newId("rt", now),
       recipeId: recipe.id,
-      label: label.trim().slice(0, 80),
+      label: name.slice(0, 80),
       inputs,
       schedule: form,
       catchUp: catchUp ?? defaultCatchUp(form),
@@ -140,7 +147,9 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>
       <AppTiles recipe={recipe} installed={installed} size={28} />
-      <Field label="Name" value={label} onInput={setLabel} />
+      <Field label="Name" value={label} onInput={setLabel}
+        onCompositionStart={() => { composingName.current = true; }}
+        onCompositionEnd={text => { setLabel(text); composingName.current = false; }} />
       <div>
         <div class="lbl">Runs</div>
         <Segmented<Kind> label="How often" value={kind} onChange={setKind} items={[{ value: "days", label: "On days" }, { value: "weekdays", label: "Weekdays" }, { value: "daily", label: "Daily" }, { value: "interval", label: "Every…" }, { value: "cron", label: "Cron" }]} />
@@ -170,7 +179,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       <Select label="Where it runs" value="background" onChange={() => {}} options={[{ value: "background", label: "In the background, no window" }]} />
       <Select<Routine["notify"]> label="When done" value={notify} onChange={setNotify} options={[{ value: "island", label: "Notify me and add to the island" }, { value: "toast", label: "Notify me" }, { value: "none", label: "Keep it in the history only" }]} />
 
-      {recipe.inputs.length > 0 && <div class="rc-group"><div class="cap">Inputs</div><InputsForm recipe={recipe} values={values} onChange={setValues} /></div>}
+      {recipe.inputs.length > 0 && <div class="rc-group"><div class="cap">Inputs</div><InputsForm recipe={recipe} values={values} onChange={setValues} onComposition={(name, composing) => {
+        if (composing) composingInputs.current.add(name);
+        else composingInputs.current.delete(name);
+      }} /></div>}
 
       {choices.length > 0 && (
         <div class="rc-group">
