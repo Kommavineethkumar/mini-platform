@@ -303,7 +303,7 @@ it("does not switch away from the routine history picked during another run", as
 it("refreshes a saved schedule and distinguishes an unconfirmed immediate run from a failed save", async () => {
   const routine = row("rt_a", "Weekly vendor check");
   const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({ id: "rt_a", nextAt: null, runs: 0, describe: "Daily 09:00", enabled: true });
-  const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("Connection was lost."));
+  const fire = vi.spyOn(api, "runNow").mockRejectedValue(new Error("Connection was lost."));
   const onSaved = vi.fn();
   const onClose = vi.fn();
   const root = document.createElement("div"); document.body.append(root);
@@ -403,4 +403,25 @@ it.each(["run", "delete"] as const)("does not overlap running and deleting a rou
     expect(byLabel("Run now: Daily build", v.root)?.disabled).toBe(false);
     if (first === "run") expect(confirm.disabled).toBe(false);
   } finally { settle(new Error("Fixture released")); await v.close(); }
+});
+
+it("routes Run now in the routine editor through the scheduler and reports a skipped overlap", async () => {
+  const routine = row("rt_a", "Weekly vendor check");
+  const save = vi.spyOn(api, "saveRoutine").mockResolvedValue({ id: "rt_a", nextAt: null, runs: 0, describe: "Daily 09:00", enabled: true });
+  const direct = vi.spyOn(api, "fire").mockResolvedValue(rec());
+  const schedule = vi.spyOn(api, "runNow").mockResolvedValue({ started: false, skipped: true, reason: "already_running" });
+  const onSaved = vi.fn();
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<RoutineSheet recipe={{ ...must(BUILTIN[0]), inputs: [] }} routine={routine} actions={[]} installed={new Set()} onSaved={onSaved} onClose={vi.fn()} />, root));
+    await click(byText("Run now", must(root.querySelector('[role="dialog"][aria-label="Routine"]'))));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(direct).not.toHaveBeenCalled();
+    expect(schedule).toHaveBeenCalledExactlyOnceWith(routine.id);
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Routine saved. It is already running, so no second run was started.");
+    expect(root.textContent).not.toContain("2/2 steps done");
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
 });
