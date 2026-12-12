@@ -108,3 +108,29 @@ it("ignores a late bookmark read from the previous workspace", async () => {
     scope.context.workspace = "fixture";
   }
 });
+
+it("checks a lost bookmark write reply without writing again", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  api.bookmarks.mockReset().mockResolvedValueOnce({ bookmarks: [] }).mockResolvedValue({ bookmarks: [""] });
+  api.addBookmark.mockReset().mockRejectedValue(new Error("Synthetic lost bookmark reply"));
+  api.removeBookmark.mockClear();
+  const find = (label: string) => [...root.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(find("Bookmark this folder")?.disabled).toBe(false));
+    await act(() => find("Bookmark this folder")?.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Bookmark change not confirmed"));
+    expect(find("Bookmark this folder")?.disabled).toBe(true);
+    await act(() => find("Bookmark this folder")?.click());
+    expect(api.addBookmark).toHaveBeenCalledExactlyOnceWith("");
+    const retry = required(find("Retry bookmarks") ?? null);
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(find("Remove folder bookmark")?.disabled).toBe(false));
+    expect(api.bookmarks).toHaveBeenCalledTimes(2);
+    expect(api.addBookmark).toHaveBeenCalledTimes(1);
+    expect(api.removeBookmark).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

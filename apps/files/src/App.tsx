@@ -125,7 +125,7 @@ export function App() {
   const [recent, setRecent] = useState<string[]>([]);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
   const bookmarkFlight = useRef(false);
-  type BookmarkRead = { kind: "loading" } | { kind: "ready"; workspace?: string } | { kind: "error"; workspace?: string };
+  type BookmarkRead = { kind: "loading" } | { kind: "ready"; workspace?: string } | { kind: "error"; workspace?: string; unconfirmed?: boolean };
   const [bookmarkRead, paintBookmarkRead] = useState<BookmarkRead>({ kind: "loading" });
   const bookmarkReadNow = useRef(bookmarkRead);
   const setBookmarkRead = (next: BookmarkRead) => { bookmarkReadNow.current = next; paintBookmarkRead(next); };
@@ -752,9 +752,14 @@ export function App() {
     const workspace = mini.context?.workspace;
     try {
       const result = bookmarks.includes(path) ? await api.removeBookmark(path) : await api.addBookmark(path);
-      if (workspace === mini.context?.workspace) setBookmarks(result.bookmarks);
+      if (!mounted.current || workspace !== mini.context?.workspace) return;
+      if (!Array.isArray(result?.bookmarks)) throw new Error("Files did not return a bookmark list.");
+      setBookmarks(result.bookmarks);
     } catch (e) {
-      if (workspace === mini.context?.workspace) setError(explain(e));
+      if (!mounted.current || workspace !== mini.context?.workspace) return;
+      const status = (e as { status?: number } | null)?.status;
+      if (!status || status === 408 || status >= 500) setBookmarkRead({ kind: "error", workspace, unconfirmed: true });
+      else setError(explain(e));
     } finally {
       bookmarkFlight.current = false;
       setBookmarkPending(false);
@@ -860,7 +865,7 @@ export function App() {
           onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><Kbd>⌘P</Kbd></label>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</Chip>)}</div>
         {bookmarkRead.kind === "error" && bookmarkRead.workspace === mini.context?.workspace && <Banner tone="warn">
-          Saved folder bookmarks could not be loaded. <Button size="sm" onClick={() => { if (bookmarkReadNow.current.kind === "error") void loadBookmarks(); }}>Retry bookmarks</Button>
+          {bookmarkRead.unconfirmed ? "Bookmark change not confirmed. Check the saved list before changing it again." : "Saved folder bookmarks could not be loaded."} <Button size="sm" onClick={() => { if (bookmarkReadNow.current.kind === "error") void loadBookmarks(); }}>Retry bookmarks</Button>
         </Banner>}
         {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : <div class="file-list mini-scroll-fade" ref={listRef} role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
