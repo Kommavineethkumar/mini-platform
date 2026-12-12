@@ -914,6 +914,57 @@ it("P126 drops a late revised-result preview when the account changes", async ()
   expect(request.mock.calls.filter(([, m, p]) => m === "POST" && p.includes("/result-replacement/"))).toHaveLength(0);
 });
 
+it("keeps the sender’s revised result selection while checking the same decision again", async () => {
+  const id = "repeat-original-decision";
+  const previousResultDigest = "a".repeat(64);
+  const agreement = { revision: 1, digest: "b".repeat(64) };
+  const saved = { requestId: id, binding: { agreement, resultDigest: previousResultDigest }, decision: null,
+    changeRequest: { agreement, resultDigest: previousResultDigest, requestedAt: 3, note: "Fixture change request", workStarted: false } };
+  let release = (_value: unknown): void => {};
+  const held = new Promise<unknown>(resolve => { release = resolve; });
+  let nextDecision: unknown = saved;
+  request.mockImplementation(async (_account, method, path) => {
+    if (method !== "GET") throw new Error("The fixture is read-only");
+    if (path.endsWith("/drafts")) return { drafts: [], next: null };
+    if (path.endsWith("/proposals")) return { proposals: [{ ...historyRow, requestId: id, accepted: true }], next: null };
+    if (path.endsWith("/result")) return { requestId: id, result: { agreement, resultDigest: previousResultDigest,
+      shareId: "original-share", available: false, artifact: null, attachedAt: 2, accepted: false, workStarted: false } };
+    if (path.endsWith("/result-decision")) return nextDecision;
+    if (path.includes("/result-replacement/")) return { requestId: id, previousResultDigest, replacement: null };
+    if (path.endsWith("/partner-shares")) return { shares: [{ id: "revised-share", title: "Replacement fixture",
+      createdBy: { id: "author" }, recipient, state: "live", createdAt: 1 }] };
+    throw new Error("Unexpected fixture read");
+  });
+  await show();
+  await click("Review result attachment");
+  await click("Check result decision");
+  await click("Prepare or check a revised result");
+  const select = await vi.waitFor(() => need(root.querySelector<HTMLSelectElement>("select"), "replacement selection"));
+  await act(() => {
+    select.value = "revised-share";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  nextDecision = held;
+  try {
+    await click("Check result decision");
+    expect(root.contains(select)).toBe(true);
+    expect(select.value).toBe("revised-share");
+    expect(button("Preview revised result")?.disabled).toBe(true);
+    expect(shown()).toContain("Checking the current result decision.");
+  } finally {
+    await act(async () => { release(saved); await held; });
+  }
+  await vi.waitFor(() => expect(button("Preview revised result")?.disabled).toBe(false));
+  expect(select.value).toBe("revised-share");
+
+  nextDecision = { ...saved, binding: { agreement, resultDigest: "f".repeat(64) } };
+  await click("Check result decision");
+  await vi.waitFor(() => expect(shown()).toContain("Portal did not return the exact result decision."));
+  expect(root.contains(select)).toBe(false);
+  expect(button("Preview revised result")).toBeUndefined();
+  expect(request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
+});
+
 it("P127 sender checks the exact revised decision without repeating the original", async () => {
   const base = process.env.MINI_P127_SENDER_BASE;
   const id = process.env.MINI_P126_SENDER_REQUEST ?? "original-for-sender-review";
