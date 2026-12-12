@@ -7,7 +7,7 @@ import { contentHash } from "../src/core";
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
-  recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
+  recent: vi.fn(async (): Promise<{ items: { id: string }[] }> => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
   read: vi.fn(async (): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })), search: vi.fn(async () => ({ results: [] })),
   diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
@@ -826,4 +826,24 @@ it("does not try the legacy PDF handler after the workspace changes", async () =
   } finally {
     sdkMocks.currentWorkspace = originalWorkspace;
   }
+});
+
+it("recovers the Files Recent filter without opening or forgetting any file", async () => {
+  const files = ["README.md", "later.md"].map(path => ({ path, name: path, kind: "file", size: 1, mtime: 1, hidden: false, blocked: false }));
+  apiMocks.list.mockResolvedValueOnce({ path: "", entries: files });
+  apiMocks.recent.mockRejectedValueOnce(new Error("Synthetic recent read unavailable"));
+  const initial = apiMocks.recent.mock.calls.length;
+  await mount();
+  const controls = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  await act(() => controls("Recent")?.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Saved recent files could not be loaded"));
+  expect(host.textContent).not.toContain("Folder is empty");
+  const retry = controls("Retry recent files");
+  if (!retry) throw new Error("Missing read-only Retry");
+  apiMocks.recent.mockResolvedValueOnce({ items: [{ id: "later.md" }] });
+  const opened = apiMocks.read.mock.calls.length;
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect([...host.querySelectorAll(".file-row .file-name")].map(r => r.textContent)).toEqual(["README.md", "later.md"]));
+  expect(apiMocks.recent.mock.calls).toHaveLength(initial + 2);
+  expect(apiMocks.read.mock.calls).toHaveLength(opened);
 });

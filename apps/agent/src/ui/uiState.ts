@@ -435,11 +435,18 @@ export interface UiState {
    */
   stainNoteSwaps?: Record<string, { note: string; from: string; to: string; before: string; updatedAt: number; at: number }>;
   /**
-   * Stain (labs): the person's one press of "Swap in every place" on a request card, keyed by the card's request and the
-   * page's address: the other waiting sends and the notes that press swapped, and when (Undo everywhere stays 10 seconds).
+   * Stain (labs, round seventy): the workspace files the person swapped a page's address in from a request card ("Swap in
+   * the file too"), keyed by path and the page's address: what the file held before, the SHA-256 of what the swap wrote
+   * (its Undo writes only while the file still holds exactly that), and when it was pressed (Undo stays 10 seconds).
    * Memory only.
    */
-  stainSweeps?: Record<string, { from: string; to: string; at: number; here: { runId: string; stepId: string; request: string }; sends: { runId: string; stepId: string; request: string }[]; notes: string[] }>;
+  stainFileSwaps?: Record<string, { path: string; from: string; to: string; before: string; writtenSha256: string; at: number }>;
+  /**
+   * Stain (labs): the person's one press of "Swap in every place" on a request card, keyed by the card's request and the
+   * page's address: the other waiting sends, the notes and the Editor files (by path) that press swapped, and when (Undo
+   * everywhere stays 10 seconds). Memory only.
+   */
+  stainSweeps?: Record<string, { from: string; to: string; at: number; here: { runId: string; stepId: string; request: string }; sends: { runId: string; stepId: string; request: string }[]; notes: string[]; files?: string[] }>;
   /**
    * Stain (labs): the values whose copies the person asked to see all of on a request card ("Show them"), keyed by run,
    * step and the value's key (`${runId}\n${stepId}\n${key}`). The card then lists up to `MAX_COPIES_ALL` places, and a

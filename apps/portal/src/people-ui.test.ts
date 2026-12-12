@@ -128,6 +128,29 @@ describe("person sheet", () => {
     expect(saved).toHaveBeenCalledTimes(1);
   });
 
+  it("saves only a finished title from the Portal person sheet", async () => {
+    const saved = await mount(session("cal", "member"), people[2]!);
+    const field = input("Title");
+    const type = (text: string) => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => type("Earlier draft title"));
+    const save = button(/^Save your details/);
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type("ka");
+      save.click();
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(calls.patch).toEqual([]);
+    await act(() => {
+      field.value = "設計責任者";
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      expect(calls.patch).toEqual([]);
+      save.click(); save.click();
+    });
+    expect(calls.patch).toEqual([{ user: "cal", body: { title: "設計責任者" } }]);
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
   it("does not save a stale enabled button after Close or after entering an invalid title", async () => {
     await mount(session("dee", "admin"), people[0] as Person);
     const typeTitle = (value: string) => {

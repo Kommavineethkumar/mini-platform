@@ -520,3 +520,72 @@ describe("AGT-50 · Bot Studio's limits on board tasks", () => {
     expect(button(root, "Start")).toBeTruthy();
   });
 });
+
+it("recovers when the Agent Work controller cannot open without moving an assignment", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const loadWork = vi.fn(async () => {}).mockRejectedValueOnce(new Error("Synthetic Work startup failure"));
+  const workAct = vi.fn();
+  const c = { loadWork, workAct, scheduledRuns: vi.fn(async () => []) } as unknown as Controller;
+  const s = { convs: [{ id: "b1", title: "Triage", bot: true }], sessions: {}, runs: {} } as UiState;
+  try {
+    await act(() => render(<WorkView c={c} s={s} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not open Agent Work"));
+    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')).not.toBeNull();
+    const retry = must(button(root, "Retry Agent Work"), "Work Retry");
+    await act(() => { retry.click(); retry.click(); });
+    expect(loadWork).toHaveBeenCalledTimes(2);
+    await act(() => render(<WorkView c={c} s={{ ...s, work: { loading: false, team: true, bots: [] } }} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("No bots yet"));
+    expect(workAct).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps unfinished Agent Work reports private until an explicit post", async () => {
+  const { root, workAct } = page(task(), "Original reviewed report");
+  const report = must(root.querySelector<HTMLTextAreaElement>("#work-report-t1"), "report");
+  const post = must(button(root, "Post report"), "post");
+  await act(() => {
+    report.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    report.value = "ka";
+    report.dispatchEvent(new Event("input", { bubbles: true }));
+    post.click();
+  });
+  expect(workAct).not.toHaveBeenCalled();
+  await act(() => {
+    report.value = "確認しました";
+    report.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(workAct).not.toHaveBeenCalled();
+    post.click(); post.click();
+  });
+  expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "確認しました", { run: "run_1", hash: "x" });
+});
+
+it("retires an Agent Work report as soon as Check now is pressed", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const loadWork = vi.fn(async () => {});
+  const workAct = vi.fn(async () => ({ outcome: "done" }));
+  const c = { loadWork, workAct, scheduledRuns: async () => [] } as unknown as Controller;
+  const t = task();
+  const s = { convs: [{ id: "b1", title: "Triage", bot: true }], runs: {}, sessions: {},
+    work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", registered: true, address: BOT, tasks: [t], held: { t1: "First review" } }] },
+  } as unknown as UiState;
+  try {
+    await act(() => render(<WorkView c={c} s={s} />, root));
+    const old = must(button(root, "Post report"), "old report");
+    const check = must(button(root, "Check now"), "check");
+    await act(() => { check.click(); old.click(); });
+    expect(workAct).not.toHaveBeenCalled();
+    await act(() => render(<WorkView c={c} s={{ ...s, work: { ...s.work!, error: "Synthetic queue read failed" } }} />, root));
+    expect(button(root, "Post report")?.disabled).toBe(true);
+    expect(root.textContent).toContain("Last confirmed work");
+    await act(() => render(<WorkView c={c} s={{ ...s, work: { ...s.work! } }} />, root));
+    await act(() => must(button(root, "Post report"), "fresh report").click());
+    expect(workAct).toHaveBeenCalledExactlyOnceWith("post", "t1", "First review", { run: "run_1", hash: "x" });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

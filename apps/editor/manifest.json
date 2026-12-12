@@ -122,6 +122,10 @@
           },
           "size": {
             "type": "integer"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Hex SHA-256 of the content's UTF-8 bytes, for a guarded editor.write.v1 (expectedSha256)"
           }
         },
         "required": [
@@ -135,7 +139,7 @@
     {
       "id": "editor.write.v1",
       "title": "Write a workspace file",
-      "description": "Creates or replaces a text file inside the workspace folder.",
+      "description": "Creates or replaces a text file inside the workspace folder. With expectedSha256, only replaces a file that still holds the text read.",
       "input": {
         "type": "object",
         "properties": {
@@ -153,6 +157,11 @@
           "kinFrom": {
             "type": "string",
             "description": "Kin: from an agent run, Mini fills in the chat the run belongs to, kept as a made link on a file this call creates; leave it out. Ids only"
+          },
+          "expectedSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "description": "Write only while the file exists and its current text has this hex SHA-256 (editor.read.v1's sha256); otherwise nothing is written and the call fails with conflict"
           }
         },
         "required": [

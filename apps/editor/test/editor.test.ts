@@ -96,7 +96,7 @@ describe("editor worker", () => {
   });
   it("reads relative paths through host.fs with the workspace placeholder", async () => {
     const { ctx, calls } = ctxWith({ "src/a.ts": "export {}" });
-    expect(await worker["editor.read.v1"]({ path: "src/a.ts" }, ctx)).toEqual({ path: "src/a.ts", content: "export {}", size: 9 });
+    expect(await worker["editor.read.v1"]({ path: "src/a.ts" }, ctx)).toEqual({ path: "src/a.ts", content: "export {}", size: 9, sha256: "f4c5cf9bb78e85f15dc27180260637cf24b2a24bc39e0788783a3accc4dde614" });
     expect(calls.map((c) => [c.op, c.args.path])).toEqual([["stat", "${workspace}/src/a.ts"], ["read", "${workspace}/src/a.ts"]]);
   });
   it("refuses folders, oversized files, escapes and the root", async () => {

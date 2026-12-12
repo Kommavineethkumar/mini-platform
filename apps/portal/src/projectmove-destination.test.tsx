@@ -11,7 +11,8 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock("./portal", async original => ({ ...(await original<object>()), ...mock }));
 
-it("imports only into the current workspace with the complete current identity mapping", async () => {
+it.each([false, true])("imports only into the current workspace with the complete mapping (composition: %s)", async composing => {
+  mock.importProject.mockClear();
   const root = document.body.appendChild(document.createElement("div"));
   const workspaces = [{ id: "first", name: "First" }, { id: "second", name: "Second" }];
   const identity = (id: string) => ({ sourceUserId: id, name: id, usedAs: ["assignee"] });
@@ -44,11 +45,21 @@ it("imports only into the current workspace with the complete current identity m
     await act(() => change(b, "-"));
     const submit = [...document.querySelectorAll("button")].find(el => el.textContent === "Import") as HTMLButtonElement;
     expect(submit.disabled).toBe(false);
+    const name = get<HTMLInputElement>('[role="dialog"] input:not([type="file"])');
+    if (composing) {
+      await act(() => {
+        name.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+        name.value = "yi"; name.dispatchEvent(new Event("input", { bubbles: true }));
+        submit.click();
+      });
+      expect(mock.importProject).not.toHaveBeenCalled();
+    }
     await act(() => {
       change(destination, "second");
       change(a, "target-a"); change(b, "target-b");
-      const name = get<HTMLInputElement>('[role="dialog"] input:not([type="file"])');
-      name.value = "Imported fixture"; name.dispatchEvent(new Event("input", { bubbles: true }));
+      name.value = "Imported fixture";
+      name.dispatchEvent(composing ? new CompositionEvent("compositionend", { bubbles: true }) : new Event("input", { bubbles: true }));
+      expect(mock.importProject).not.toHaveBeenCalled();
       submit.click(); submit.click();
     });
     expect(mock.importProject).toHaveBeenCalledExactlyOnceWith("second", {

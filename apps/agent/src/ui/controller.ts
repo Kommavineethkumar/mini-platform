@@ -64,7 +64,7 @@ import { parseSlash, skillAttachment, usable as usableSkills } from "../core/ski
 import { matchesRunSkillRead } from "../core/skillUse";
 import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, saveRefusal, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
-import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom, updateKv } from "../core/store";
+import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
@@ -117,7 +117,7 @@ import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName,
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
-import { MAX_COPIES_ALL, NOTE_UNDO_MS, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
+import { FILE_SWAP_MAX_BYTES, MAX_COPIES_ALL, NOTE_UNDO_MS, fileOf, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
@@ -193,6 +193,12 @@ const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
 /** A plain object (an action's answer, read without trusting its shape). */
 const isPlainRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** The error code a thrown error or a refused answer carries (`conflict`), if any. */
+const errorCodeOf = (v: unknown): unknown => {
+  if (!isPlainRecord(v) && !(v instanceof Error)) return undefined;
+  const r = v as { code?: unknown; error?: unknown };
+  return r.code ?? (isPlainRecord(r.error) ? r.error.code : undefined);
+};
 
 const LIVE_EVENT = "agent.live";
 /** The `app.event` the host sends this app's views when Remote sends the agent a prompt (crates/mini-host/src/remote.rs). */
@@ -4396,29 +4402,141 @@ export class Controller {
   }
 
   /**
+   * Stain (labs, round seventy): the workspace file a written copy `there` of the marked address `key` went into, and the
+   * address the person swapped it for on this send, when "Swap in the file too" can be offered: as for a note
+   * (`stainNoteSwapTo`), but the copy is a file the run wrote with the Editor's own `editor.write.v1` (`fileOf`), not swapped
+   * in that file yet. Undefined otherwise, and with the lab off.
+   */
+  stainFileSwapTo(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): { path: string; from: string; to: string } | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const item = this.stainItem(runId, stepId, key);
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const from = item ? stainAddress(item.value) : undefined;
+    if (!from || !step?.request || step.status !== "waiting") return undefined;
+    const to = this.stainSwapsOf(step.request).find((s) => s.from === from)?.to;
+    if (!to || !washableBy(to, this.stainKnown(runId))) return undefined;
+    const copy = this.stainCopiesOf(runId, stepId, key).copies.find((c) => c.how === "written" && c.runId === there.runId && c.stepId === there.stepId);
+    const written = copy ? this.state.runs[copy.runId]?.steps.find((s) => s.id === copy.stepId) : undefined;
+    const path = written && written.kind === "tool" && !written.simulated ? fileOf(written) : undefined;
+    if (!path || this.stainFileSwapOf(path, from)) return undefined;
+    return { path, from, to };
+  }
+
+  /** Stain (labs): the workspace file a step of a run wrote with the Editor's `editor.write.v1` (`fileOf`), if any. Nothing with the lab off. */
+  stainFileAt(there: { runId: string; stepId: string }): string | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const step = this.state.runs[there.runId]?.steps.find((s) => s.id === there.stepId);
+    return step && step.kind === "tool" && !step.simulated ? fileOf(step) : undefined;
+  }
+
+  /** Stain (labs): the swap the person made in a workspace file for the page's address `from`, if any (memory only). */
+  stainFileSwapOf(path: string, from: string): { path: string; from: string; to: string; before: string; writtenSha256: string; at: number } | undefined {
+    return this.state.stainFileSwaps?.[`${path}\n${from}`];
+  }
+
+  /** Files being read or written for a swap or its undo, so one file is asked about once at a time. */
+  private readonly stainFileFlight = new Set<string>();
+
+  /**
+   * Stain (labs, round seventy): the person's press of "Swap in the file too" on a written copy: put the address they
+   * swapped this send to in place of the page's address in the workspace file the run wrote it into with the Editor
+   * (`stainFileSwapTo`, checked again here). Mini reads the file with `editor.read.v1` and writes it with `editor.write.v1`
+   * guarded by the SHA-256 of what it read (`expectedSha256`), so an edit since is never written over. Only whole copies
+   * of the address change (`swapInNote`), only in plain text up to 1 MB, and only with an Editor that answers the hash
+   * (an older one, which would not check, is left alone). Only from the card (StainValues); no action, tool, command or
+   * worker path calls it. It sends nothing out of Mini, and the host may ask before the file is changed. The answer is
+   * the card's line.
+   */
+  async swapStainInFile(runId: string, stepId: string, key: string, there: { runId: string; stepId: string }): Promise<{ ok: boolean; said: string }> {
+    const target = this.stainFileSwapTo(runId, stepId, key, there);
+    if (!target) return { ok: false, said: "The file was not changed." };
+    const { path, from, to } = target;
+    if (this.stainFileFlight.has(path)) return { ok: false, said: "" };
+    this.stainFileFlight.add(path);
+    try {
+      const read = await this.mini.invoke("editor.read.v1", { path, maxBytes: FILE_SWAP_MAX_BYTES }).catch(() => undefined);
+      const out = read?.status === "ok" && isPlainRecord(read.output) ? read.output : undefined;
+      const size = typeof out?.size === "number" ? out.size : undefined;
+      if (!out && read?.status === "pending") return { ok: false, said: "Mini is asking you to allow reading the file first." };
+      if (!out || typeof out.content !== "string") return { ok: false, said: "Mini couldn't read the file, or it is over 1 MB, so it left it as it is." };
+      const text = out.content;
+      if ((size ?? 0) > FILE_SWAP_MAX_BYTES || new TextEncoder().encode(text).length > FILE_SWAP_MAX_BYTES) return { ok: false, said: "The file is over 1 MB, so Mini left it as it is." };
+      if (text.includes("\u0000") || text.includes("\uFFFD")) return { ok: false, said: "The file is not plain text, so Mini left it as it is." };
+      const readSha = sha256Hex(text);
+      // Only an Editor that answers the hash checks `expectedSha256`; an older one would write without checking.
+      if (out.sha256 !== readSha) return { ok: false, said: "This Editor can't check the file before writing, so Mini left it as it is." };
+      const swapped = swapInNote(text, from, to);
+      if (!swapped.count) return { ok: false, said: "The file no longer has the page's address written plainly, so it was left as it is." };
+      if (this.disposed || !this.stainFileSwapTo(runId, stepId, key, there)) return { ok: false, said: "The file was not changed." };
+      let conflict = false;
+      const r = await this.mini.invoke("editor.write.v1", { path, content: swapped.text, expectedSha256: readSha }).catch((e: unknown) => {
+        conflict = errorCodeOf(e) === "conflict";
+        return undefined;
+      });
+      if (r?.status === "pending") return { ok: false, said: "Mini is asking you to allow the change to the file first." };
+      if (r?.status !== "ok") {
+        return { ok: false, said: conflict || errorCodeOf(r) === "conflict" ? "The file changed since Mini read it, so it was left as it is." : "The file was not changed." };
+      }
+      if (this.disposed) return { ok: true, said: "" };
+      const rec = { path, from, to, before: text, writtenSha256: sha256Hex(swapped.text), at: Date.now() };
+      this.set({ stainFileSwaps: { ...this.state.stainFileSwaps, [`${path}\n${from}`]: rec } });
+      return { ok: true, said: `Swapped for ${to} in the file too. Mini still asks you to allow this send.` };
+    } finally {
+      this.stainFileFlight.delete(path);
+    }
+  }
+
+  /**
+   * Stain (labs, round seventy): the person's Undo on a file they swapped from the card, within 10 seconds: write the
+   * file's text back as it was before the swap, page's address and all, guarded by the SHA-256 of what the swap wrote, so
+   * only while the file is exactly as the swap left it. After that, or once anyone edited the file, it is left as it is.
+   * Only from the card (StainValues). Nothing with the lab off.
+   */
+  async undoStainInFile(path: string, from: string): Promise<{ ok: boolean; said: string }> {
+    const rec = this.stainFileSwapOf(path, from);
+    if (!stainOn(this.mini.settings) || !rec || Date.now() - rec.at >= NOTE_UNDO_MS) return { ok: false, said: "" };
+    if (this.stainFileFlight.has(path)) return { ok: false, said: "" };
+    this.stainFileFlight.add(path);
+    try {
+      const r = await this.mini.invoke("editor.write.v1", { path, content: rec.before, expectedSha256: rec.writtenSha256 }).catch(() => undefined);
+      if (r?.status === "pending") return { ok: false, said: "Mini is asking you to allow the change to the file first." };
+      if (r?.status !== "ok") return { ok: false, said: "The file was changed since, so it was left as it is." };
+      if (this.disposed) return { ok: true, said: "" };
+      const { [`${path}\n${from}`]: _undone, ...rest } = this.state.stainFileSwaps ?? {};
+      this.set({ stainFileSwaps: rest });
+      return { ok: true, said: "The page's address is back in the file, and still marked." };
+    } finally {
+      this.stainFileFlight.delete(path);
+    }
+  }
+
+  /**
    * Stain (labs, moonshots.html#stain: "one wash cleans every copy"): the places one press of "Swap in every place" would
    * reach for the marked address `key` of a waiting step whose address the person already swapped here: each other waiting
-   * send of the run that offers "Swap there too" (`stainSwapThere`) and each note that offers "Swap in the note too"
-   * (`stainNoteSwapTo`), all with the same clean address. Only the places the card lists (`stainCopiesOf`): one it only
-   * counts is never reached. Only when there are two places or more (one place has its own button already). Undefined
-   * otherwise, and with the lab off.
+   * send of the run that offers "Swap there too" (`stainSwapThere`), each note that offers "Swap in the note too"
+   * (`stainNoteSwapTo`) and each Editor file that offers "Swap in the file too" (`stainFileSwapTo`), all with the same
+   * clean address. Only the places the card lists (`stainCopiesOf`): one it only counts is never reached. Only when there
+   * are two places or more (one place has its own button already). Undefined otherwise, and with the lab off.
    */
-  stainEverywhere(runId: string, stepId: string, key: string): { to: string; sends: { runId: string; stepId: string }[]; notes: { runId: string; stepId: string; note: string }[] } | undefined {
+  stainEverywhere(runId: string, stepId: string, key: string): { to: string; sends: { runId: string; stepId: string }[]; notes: { runId: string; stepId: string; note: string }[]; files: { runId: string; stepId: string; path: string }[] } | undefined {
     if (!stainOn(this.mini.settings)) return undefined;
     const sends: { runId: string; stepId: string }[] = [];
     const notes: { runId: string; stepId: string; note: string }[] = [];
+    const files: { runId: string; stepId: string; path: string }[] = [];
     let to: string | undefined;
     for (const cp of this.stainCopiesOf(runId, stepId, key).copies) {
       const there = { runId: cp.runId, stepId: cp.stepId };
       const send = cp.how === "waiting" ? this.stainSwapThere(runId, stepId, key, there) : undefined;
       const note = cp.how === "written" ? this.stainNoteSwapTo(runId, stepId, key, there) : undefined;
-      const addr = send ?? note?.to;
+      const file = cp.how === "written" && !note ? this.stainFileSwapTo(runId, stepId, key, there) : undefined;
+      const addr = send ?? note?.to ?? file?.to;
       if (!addr || (to && addr !== to)) continue;
       to = addr;
       if (send) sends.push(there);
       else if (note) notes.push({ ...there, note: note.note });
+      else if (file) files.push({ ...there, path: file.path });
     }
-    return to && sends.length + notes.length >= 2 ? { to, sends, notes } : undefined;
+    return to && sends.length + notes.length + files.length >= 2 ? { to, sends, notes, files } : undefined;
   }
 
   /** Stain (labs): the person's last "Swap in every place" for the page's address `from` on a request, if any (memory only). */
@@ -4450,6 +4568,7 @@ export class Controller {
     this.stainSweepFlight.add(flight);
     const sends: { runId: string; stepId: string; request: string }[] = [];
     const notes: string[] = [];
+    const files: string[] = [];
     const why: string[] = [];
     try {
       for (const there of plan.sends) {
@@ -4465,15 +4584,21 @@ export class Controller {
         else if (r.said && !why.includes(r.said)) why.push(r.said);
         if (this.disposed) return { ok: false, said: "" };
       }
+      for (const there of plan.files) {
+        const r = await this.swapStainInFile(runId, stepId, key, there);
+        if (r.ok) files.push(there.path);
+        else if (r.said && !why.includes(r.said)) why.push(r.said);
+        if (this.disposed) return { ok: false, said: "" };
+      }
     } finally {
       this.stainSweepFlight.delete(flight);
     }
-    const done = sends.length + notes.length;
-    const all = plan.sends.length + plan.notes.length;
+    const done = sends.length + notes.length + files.length;
+    const all = plan.sends.length + plan.notes.length + plan.files.length;
     if (!done) return { ok: false, said: ["It was not swapped in any other place. Nothing changed.", ...why].join(" ") };
-    const rec = { from, to: plan.to, at: Date.now(), here: { runId, stepId, request }, sends, notes };
+    const rec = { from, to: plan.to, at: Date.now(), here: { runId, stepId, request }, sends, notes, files };
     this.set({ stainSweeps: { ...this.state.stainSweeps, [flight]: rec } });
-    return { ok: true, said: [sweepSaid(plan.to, sends.length, notes.length, all - done, notListed), ...why].join(" ") };
+    return { ok: true, said: [sweepSaid(plan.to, sends.length, notes.length, all - done, notListed, files.length), ...why].join(" ") };
   }
 
   /**
@@ -4500,6 +4625,11 @@ export class Controller {
         if (r.ok) back++;
         else if (r.said && !why.includes(r.said)) why.push(r.said);
       }
+      for (const f of rec.files ?? []) {
+        const r = await this.undoStainInFile(f, from);
+        if (r.ok) back++;
+        else if (r.said && !why.includes(r.said)) why.push(r.said);
+      }
       for (const s of places) {
         const step = this.state.runs[s.runId]?.steps.find((x) => x.id === s.stepId);
         const swaps = this.stainSwapsOf(s.request);
@@ -4512,7 +4642,7 @@ export class Controller {
     if (this.disposed) return { ok: back > 0, said: "" };
     const { [flight]: _undone, ...rest } = this.state.stainSweeps ?? {};
     this.set({ stainSweeps: rest });
-    const all = rec.notes.length + places.length;
+    const all = rec.notes.length + (rec.files?.length ?? 0) + places.length;
     const said = back === all
       ? "The page's address is back in every place, and still marked."
       : back

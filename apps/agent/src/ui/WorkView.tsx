@@ -246,12 +246,16 @@ function tone(t: WorkTask): "ok" | "warn" | "neutral" | "danger" | "agent" {
  * What can be done with one task. A report waiting for the owner's yes is shown in full, as it will be posted, and can be edited:
  * Post report posts exactly what the box holds.
  */
-function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string }) {
+function TaskActions({ c, t, held, current, ready }: { c: Controller; t: WorkTask; held?: string; current(): boolean; ready: boolean }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ report?: string; text: string } | null>(null);
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
   const [priorDraft, setPriorDraft] = useState("");
   const running = useRef(false);
+  const composing = useRef<string>();
+  const reportBox = useRef<HTMLTextAreaElement>(null);
+  const activePost = useRef<string>();
+  useLayoutEffect(() => () => { activePost.current = undefined; }, []);
   const revision = t.work?.held;
   const key = revision ? JSON.stringify([revision.run, revision.hash]) : "";
   const previousEdit = editing && editing.key !== key ? editing.text : "";
@@ -259,7 +263,7 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
   const heldDecision = t.work?.wait === "result";
   const cannotDecline = heldDecision && (!revision || held === undefined || !!previousEdit);
   const act = async (op: "start" | "post" | "decline" | "retry", text?: string) => {
-    if (running.current || (op === "post" && (!revision || previousEdit)) || (op === "decline" && cannotDecline)) return;
+    if (!current() || running.current || (op === "post" && (!revision || activePost.current !== key || composing.current === key || !text?.trim())) || (op === "decline" && cannotDecline)) return;
     running.current = true;
     setBusy(true);
     setNote(null);
@@ -277,15 +281,19 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
   const w = t.work;
   const id = `work-report-${t.id}`;
   const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined && !!revision;
+  activePost.current = showReport && !previousEdit ? key : undefined;
+  const editReport = (text: string) => {
+    if (activePost.current === key && !running.current) setEditing(text === held ? null : { key, text });
+  };
   return (
     <span class="ag-mail-acts">
       {showReport && (
         <span class="ag-work-report">
           <label class="lbl" for={id}>The report, as it will be posted on the task (you can edit it)</label>
-          <textarea id={id} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} readOnly={!!previousEdit} onInput={(e) => {
-            const text = (e.target as HTMLTextAreaElement).value;
-            setEditing(text === held ? null : { key, text });
-          }} />
+          <textarea id={id} ref={reportBox} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} readOnly={!!previousEdit}
+            onInput={e => editReport(e.currentTarget.value)}
+            onCompositionStart={() => { if (activePost.current === key && !running.current) composing.current = key; }}
+            onCompositionEnd={e => { if (composing.current === key) { composing.current = undefined; editReport(e.currentTarget.value); } }} />
         </span>
       )}
       {(previousEdit || priorDraft) && <span class="ag-work-report">
@@ -296,11 +304,11 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
         setPriorDraft(previousEdit);
         setEditing(null);
       }}>Review current report</Button>}
-      {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
-      {showReport && <Button size="sm" kind="primary" disabled={busy || !!previousEdit || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
-      {w?.state === "waiting_owner" && <Button size="sm" disabled={busy || cannotDecline} onClick={() => void act("decline")}>Turn down</Button>}
+      {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy || !ready} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
+      {showReport && <Button size="sm" kind="primary" disabled={busy || !ready || !!previousEdit || !draft.trim()} onClick={() => void act("post", reportBox.current?.value)}>Post report</Button>}
+      {w?.state === "waiting_owner" && <Button size="sm" disabled={busy || !ready || cannotDecline} onClick={() => void act("decline")}>Turn down</Button>}
       {w?.state === "waiting_owner" && heldDecision && !showReport && <span class="muted">Review the current report before turning it down.</span>}
-      {w?.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act("retry")}>Try again</Button>}
+      {w?.state === "failed" && <Button size="sm" disabled={busy || !ready} onClick={() => void act("retry")}>Try again</Button>}
       {note && (note.report === undefined || (showReport && note.report === key)) && <span class="muted" role="status">{note.text}</span>}
     </span>
   );
@@ -397,13 +405,44 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   const roster = s.convs.filter(x => x.bot);
   const botIds = roster.map(x => x.id).sort();
   const rosterKey = JSON.stringify(roster.map(b => [b.id, b.title]).sort());
-  useEffect(() => { void c.loadWork().catch(() => undefined); }, [c, rosterKey]);
+  const [opening, setOpening] = useState<{ failed: boolean; checking: boolean }>({ failed: false, checking: false });
+  const checkWork = useRef<() => void>(() => {});
+  useEffect(() => {
+    let live = true, flight = false;
+    const load = async () => {
+      if (!live || flight) return;
+      flight = true;
+      setOpening(previous => ({ ...previous, checking: true }));
+      try {
+        await c.loadWork();
+        if (live) setOpening({ checking: false, failed: false });
+      } catch {
+        if (live) setOpening({ checking: false, failed: true });
+      } finally { flight = false; }
+    };
+    checkWork.current = () => void load();
+    void load();
+    return () => { live = false; checkWork.current = () => {}; };
+  }, [c, rosterKey]);
   const work = s.work;
+  const freshWork = useRef<UiState["work"]>();
+  const fresh = !!work && !work.loading && !work.error && !opening.failed;
+  freshWork.current = fresh ? work : undefined;
+  useLayoutEffect(() => () => { freshWork.current = undefined; }, []);
+  const checkLatest = () => {
+    freshWork.current = undefined;
+    void c.loadWork().catch(() => undefined);
+  };
   const rows = work?.bots.filter(b => botIds.includes(b.id)) ?? [];
   const scheduled = <ScheduledRunsList key={JSON.stringify(botIds)} c={c} bots={botIds.length} />;
   // Making a bot is offered wherever the page is empty for want of one.
   const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
   const noBots = !s.convs.some((x) => x.bot);
+  if (opening.failed) return <div class="ag-scroll"><div class="ag-mail">
+    {scheduled}
+    <p role="alert">Could not open Agent Work. Checking again will not move any assignment.</p>
+    <Button size="sm" disabled={opening.checking} onClick={() => checkWork.current()}>Retry Agent Work</Button>
+  </div></div>;
   if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
   if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
   if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
@@ -413,9 +452,9 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
         {scheduled}
         <div class="ag-mail-bar">
           <span class="muted">Tasks your bots were given on the team's boards. They run in the background; a task from someone your bot does not start for, or a report to someone else, waits for you here.</span>
-          <Button size="sm" icon="refresh" disabled={work.loading} onClick={() => void c.loadWork().catch(() => undefined)}>{work.loading ? "Checking…" : "Check now"}</Button>
+          <Button size="sm" icon="refresh" disabled={work.loading} onClick={checkLatest}>{work.loading ? "Checking…" : "Check now"}</Button>
         </div>
-        {work.error && <div class="hint" role="alert">{work.error}</div>}
+        {work.error && <div class="hint" role="alert">{work.error}{rows.length ? " Last confirmed work is shown. Check again before acting." : ""}</div>}
         {rows.map((b) => {
           const waiting = b.tasks.filter((t) => t.work?.state === "waiting_owner").length;
           return (
@@ -435,7 +474,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                       <Pill kind={tone(t)}>{workLine(t)}</Pill>
                       {b.details?.[t.id] ? <span class="muted" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
                       {untagged(b.tag, t) ? <span class="muted">Not tagged #{b.tag}, so it waits for your Start.</span> : null}
-                      <TaskActions c={c} t={t} {...(b.held?.[t.id] !== undefined ? { held: b.held[t.id] } : {})} />
+                      <TaskActions c={c} t={t} ready={fresh} current={() => !!work && freshWork.current === work} {...(b.held?.[t.id] !== undefined ? { held: b.held[t.id] } : {})} />
                     </li>
                   ))}
                 </ul>
