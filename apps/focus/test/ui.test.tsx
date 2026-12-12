@@ -104,6 +104,28 @@ async function emit(name: string, event: unknown = {}) { await act(async () => {
 const changed = (key: string, workspace = "local:one", appId = "dev.mini.focus") => ({ key, workspace, appId });
 const statusCalls = () => mocks.calls.filter(c => c === "focus.session.status.v1").length;
 
+it("starts only after the Focus intention is composed, with the final words", async () => {
+  await mount();
+  const input = need(host.querySelector<HTMLInputElement>(".intention input"), "Focus intention");
+  const start = need(host.querySelector<HTMLButtonElement>(".setup .cta"), "Focus start");
+  const starts = () => mocks.inputs.filter(x => x.name === "focus.session.start.v1");
+  await act(() => {
+    input.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    input.value = "設";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    start.click();
+  });
+  expect(starts()).toEqual([]);
+  expect(mocks.did).toEqual([]);
+  await act(() => {
+    input.value = "設計を確認する";
+    input.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    start.click();
+  });
+  expect(starts()).toEqual([{ name: "focus.session.start.v1", input: { title: "設計を確認する", minutes: 50, expectedWorkspace: "local:one" } }]);
+  expect(mocks.did).toEqual([{ action: "focus.session.start.v1", input: { title: "設計を確認する", minutes: 50 } }]);
+});
+
 it("keeps a delayed Focus start from becoming a recipe step in the next workspace", async () => {
   let finish!: () => void;
   mocks.starting = new Promise<void>(resolve => { finish = resolve; });

@@ -124,6 +124,7 @@ export function App() {
   const confirmedStatus = useRef<Status>();
   const [checkingStatus, setCheckingStatus] = useState(true);
   const startInFlight = useRef<number>();
+  const composingIntentionAt = useRef<number>();
   const [startingAt, setStartingAt] = useState<number>();
   const starting = startingAt === generation.current;
   const controlInFlight = useRef<number>();
@@ -311,7 +312,8 @@ export function App() {
   const minutes = preset?.minutes ?? 25;
   const start = () => {
     const version = generation.current;
-    if (startInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+    if (composingIntentionAt.current === version || startInFlight.current === version ||
+        draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     startInFlight.current = version;
     setStartingAt(version);
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
@@ -400,7 +402,17 @@ export function App() {
         : <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />}
       <label class="intention">
         <span class="sr-only">Intention (optional)</span>
-        <input value={title} placeholder="Task or intention (optional)" readOnly={starting} onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
+        <input value={title} placeholder="Task or intention (optional)" readOnly={starting}
+          onInput={e => updateDraft({ title: e.currentTarget.value })}
+          onCompositionStart={() => {
+            if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) composingIntentionAt.current = generation.current;
+          }}
+          onCompositionEnd={e => {
+            if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+            composingIntentionAt.current = undefined;
+            updateDraft({ title: e.currentTarget.value });
+          }}
+          onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
       {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
         {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }}>

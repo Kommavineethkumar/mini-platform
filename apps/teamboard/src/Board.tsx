@@ -14,7 +14,7 @@ import { boardDoneColumn, reviewMoveReason } from "./core";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
-import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork } from "./personal";
+import { PERSONAL_ME, VIEW_RUN_BUDGET_MS, declinePersonalWork, drivePersonalWork, noSwap, personalBoard, personalKey, postPersonalHeld, startPersonalWork, type PersonalHeld } from "./personal";
 import { useBoardSurface } from "./BoardSurface";
 import { SURFACE_WRITER } from "./surface";
 import { runPersonalTask, stopPersonalTask } from "./bots";
@@ -307,15 +307,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     finally { await load(true); }
   }, [local, load]);
   // a report held for my yes: posted as I read it, or the work turned down
-  const postReport = useCallback(async (t: Task, text: string) => {
+  const postReport = useCallback(async (t: Task, text: string, reviewed: PersonalHeld) => {
     if (!local) return;
-    try { if (!(await postPersonalHeld(local, t.id, text))) mini.ui.toast("No report waits on this task any more."); }
+    try { if (!(await postPersonalHeld(local, t.id, text, reviewed))) mini.ui.toast("That report is no longer current. Copy any edits you want to keep, then reopen the task to review the latest report."); }
     catch (e) { setError(explain(e)); }
     finally { await load(true); }
   }, [local, load]);
-  const declineWork = useCallback(async (t: Task) => {
+  const declineWork = useCallback(async (t: Task, reviewed?: PersonalHeld) => {
     if (!local) return;
-    try { await declinePersonalWork(local, t.id); }
+    try { if (!(await declinePersonalWork(local, t.id, t.work?.wait, reviewed))) mini.ui.toast("That work is no longer current. Reopen the task before turning it down."); }
     catch (e) { setError(explain(e)); }
     finally { await load(true); }
   }, [local, load]);
@@ -1047,7 +1047,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             if (reason) { mini.ui.toast(reason); return; }
             setOpenId(null);
             void applyMove(open.id, column, undefined);
-          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: async (t: Task) => (await local.work.held(t.id))?.text, onPostReport: (t: Task, text: string) => void postReport(t, text), onDeclineWork: (t: Task) => void declineWork(t) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
+          }} onOpenTask={setOpenId} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={(id) => setData((d) => (d ? { ...d, tasks: d.tasks.map((x) => (x.id === id ? { ...x, commentCount: x.commentCount + 1 } : x)) } : d))}
           onDeleted={(id) => { setOpenId(null); setData((d) => (d ? { ...d, tasks: d.tasks.filter((x) => x.id !== id) } : d)); mini.ui.toast(surface.deleted(id)); void sync(true); }} />
       )}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
