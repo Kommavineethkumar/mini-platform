@@ -183,6 +183,30 @@ describe("useBoardRoom", () => {
     expect(room.batch).not.toHaveBeenCalled();
   });
 
+  it("clears the old Canvas layout immediately while opening a different workspace", async () => {
+    const old = stubRoom([{ id: id(1), value: rect({ x: 13 }), seq: 1 }]);
+    const next = stubRoom([{ id: id(2), value: rect({ x: 29 }), seq: 1 }]);
+    const opening = deferred<Stub>();
+    collab?.room.mockResolvedValueOnce(old).mockReturnValueOnce(opening.promise);
+    await mount();
+    expect(host.store.current.doc.get(id(1))).toMatchObject({ x: 13 });
+    host.selRef.current = [id(1)];
+    host.gesture.current = true;
+    vi.mocked(host.invalidate).mockClear();
+    try {
+      await act(async () => { rescope({ ...scope, key: "ws:2" }); });
+      expect(host.store.current.doc.size).toBe(0);
+      expect(host.selRef.current).toEqual([]);
+      expect(host.gesture.current).toBe(false);
+      expect(host.setRoomBoard).toHaveBeenLastCalledWith(undefined);
+      expect(host.invalidate).toHaveBeenCalled();
+    } finally { await act(async () => { opening.resolve(next); }); }
+    expect(host.store.current.doc.get(id(2))).toMatchObject({ x: 29 });
+    expect(host.store.current.doc.has(id(1))).toBe(false);
+    expect(old.batch).not.toHaveBeenCalled();
+    expect(next.batch).not.toHaveBeenCalled();
+  });
+
   it("a stale open is closed and ignored", async () => {
     const first = deferred<Stub>(), second = deferred<Stub>();
     collab?.room.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);

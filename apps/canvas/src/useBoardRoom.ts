@@ -111,6 +111,12 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
       roomRef.current = null;
       old?.close();
       h.setRoom(null);
+      h.setRoomBoard(undefined);
+      h.store.current = new Layout();
+      h.history.current = emptyHistory(); syncHistory();
+      h.mode.current = { kind: "idle" }; h.gesture.current = false;
+      h.selRef.current = []; h.setSelectionState([]); h.setEditing(null);
+      h.invalidate();
       try {
         // A copy board is the person's own room on this device, whatever scope the pane is in.
         const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, copyBoard ? { validate: validShape, scope: "personal" } : { validate: validShape });
@@ -121,9 +127,6 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
         // Before reading: the conversion shows at once, and nothing listens yet to hear it.
         convert(r);
         h.store.current = new Layout(reread(r));
-        h.history.current = emptyHistory(); syncHistory();
-        h.mode.current = { kind: "idle" }; h.gesture.current = false;
-        h.selRef.current = []; h.setSelectionState([]); h.setEditing(null);
         h.setError(null);
         h.setRoom(r); h.setRoomBoard(copyBoard);
         try { mini.ui.setTitle("Canvas", copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
