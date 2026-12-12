@@ -681,12 +681,11 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
     expect(stored()).toBe(before); // nothing is added to the stored highlights
   });
 
-  it("names no tab or page for an agent-driven or private tab, a private page, a tab on another page, or no tab", async () => {
+  it("names no tab or page for an agent-driven or private tab, a tab on another page, or no tab, and sends nothing for a private page", async () => {
     seed();
     const cases: [{ url: string; title: string; private?: boolean }, { id: string; private?: boolean; agent?: boolean; url?: string } | undefined][] = [
       [{ url: article.url, title: article.title }, { id: "t1", agent: true, url: article.url }],
       [{ url: article.url, title: article.title }, { id: "t1", private: true, url: article.url }],
-      [{ url: article.url, title: article.title, private: true }, { id: "t1", url: article.url }],
       [{ url: article.url, title: article.title }, { id: "t1", url: "https://example.com/elsewhere" }],
       [{ url: article.url, title: article.title }, undefined],
       [{ url: article.url, title: article.title }, { id: "t1" }],
@@ -700,6 +699,11 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
       expect(sent[0]?.data).not.toHaveProperty("kinFrom");
       expect(sent[0]?.data).not.toHaveProperty("kinPage");
     }
+    // A private page's highlights are not sent to Notes at all (main's send guard, fix(browser) 32bf3663b).
+    sent.length = 0;
+    await show({ url: article.url, title: article.title, private: true } as never, article, { id: "t1", url: article.url });
+    await press("Send all highlights to Notes");
+    expect(sent).toHaveLength(0);
   });
 
   it("All reading's send names no tab: many pages, no one tab", async () => {

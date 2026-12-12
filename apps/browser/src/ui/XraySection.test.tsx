@@ -34,6 +34,8 @@ vi.mock("../xrayCuts", async () => {
     noteStopped: (id: string, r: unknown) => { cutState.noted.push([id, r]); },
   };
 });
+const copied = vi.hoisted(() => ({ texts: [] as string[], ok: true }));
+vi.mock("../clipboard", () => ({ copyText: async (t: string) => { copied.texts.push(t); return copied.ok; } }));
 const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote, xrayThreadsOn } = await import("./XraySection");
 const { xrayKept } = await import("../xrayKeepState");
 
@@ -483,5 +485,40 @@ describe("X-ray in site information", () => {
     expect([...root.querySelectorAll(".xray-thread button")]).toHaveLength(0);
     xrayThreadsOn.value = false;
     cutState.page = ""; cutState.sites = []; cutState.paused = false; cutState.calls = [];
+  });
+
+  it("copies what the panel shows as a report, on the person's press only, with sites and counts but no address", async () => {
+    copied.texts.length = 0; copied.ok = true;
+    cutState.page = "news.test"; cutState.sites = ["doubleclick.net"];
+    origins.mockResolvedValue({ top: "https://news.test/story?id=7", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 2, ["script"]), o("https://cdn.other.test", 3, ["image"])] });
+    network.mockResolvedValue({ next: 2, complete: true, entries: [{ seq: 1, url: "https://news.test/app.js?u=me", type: "script", ts: 60, bytes: 2048 }] });
+    stored.mockResolvedValue({ top: "https://news.test", cookies: { count: 1, session: 0, longestDays: 10, otherDomains: 0, domains: [{ domain: "news.test", count: 1, session: 0, longestDays: 10, own: true }] }, local: null, session: null });
+    try {
+      await show();
+      expect(copied.texts).toEqual([]);
+      const btn = found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report"));
+      await act(async () => { btn.click(); });
+      await settle();
+      expect(copied.texts).toHaveLength(1);
+      const text = copied.texts[0];
+      expect(text).toMatch(/^X-ray of news\.test, /);
+      expect(text).toContain("- other.test: images, 3 requests");
+      expect(text).toContain("- This site: 1 script · 2 kB");
+      expect(text).toContain("Cut here: doubleclick.net (Google, ads)");
+      expect(text).toContain("- news.test (this site): 1 cookie, the longest lasts 10 days");
+      expect(text).not.toContain("id=7");
+      expect(text).not.toContain("u=me");
+      expect(root.textContent).toContain("Copied. The report has sites, counts and sizes only.");
+      copied.ok = false;
+      await act(async () => { btn.click(); });
+      await settle();
+      expect(root.textContent).toContain("Couldn't copy just now.");
+    } finally { cutState.page = ""; cutState.sites = []; }
+  });
+
+  it("offers no report before the page's counts are read", async () => {
+    origins.mockRejectedValue({ code: "unsupported" });
+    await show();
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Copy report")).toBe(false);
   });
 });

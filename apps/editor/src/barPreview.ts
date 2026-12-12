@@ -12,6 +12,7 @@
 // the action as before, through the usual path.
 import { diffLines } from "./diff";
 import { basename, dirname, relPath } from "./paths";
+import { keepable } from "./undo";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
@@ -39,9 +40,15 @@ export interface DryChange { added: number; removed: number; lines: DryLine[]; m
 
 export type WriteState = "change" | "same" | "large" | "replace" | "new" | "newdirs" | "nofolder" | "unseen";
 export type OpenState = "front" | "switch" | "new" | "missing" | "unseen";
+/**
+ * Whether the bar's Undo could put the file back after the write (undo.ts): "yes" when the view holds the text it would keep,
+ * "large" when that text is too large to keep, "maybe" when the view can't see the file, "new" for a file the write would
+ * create (nothing to put back), and null when nothing would change or the write would fail.
+ */
+export type WriteUndo = "yes" | "large" | "maybe" | "new" | null;
 
 export type EditorDryRun =
-  | { kind: "write"; path: string; lines: number; state: WriteState; change: DryChange | null; open: boolean; dirty: boolean }
+  | { kind: "write"; path: string; lines: number; state: WriteState; change: DryChange | null; open: boolean; dirty: boolean; undo: WriteUndo }
   | { kind: "open"; path: string; state: OpenState; line: number | null; lastLine: number | null; lineText: string | null }
   | { kind: "refused"; action: string; path: string | null; problem: string };
 
@@ -151,7 +158,9 @@ function writeRun(ask: DryAsk, ctx: EditorDryContext) {
   else if (there === "nofolder") state = ask.input.createDirs === true ? "newdirs" : "nofolder";
   else state = there === null ? "unseen" : "replace";
   const dirty = !!tab && (tab.dirty || (tab.kind === "text" && ctx.buffer(path) !== undefined && ctx.buffer(path) !== before));
-  const run: EditorDryRun = { kind: "write", path, lines, state, change, open: !!tab, dirty };
+  const undo: WriteUndo = state === "change" || state === "large" ? (keepable(before) ? "yes" : "large")
+    : state === "replace" || state === "unseen" ? "maybe" : state === "new" || state === "newdirs" ? "new" : null;
+  const run: EditorDryRun = { kind: "write", path, lines, state, change, open: !!tab, dirty, undo };
   const holds = lines ? plural(lines, "line", "lines") : "nothing";
   const folder = short(basename(dirname(path)) || "the workspace folder");
   const label = state === "same" ? fitLabel(`“${name}” already holds this text, so nothing in it would change`)

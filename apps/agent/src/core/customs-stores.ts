@@ -22,6 +22,11 @@
 // has its own wall) and the Reader (a run there only keeps a reading position in the person's own library). This only
 // narrows what a run reads or changes; nothing here widens it. A run with no Room (the lab off) is never walled and records
 // nothing. Items the person makes in the app itself, and items a run writes in the hallway, stay shared.
+//
+// Round fifty-seven: a person's MCP tools (`mcp.<server>.<tool>`) too. Their names and results have shapes of their own, so
+// customs-mcp.ts reads them: a tool named `create_issue` writes, the item is the id its JSON result returns, a later run in
+// another Room gets every object, string or line that names it left out, and a call that names it anywhere is not sent.
+import { IdFinder, isMcpAction, isMcpWrite, mcpCallNames, mcpNamesAnId, mcpServerKey, mcpWrittenItems, wallMcpResult } from "./customs-mcp";
 import { cleanRoom, isHallway, type RoomTag } from "./memory/rooms";
 import type { CustomsStop } from "./memory/customs";
 import { updateKv } from "./store";
@@ -83,7 +88,8 @@ function nameWords(actionId: string): string[] {
 }
 
 /** Does this call write an item's words? A side effect, and a writing word in its name. */
-export function isStoreWrite(action: { id: string; sideEffect?: string }): boolean {
+export function isStoreWrite(action: { id: string; appId?: string; sideEffect?: string }): boolean {
+  if (isMcpAction(action)) return isMcpWrite(action);
   return !!action.sideEffect && action.sideEffect !== "none" && nameWords(action.id).some((w) => WRITE_WORDS.has(w));
 }
 
@@ -98,7 +104,8 @@ function asNouns(words: readonly string[]): string[] {
  * made for a recipe walls the routine, not the recipe). What it returns: `id`, `<noun>Id`, an object under a noun of the
  * action's name or its app's (`recipes.save` returns `recipe`), or its one object with an id (a task another app made).
  */
-export function writtenItems(action: { id: string }, input: unknown, output: unknown): string[] {
+export function writtenItems(action: { id: string; appId?: string }, input: unknown, output: unknown): string[] {
+  if (isMcpAction(action)) return mcpWrittenItems(action, input, output);
   const own = asNouns(nameWords(action.id));
   const all = asNouns([action.id.split(".")[0] ?? "", ...nameWords(action.id)]);
   const out = new Set<string>();
@@ -178,6 +185,7 @@ function namedIds(input: unknown): string[] {
  */
 export function storesCallStop(rooms: StoreRooms | undefined, action: { id: string; appId?: string; appName?: string }, input: unknown, here: RoomTag | undefined): CustomsStop | undefined {
   if (!here || !isStoreAction(action)) return undefined;
+  if (isMcpAction(action)) return mcpCallStop(rooms, action, input, here);
   const ids = namedIds(input);
   if (!ids.length) return undefined;
   if (!rooms) return storesStop(UNKNOWN_STORES_ROOM, undefined, action.appId ?? "app", action.appName, 1);
@@ -203,6 +211,7 @@ const WORDY = ["title", "text", "notes", "body", "name", "markdown", "instructio
  */
 export function wallStoresOutput(rooms: StoreRooms | undefined, action: { id: string; appId?: string; appName?: string }, output: unknown, here: RoomTag | undefined): StoresKept {
   if (!here || !isStoreAction(action)) return { output, stops: [] };
+  if (isMcpAction(action)) return wallMcpOutput(rooms, action, output, here);
   // Named by the app the run was reading (a Board task Capital made shows up in Board), per other Room.
   const app = action.appId ?? "app";
   const kept = new Map<string, { room: string; roomName?: string; count: number }>();
@@ -234,6 +243,45 @@ export function wallStoresOutput(rooms: StoreRooms | undefined, action: { id: st
   const next = top ? { customs: "This item is kept in another room." } : walk(output, 0);
   const stops = [...kept.values()].map((k) => storesStop(k.room, k.roomName, app, action.appName, k.count));
   return { output: stops.length ? next : output, stops };
+}
+
+/** The ids written in another Room than `here`, by lower-case id, and a finder for them. */
+function walledIds(rooms: StoreRooms, here: RoomTag): { by: Map<string, StoreItemRoom>; finder: IdFinder } {
+  const by = new Map<string, StoreItemRoom>();
+  for (const r of rooms.values()) if (r.room !== here.id) by.set(r.id.toLowerCase(), r);
+  return { by, finder: new IdFinder([...by.values()].map((r) => r.id)) };
+}
+
+/** An MCP call that names an item written in another Room anywhere in its input (round fifty-seven). */
+function mcpCallStop(rooms: StoreRooms | undefined, action: { id: string; appName?: string }, input: unknown, here: RoomTag): CustomsStop | undefined {
+  const key = mcpServerKey(action.id);
+  if (!rooms) return mcpNamesAnId(input) ? storesStop(UNKNOWN_STORES_ROOM, undefined, key, action.appName, 1) : undefined;
+  const { by, finder } = walledIds(rooms, here);
+  const hit = mcpCallNames(finder, input);
+  const r = hit ? by.get(hit) : undefined;
+  return r ? storesStop(r.room, r.roomName, key, action.appName ?? r.appName, 1) : undefined;
+}
+
+/** An MCP result with what was written in other Rooms left out, one stop per Room (round fifty-seven). */
+function wallMcpOutput(rooms: StoreRooms | undefined, action: { id: string; appName?: string }, output: unknown, here: RoomTag): StoresKept {
+  const key = mcpServerKey(action.id);
+  if (!rooms) {
+    // The record cannot be read: nothing the tool returned is known to be shared, so all of it is held back.
+    const held = plain(output) ? { ...output, text: storesCustomsNote({ room: UNKNOWN_STORES_ROOM }), content: [], ...(output.structuredContent !== undefined ? { structuredContent: null } : {}) } : { customs: storesCustomsNote({ room: UNKNOWN_STORES_ROOM }) };
+    return { output: held, stops: [storesStop(UNKNOWN_STORES_ROOM, undefined, key, action.appName, 1)] };
+  }
+  const { by, finder } = walledIds(rooms, here);
+  const w = wallMcpResult(finder, output);
+  if (!w.found.size) return { output, stops: [] };
+  const kept = new Map<string, { room: string; roomName?: string; count: number }>();
+  for (const id of w.found) {
+    const r = by.get(id);
+    if (!r) continue;
+    const k = kept.get(r.room);
+    if (k) k.count++;
+    else kept.set(r.room, { room: r.room, ...(r.roomName ? { roomName: r.roomName } : {}), count: 1 });
+  }
+  return { output: w.output, stops: [...kept.values()].map((k) => storesStop(k.room, k.roomName, key, action.appName, k.count)) };
 }
 
 /** "1 item in Board", "3 items in Capital": what a stop names, in words. */
@@ -271,10 +319,12 @@ export async function recordStoreWrite(kv: KvStore, action: { id: string; appId?
   const ids = writtenItems(action, input, output);
   if (!ids.length) return [];
   const appName = cleanName(action.appName);
+  // An MCP item is kept under its server (`mcp-linear`), which the record reads as an app id.
+  const app = isMcpAction(action) ? mcpServerKey(action.id).toLowerCase() : action.appId;
   try {
     await updateKv<unknown>(kv, STORES_ROOMS_KEY, (cur) => readStoreRooms([
       ...readStoreRooms(cur),
-      ...ids.map((id) => ({ id, app: action.appId, ...(appName ? { appName } : {}), room: here.id, ...(here.name ? { roomName: here.name } : {}), at })),
+      ...ids.map((id) => ({ id, app, ...(appName ? { appName } : {}), room: here.id, ...(here.name ? { roomName: here.name } : {}), at })),
     ]));
     return ids;
   } catch {

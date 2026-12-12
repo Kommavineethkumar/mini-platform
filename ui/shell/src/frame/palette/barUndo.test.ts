@@ -23,6 +23,15 @@ describe("an action's undo hint", () => {
     expect(undoOf({ bookmarks: [], undo: { action: "files.bookmark.add.v1", input: { path: "src" }, title: "Bookmark “src” again" } })?.line).toBe("Bookmark “src” again");
   });
 
+  it("reads the Editor's hint for a write over a file, an id, the path and a hash, and offers it under the Editor", () => {
+    const hint = { action: "editor.write.undo.v1", input: { id: "uw_3f1c9a2e-7b44-4d0e-9c1a-5e6f7a8b9c0d", path: "src/util.ts", writtenHash: "h1234567890123456" }, title: "Put “util.ts” back as it was before the write" };
+    expect(undoOf({ path: "src/util.ts", bytes: 12, undo: hint })).toEqual({ action: hint.action, input: hint.input, line: hint.title });
+    const editor = act("editor.write.undo.v1", "local", "dev.mini.editor");
+    const u = must(keepUndo(null, { id: "editor.write.v1", appId: "dev.mini.editor", appName: "Editor", title: "Write a workspace file" }, { undo: hint }, { workspace: "ws", now: 1_000, id: "u1" }));
+    expect(undoAction(u, [...CATALOG, editor], "ws", 2_000)).toBe(editor);
+    expect(undoAction(u, CATALOG, "ws", 2_000)).toBeNull(); // an Editor that no longer lists it offers nothing
+  });
+
   it("makes the line one plain line of at most 80 characters", () => {
     expect(undoOf({ undo: { action: "a.b", title: "Put\nback‮ it" } })?.line).toBe("Put back it");
     expect([...(undoOf({ undo: { action: "a.b", title: "x".repeat(200) } })?.line ?? "")]).toHaveLength(80);
