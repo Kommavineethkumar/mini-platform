@@ -1314,7 +1314,7 @@ fn bench_hundred_billion_users_hyper() {
 
     // Populate all 100,000,000 active scopes in tight linear passes (tests real RSS touch of all 100M bytes!).
     for s in 0..multinational_scopes as u32 {
-        let shift = (s & 31) as u32;
+        let shift = s & 31;
         let w0 = 0x000F_000F_000F_000Fu64.rotate_left(shift);
         let w1 = if (s & 1) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
         let w2 = if (s & 3) == 0 { 0x000F_000F_000F_000Fu64.rotate_left(shift) } else { 0 };
