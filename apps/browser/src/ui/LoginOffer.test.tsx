@@ -67,6 +67,29 @@ describe("saved-login offer (BRW-31)", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("does not close a newer login panel when a dismissed fill finishes", async () => {
+    let finish = () => {};
+    fill.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    list.mockResolvedValueOnce([{ id: "fixture-one", title: "First fixture" }]);
+    list.mockResolvedValueOnce([{ id: "fixture-two", title: "Next fixture" }]);
+    const close = vi.fn();
+    const show = (current: typeof offer) => act(() => render(h(LoginOfferPanel, { offer: current, x: 0, y: 0, onClose: close }), root));
+    try {
+      await show(offer);
+      await settle();
+      await act(() => button("First fixture")?.click());
+      expect(fill).toHaveBeenCalledOnce();
+      await act(() => button("Not now")?.click());
+      await act(() => render(null, root));
+      await show({ ...offer, host: "next.fixture.invalid", url: "https://next.fixture.invalid/sign-in" });
+      await settle();
+      await act(async () => finish());
+      expect(close).toHaveBeenCalledOnce();
+      expect(toast).not.toHaveBeenCalled();
+      expect(button("Next fixture")).toBeDefined();
+    } finally { finish(); }
+  });
+
   it("says a fill went through as a sign-in for this tab and site (Look again keeps the site no more), and a failed one does not", async () => {
     const { onSignedIn } = await import("../signIns");
     const heard: [string, string][] = [];
