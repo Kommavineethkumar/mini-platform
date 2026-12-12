@@ -23,6 +23,7 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
   const locked = useRef(false);
   const request = useMemo(() => api.policyImpactFor(account), [account]);
   const current = () => live.current && api.getAccount() === account;
+  const close = () => { live.current = false; onClose(); };
 
   const load = async () => {
     if (locked.current || !current()) return;
@@ -54,7 +55,7 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
       if (!current()) return;
       toast("Agent policy published. " + recheckSummary(r.freshAuthorizationRequired), "ok");
       await onPublished();
-      if (current()) onClose();
+      if (current()) close();
     } catch (e) {
       if (!current()) return;
       const f = publishFailure(e);
@@ -66,9 +67,9 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
   };
 
   return (
-    <Dialog title="Impact of the Agent policy draft" sub="Compares the rules in force with the draft for sample teams and work orders. Nothing is run and no policy changes." width={760} onClose={onClose}
+    <Dialog title="Impact of the Agent policy draft" sub="Compares the rules in force with the draft for sample teams and work orders. Nothing is run and no policy changes." width={760} onClose={close}
       footer={<>
-        <Button onClick={onClose}>Close</Button>
+        <Button onClick={close}>Close</Button>
         <Button disabled={busy} onClick={load}>{preview ? "Run preview again" : "Run preview"}</Button>
         <Button kind="primary" disabled={busy || !canPublishThrough(preview)} onClick={publish} title={stale ? "Run the preview again first" : undefined}>Publish this draft</Button>
       </>}>
