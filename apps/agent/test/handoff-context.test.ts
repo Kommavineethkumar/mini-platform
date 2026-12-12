@@ -126,6 +126,24 @@ it.each(["wrong recipient", "duplicate title", "outside workspace"])("does not l
   expect(JSON.stringify(p.requests[1].messages)).toContain("recipient");
 });
 
+it.each(["delegate", "handoff_to_bot"])("keeps a pinned chat outside the local bot directory even if the model guesses an ID via %s", async method => {
+  const p = new FakePlatform({ script: [
+    [tool("h", method, { botId: "desk", task: "Review SHIP-22" }), done("tool_use")],
+    [text("Please clarify the recipient."), done()],
+    [text("Unexpected child"), done()],
+  ] });
+  const store = new AgentStore(p.store);
+  const base = { createdAt: 1, updatedAt: 1, items: [], history: [] };
+  await store.saveConversation({ ...base, id: "desk", title: "Local desk", bot: true, botInstructions: "LOCAL-DESK-ONLY" });
+  await store.saveConversation({ ...base, id: "remote", title: "Pinned", projectWorkspace: "w2", projectId: "p2" });
+  const result = await runTurn(p, { conversationId: "remote", text: "Get a bot to review SHIP-22.",
+    options: opts({ typed: true, context: { workspace: "w", project: "p" }, mode: "read" }) });
+  expect(result.run.steps.some(s => s.subBotId || s.subRunId)).toBe(false);
+  expect(p.requests).toHaveLength(2);
+  expect(JSON.stringify(p.requests)).not.toContain("LOCAL-DESK-ONLY");
+  expect(p.requests[0].tools?.some(t => t.name === "handoff_to_bot")).toBe(false);
+});
+
 it.each(["delegate", "handoff_to_bot"].flatMap(method =>
   ["other project", "other workspace", "archived"].map(reason => ({ method, reason })),
 ))("rejects $method to an unavailable bot even without a named recipient ($reason)", async ({ method, reason }) => {

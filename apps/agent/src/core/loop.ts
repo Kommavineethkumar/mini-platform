@@ -1466,11 +1466,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Hand-offs to bots: from a top-level run or a run that is itself a hand-off, while the chain is short, when there is
   // another bot to hand to.
   const handoffDepth = opts.handoffDepth ?? 0;
-  const canHandOff = (!isSub || opts.handoffDepth !== undefined) && handoffDepth < MAX_HANDOFF_DEPTH;
+  const canHandOff = sameWorkspace && (!isSub || opts.handoffDepth !== undefined) && handoffDepth < MAX_HANDOFF_DEPTH;
   const directory = canHandOff && !conv.bot ? await store.listConversations().catch(() => []) : [];
   const handoffAllowed = canHandOff && (!!conv.bot || directory.some(c => c.bot && c.id !== conv.id));
   const requestedBotId = !isSub && !conv.bot && opts.typed && !opts.triggerSource
-    ? namedHandoffBot(run.prompt, sameWorkspace ? directory : [], reviewScope) : undefined;
+    ? namedHandoffBot(run.prompt, directory, reviewScope) : undefined;
   // Parallel sub-agents pay off when there is more than one source to read.
   const fanout = !isSub && offered.filter((a) => a.sideEffect === "none" && a.appId !== AGENT_APP_ID).length >= 2;
   // A bot's own mail, where this platform reaches the portal and the bot has an address there.
@@ -2428,7 +2428,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const loadBot = async (botId: string): Promise<Conversation | string> => {
     if (botId === conv!.id || opts.roleSpec?.id === `bot:${botId}`) return "A bot cannot hand a task to itself.";
     const mismatch = "No handoff. Ask the person to confirm the intended bot recipient.";
-    if (requestedBotId !== undefined && botId !== requestedBotId) return mismatch;
+    if (!sameWorkspace || (requestedBotId !== undefined && botId !== requestedBotId)) return mismatch;
     if (requestedBotId) {
       // A second eligible bot may have acquired the same name while the model was answering.
       const current = await store.listConversations().catch(() => []);
