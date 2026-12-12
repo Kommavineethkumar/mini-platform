@@ -118,18 +118,25 @@ export function OutsideMail() {
 function OutsideMailForm({ v, onSaved }: { v: MyFederation; onSaved: (v: MyFederation) => void }) {
   const s = useSession();
   const [busy, wrap] = useBusy();
+  const saving = useRef(false);
   const options = [{ value: "", label: `Default (${v.chosen ? "the oldest" : v.receiveOrg?.name ?? "none"})` }, ...s.me.orgs.map((o) => ({ value: bare(o.id), label: o.name }))];
-  const pick = (value: string) => wrap(async () => {
-    let next: MyFederation | undefined;
-    await run({ done: "Saved where outside mail arrives" }, async () => (next = await api.putMyFederation(value || null)));
-    if (next) onSaved(next);
-  });
+  const pick = async (value: string) => {
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      await wrap(async () => {
+        let next: MyFederation | undefined;
+        await run({ done: "Saved where outside mail arrives" }, async () => (next = await api.putMyFederation(value || null)));
+        if (next) onSaved(next);
+      });
+    } finally { saving.current = false; }
+  };
   return (
     <Section title="Mail from outside your organisations" sub={v.receiveOrg ? `arrives in ${v.receiveOrg.name}` : undefined}>
       <KV keyWidth={130} rows={[["Your address", <code key="a">{v.address}</code>]]} />
       {s.me.orgs.length > 1 && (
         <div style={{ maxWidth: 320 }}>
-          <Select label="Arrives in" value={v.chosen ? bare(v.chosen) : ""} options={options} onChange={(x: string) => { if (!busy) void pick(x); }} />
+          <Select label="Arrives in" value={v.chosen ? bare(v.chosen) : ""} options={options} disabled={busy} onChange={pick} />
         </div>
       )}
     </Section>

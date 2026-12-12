@@ -322,10 +322,10 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     return d;
   }
   async function rememberDecision(verified: api.PartnerResultDecision, local: PendingPartnerResult | undefined, current: number) {
-    if (current !== version.current) return;
+    if (current !== version.current || !inOpeningWorkspace()) return;
     setDecision(verified); setCanDismiss(false);
     if (!local || await receipt.clear(local).catch(() => false)) {
-      if (current === version.current) setPending(undefined);
+      if (current === version.current && inOpeningWorkspace()) setPending(undefined);
     }
   }
   async function approve(reviewed: number) {
@@ -365,32 +365,33 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     }
   }
   async function readDecision(dismiss = false) {
-    if (actionLock.current || pendingChanges || pending === "loading" || (dismiss && (!stored || !canDismiss || !sameWorkspace()))) return;
+    if (!inOpeningWorkspace() || actionLock.current || pendingChanges || pending === "loading" || (dismiss && (!stored || !canDismiss || !sameWorkspace()))) return;
     const current = ++version.current;
+    const here = () => current === version.current && inOpeningWorkspace();
     actionLock.current = true;
     setDeciding(true); setProblem(""); setCanDismiss(false);
     try {
       if (dismiss) {
         const confirmed = await confirmDialog({ title: "Dismiss this local approval check?", confirmLabel: "Confirm local dismissal",
           body: "Mini will check Portal again first. Dismissing does not cancel an approval that may still arrive or send a new one.", danger: false });
-        if (!confirmed || current !== version.current || !sameWorkspace()) {
-          if (current === version.current) setCanDismiss(true);
+        if (!confirmed || !here() || !sameWorkspace()) {
+          if (here()) setCanDismiss(true);
           return;
         }
       }
       const reply = await api.readReceivedPartnerResultDecision(account, org, conversationId, messageId);
-      if (current !== version.current) return;
+      if (!here()) return;
       const verified = verifyDecision(reply, stored?.resultDigest ?? opened?.resultDigest);
       if (verified) {
         await rememberDecision(verified, stored, current);
       } else if (dismiss && stored && sameWorkspace()) {
         if (await receipt.clear(stored)) {
-          if (current !== version.current) return;
+          if (!here()) return;
           setPending(undefined); setOpened(undefined);
           setProblem("Local approval check dismissed. No approval was sent.");
-        } else if (current === version.current) {
+        } else if (here()) {
           const latest = await receipt.read();
-          if (current === version.current) {
+          if (here()) {
             setPending(latest ?? "unavailable");
             setProblem("The local approval check changed. Check the recorded approval again.");
           }
@@ -400,7 +401,7 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
         setCanDismiss(!!stored);
       }
     } catch {
-      if (current === version.current) setProblem("Portal could not verify the result approval. Nothing was repeated.");
+      if (here()) setProblem("Portal could not verify the result approval. Nothing was repeated.");
     } finally {
       actionLock.current = false;
       if (current === version.current) setDeciding(false);

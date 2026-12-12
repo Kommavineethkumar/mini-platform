@@ -161,9 +161,13 @@ async function prune(ctx: WorkerCtx, knownRows?: StoredCheckpoint[]) {
 }
 
 async function noteRecent(ctx: WorkerCtx, path: string, size: number, mtime = Date.now()) {
-  const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
-  const next = [{ path, size, mtime }, ...recent.filter((r) => r.path !== path)].slice(0, 50);
-  await kv.set(ctx, RECENT_KEY, next);
+  try {
+    const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
+    const next = [{ path, size, mtime }, ...recent.filter((r) => r.path !== path)].slice(0, 50);
+    await kv.set(ctx, RECENT_KEY, next);
+  } catch {
+    // Recent is optional: its failure must not hide a readable file or invalidate a completed write or restore.
+  }
 }
 
 // A missing path is the caller's mistake, not a worker fault: give it a code so the host answers 404/400, not 500.

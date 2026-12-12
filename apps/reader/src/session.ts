@@ -315,6 +315,8 @@ export class ReaderSession {
     // A page requested while the parse or library lookup was pending wins over the saved position.
     const start = this.requestedPage ?? savedPage;
     this.requestedPage = undefined;
+    // Opening a document is a new scroll placement even if the reader stayed in the same view.
+    this.gotoSeq++;
     this.set({ status: "ready", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
     if (this.state.path) this.scheduleSave(0);
     void this.extract(doc, generation, this.state.page);

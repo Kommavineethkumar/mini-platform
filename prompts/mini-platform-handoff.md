@@ -15078,3 +15078,147 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When opening Downloads again, reload dismissed items instead of treating a failed read as a cached success.
 
 **Verification:** b02d43368: 61 focused Browser tests, 1 opt-in skipped and Browser TypeScript; no native launcher.
+
+## Prompt 1738: Keep member removal tied to its originating workspace and account
+
+**Status:** Verified on main (5bd621fc2). Not deployed.
+
+**Prompt:** Do not submit or fall back to a group update after the confirmation scope changes.
+
+**Verification:** 5bd621fc2: 7 mocked Portal tests and focused TypeScript; no access changes.
+
+## Prompt 1739: Keep the latest Reader page through opening and password entry
+
+**Status:** Verified on main (ca1ab901a). Not deployed.
+
+**Prompt:** If someone requests a newer page while the same PDF loads, keep it and preserve the requested jump through password entry.
+
+**Verification:** ca1ab901a: 89 focused tests and full Reader TypeScript.
+
+## Prompt 1740: Keep Canvas Inspector comments until a matching receipt
+
+**Status:** Verified on main (c61527ba1). Not deployed.
+
+**Prompt:** A queued comment must stay visible until exactly confirmed; if refused, keep the draft for explicit retry.
+
+**Verification:** c61527ba1: 68 focused tests and Canvas TypeScript; unrelated local Inspector annotation preserved.
+
+## Prompt 1741: Keep case-sensitive Browser history entries distinct
+
+**Status:** Verified on main (230966548). Not deployed.
+
+**Prompt:** Preserve address path and query case in history, while continuing to treat expected aliases as the same page.
+
+**Verification:** 230966548: 83 focused Browser tests, 1 opt-in skipped, Browser TypeScript.
+
+## Prompt 1742: Keep saved Canvas annotations after a failed queue read
+
+**Status:** Verified on main (fc6886960). Not deployed.
+
+**Prompt:** Do not write a new outgoing queue before reading its saved state; offer read-only Retry, preserve the draft, and append only when explicitly queued.
+
+**Verification:** fc6886960: 76 focused Canvas tests, 3 SDK tests, full Canvas TypeScript; no provider calls.
+
+## Prompt 1743: Protect Team Board task drafts while Save is pending
+
+**Status:** Verified on main (af8a43735). Not deployed.
+
+**Prompt:** Make task draft fields read-only until the outstanding save resolves, and retain the draft when it fails.
+
+**Verification:** af8a43735: 134 focused tests, 4 opt-ins skipped, full Team Board TypeScript.
+
+## Prompt 1744: Scroll Reader Reflow to the new document's linked page
+
+**Status:** Verified on main (8251e7702). Not deployed.
+
+**Prompt:** Advance the placement token for each ready document, so an explicit page link scrolls even when Reflow was already open.
+
+**Verification:** 8251e7702: 136 focused Reader tests including rendered geometry fixture, and TypeScript.
+
+## Prompt 1745: Keep Portal recorded-approval checks in their workspace
+
+**Status:** Verified on main (34b55e5a6). Not deployed.
+
+**Prompt:** Do not send a stale check, show a late confirmation, or retire its saved uncertain marker from a replacement workspace.
+
+**Verification:** 34b55e5a6: 31 mocked tests, 5 opt-ins skipped, focused Portal TypeScript.
+
+## Prompt 1746: Keep snoozed Browser tabs inactive on restore
+
+**Status:** Verified on main (214c0e8d0). Not deployed.
+
+**Prompt:** Do not restore snoozed tabs as active, including in older saved sessions; preserve their wake times.
+
+**Verification:** 214c0e8d0: 32 focused Browser tests and full Browser TypeScript. No native launch.
+
+## Prompt 1747: Open Agent chats even when one saved run cannot be read
+
+**Status:** Verified on main (d0478760e). Not deployed.
+
+**Prompt:** Load readable history, preserve navigation guards, and offer one retry message for the failed read.
+
+**Verification:** d0478760e: 2 focused tests, 130 filtered, full Agent TypeScript. No provider calls.
+
+## Prompt 1748: Keep separate tabs in Browser Recently Closed
+
+**Status:** Verified on main (8dffe2365). Not deployed.
+
+**Prompt:** Do not merge different tab IDs even when the address and profile match; keep their separate state for restore.
+
+**Verification:** 8dffe2365: 39 focused Browser tests and TypeScript.
+
+## Prompt 1749: Bind partner-proposal review and acceptance to its workspace
+
+**Status:** Verified on main (149729425). Not deployed.
+
+**Prompt:** Do not send a confirmed acceptance after leaving the workspace that opened it; retain normal review in scope.
+
+**Verification:** 149729425: 33 mocked Portal tests, 5 opt-ins skipped, focused TypeScript. No real acceptance.
+
+## Prompt 1750: Clear only an unused Agent plan check on close
+
+**Status:** Verified on main (ba6e0fa07). Not deployed.
+
+**Prompt:** If no request was sent, compare-and-remove the exact reservation; do not clear any sent or uncertain outcome.
+
+**Verification:** ba6e0fa07: 58 focused Team Board tests, 2 opt-ins skipped, full TypeScript.
+
+## Prompt 1751: Keep Files search results and actions in their original workspace
+
+**Status:** Verified on main (f3f38dd39). Not deployed.
+
+**Prompt:** Drop old results, reject stale row and retry clicks, and rerun the query in the new workspace.
+
+**Verification:** f3f38dd39: 68 focused tests and Files TypeScript; no real Files operations.
+
+## Prompt 1752: Serialize outside-mail routing saves
+
+**Status:** Verified on main (1aec31f4c). Not deployed.
+
+**Prompt:** Only accept another routing choice after the current save has completed.
+
+**Verification:** 14 mocked Portal tests and focused TypeScript; no live mail.
+
+## Prompt 1753: Keep successful Files operations when Recent is unavailable
+
+**Status:** Verified on main (12f34402d). Not deployed.
+
+**Prompt:** Treat the optional Recent write as best effort and still return successful read, render, save, or restore results.
+
+**Verification:** 69 focused Files tests and full TypeScript.
+
+## Prompt 1754: Do not open Agent for a task the user already left
+
+**Status:** Verified on main (b9015a8a7). Not deployed.
+
+**Prompt:** Cancel a delayed Plan with Agent open after task navigation; deliberate new requests still work.
+
+**Verification:** 94 focused Team Board tests, three opt-ins skipped, full TypeScript.
+
+## Prompt 1755: Offer manual Canvas recovery before the first board link
+
+**Status:** Verified on main (f3d55c071). Not deployed.
+
+**Prompt:** For a still-running Agent whose first draw could not reach Canvas, offer to open the intended board without sending automatically.
+
+**Verification:** 98 focused Agent tests and full TypeScript; no native or live provider.

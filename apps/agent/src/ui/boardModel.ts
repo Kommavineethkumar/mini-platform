@@ -73,7 +73,9 @@ export function boardLine(run: Pick<Run, "liveBoard" | "status"> | undefined, co
     case "none": return "";
     case "closed": return "Board closed. The drawing stays on the board as it was; the task carries on without it.";
     case "refused": return "Canvas did not allow the Agent to draw on the board. The task carries on without it.";
-    case "missing": return "The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. The task carries on; opening the board catches it up.";
+    case "missing": return `The board is not being drawn: its Canvas pane is closed, or Canvas is not installed. ${runLive(run)
+      ? "Open the board to let the Agent draw when it next updates the plan."
+      : "The task ended before its last drawing was confirmed."}`;
     case "failed": return `The last drawing did not reach the board${b?.lastApply?.error ? `: ${b.lastApply.error}` : "."} The Agent tries again at its next step.`;
     case "waiting": return `Starting a board on ${where}.`;
     case "paused": return `Paused on the board: ${held === 1 ? "a step is" : `${held} steps are`} held until an edit made there is answered.`;
@@ -103,7 +105,7 @@ export function boardNotes(run: Pick<Run, "liveBoard" | "status"> | undefined): 
 }
 
 export interface BoardControls {
-  /** "Open board": the board has a link to open. */
+  /** "Open board": reopen a linked frame, or open the pane when a running task has not drawn its first frame. */
   open: boolean;
   /** "Draw this on a board": the run is going and has no board (or its board was closed). */
   draw: boolean;
@@ -117,7 +119,8 @@ export function boardControls(run: Pick<Run, "liveBoard" | "status"> | undefined
   const b = boardStatus(run);
   const live = runLive(run);
   const drawing = !!b?.on && !b.closed;
-  return { open: !!b?.link, draw: live && !drawing, close: live && drawing, continueFrom: !live && !!run && !!b?.frame };
+  const canRecover = live && drawing && b?.lastApply?.applied === false && b.lastApply.reason === "unavailable";
+  return { open: !!b?.link || canRecover, draw: live && !drawing, close: live && drawing, continueFrom: !live && !!run && !!b?.frame };
 }
 
 /** The strip shows for a run with a board, or for a running one that could still get one. */

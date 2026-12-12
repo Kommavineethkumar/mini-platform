@@ -430,7 +430,8 @@ export function App() {
   const searching = !!query.trim();
   const showingRecent = !searching && filter === "recent";
   const recentUnavailable = recentRead.kind === "error" && recentRead.workspace === mini.context?.workspace;
-  const searchKey = JSON.stringify([query, path]);
+  const searchWorkspace = mini.context?.workspace;
+  const searchKey = JSON.stringify([searchWorkspace, query, path]);
   const [searchAttempt, setSearchAttempt] = useState(0);
   const result = !busy && !searchComposing && searchResult?.key === searchKey ? searchResult : undefined;
   const searchFlight = useRef<{ running: boolean; next: (() => void) | null }>({ running: false, next: null });
@@ -438,7 +439,7 @@ export function App() {
     if (!searching || searchComposing || busy) { setSearchResult(undefined); searchFlight.current.next = null; return; }
     let live = true;
     const flight = searchFlight.current;
-    const wanted = () => live && !folderListing.current && !composingSearch.current && currentQuery.current === queryState;
+    const wanted = () => live && searchWorkspace === mini.context?.workspace && !folderListing.current && !composingSearch.current && currentQuery.current === queryState;
     const run = () => {
       if (!wanted()) return;
       flight.running = true;
@@ -452,7 +453,7 @@ export function App() {
     };
     const timer = window.setTimeout(() => { if (flight.running) flight.next = run; else run(); }, 300);
     return () => { live = false; window.clearTimeout(timer); if (flight.next === run) flight.next = null; };
-  }, [queryState, path, searchAttempt, searchComposing, busy]);
+  }, [queryState, path, searchWorkspace, searchAttempt, searchComposing, busy]);
 
   const recentSet = useMemo(() => new Set(recent), [recent]);
   const shown = useMemo(() => {
@@ -471,7 +472,7 @@ export function App() {
   const listLoading = busy && (searching || !entries.length);
   useScrollEdges(listRef, `${listLoading}:${shown.length}`);
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
-    if ((searching && folderListing.current) || composingSearch.current || currentQuery.current !== queryState) return;
+    if ((searching && (folderListing.current || searchWorkspace !== mini.context?.workspace)) || composingSearch.current || currentQuery.current !== queryState) return;
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
     if (entry.kind === "dir") {
       guard(() => {
@@ -920,7 +921,7 @@ export function App() {
         {searching && result?.error && <div class="error-note">
           <p role="alert">{result.error}</p>
           <Button size="sm" onClick={() => {
-            if (folderListing.current || composingSearch.current || currentQuery.current !== queryState) return;
+            if (searchWorkspace !== mini.context?.workspace || folderListing.current || composingSearch.current || currentQuery.current !== queryState) return;
             setSearchResult(undefined);
             setSearchAttempt(searchAttempt + 1);
           }}>Retry search</Button>

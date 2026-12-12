@@ -241,7 +241,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     && reviewedBefore.reviewed.workflow === completion.request.workflowRevision
     && reviewedBefore.reviewed.task !== completion.snapshot.completionProof ? reviewedBefore : undefined;
   const liveBoardApi = useRef<typeof api | null>(api);
-  const handoffRead = useRef<{ api: typeof api; taskId: string }>();
+  const handoffRead = useRef<{ api: typeof api; taskId: string; openEpoch: number }>();
   useLayoutEffect(() => {
     liveBoardApi.current = api;
     return () => { liveBoardApi.current = null; pendingReview.current = null; staleReviewedView.current = undefined; handoffRead.current = undefined; };
@@ -512,15 +512,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
       runWithAgent(card, data?.board, { milestone: ms, progress: ms ? (msProgress.get(ms.id) ?? milestoneProgress(ms, tasks, doneColumn)) : null });
     };
     if (personal) { handoff(t); return; }
-    if (!ctx.account || (handoffRead.current?.api === api && handoffRead.current.taskId === t.id)) return;
-    // A different card supersedes the earlier read. Repeated presses on this card still share one check.
-    const attempt = { api, taskId: t.id };
+    const navigation = openEpoch.current;
+    if (!ctx.account || (handoffRead.current?.api === api && handoffRead.current.taskId === t.id && handoffRead.current.openEpoch === navigation)) return;
+    // Repeated presses share one read, but a task selection or closing a sheet supersedes it.
+    const attempt = { api, taskId: t.id, openEpoch: navigation };
     handoffRead.current = attempt;
+    const currentHandoff = () => handoffRead.current === attempt && liveBoardApi.current === api && openEpoch.current === navigation;
     try {
       // Always read the card, including when it was unassigned on the rendered board.
       const [review, who] = await Promise.all([api.task(t.id), whoAmI(ctx.account)]);
       const fresh = review.task;
-      if (handoffRead.current !== attempt || liveBoardApi.current !== api) return;
+      if (!currentHandoff()) return;
       const blocked = sharedHandoffReason(t, fresh, who?.id);
       if (blocked) {
         if (fresh?.id === t.id && fresh.boardId === t.boardId && fresh.workspaceId === t.workspaceId && fresh.projectId === t.projectId) replaceTask(fresh);
@@ -546,7 +548,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       }
       handoff(fresh);
     } catch {
-      if (handoffRead.current === attempt && liveBoardApi.current === api) mini.ui.toastError("Could not verify the current task and assignee. Nothing was opened in Agent.");
+      if (currentHandoff()) mini.ui.toastError("Could not verify the current task and assignee. Nothing was opened in Agent.");
     } finally {
       if (handoffRead.current === attempt) handoffRead.current = undefined;
     }

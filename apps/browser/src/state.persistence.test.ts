@@ -77,6 +77,22 @@ it("refreshes bookmarks in an already open peer pane only for matching storage e
   await vi.waitFor(() => expect(b.bookmarks.value.items).toEqual([]));
 });
 
+it.each(["refresh", "title save"])("releases a tab snoozed by another pane on %s without taking its selection", async path => {
+  const a = await frame("a"), b = await frame("b");
+  await open(a, "later", 1);
+  await open(b, "other", 2);
+  await b.dispatch({ type: "snooze", id: "later", now: 3, until: 100 });
+  if (path === "refresh") await a.refreshTabs();
+  else await a.dispatch({ type: "update", id: "later", patch: { title: "Late title" } });
+  expect(a.activeTab.value).toBeNull();
+  expect(a.tabs.value.tabs.find(t => t.id === "later")?.snoozedUntil).toBe(100);
+  expect(b.activeTab.value?.id).toBe("other");
+  await a.dispatch({ type: "activate", id: "later", now: 4 });
+  expect(a.activeTab.value).toMatchObject({ id: "later", snoozedUntil: null });
+  await b.refreshTabs();
+  expect(b.activeTab.value?.id).toBe("other");
+});
+
 it.each([false, true])("keeps Peek local through refresh until promotion (private=%s)", async (privateTab) => {
   const a = await frame("a"), b = await frame("b");
   await open(a, "source", 1, privateTab);
