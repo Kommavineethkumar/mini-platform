@@ -148,6 +148,13 @@ describe("Kin in Thread + Lens, lab on", () => {
     expect(root.querySelector(".rm-kin")).toBeNull();
   });
 
+  it("the mark on a row that opened 15 tabs counts them all: 15 related", () => {
+    sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))];
+    draw();
+    expect(rowOf("t1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("15 related");
+    expect(btnOf("t1").getAttribute("aria-label")).toContain("15 related");
+  });
+
   it("a thread longer than what is listed says 12 of 15 related, and a line for the rest; a short one has no such line", async () => {
     sidebarEntries.value = [ROWS[0] ?? tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: T - 50_000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: T - 5000 - i }))];
     draw();
