@@ -299,6 +299,57 @@ describe("Done: install progress and review fallback", () => {
     expect(document.querySelector('[aria-live="polite"]')).toBeTruthy();
   });
 
+  it.each(["latest choice","Not now"] as const)("uses the exact current starter install review (%s)", async outcome => {
+    mockHost({ review:true });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { headers: { "Content-Type": "application/json" } })));
+    const confirm = vi.spyOn(api,"confirmInstall").mockResolvedValue({ status:"installed", app:{ id:"dev.mini.terminal" } } as never);
+    await act(() => render(h(Done,{ ...ctx(), picked:["dev.mini.terminal"] }),root));
+    await settle(60);
+    expect(text()).toContain("Review permissions");
+    const allow = need<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
+    const submit = button("Install and allow")!;
+    expect(allow.checked).toBe(true);
+    await act(() => {
+      if (outcome === "Not now") button("Not now")!.click();
+      else allow.click();
+      submit.click();
+      if (outcome === "latest choice") submit.click();
+    });
+    await settle();
+    if (outcome === "Not now") expect(confirm).not.toHaveBeenCalled();
+    else expect(confirm).toHaveBeenCalledExactlyOnceWith("r1",[]);
+  });
+
+  it("offers a read-only app-list retry after confirmed setup when its refresh fails", async () => {
+    const m = mockHost({ review:true });
+    const confirmed = vi.spyOn(api,"confirmInstall").mockResolvedValue({ status:"installed",app:{ id:"dev.mini.terminal" } } as never);
+    let refuse = false, reads = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (String(url).includes("/api/v1/apps?")) {
+        reads++;
+        if (refuse) return new Response(JSON.stringify({ message:"Fixture refresh unavailable" }),{ status:503 });
+      }
+      return new Response("[]",{ headers:{ "Content-Type":"application/json" } });
+    }));
+    await act(() => render(h(Done,{ ...ctx(),picked:["dev.mini.terminal"] }),root));
+    await settle(60);
+    refuse = true;
+    await click(button("Install and allow"));
+    await settle();
+    expect(need('[data-app="dev.mini.terminal"]').getAttribute("data-state")).toBe("installed");
+    expect(text()).toContain("Could not refresh the app list");
+    expect(confirmed).toHaveBeenCalledTimes(1);
+    const before = reads;
+    refuse = false;
+    const retry = button("Retry app list")!;
+    await act(() => { retry.click(); retry.click(); });
+    await settle();
+    expect(reads).toBe(before+1);
+    expect(confirmed).toHaveBeenCalledTimes(1);
+    expect(m.install).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain("Could not refresh the app list");
+  });
+
   it("hides the recovery pill once the key is saved", async () => {
     mockHost({ dp: dp({ recovery: { acknowledged: true } }) });
     await act(() => { render(h(Done, { ...ctx(), picked: [] }), root); });

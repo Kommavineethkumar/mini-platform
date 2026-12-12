@@ -338,6 +338,41 @@ describe("first-run step: How should Mini browse?", () => {
     expect(dl).not.toHaveBeenCalled();
   });
 
+  it("uses the latest engine selection and runs one Continue action before repaint", async () => {
+    mockApi([system(), chromium()]);
+    const c = ctx();
+    const download = vi.spyOn(api,"downloadEngine").mockResolvedValue({});
+    await act(() => render(h(BrowserEngine,c),root));
+    await settle();
+    const choice = root.querySelector<HTMLButtonElement>('[data-engine="dev.mini.engine.chromium"]')!;
+    const go = button("Continue");
+    await act(() => { choice.click(); go.click(); go.click(); });
+    await settle();
+    expect(download).toHaveBeenCalledExactlyOnceWith("dev.mini.engine.chromium");
+    expect(c.next).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a prepared engine review on the pack that requested it", async () => {
+    const c = ctx();
+    vi.spyOn(api,"engines").mockResolvedValueOnce([system(),chromium({ installed:false })]).mockResolvedValue([system(),chromium({ downloaded:true })]);
+    vi.spyOn(api,"catalog").mockResolvedValue([{ packageId:"dev.mini.engine.chromium", version:"0.2.0", name:"Chromium", publisher:"Mini", source:"local" } as never]);
+    vi.spyOn(api,"install").mockResolvedValue({ status:"review", review:{ reviewId:"engine-review", app:{ id:"dev.mini.engine.chromium", name:"Chromium", version:"0.2.0", publisher:"Mini" }, scope:{ kind:"user" }, capabilities:[] } } as never);
+    const confirm = vi.spyOn(api,"confirmInstall").mockResolvedValue({ status:"installed" } as never);
+    const sw = vi.spyOn(api,"switchEngine").mockResolvedValue({ cookies:{ moved:0,skipped:0 },notMoved:[],warnings:[] });
+    const download = vi.spyOn(api,"downloadEngine").mockResolvedValue({});
+    await act(() => render(h(BrowserEngine,c),root));
+    await settle();
+    await click(root.querySelector('[data-engine="dev.mini.engine.chromium"]') ?? undefined);
+    await click(button("Download Chromium and continue"));
+    await settle();
+    await click(root.querySelector('[data-engine="system"]') ?? undefined);
+    await click([...document.querySelectorAll("button")].find(b=>b.textContent==="Install and allow"));
+    await settle();
+    expect(confirm).toHaveBeenCalledExactlyOnceWith("engine-review",[]);
+    expect(sw).toHaveBeenCalledExactlyOnceWith("dev.mini.engine.chromium",false);
+    expect(download).not.toHaveBeenCalled();
+  });
+
   it("picking Chromium starts the download and continues", async () => {
     mockApi([system(), chromium()]);
     const c = ctx();

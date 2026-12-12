@@ -485,20 +485,41 @@ function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string
 
 function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]; onClose: () => void; onDone: (failed: string[]) => void }) {
   const [lines, setLines] = useState<Record<string, ReviewLine[]>>(() => Object.fromEntries(reviews.map((r) => [r.reviewId, reviewLines(r)])));
+  const latest = useRef(lines);
+  const phase = useRef<"open" | "installing" | "closed">("open");
+  useLayoutEffect(() => () => { phase.current = "closed"; }, []);
   const act = useAction();
   const n = askCount(reviews);
-  const confirm = () => act.run(async () => {
-    const failed: string[] = [];
-    for (const r of reviews) {
-      try { await api.confirmInstall(r.reviewId, acceptedIds(lines[r.reviewId] ?? [])); }
-      catch (e) { failed.push(`${r.app.name}: ${humanError(e)}`); }
-    }
-    onDone(failed);
-  });
-  const toggle = (rid: string, id: string, on: boolean) => setLines({ ...lines, [rid]: (lines[rid] ?? []).map((l) => (l.id === id ? { ...l, accepted: on } : l)) });
+  const close = () => {
+    if (phase.current !== "open") return;
+    phase.current = "closed";
+    onClose();
+  };
+  const confirm = () => {
+    if (phase.current !== "open") return;
+    phase.current = "installing";
+    const approved = reviews.map(r => ({ id: r.reviewId, name: r.app.name, grants: acceptedIds(latest.current[r.reviewId] ?? []) }));
+    void act.run(async () => {
+      const failed: string[] = [];
+      for (const r of approved) {
+        if (phase.current !== "installing") return;
+        try { await api.confirmInstall(r.id, r.grants); }
+        catch (e) { failed.push(`${r.name}: ${humanError(e)}`); }
+      }
+      if (phase.current !== "installing") return;
+      phase.current = "closed";
+      onDone(failed);
+    });
+  };
+  const toggle = (rid: string, id: string, on: boolean) => {
+    if (phase.current !== "open") return;
+    const current = latest.current;
+    latest.current = { ...current, [rid]: (current[rid] ?? []).map(l => l.id === id ? { ...l, accepted: on } : l) };
+    setLines(latest.current);
+  };
   return (
-    <Dialog title="Review permissions" sub={n ? `${n} permissions across ${reviews.length} ${reviews.length === 1 ? "app" : "apps"}. Nothing is installed until you accept.` : "These apps only use automatic permissions."} width={620} onClose={onClose}
-      footer={<><Button onClick={onClose} disabled={act.busy}>Not now</Button><Button kind="primary" onClick={confirm} disabled={act.busy}>{act.busy ? "Installing..." : "Install and allow"}</Button></>}>
+    <Dialog title="Review permissions" sub={n ? `${n} permissions across ${reviews.length} ${reviews.length === 1 ? "app" : "apps"}. Nothing is installed until you accept.` : "These apps only use automatic permissions."} width={620} onClose={close}
+      footer={<><Button onClick={close} disabled={act.busy}>Not now</Button><Button kind="primary" onClick={confirm} disabled={act.busy}>{act.busy ? "Installing..." : "Install and allow"}</Button></>}>
       {reviews.map((r) => (
         <div>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", marginBottom: "var(--sp-05)" }}>
@@ -516,40 +537,63 @@ function CombinedReview({ reviews, onClose, onDone }: { reviews: InstallReview[]
 export function BrowserEngine(c: Ctx) {
   const list = useLoad(() => api.engines(), []);
   const [picked, setPicked] = useState<string | undefined>();
-  const [reviews, setReviews] = useState<InstallReview[] | undefined>();
+  const pickedNow = useRef<string>();
+  const [review, setReview] = useState<{ review: InstallReview; id: string; name: string }>();
+  const reviewNow = useRef<typeof review>();
+  const running = useRef(false);
+  const leaving = useRef(false);
+  useLayoutEffect(() => () => { leaving.current = true; reviewNow.current = undefined; }, []);
   const act = useAction();
   const engines = list.data ?? [];
   const cards = onboardingCards(engines, platformOf(typeof navigator !== "undefined" ? navigator.userAgent : ""));
   const current = currentEngineId(engines);
-  const chosen = cards.find((x) => x.engine.id === (picked ?? cards[0]?.engine.id) && !x.disabled);
+  const choice = (id: string | undefined) => cards.find(x => x.engine.id === (id ?? cards[0]?.engine.id) && !x.disabled);
+  const chosen = choice(picked);
+  const advance = () => { if (!leaving.current) { leaving.current = true; c.next(); } };
+  const perform = (fn: () => Promise<void>) => {
+    if (running.current || leaving.current) return;
+    running.current = true;
+    void act.run(fn).finally(() => { running.current = false; });
+  };
 
   /** Download in the background and let the watcher switch when it is ready; nothing is open yet, so there is nothing to lose. */
   const download = async (id: string, name: string) => {
     await api.downloadEngine(id);
+    if (leaving.current) return;
     switchWatcher.arm(id);
     c.toast(`Downloading ${name} in the background. Mini switches to it when it is ready.`);
-    c.next();
+    advance();
   };
   /** The pack is installed now: the host may already have the engine on disk (a local override), so ask again before downloading. */
   const afterInstall = async (id: string, name: string) => {
     const all = await api.engines();
+    if (leaving.current) return;
     const fresh = all.find((x) => x.id === id);
-    if (fresh && pickPlan(fresh, currentEngineId(all)) === "switch") { await api.switchEngine(id, false); c.next(); return; }
+    if (fresh && pickPlan(fresh, currentEngineId(all)) === "switch") { await api.switchEngine(id, false); advance(); return; }
     await download(id, name);
   };
-  const go = () => act.run(async () => {
-    if (!chosen) { c.next(); return; }
-    const e = chosen.engine;
+  const go = () => perform(async () => {
+    if (reviewNow.current) return;
+    const selected = choice(pickedNow.current);
+    if (!selected) { advance(); return; }
+    const e = selected.engine;
     const name = e.family === "chromium" ? "Chromium" : e.label;
     switch (pickPlan(e, current)) {
-      case "stay": c.next(); return;
-      case "switch": await api.switchEngine(e.id, false); c.next(); return;
+      case "stay": advance(); return;
+      case "switch": await api.switchEngine(e.id, false); advance(); return;
       case "download": await download(e.id, name); return;
       case "install": {
-        const entry = (await api.catalog()).find((x) => x.packageId === e.id);
+        const entry = (await api.catalog()).find(x => x.packageId === e.id);
+        if (leaving.current) return;
         if (!entry) throw new Error(`Mini cannot find ${name} in its catalog.`);
         const r = await api.install(installSource(entry), { kind: "user" });
-        if (r.status === "review") { setReviews([r.review]); return; }
+        if (leaving.current) return;
+        if (r.status === "review") {
+          const pending = { review: r.review, id: e.id, name };
+          reviewNow.current = pending;
+          setReview(pending);
+          return;
+        }
         await afterInstall(e.id, name);
       }
     }
@@ -558,8 +602,10 @@ export function BrowserEngine(c: Ctx) {
   return (
     <Frame title="How should Mini browse?" sub="Built-in is the lightest and needs nothing. You can change this any time in Settings, Browser engine." left={stepText(c)}
       right={<>
-        <Button kind="ghost" onClick={c.back}>Back</Button>
-        <Button onClick={c.next} disabled={act.busy}>Skip</Button>
+        <Button kind="ghost" disabled={act.busy || !!review} onClick={() => {
+          if (!running.current && !reviewNow.current && !leaving.current) { leaving.current = true; c.back(); }
+        }}>Back</Button>
+        <Button onClick={() => { if (!running.current && !reviewNow.current) advance(); }} disabled={act.busy || !!review}>Skip</Button>
         <Button kind="primary" onClick={() => void go()} disabled={act.busy || (list.loading && !list.data)}>{act.busy ? "Working..." : pickLabel(chosen?.engine, current)}</Button>
       </>}>
       {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list the engines" safe="Your engines were not changed." />
@@ -567,12 +613,25 @@ export function BrowserEngine(c: Ctx) {
         : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
         : (
           <div class="onb-choices" role="radiogroup" aria-label="Browser engine">
-            {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => setPicked(card.engine.id)} />)}
+            {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => {
+              if (running.current || reviewNow.current || leaving.current) return;
+              pickedNow.current = card.engine.id; setPicked(card.engine.id);
+            }} />)}
           </div>
         )}
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}><span style={{ display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="info" size={13} /></span>One profile is shared by every engine. Your tabs, history, bookmarks and passwords stay with Mini.</div>
       <ErrorNote error={act.error} />
-      {reviews && <CombinedReview reviews={reviews} onClose={() => setReviews(undefined)} onDone={(failed) => { setReviews(undefined); if (failed.length) act.setError(failed.join(" ")); else void act.run(async () => { const e = chosen!.engine; await afterInstall(e.id, e.family === "chromium" ? "Chromium" : e.label); }); }} />}
+      {review && <CombinedReview reviews={[review.review]} onClose={() => {
+        if (reviewNow.current !== review) return;
+        reviewNow.current = undefined;
+        setReview(undefined);
+      }} onDone={failed => {
+        if (reviewNow.current !== review || leaving.current) return;
+        reviewNow.current = undefined;
+        setReview(undefined);
+        if (failed.length) act.setError(failed.join(" "));
+        else perform(() => afterInstall(review.id, review.name));
+      }} />}
     </Frame>
   );
 }
@@ -888,17 +947,20 @@ function WorkspaceDestination(c: Ctx & {
   onChoose(account: string, dest: JoinedDestination): void;
 }) {
   const [picked, setPicked] = useState("");
+  const pickedNow = useRef("");
   const act = useAction();
   const closing = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const pickedDestination = c.destinations.find((d) => destinationKey(d) === picked);
   const open = async () => {
-    if (!pickedDestination || closing.current) return;
+    const key = pickedNow.current;
+    const destination = c.destinations.find(d => destinationKey(d) === key);
+    if (!destination || closing.current) return;
     const { id: account, user: { id: person } } = c.account;
     const lookedAt = (row: AccountNode | undefined) => row?.id === account && row.user.id === person
       && row.status !== "signed_out" && !portalUnavailable(row)
-      ? teamDestinations(row).find(dest => destinationKey(dest) === picked) : undefined;
+      ? teamDestinations(row).find(dest => destinationKey(dest) === key) : undefined;
     closing.current = true;
     try {
       await act.run(async () => {
@@ -920,17 +982,22 @@ function WorkspaceDestination(c: Ctx & {
           requested = true;
           return { account, org: dest.org, workspace: dest.workspace };
         });
-        if (!requested || !inDestination(account, pickedDestination)) throw new Error("That workspace did not open. Check your access and try again.");
-        c.onChoose(account, { org: pickedDestination.org, workspace: pickedDestination.workspace });
+        if (!requested || !inDestination(account, destination)) throw new Error("That workspace did not open. Check your access and try again.");
+        c.onChoose(account, { org: destination.org, workspace: destination.workspace });
       });
     } finally { closing.current = false; }
   };
   return <Frame title="Choose your team workspace" sub="Select where to start. Mini will only apply that workspace’s apps and settings." left={stepText(c)}
-    right={<><Button kind="ghost" disabled={act.busy} onClick={c.back}>Back</Button>
+    right={<><Button kind="ghost" disabled={act.busy} onClick={() => { if (!closing.current) c.back(); }}>Back</Button>
       <Button kind="primary" disabled={!pickedDestination || act.busy} onClick={() => void open()}>{act.busy ? "Opening…" : "Open workspace"}</Button></>}>
     <p>{c.account.user.email} · {c.account.portalUrl.replace(/^https?:\/\//, "")}</p>
     <label>Team workspace
-      <select class="inp" value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => setPicked(e.currentTarget.value)}>
+      <select class="inp" value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => {
+        if (!closing.current) {
+          pickedNow.current = e.currentTarget.value;
+          setPicked(pickedNow.current);
+        }
+      }}>
         <option value="">Choose a workspace</option>
         {c.destinations.map((d) => <option key={destinationKey(d)} value={destinationKey(d)}>{d.label}</option>)}
       </select>
@@ -1155,13 +1222,29 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
     })();
   }, [cat.data]);
 
+  const [inventory, setInventory] = useState<"ready" | "checking" | "failed">("ready");
+  const inventoryFlight = useRef(false);
+  const inventoryView = useRef(true);
+  useLayoutEffect(() => () => { inventoryView.current = false; }, []);
+  const checkInventory = async () => {
+    if (inventoryFlight.current || !inventoryView.current) return;
+    inventoryFlight.current = true;
+    setInventory("checking");
+    try {
+      await refreshApps();
+      if (inventoryView.current) setInventory("ready");
+    } catch {
+      if (inventoryView.current) setInventory("failed");
+    } finally { inventoryFlight.current = false; }
+  };
+
   const finishReview = (failed: string[], skipped: boolean) => {
     const ids = new Set((reviews ?? []).map((r) => r.app.id));
     setRows((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, ids.has(k) && v === "review" ? (skipped ? "skipped" : failed.some((f) => f.startsWith(`${(reviews ?? []).find((r) => r.app.id === k)?.app.name}:`)) ? "failed" : "installed") : v])));
     setErrors((e) => [...e, ...failed]);
     setReviews(undefined);
     setPhase("done");
-    void refreshApps();
+    void checkInventory();
   };
 
   const apps = appsSignal.value;
@@ -1218,10 +1301,14 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
           </div>
         </div>
       )}
+      {inventory === "failed" && <div class="onb-note" role="status">
+        <span>Could not refresh the app list. Your setup choices have not changed.</span>
+        <Button size="sm" onClick={() => void checkInventory()}>Retry app list</Button>
+      </div>}
       {!busy && (
         <div class="onb-sum">
           {[
-            { icon: "grid", text: apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
+            { icon: "grid", text: inventory !== "ready" ? (inventory === "checking" ? "Refreshing the app list…" : "App list not current.") : apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
             { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
             ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
             ...(fifteenPlan.data ?? []).map((x) => ({ icon: x.id === "room" ? "columns" : x.id === "quiet" ? "bell" : x.id === "leash" ? "shield" : "window", text: `From your sentence: ${x.sentence}` })),
