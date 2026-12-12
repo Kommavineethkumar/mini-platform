@@ -16768,3 +16768,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Only restore focus when no actual sibling control has focus. A delayed result must not steal the keyboard from an active field.
 
 **Verification:** 14 rendered Browser tests and full TypeScript passed in the exact newer Kit graph. No native keyboard test.
+
+## Prompt 1949: Keep peer waiting tasks when Agent publication needs retry
+
+**Status:** Verified on main (954cc2b74). Not deployed.
+
+**Prompt:** Preserve peer rows when a pane publishes concurrently, keep the last snapshot on read failure, and retry retirement without changing Stop or Remove.
+
+**Verification:** Three focused recovery regressions and full Agent TypeScript passed; compatibility fallback unchanged.
