@@ -377,7 +377,11 @@ it.each(["name", "input"] as const)("waits for composed routine %s before Save o
   const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("No real routine"));
   const root = document.body.appendChild(document.createElement("div"));
   const recipe = { ...BUILTIN[0], inputs: [{ name: "title", label: "Title", type: "text" as const, required: true }] };
-  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing button: ${label}`);
+    return found;
+  };
   try {
     await act(() => render(<RoutineSheet recipe={recipe} presetInputs={{ title: "Original" }}
       actions={[]} installed={new Set()} onClose={() => {}} onSaved={() => {}} />, root));

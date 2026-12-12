@@ -577,7 +577,11 @@ it("hands off the latest check-in draft and ignores the old button on workspace 
 it("does not post or hand unfinished Check-in text to Agent", async () => {
   await act(() => render(<App />, host));
   const draft = host.querySelector<HTMLTextAreaElement>("textarea");
-  const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label) as HTMLButtonElement;
+  const button = (label: string) => {
+    const found = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing button: ${label}`);
+    return found;
+  };
   if (!draft) throw new Error("Missing Check-in draft");
   await act(() => {
     draft.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -611,7 +615,8 @@ it("adds a release sign-off only after its name is finished", async () => {
   const find = (name: string) => [...host.querySelectorAll<HTMLElement>("button, [role=radio]")].find(b => b.textContent?.trim() === name) as HTMLElement;
   await act(() => find("Release gates").click());
   await vi.waitFor(() => expect(find("Add sign-off")).toBeDefined());
-  const field = host.querySelector('input[placeholder="QA smoke pass"]') as HTMLInputElement;
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]');
+  if (!field) throw new Error("Missing sign-off name field");
   const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
   await act(() => type("Earlier title"));
   await vi.waitFor(() => expect((find("Add sign-off") as HTMLButtonElement).disabled).toBe(false));
