@@ -474,6 +474,16 @@ const VENDORED_ACK = {
   "ui/kit/src/fonts/OFL-GoogleSans.txt": "the licence text of Google Sans (reproduced in the notices)",
   "ui/kit/src/fonts/OFL-GoogleSansCode.txt": "the licence text of Google Sans Code (reproduced in the notices)",
 };
+// Mini's own shell capture (record-demo.mjs, commit 6b755bdf2). Review fresh footage before
+// updating either digest. A replacement or another video still triggers the binary asset check.
+const MINI_RECORDINGS = new Map([
+  ["tools/site-web/public/vendor/demo/hero.mp4", "e137b0e6251a7ec89aedaafe344b40deeb2638005d6b21af8c26ea76dd2d3b94"],
+  ["tools/site-web/public/vendor/demo/hero.webm", "b03881b8417678290b3cb2542019958da31531002b062f1139e20efea5105f8a"],
+]);
+export function isFirstPartyRecording(file, read = readFileSync) {
+  const digest = MINI_RECORDINGS.get(file);
+  return digest !== undefined && sha(read(join(ROOT, file))) === digest;
+}
 function scanVendored() {
   let files = [];
   try { files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, maxBuffer: 1 << 28 }).toString().split("\0").filter(Boolean); }
@@ -483,7 +493,10 @@ function scanVendored() {
   const binaryAssets = /\.(woff2?|ttf|otf|eot|wav|mp3|ogg|m4a|mp4|webm)$/i;
   for (const f of files) {
     if (/^(docs|developer|packages)\//.test(f)) continue;
-    if (binaryAssets.test(f)) { hits.push({ file: f, kind: "binary asset" }); continue; }
+    if (binaryAssets.test(f)) {
+      if (!isFirstPartyRecording(f)) hits.push({ file: f, kind: "binary asset" });
+      continue;
+    }
     if (!scanExt.test(f)) continue;
     let head;
     try { head = readFileSync(join(ROOT, f), "utf8").slice(0, 3000); } catch { continue; }
