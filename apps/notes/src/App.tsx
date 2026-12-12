@@ -1675,21 +1675,26 @@ export function App() {
   const openCopy = async (fresh: boolean) => {
     const c = collabApi(), from = teamRoom.current, s = scopeRef.current;
     if (!c || !from || !s || switching) return;
+    const gen = connectGen.current, ws = workspace.current, account = mini.context?.account;
+    const sameWorkspace = () => connectGen.current === gen && workspace.current === ws &&
+      mini.context?.workspace === ws && mini.context?.account === account && teamRoom.current === from;
     setSwitching(true);
     try {
-      if (!await flush()) return;
+      if (!await flush() || !sameWorkspace() || scopeRef.current?.key !== s.key) return;
       let copy: NotesRoom | null = null;
       if (!fresh) {
         const kept = await c.room<Note, NotesArrangement>(COPY_ROOM, { ...ROOM_OPTS, scope: "personal" });
+        if (!sameWorkspace() || scopeRef.current?.key !== s.key) { kept.close(); return; }
         if (kept.origin?.scopeKey === s.key && kept.origin.room === NOTES_ROOM) copy = kept; else kept.close();
       }
       copy ??= await from.fork(COPY_ROOM);
+      if (!sameWorkspace() || scopeRef.current?.key !== s.key) { copy.close(); return; }
       copyRef.current = true; setPersonalCopy(true);
       resetView(); use(copy);
       try { c.setMode("personal"); } catch { /* an older shell: the copy still works */ }
       await load();
-      announce(modeSentence(s, true));
-    } catch (e) { setError(explain(e)); }
+      if (sameWorkspace()) announce(modeSentence(s, true));
+    } catch (e) { if (sameWorkspace()) setError(explain(e)); }
     finally { setSwitching(false); }
   };
   const backToTeam = async () => {
