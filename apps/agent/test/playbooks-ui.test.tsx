@@ -273,6 +273,65 @@ describe("P83 reviewed Portal sharing", () => {
     }
   });
 
+  it.each(["during sharing", "during receipt check", "newer check remains"] as const)(
+    "verifies playbook publication when local cleanup loses its reply: %s", async (stage) => {
+      const run = authorRun();
+      const kv = new MemoryKv();
+      const author = "member_author";
+      const path = `projects/${PROJECT}/playbooks`;
+      let exact!: ReturnType<typeof projectPlaybookMethod>;
+      const request = vi.fn(async (_account: string, method: string, route: string, body: unknown) => {
+        if (method === "POST") {
+          expect(route).toBe(path);
+          exact = body as typeof exact;
+          if (stage === "during receipt check") throw new Error("Fixture lost the Portal reply");
+        } else {
+          expect(method).toBe("GET");
+          expect(route).toBe(`${path}/${author}/${exact.playbookId}/${exact.revision}`);
+        }
+        return { playbook: { ...exact, projectId: PROJECT, publisherId: author, title: exact.method.title, publishedAt: 1, retiredAt: null } };
+      });
+      type Batch = { expectedWorkspace: string; checks: Record<string, { value?: unknown }>; entries: Record<string, unknown>; deleteKeys?: string[] };
+      let replacement: object | undefined;
+      const cap = vi.fn(async (capability: string, op: string, args: Batch) => {
+        expect([capability, op, args.expectedWorkspace]).toEqual(["storage.kv", "compareExchangeMany", "fixture-account/fixture-team"]);
+        const [key, expected] = need(Object.entries(args.checks)[0], "publication check");
+        const swapped = await kv.compareExchange(key, expected.value, args.entries[key]);
+        if (args.deleteKeys?.includes(key)) {
+          expect(swapped).toBe(true);
+          if (stage === "newer check remains") {
+            replacement = { ...(expected.value as object), attempt: crypto.randomUUID() };
+            await kv.set(key, replacement);
+          }
+          throw new MiniApiError("network_error", "Fixture lost local cleanup reply");
+        }
+        return { swapped };
+      });
+      const { c, started } = host({
+        role: "member", identity: { account: "fixture-account", org: "fixture-org", workspace: "fixture-team" },
+        kv, cap: cap as unknown as Mini["cap"], runs: [run], portal: { projectId: PROJECT, author, request },
+      });
+      const r = await mount(<CapturePlaybook c={c} run={run} />);
+      await click(r, "Preview");
+      await click(r, "Save locally");
+      await click(r, "Review Portal sharing");
+      await click(r, "Share with project");
+      if (stage === "during receipt check") await click(r, "Check publication");
+      const savedChecks = [...kv.data].filter(([key]) => key.startsWith("playbook-publication:")).map(([, value]) => value);
+      if (stage === "newer check remains") {
+        expect(savedChecks).toEqual([replacement]);
+        expect(r.textContent).not.toContain("Shared revision 1");
+        expect(button(r, "Check publication")).toBeDefined();
+      } else {
+        expect(savedChecks).toEqual([]);
+        expect(r.textContent).toContain("Shared revision 1");
+      }
+      expect(request.mock.calls.map(([, method]) => method)).toEqual(stage === "during receipt check" ? ["POST", "GET"] : ["POST"]);
+      expect(cap).toHaveBeenCalledTimes(2);
+      expect(started).toEqual([]);
+    },
+  );
+
   it("P102 retired receipt remains checkable without the local method and ignores a same-title replacement", async () => {
     const run = authorRun();
     const kv = new MemoryKv();
