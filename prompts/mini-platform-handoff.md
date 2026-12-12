@@ -17222,3 +17222,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Ignore Keep tab and Open in split actions from an earlier preview address after it navigates. A fresh action still promotes the current address.
 
 **Verification:** 6180a726a; reproduced both stale controls, then eight focused tests and full Browser TypeScript passed. No live browsing or native test.
+
+## Prompt 2005: Portal Agent services needs a fresh directory before Manage
+
+**Status:** Verified on main (4a2ebee27). Not deployed.
+
+**Prompt:** Hide Manage services if a Browse refresh fails. Restore it only after a successful read; management's own refresh behavior is unchanged.
+
+**Verification:** 4a2ebee27; reproduced stale access to the management view, 15 mock tests and scoped strict Portal TypeScript passed. No live activity.
