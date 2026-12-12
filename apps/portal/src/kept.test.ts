@@ -224,7 +224,7 @@ describe("portal.kept.list.v1", () => {
 
   it("a query uses the portal's own search, keeps hits from where Notes is, with their snippets", async () => {
     const search = { query: "release", results: [
-      { ...head("workspaces/eng/release.md", "How we release"), snippet: "We cut a release train every Tuesday." },
+      { ...head("workspaces/eng/release.md", "How we release"), snippet: "# How we release\n  ## Trains\nWe cut a release train every #1 Tuesday." },
       { ...head("workspaces/sales/pricing.md", "Pricing"), snippet: "release pricing" },
       { ...head("workspaces/eng/projects/zeus/plan.md", "Zeus plan"), snippet: "release Zeus" },
       { ...head("org/handbook.md", "Handbook"), snippet: "token = ghp_abcdefghijklmnopqrstuvwxyz0123" },
@@ -233,7 +233,7 @@ describe("portal.kept.list.v1", () => {
     const f = ctxOf({ search });
     const out = await list({ query: "  release " }, f.ctx);
     expect(out.items.map((i) => [i.title, i.source])).toEqual([["How we release", "team"], ["Handbook", "org"], ["Apollo brief", "project"]]);
-    expect(out.items[0]!.snippet).toBe("We cut a release train every Tuesday.");
+    expect(out.items[0]!.snippet).toBe("How we release Trains We cut a release train every #1 Tuesday.");
     expect(out.items[1]!.snippet).toBeUndefined();
     expect(out.items[2]!.snippet!.length).toBe(KEPT_LIMITS.snippet);
     expect(paths(f.calls)).toContain("orgs/org_9/knowledge/search?q=release&limit=50");

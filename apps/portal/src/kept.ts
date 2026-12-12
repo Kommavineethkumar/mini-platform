@@ -250,7 +250,8 @@ export function entryRow(head: Head, base: Base): KeptItem | undefined {
   let title = plain(head.title, KEPT_LIMITS.title);
   if (!title || looksLikeSecret(title)) title = plain(lastSegment(head.path), KEPT_LIMITS.title);
   if (!title || looksLikeSecret(title)) return undefined;
-  const snippet = head.snippet !== undefined && !looksLikeSecret(head.snippet) ? plain(head.snippet, KEPT_LIMITS.snippet) : "";
+  // A heading mark at the start of a line is markdown, not words: plain text only.
+  const snippet = head.snippet !== undefined && !looksLikeSecret(head.snippet) ? plain(head.snippet.replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, ""), KEPT_LIMITS.snippet) : "";
   const scope = plain(base.name, KEPT_LIMITS.scope);
   const id = head.path.length <= KEPT_LIMITS.id ? head.path : `k-${hashId(head.path)}`;
   return {
