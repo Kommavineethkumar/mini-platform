@@ -158,7 +158,18 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     >
       <form ref={form} class="event-form"
         onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={() => { composing.current = false; }}
+        onCompositionEnd={e => {
+          if (!composing.current) return;
+          composing.current = false;
+          if (!active.current || readOnly) return;
+          const input = e.target;
+          if (input instanceof HTMLTextAreaElement) patch({ notes: input.value });
+          else if (input instanceof HTMLInputElement) {
+            if (input.name === "schedule-title") patch({ title: input.value });
+            else if (input.name === "schedule-people") patch({ people: input.value });
+            else if (input.name === "schedule-link") patch({ link: input.value });
+          }
+        }}
         onKeyDown={(e) => {
           if (e.defaultPrevented || e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
           if (!(e.target instanceof HTMLInputElement)) return;
@@ -200,8 +211,8 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               <p class="when-said">{draft.visibility === "me" ? "Stays on this device. It is not shared and not synced to anyone." : `${audience} can see it.`}</p>
             </div>
           )}
-          <Field label="People" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
-          <Field label="Join link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
+          <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
+          <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
           <div class="live-row">
             <Checkbox
               checked={draft.live && !liveBlocked}

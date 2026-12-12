@@ -194,11 +194,31 @@ it("does not create a shared event from the footer before text composition finis
   });
   expect(onSave).not.toHaveBeenCalled();
   await act(() => {
+    draft.value = "設計レビュー";
     compose("compositionend");
-    enter("設計レビュー");
     button("Create event").click();
   });
   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "設計レビュー" }), "everyone");
+});
+
+it("creates a Schedule event with finished Notes before the final input event", async () => {
+  const onSave = vi.fn(async () => {});
+  await show({ onSave });
+  const notes = root.querySelector("textarea");
+  if (!notes) throw new Error("Missing event notes");
+  await act(() => {
+    notes.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    notes.value = "確";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+    button("Create event").click();
+  });
+  expect(onSave).not.toHaveBeenCalled();
+  await act(() => {
+    notes.value = "確認しました。";
+    notes.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    button("Create event").click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ notes: "確認しました。" }), "everyone");
 });
 
 it("creates only a private event when Only me and Create are clicked before repaint", async () => {
