@@ -22,6 +22,7 @@ import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
 import { gravityLab, lightPlace, placeLights } from "./placeLight";
+import { useGravityPlace } from "./placePane";
 import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
@@ -1429,6 +1430,8 @@ export function App() {
   const shown: Mode = !isText ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
   const showEditor = isText && shown === "edit";
   const pinnedNow = !!tab && pins.has(tab.path);
+  // Gravity, Pins as places (placePane.ts): tell the shell which pinned file this pane shows, so going back to it opens here.
+  useGravityPlace(pinnedNow && tab ? tab.path : null, gravityLab);
   // The bar knows the pane: a dry run of a write or an open, drawn from what the view already holds (BarDryRun.tsx).
   const textOf = (p: string): string | undefined => {
     const st = activeRef.current === p && view.current ? view.current.state : states.current.get(p);

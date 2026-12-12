@@ -28,6 +28,7 @@ import { batonLab } from "./batonLab";
 import { isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "./kinLinks";
 import { KIN_OPEN_WORDS, kinOpenRefusal } from "./kinOpen";
 import { gravityLab, useGravityFront } from "./gravityFront";
+import { useGravityPlace } from "./placePane";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
@@ -641,6 +642,8 @@ export function App() {
   const keepsSpots = () => store.current === api;
   // Gravity (labs, gravityFront.ts): tell the shell what the open note links to, so tabs that sank and are related can be offered back.
   useGravityFront(current, draft, keepsSpots());
+  // Gravity, Pins as places (placePane.ts): tell the shell which pinned note this pane shows, so going back to it opens here.
+  useGravityPlace(current?.pinned && current.trashedAt === undefined && keepsSpots() ? current.id : null, gravityLab);
   /** Keep where the person is in the open note `id` as its place's spot. Answers the spot, or null when none was kept. */
   async function keepSpot(id: string): Promise<NoteSpot | null> {
     if (!keepsSpots() || selRef.current.kind !== "note" || selRef.current.id !== id) return null;
