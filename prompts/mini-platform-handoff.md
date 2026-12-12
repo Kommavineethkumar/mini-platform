@@ -15646,3 +15646,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Add an opt-in Workshop-to-Team Board action API test using the existing provider-disabled Host fixture and disposable Portal example. Pin the Host, Portal, Canvas and Team Board artifacts, create two invited members in separate profiles, and install both apps in their shared workspace through ordinary scoped review. Use exact installed app view tokens for the actions. Publish one decision with a follow-up assigned to the other member, then use their Team Board session to write one comment. A new view token and fresh reads should see exactly one decision, follow-up and comment, and the outsider profile must not be able to read the task or its comments. Do not install any unrelated app, connect a real account, contact a provider, use direct DB writes, or enable release updates. Abort on mismatched scope or artifact digest, and record only sanitized receipts.
 
 **Existing proof and scope:** The isolated API-only trial checked 62 installed files, one publication and one teammate comment, outsider denial, zero providers and disabled release updates. Reuse the fixture lifecycle and invite/grant helpers. Do not duplicate the existing source-rendered Workshop publication check, the first-use fixture-app launch, or the Portal server atomicity tests. Browser UI, client rejoin/restart, deployment, and released artifacts remain separate acceptance work.
+
+## Prompt 1809: Keep delayed Agent sends in the reviewed chat and draft
+
+**Status:** Verified on main (34b42c699). Not deployed.
+
+**Prompt:** After clipboard provenance resolves, verify the original workspace, chat, text, and chips before beginning a send. Preserve any new draft and do not invoke a provider for a stale review.
+
+**Verification:** 225 focused Agent tests, one opt-in real Portal test skipped, full Agent TypeScript.
